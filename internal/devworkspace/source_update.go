@@ -300,6 +300,9 @@ func (s *workspaceSupervisor) applySourceUpdate(ctx context.Context) (Status, er
 		return s.snapshot(), err
 	}
 	defer s.sourceMu.Unlock()
+	if s.sessionCanceled() {
+		return s.snapshot(), devcontract.Fail(4, "shutting_down", "supervisor is shutting down")
+	}
 	intent, err := readSourceUpdate(s.manager, s.workspace)
 	if err != nil {
 		return s.snapshot(), err
@@ -934,11 +937,15 @@ func (s *workspaceSupervisor) sourcePluginGeneration(ctx context.Context, id str
 func (s *workspaceSupervisor) applyQuiescedSourceUpdate(
 	ctx context.Context, graph *BuildGraph, intent *sourceUpdateIntent,
 ) error {
+	nodes, err := graph.affected(intent.Paths)
+	if err != nil {
+		return err
+	}
+	change, _ := graph.sourceWatchChange(intent.Paths, nodes)
 	if err := s.stopSourceWatcher(ctx); err != nil {
 		return err
 	}
 	// Hold before stopping A08's watchers, and before the first Git write.
-	change := WatchChange{Paths: intent.Paths, Nodes: nil, SDKChanged: false, RuntimeChanged: false}
 	if err := s.beginFeedback(ctx, change); err != nil {
 		return err
 	}

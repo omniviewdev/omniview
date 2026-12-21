@@ -14,6 +14,83 @@ import (
 	"github.com/omniviewdev/omniview/internal/devworkspace"
 )
 
+func TestObsoletePrivateLaunchRecordFailsBeforeProbe(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: real Git worktree and launch preflight")
+	}
+	f := newCLIEdgeFixture(t)
+	path := filepath.Join(f.workspace.Root, ".local", "launch.json")
+	const raw = `{"mode":"browser","reviewedSDKRevision":"must-not-escape"}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"up", "restart", "preflight", "recover"} {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"workspace", verb, "feature", "--root", f.root, "--json"}, &stdout, &stderr)
+		want := 4
+		if verb == "preflight" {
+			want = 3 // aggregate preflight is not ready
+		}
+		if code != want || !json.Valid(stdout.Bytes()) || !bytes.Contains(stdout.Bytes(), []byte(`"code":"invalid_launch_record"`)) ||
+			!bytes.Contains(stdout.Bytes(), []byte(`"record":"launch.json"`)) || bytes.Contains(stdout.Bytes(), []byte("must-not-escape")) ||
+			bytes.Contains(stderr.Bytes(), []byte("must-not-escape")) {
+			t.Fatalf("%s exit=%d stdout=%s stderr=%s", verb, code, &stdout, &stderr)
+		}
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != raw {
+		t.Fatal("private record changed during refusal", err)
+	}
+}
+
+func TestInspectReportsObservedShellAndImportFailure(t *testing.T) {
+	for _, shell := range []string{"current", "next"} {
+		var out bytes.Buffer
+		status := devworkspace.Status{Phase: "ready"}
+		status.Manifest.Plugins = []devcontract.Plugin{{ID: "selected"}}
+		status.Health.UI = "document-observed"
+		status.Health.Documents = []devworkspace.DocumentObservation{{
+			Window: "browser-2", Role: "workspace", Shell: shell, Generation: "boot-2",
+			Plugins: map[string]devworkspace.PluginUIState{"selected": {Phase: "error", FailureKind: "missing"}},
+		}}
+		printWorkspaceValue(&out, status)
+		if !bytes.Contains(out.Bytes(), []byte("browser-2 shell="+shell+" role=workspace generation=boot-2")) ||
+			!bytes.Contains(out.Bytes(), []byte("Plugin UI selected: error (missing)")) || bytes.Contains(out.Bytes(), []byte("UI: unobserved")) {
+			t.Fatal(out.String())
+		}
+	}
+}
+
+func TestInspectExplainsCurrentWaitAndConditionalRecovery(t *testing.T) {
+	var out bytes.Buffer
+	printWorkspaceValue(&out, devworkspace.Status{
+		Phase: "starting-host", WaitStage: "browser-probe",
+		RecoveryGuidance: "Stop only the selected owner before retrying.",
+		RecoveryCommand:  "workspace inspect",
+	})
+	if !bytes.Contains(out.Bytes(), []byte("Waiting for: browser-probe")) ||
+		!bytes.Contains(out.Bytes(), []byte("Stop only the selected owner before retrying.\nRecovery: workspace inspect")) {
+		t.Fatal(out.String())
+	}
+}
+
+func TestRemoveJSONKeepsProgressOffStdout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: remove a real Git worktree")
+	}
+	f := newCLIEdgeFixture(t)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"workspace", "remove", "feature", "--root", f.root, "--json"}, &stdout, &stderr)
+	var result devworkspace.RemoveResult
+	if code != 0 || json.Unmarshal(stdout.Bytes(), &result) != nil || result.WorkspaceID != f.workspace.Manifest.WorkspaceID || !result.StateRetained || !result.BranchesRetained {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", code, &stdout, &stderr)
+	}
+	for _, stage := range []string{"restore dependency overlays", "verify worktree and branch: omniview", "remove worktree: omniview", "retire workspace"} {
+		if !bytes.Contains(stderr.Bytes(), []byte(stage)) {
+			t.Fatalf("missing %q: %s", stage, &stderr)
+		}
+	}
+}
+
 // cliEdgeFixture uses real Git worktrees, but never starts an application or installer.
 type cliEdgeFixture struct {
 	t         *testing.T

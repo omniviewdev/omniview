@@ -1,6 +1,11 @@
 package devcontract
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"time"
+)
 
 type ProcessIdentity struct {
 	PID           int    `json:"pid"`
@@ -28,6 +33,58 @@ type RepositoryResolution struct {
 	ConfiguredRef string `json:"configuredRef"`
 	BaseCommit    string `json:"baseCommit"`
 }
+
+// UnmarshalJSON accepts the original schema-v1 ref/commit pair in both private
+// discovery and authenticated instance.inspect responses. Both writers used
+// manifest values. Never mix schemas or infer missing values from the checkout.
+// Marshal uses only the current field tags above.
+func (r *RepositoryResolution) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if first, err := dec.Token(); err != nil || first != json.Delim('{') {
+		return errors.New("expected repository object")
+	}
+	// Decode keys individually: unmarshalling into a struct or map would
+	// silently accept duplicate keys, including escaped spellings.
+	fields := make(map[string]string, 4)
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		name := key.(string)
+		switch name {
+		case "id", "path", "ref", "commit", "configuredRef", "baseCommit":
+		default:
+			return errors.New("unsupported repository field")
+		}
+		if _, exists := fields[name]; exists {
+			return errors.New("duplicate repository field")
+		}
+		value, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		text, ok := value.(string)
+		if !ok {
+			return errors.New("expected repository string")
+		}
+		fields[name] = text
+	}
+	id, hasID := fields["id"]
+	path, hasPath := fields["path"]
+	ref, hasRef := fields["configuredRef"]
+	commit, hasCommit := fields["baseCommit"]
+	if !hasRef && !hasCommit {
+		ref, hasRef = fields["ref"]
+		commit, hasCommit = fields["commit"]
+	}
+	if len(fields) != 4 || !hasID || !hasPath || !hasRef || !hasCommit {
+		return errors.New("incomplete or conflicting repository configuration")
+	}
+	*r = RepositoryResolution{ID: id, Path: path, ConfiguredRef: ref, BaseCommit: commit}
+	return nil
+}
+
 type PluginState struct {
 	ID               string `json:"id"`
 	Version          string `json:"version"`

@@ -37,17 +37,20 @@ export function kitFonts(packageRoot: string): Plugin {
   return {
     name: 'ov-kit-fonts',
     enforce: 'pre',
-    transform(code, id) {
-      if (!id.split('?', 1)[0]?.endsWith('/src/styles/fonts.css')) {
-        return null;
-      }
+    transform: {
+      filter: { id: /[\\/]fonts\.css(?:\?|$)/ },
+      handler(code, id) {
+        if (!id.replaceAll('\\', '/').split('?', 1)[0]?.endsWith('/src/styles/fonts.css')) {
+          return null;
+        }
 
-      const hidden = hideFontUrls(code);
-      for (const file of hidden.files) {
-        files.add(file);
-      }
+        const hidden = hideFontUrls(code);
+        for (const file of hidden.files) {
+          files.add(file);
+        }
 
-      return { code: hidden.css, map: null };
+        return { code: hidden.css, map: null };
+      },
     },
     generateBundle: {
       // After Vite has emitted the stylesheet: in a library build that happens in this very hook.

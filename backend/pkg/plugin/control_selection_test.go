@@ -1,0 +1,47 @@
+package plugin
+
+import (
+	"testing"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/stretchr/testify/require"
+)
+
+func TestControlLookupAfterUnlinkReturnsTypedAbsence(t *testing.T) {
+	manager := newTestManager(t)
+	manager.devServerMgr = &transactionDevServers{}
+	_, err := manager.InstallDevPluginFromPath(devSourceFixture(t, uiOnlyYaml))
+	require.NoError(t, err)
+	_, err = manager.UnlinkDevPlugin("flux")
+	require.NoError(t, err)
+	_, err = manager.GetPlugin("flux")
+	var app *apperror.AppError
+	require.ErrorAs(t, err, &app)
+	require.Equal(t, apperror.TypePluginNotFound, app.Type)
+}
+
+func TestControlInstallPreservesManagedSelectionRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		reason devcontract.PluginSelectionReason
+	}{
+		{"removed", devcontract.PluginNotSelected},
+		{"rebound", devcontract.PluginSourceMismatch},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			manager, servers, selected, old := workspaceSelectionFixture(t, tc.mode)
+			_, err := manager.InstallDevPluginFromPath(old)
+			var refusal *devcontract.PluginSelectionError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, tc.reason, refusal.Reason)
+			require.False(t, servers.IsManaged("flux"))
+			require.Empty(t, manager.records)
+			if tc.mode == "rebound" {
+				managed, err := servers.ValidateManagedSource("flux", selected)
+				require.NoError(t, err)
+				require.True(t, managed)
+			}
+		})
+	}
+}

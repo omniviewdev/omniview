@@ -33,6 +33,8 @@ type BuildNode struct {
 	Dependencies []string `json:"dependencies,omitempty"`
 	PluginID     string   `json:"pluginID,omitempty"`
 	Kind         string   `json:"kind"`
+	// Set on a watch-local copy only, never on the reusable graph.
+	overlap *kitHostCheck
 }
 
 type HostBuildRequest struct {
@@ -45,10 +47,12 @@ type HostBuildRequest struct {
 }
 
 type BuildEvent struct {
-	Node  string `json:"node"`
-	Phase string `json:"phase"` // building, ready, error, invalidated
-	Error string `json:"error,omitempty"`
-	cause error
+	Node           string `json:"node"`
+	Phase          string `json:"phase"` // building, ready, error, invalidated
+	Error          string `json:"error,omitempty"`
+	DurationMillis int64  `json:"durationMillis,omitempty"`
+	OutputDigest   string `json:"outputDigest,omitempty"`
+	cause          error
 }
 
 type BuildOptions struct {
@@ -130,6 +134,10 @@ type BuildGraph struct {
 	// The supervisor must replace a host that serves its embedded frontend
 	// after publishing frontend dist, but live Vite keeps ordinary HMR.
 	rebuildEmbeddedFrontend bool
+	// Only a live browser can defer the production bundle until the next
+	// host build. Native Vite still needs embedded consent on package edits.
+	liveBrowser           bool
+	frontendBuildDeferred bool
 	// The live native host still embeds consent; nil disables tracking.
 	embeddedConsent *consentWatch
 }
@@ -268,27 +276,31 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if source == "" {
 			return nil, fmt.Errorf("plugin %s has no selected source", plugin.ID)
 		}
-		themeOnly, metadataErr := archiveSourceThemeOnly(source)
+		themeOnly, includeUI, metadataErr := pluginParticipation(source)
 		if metadataErr != nil {
 			return nil, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
 		if themeOnly {
 			continue
 		}
-		frontend := source
-		if _, e := os.Stat(filepath.Join(source, "ui/package.json")); e == nil {
-			frontend = filepath.Join(source, "ui")
-		}
-		if _, e := os.Stat(filepath.Join(frontend, "package.json")); e == nil {
-			pin, e := pinnedLinkVersion(frontend)
-			if e != nil {
+		if includeUI {
+			frontend := source
+			if _, e := os.Stat(filepath.Join(source, "ui/package.json")); e == nil {
+				frontend = filepath.Join(source, "ui")
+			} else if !os.IsNotExist(e) {
 				return nil, e
 			}
-			id := "plugin-ui:" + plugin.ID
-			add(id, frontend, pin, "javascript", packageDeps...)
-			frontendDeps = append(frontendDeps, id)
-		} else if !os.IsNotExist(e) {
-			return nil, e
+			if _, e := os.Stat(filepath.Join(frontend, "package.json")); e == nil {
+				pin, e := pinnedLinkVersion(frontend)
+				if e != nil {
+					return nil, e
+				}
+				id := "plugin-ui:" + plugin.ID
+				add(id, frontend, pin, "javascript", packageDeps...)
+				frontendDeps = append(frontendDeps, id)
+			} else if !os.IsNotExist(e) {
+				return nil, e
+			}
 		}
 		if _, e := os.Stat(filepath.Join(source, "go.mod")); e == nil {
 			add("plugin-backend:"+plugin.ID, source, "", "plugin-backend")
@@ -307,7 +319,10 @@ func (g *BuildGraph) emit(id, phase string, err error) {
 	if g.options.OnEvent == nil {
 		return
 	}
-	event := BuildEvent{Node: id, Phase: phase}
+	g.sendEvent(BuildEvent{Node: id, Phase: phase}, err)
+}
+
+func (g *BuildGraph) sendEvent(event BuildEvent, err error) {
 	if err != nil {
 		event.Error = devdiag.Safe(err.Error(), g.workspace.Root)
 		event.cause = err
@@ -338,7 +353,7 @@ func (g *BuildGraph) commandWithEnvironment(ctx context.Context, dir string, env
 	// a checkout the verifier never observed.
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(key, "pnpm_config_pm_on_fail") || sdkSourceEnvironment(key) || workspaceRootEnvironment(key) {
+		if strings.EqualFold(key, "pnpm_config_pm_on_fail") || strings.EqualFold(key, kitHMREnvironment) || sdkSourceEnvironment(key) || workspaceRootEnvironment(key) {
 			continue
 		}
 		switch key {
@@ -521,6 +536,8 @@ func (g *BuildGraph) buildNode(ctx context.Context, n BuildNode) error {
 		return g.downgradeOnError(n.Directory, g.buildBindings(ctx, n))
 	case "javascript":
 		return g.buildJavaScript(ctx, n)
+	case liveFrontendCheck:
+		return g.checkLiveFrontend(ctx, n)
 	case "plugin-backend":
 		return g.downgradeOnError(n.Directory, g.buildPluginBackend(ctx, n))
 	case "host-backend":
@@ -722,13 +739,22 @@ func (g *BuildGraph) execute(ctx context.Context, nodes []BuildNode, reuse *buil
 				running++
 				g.emit(n.ID, buildingPhase, nil)
 				go func() {
+					started := time.Now()
 					err := g.produce(ctx, n, reuse)
 					if err != nil {
 						failed.Store(true)
-						g.emit(n.ID, "error", err)
+					}
+					if g.options.OnEvent != nil {
+						event := BuildEvent{Node: n.ID, Phase: "ready", DurationMillis: time.Since(started).Milliseconds()}
+						if err != nil {
+							event.Phase = "error"
+						} else if reuse != nil || n.Kind == "javascript" || n.Kind == bindingsNode {
+							event.OutputDigest, _ = g.outputOf(n.ID)
+						}
+						g.sendEvent(event, err)
+					}
+					if err != nil {
 						err = fmt.Errorf("%s: %w", n.ID, err)
-					} else {
-						g.emit(n.ID, "ready", nil)
 					}
 					results <- result{id: n.ID, err: err}
 				}()

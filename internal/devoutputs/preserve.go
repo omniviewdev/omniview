@@ -36,11 +36,18 @@ func (p *preservationParents) close() {
 		p.destination.Close()
 	}
 }
-func (p *preservationParents) move(sourceName, destinationName string) error {
+func validatePreservationLeaves(sourceName, destinationName string) error {
 	for _, name := range []string{sourceName, destinationName} {
-		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsAny(name, ":\x00") {
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsRune(name, 0) || filepath.Separator == '\\' && strings.ContainsRune(name, ':') {
 			return fmt.Errorf("invalid preservation leaf name")
 		}
+	}
+	return nil
+}
+
+func (p *preservationParents) move(sourceName, destinationName string) error {
+	if err := validatePreservationLeaves(sourceName, destinationName); err != nil {
+		return err
 	}
 	// Both names are relative to retained, identity-checked parent handles. There
 	// is deliberately no pathname rename or check-then-use fallback.

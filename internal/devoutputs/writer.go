@@ -129,6 +129,9 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 		}
 	}
 	for _, path := range inputs {
+		if _, checked := writer.checks[path]; checked {
+			continue
+		}
 		hash, err := sourceHash(path)
 		if err != nil {
 			return nil, err
@@ -150,7 +153,7 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 		}
 		if composition {
 			for _, entry := range j.Entries {
-				if entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) > 0 {
+				if entry.Preservation != nil || entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) > 0 {
 					return entryConflict(entry, "installation", nil, fmt.Errorf("composition installer overlaps an unfinished consumer writer"))
 				}
 				selected := false
@@ -176,7 +179,7 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 		// any producer-visible directory or registering an install token.
 		for _, spec := range specs {
 			for _, other := range j.Entries {
-				if other.Pending == nil && other.Cleanup == nil && len(other.Live) == 0 {
+				if other.Preservation == nil && other.Pending == nil && other.Cleanup == nil && len(other.Live) == 0 {
 					continue
 				}
 				// Loader stamps are a filename-filtered view of the consumer
@@ -188,20 +191,20 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 					return entryConflict(other, "installation", nil, fmt.Errorf("installer overlaps an unfinished repository writer"))
 				}
 			}
-			current, err := snapshotPath(spec, nil)
-			if err != nil {
-				return err
-			}
 			entry := j.Entries[keyOf(spec)]
 			if entry == nil {
+				current, err := snapshotPathContext(ctx, spec, nil)
+				if err != nil {
+					return err
+				}
 				if len(current) > 0 {
 					return conflict(spec, "unowned", "installation", current, nil, fmt.Errorf("preexisting node_modules is not independently journal-owned"))
 				}
 			} else {
-				if entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) > 0 {
-					return entryConflict(entry, "installation", current, fmt.Errorf("node_modules has an unfinished writer"))
+				if entry.Preservation != nil || entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) > 0 {
+					return entryConflict(entry, "installation", nil, fmt.Errorf("node_modules has an unfinished writer"))
 				}
-				actual, err := snapshotPath(spec, entry.Exclude)
+				actual, err := snapshotPathContext(ctx, spec, entry.Exclude)
 				if err != nil {
 					return err
 				}
@@ -215,7 +218,7 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 					if child == nil || len(child.Live) > 0 {
 						return fmt.Errorf("installer overlaps an unfinished cache writer")
 					}
-					actual, err := snapshotPath(child.Spec, nil)
+					actual, err := snapshotPathContext(ctx, child.Spec, nil)
 					if err != nil {
 						return err
 					}
@@ -264,7 +267,7 @@ func beginInstall(ctx context.Context, s scope, specs []specification, inputs []
 				if err := os.Mkdir(entry.Spec.Target, mode); err != nil {
 					return err
 				}
-				snapshot, err := snapshotPath(entry.Spec, entry.Exclude)
+				snapshot, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 				if err != nil {
 					return err
 				}
@@ -399,7 +402,7 @@ func BeginViteBuild(ctx context.Context, w devcontract.ResolvedWorkspace, plan d
 			return fmt.Errorf("repository restoration must finish before build")
 		}
 		for _, entry := range j.Entries {
-			if entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) != 0 {
+			if entry.Preservation != nil || entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) != 0 {
 				return entryConflict(entry, "build", nil, fmt.Errorf("finite build overlaps an unfinished repository writer"))
 			}
 		}
@@ -417,16 +420,13 @@ func BeginViteBuild(ctx context.Context, w devcontract.ResolvedWorkspace, plan d
 		if err = validateEntry(ctx, aggregate, false); err != nil {
 			return err
 		}
+		// beginViteConsumer checks each complete modules image. No roots
+		// are created or reservations saved until every consumer passes.
 		for _, consumer := range consumers {
 			entry := j.Entries[build.consumers[consumer].modulesKey]
 			if entry == nil || entry.Expected["."].Kind != "directory" {
 				return fmt.Errorf("build consumer modules are not independently owned")
 			}
-			if err = validateEntry(ctx, entry, false); err != nil {
-				return err
-			}
-		}
-		for _, consumer := range consumers {
 			if err = writer.beginViteConsumer(ctx, j, consumer); err != nil {
 				return err
 			}
@@ -447,8 +447,7 @@ func BeginViteBuild(ctx context.Context, w devcontract.ResolvedWorkspace, plan d
 			}
 			entry.Live[writer.token] = true
 		}
-		writer.registered = true
-		return save(s, j)
+		return writer.registerVite(ctx, j)
 	})
 	if err != nil {
 		if writer.registered && ctx.Err() == nil {
@@ -511,7 +510,7 @@ func (build *ViteBuild) Environment(ctx context.Context, consumerRoot string) (s
 		if err != nil {
 			return err
 		}
-		actual, err := snapshotPath(entry.Spec, entry.Exclude)
+		actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 		if err != nil {
 			return err
 		}
@@ -575,7 +574,7 @@ func BeginVite(ctx context.Context, w devcontract.ResolvedWorkspace, consumerRoo
 		if err := writer.beginViteConsumer(ctx, j, consumerRoot); err != nil {
 			return err
 		}
-		return save(s, j)
+		return writer.registerVite(ctx, j)
 	})
 	if err != nil {
 		if writer.registered {
@@ -598,10 +597,10 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 	if parent == nil {
 		return conflict(moduleSpec, "unowned", "vite-start", nil, nil, fmt.Errorf("Vite requires independently owned node_modules; run controlled workspace linking first"))
 	}
-	if parent.Pending != nil || parent.Cleanup != nil || len(parent.Live) > 0 {
+	if parent.Preservation != nil || parent.Pending != nil || parent.Cleanup != nil || len(parent.Live) > 0 {
 		return entryConflict(parent, "vite-start", nil, fmt.Errorf("Vite cannot start during a modules writer"))
 	}
-	current, err := snapshotPath(parent.Spec, parent.Exclude)
+	current, err := snapshotPathContext(ctx, parent.Spec, parent.Exclude)
 	if err != nil {
 		return err
 	}
@@ -627,7 +626,7 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 		key := keyOf(spec)
 		entry := j.Entries[key]
 		if entry == nil {
-			actual, err := snapshotPath(spec, nil)
+			actual, err := snapshotPathContext(ctx, spec, nil)
 			if err != nil {
 				return err
 			}
@@ -638,21 +637,18 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 				for path, value := range parent.Expected {
 					if path == relative {
 						inherited["."] = value
-					} else if contains(relative, path) && path != relative {
+					} else if contains(relative, path) {
 						suffix, _ := filepath.Rel(relative, path)
 						inherited[suffix] = value
+					} else {
+						continue
 					}
+					// Only the in-memory plan changes until all caches pass.
+					delete(parent.Expected, path)
 				}
 				if !sameSnapshot(actual, inherited) {
 					return conflict(spec, "unowned", "vite-start", actual, inherited, fmt.Errorf("cache subtree contains unowned files"))
 				}
-				filtered := snapshot{}
-				for path, value := range parent.Expected {
-					if path != relative && !contains(relative, path) {
-						filtered[path] = value
-					}
-				}
-				parent.Expected = filtered
 				parent.Exclude = append(parent.Exclude, relative)
 			case viteCache:
 				if len(actual) > 0 {
@@ -662,7 +658,7 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 			entry = &outputEntry{Spec: spec, Expected: actual, Original: snapshot{}, Live: map[string]bool{}}
 			j.Entries[key] = entry
 		} else {
-			if entry.Pending != nil || entry.Cleanup != nil {
+			if entry.Preservation != nil || entry.Pending != nil || entry.Cleanup != nil {
 				return entryConflict(entry, "vite-start", nil, fmt.Errorf("cache has unfinished publication"))
 			}
 			if len(entry.Live) > 0 {
@@ -670,7 +666,7 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 					return err
 				}
 			} else {
-				actual, err := snapshotPath(entry.Spec, nil)
+				actual, err := snapshotPathContext(ctx, entry.Spec, nil)
 				if err != nil {
 					return err
 				}
@@ -684,40 +680,61 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 		}
 		entry.Live[writer.token] = true
 		writer.keys = append(writer.keys, key)
-		// Save allocation intent before any producer-visible root is created.
-		if err = save(s, j); err != nil {
-			return err
-		}
-		writer.registered = true
-		expectedRoot := entry.Expected["."]
-		if expectedRoot.Kind == "" || expectedRoot.Kind == "absent" {
-			parentIdentity := parent.Expected["."].Identity
-			if kind == viteCache {
-				if err = ensureMetadataDirectory(s, filepath.Dir(spec.Target)); err != nil {
-					return err
-				}
-				parentIdentity, err = directoryIdentity(filepath.Dir(spec.Target))
-				if err != nil {
-					return err
-				}
-			}
-			if err = createPrivateOutputDirectory(spec.Target, parentIdentity); err != nil {
-				return entryConflict(entry, "cache-allocation", nil, err)
-			}
-			entry.Expected, err = snapshotPath(spec, nil)
-			if err != nil {
-				return err
-			}
-			writer.allocated[key] = entry.Expected
-			if err = save(s, j); err != nil {
-				return err
-			}
-		}
 		if kind == viteCache {
 			writer.Environment = append(writer.Environment, "OMNIVIEW_VITE_CACHE_DIRECTORY="+spec.Target)
 		}
 	}
 	return nil
+}
+
+// Persist all cache and immutable reservations together before creating any
+// producer-visible root. Each new identity still gets its own checkpoint.
+func (writer *Writer) registerVite(ctx context.Context, j *journal) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := save(writer.s, j); err != nil {
+		return err
+	}
+	writer.registered = true
+	for _, key := range writer.keys {
+		entry := j.Entries[key]
+		if kind := entry.Expected["."].Kind; kind != "" && kind != "absent" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		spec := entry.Spec
+		parent := filepath.Dir(spec.Target)
+		var parentIdentity string
+		if spec.Kind == viteCache {
+			if err := ensureMetadataDirectory(writer.s, parent); err != nil {
+				return err
+			}
+			identity, err := directoryIdentity(parent)
+			if err != nil {
+				return err
+			}
+			parentIdentity = identity
+		} else {
+			moduleKey := keyOf(specification{Kind: modules, Target: parent})
+			parentIdentity = j.Entries[moduleKey].Expected["."].Identity
+		}
+		if err := createPrivateOutputDirectory(spec.Target, parentIdentity); err != nil {
+			return entryConflict(entry, "cache-allocation", nil, err)
+		}
+		actual, err := snapshotPathContext(ctx, spec, nil)
+		if err != nil {
+			return err
+		}
+		entry.Expected = actual
+		writer.allocated[key] = actual
+		if err = save(writer.s, j); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (writer *Writer) Finish(ctx context.Context) error {
@@ -739,7 +756,7 @@ func (writer *Writer) Finish(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			actual, err := snapshotPath(entry.Spec, entry.Exclude)
+			actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 			if err != nil {
 				return err
 			}
@@ -766,7 +783,7 @@ func (writer *Writer) Finish(ctx context.Context) error {
 				snapshots[key] = nil
 				continue
 			}
-			actual, err := snapshotPath(entry.Spec, entry.Exclude)
+			actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 			if err != nil {
 				return err
 			}

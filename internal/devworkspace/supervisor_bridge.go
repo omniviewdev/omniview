@@ -158,18 +158,32 @@ func (s *workspaceSupervisor) processHandler(token []byte) http.Handler {
 			return
 		}
 		switch request.Operation {
+		case "native-quit":
+			if request.Start != nil || request.ProcessID != "" || request.TimeoutMS != 0 || request.Cursor != 0 || request.Limit != 0 {
+				respond(400, devcontract.Fail(2, "invalid_request", "native quit takes no process arguments"))
+				return
+			}
+			if err := s.confirmNativeQuit(request.Host); err != nil {
+				respond(409, err)
+				return
+			}
 		case "start":
 			if request.Start == nil || request.ProcessID != "" {
 				respond(400, devcontract.Fail(2, "invalid_request", "process start requires its exact typed selection"))
 				return
 			}
 			record, err := s.startManagedProcess(*request.Start, request.Host)
+			// A retained child can fail capture, observation or finalization
+			// with the same error code as a refusal before launch.
+			refused := record == nil && !errors.Is(err, errOwnedCommandUncertain)
 			if err != nil {
+				response.StartRefused = &refused
 				respond(409, err)
 				return
 			}
 			status, err := record.status()
 			if err != nil {
+				response.StartRefused = &refused
 				respond(500, err)
 				return
 			}
@@ -279,6 +293,25 @@ func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart,
 	if start.PluginGeneration == "" || start.Kind != "dev" {
 		return nil, devcontract.Fail(2, "invalid_request", "invalid managed process selection")
 	}
+	// An exact replay observes the retained handle, not a new launch. Never
+	// let mutable composition or source checks mask an accepted start.
+	key := managedProcessKey(start)
+	s.processStartMu.Lock()
+	defer s.processStartMu.Unlock()
+	s.processMu.Lock()
+	closing := s.managedClosing
+	id := s.managedKeys[key]
+	existing := s.managedProcesses[id]
+	s.processMu.Unlock()
+	if closing {
+		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(4, "process_conflict", "managed process owner is shutting down"))
+	}
+	if id != "" {
+		if existing != nil && existing.start == start && existing.host == host {
+			return existing, nil
+		}
+		return nil, errors.Join(errOwnedCommandUncertain, devcontract.Fail(4, "process_conflict", "managed process key is already owned with different parameters"))
+	}
 	var frontend *BuildNode
 	var source string
 	for _, plugin := range s.workspace.Manifest.Plugins {
@@ -305,23 +338,6 @@ func (s *workspaceSupervisor) startManagedProcess(start devsession.ProcessStart,
 	composition, err := devcompose.Installed(s.workspace.ResolvedWorkspace, frontend.Directory)
 	if err != nil {
 		return nil, devcontract.Fail(4, "composition_not_installed", "managed UI requires a complete installed feature composition; stop and reconfigure the workspace")
-	}
-	key := managedProcessKey(start)
-	s.processStartMu.Lock()
-	defer s.processStartMu.Unlock()
-	s.processMu.Lock()
-	closing := s.managedClosing
-	id := s.managedKeys[key]
-	existing := s.managedProcesses[id]
-	s.processMu.Unlock()
-	if closing {
-		return nil, devcontract.Fail(4, "process_conflict", "managed process owner is shutting down")
-	}
-	if id != "" {
-		if existing != nil && existing.start == start && existing.host == host {
-			return existing, nil
-		}
-		return nil, devcontract.Fail(4, "process_conflict", "managed process key is already owned with different parameters")
 	}
 	if start.Kind == "dev" {
 		leases, err := s.registry.List(context.Background(), s.workspace.Manifest.WorkspaceID)

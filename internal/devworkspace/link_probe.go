@@ -98,57 +98,96 @@ func EnsureLinkProtocolEvidence(ctx context.Context, collection string, current 
 	return ensureLinkProtocolEvidence(ctx, collection, current, progress, ProbeLinkProtocol)
 }
 
+// StoredLinkProtocolEvidence resolves implicit evidence offline. An absent or
+// stale report leaves the caller's evidence unchanged; never overwrite a
+// corrupt or inaccessible report with a probe.
+func StoredLinkProtocolEvidence(collection string, current LinkProtocolEvidence) (LinkProtocolEvidence, error) {
+	if current.validate() == nil {
+		return current, nil
+	}
+	stored, _, err := readCollectionEvidence(LinkProtocolReportPath(collection))
+	if err != nil || stored.Protocol == "" {
+		return current, err
+	}
+	return stored, nil
+}
+
+// A nonempty state means a probe is needed; only a valid report is returned.
+func readCollectionEvidence(path string) (LinkProtocolEvidence, string, error) {
+	var stored LinkProtocolEvidence
+	err := devsession.ReadPrivateJSON(path, &stored)
+	switch {
+	case os.IsNotExist(err):
+		return LinkProtocolEvidence{}, "No protocol report", nil
+	case err != nil:
+		var record *devsession.RecordError
+		if errors.As(err, &record) {
+			return LinkProtocolEvidence{}, "", collectionEvidenceError(record.Reason)
+		}
+		return LinkProtocolEvidence{}, "", collectionEvidenceError("read failed")
+	case stored.validate() == nil:
+		return stored, "", nil
+	case stored.Protocol == probeProtocol && stored.AtomicDist && stored.Peers && stored.Runtime && len(stored.Versions) == 1 && stored.Versions[0] != "":
+		return LinkProtocolEvidence{}, "Stale protocol report", nil
+	default:
+		return LinkProtocolEvidence{}, "", collectionEvidenceError("incomplete or incompatible report")
+	}
+}
+
+func collectionEvidenceError(reason string) error {
+	failure := devcontract.Fail(3, "link_protocol_unproved", "cannot use implicit collection report link-protocol.json for pnpm "+devcompose.Version+": "+reason+"; supply a successful pinned report with --link-evidence FILE")
+	failure.Details = map[string]any{"source": "collection", "explicit": false, "pnpmVersion": devcompose.Version, "reason": reason}
+	return failure
+}
+
 // ensureLinkProtocolEvidence takes the probe as an argument: the real one installs React from the npm registry, and a test stands in for it.
 func ensureLinkProtocolEvidence(ctx context.Context, collection string, current LinkProtocolEvidence, progress io.Writer, probe func(context.Context) (LinkProtocolEvidence, error)) (LinkProtocolEvidence, error) {
 	if current.validate() == nil {
 		return current, nil
 	}
 	path := LinkProtocolReportPath(collection)
-	raw, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		var stored LinkProtocolEvidence
-		if json.Unmarshal(raw, &stored) == nil && stored.validate() == nil {
-			return stored, nil
+	stored, state, err := readCollectionEvidence(path)
+	if state == "" {
+		return stored, err
+	}
+	// All pins share one report path. Serialize only cold launches and recheck
+	// under the stable lock in case another process published while we waited.
+	lock, err := devsession.AcquirePrivateLock(ctx, filepath.Dir(path), "link-protocol.lock")
+	if err != nil {
+		if ctx.Err() != nil {
+			return current, ctx.Err()
 		}
-	case !os.IsNotExist(err):
+		return current, collectionEvidenceError("cannot acquire private report lock")
+	}
+	defer lock.Close()
+	stored, state, err = readCollectionEvidence(path)
+	if state == "" {
+		return stored, err
+	}
+	if err = ctx.Err(); err != nil {
 		return current, err
 	}
-	fmt.Fprintf(progress, "No protocol report for pnpm %s in %s: running the probe once (it needs the npm registry, and gives up after %s).\n", devcompose.Version, path, probeBound)
+	fmt.Fprintf(progress, "%s for pnpm %s in %s: running the probe once (it needs the npm registry, and gives up after %s).\n", state, devcompose.Version, path, probeBound)
 	started := time.Now()
 	evidence, err := probe(ctx)
 	if err != nil {
 		return current, fmt.Errorf("the pinned pnpm %s protocol probe failed: %w", devcompose.Version, err)
 	}
-	if err = storeLinkProtocolReport(path, evidence); err != nil {
+	if err = evidence.validate(); err != nil {
 		return current, err
+	}
+	if err = ctx.Err(); err != nil {
+		return current, err
+	}
+	if err = devsession.WritePrivateJSON(path, evidence); err != nil {
+		return current, collectionEvidenceError("cannot publish private report")
 	}
 	fmt.Fprintf(progress, "The pnpm %s protocol probe passed in %.1f s; its report is stored in %s.\n", devcompose.Version, time.Since(started).Seconds(), path)
 	return evidence, nil
 }
 
-// storeLinkProtocolReport writes the report privately and atomically: a reader sees the old file or the whole new one.
-func storeLinkProtocolReport(path string, evidence LinkProtocolEvidence) error {
-	raw, err := json.MarshalIndent(evidence, "", "  ")
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".link-protocol-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temp.Write(append(raw, '\n'))
-	if err = errors.Join(writeErr, temp.Close()); err == nil {
-		err = os.Rename(temp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(temp.Name())
-	}
-	return err
-}
-
-// reachRegistry says whether the registry answers, with whatever HTTP status. The probe installs React from it, and pnpm gives up on one that does not answer only
-// after minutes: a person should hear that in seconds, in a sentence. A certificate that is not trusted is an answer here: pnpm's trust is its own to judge.
+// reachRegistry rejects a failing HTTP status before pnpm spends minutes retrying.
+// pnpm evaluates its own trust store, which may differ from Go's.
 func reachRegistry(ctx context.Context, registry string) error {
 	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
@@ -169,13 +208,16 @@ func reachRegistry(ctx context.Context, registry string) error {
 	case errors.As(err, &untrusted):
 		return nil
 	case err != nil:
-		var failure *url.Error
-		if errors.As(err, &failure) {
-			err = failure.Err
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return fmt.Errorf("the npm registry (%s) could not be reached: %w", strings.TrimPrefix(registry, "https://"), err)
+		return fmt.Errorf("the npm registry (%s) could not be reached; check registry and proxy access", request.URL.Host)
 	}
-	return response.Body.Close()
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("the npm registry returned HTTP %d to HEAD; check registry and proxy access", response.StatusCode)
+	}
+	return nil
 }
 
 // ProbeLinkProtocol runs the pinned pnpm protocol probe and returns the report its gates earn. It uses the actual native12 executable in registered, disposable
@@ -219,8 +261,7 @@ func newProtocolProbe(ctx context.Context) *protocolProbe {
 }
 
 // execute is the whole probe: the registry, a temporary directory that is removed whatever happens, the gates, and the report they earn.
-func (p *protocolProbe) execute() (LinkProtocolEvidence, error) {
-	var evidence LinkProtocolEvidence
+func (p *protocolProbe) execute() (evidence LinkProtocolEvidence, err error) {
 	caller := p.ctx
 	bounded, cancel := context.WithTimeout(caller, p.bound)
 	defer cancel()
@@ -233,8 +274,12 @@ func (p *protocolProbe) execute() (LinkProtocolEvidence, error) {
 		return evidence, err
 	}
 	// The directory holds disposable fixtures only. It is removed after the run has returned, and the run returns only after the processes it started are gone.
-	// A failed removal leaves a temporary directory behind, never a wrong answer.
-	defer func() { _ = os.RemoveAll(scratch) }()
+	defer func() {
+		if os.RemoveAll(scratch) != nil {
+			evidence = LinkProtocolEvidence{}
+			err = errors.Join(err, errors.New("could not remove protocol probe scratch directory"))
+		}
+	}()
 	root, err := devcontract.CanonicalPath(scratch)
 	if err != nil {
 		return evidence, err
@@ -367,7 +412,7 @@ func (p *protocolProbe) run(scratch string) (err error) {
 	f.writePackages()
 	f.writeConsumers()
 	f.compose()
-	f.noError(f.install(), "the cold nested composition install")
+	f.noError(f.install(false), "the cold nested composition install")
 	f.check("before")
 	f.replaceDistributions()
 	f.check("after")
@@ -541,8 +586,10 @@ func execPNPM(f *probeFixture, args ...string) error {
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err = RunRepositoryCommand(f.owned, command, f.owner())
 	f.lastOutput = stdout.String()
-	if codes := pnpmErrorCodes(stdout.String() + "\n" + stderr.String()); err != nil && len(codes) > 0 {
-		err = fmt.Errorf("%w (pnpm reported %s)", err, strings.Join(codes, ", "))
+	if err != nil {
+		if codes := pnpmErrorCodes(f.lastOutput + "\n" + stderr.String()); len(codes) > 0 {
+			err = fmt.Errorf("%w (pnpm reported %s)", err, strings.Join(codes, ", "))
+		}
 	}
 	return err
 }
@@ -555,7 +602,7 @@ func pnpmErrorCodes(raw string) []string {
 }
 
 // install is the recorded composition install and the recursive peer audit that follows it.
-func (f *probeFixture) install() error {
+func (f *probeFixture) install(expectMismatch bool) error {
 	writer, err := devoutputs.BeginCompositionInstall(f.owned, f.w.ResolvedWorkspace, *f.plan.Composition)
 	f.noError(err, "begin the recorded composition install")
 	installErr := f.runPNPM("install", "--ignore-scripts", "--strict-peer-dependencies", "--no-frozen-lockfile", "--store-dir", filepath.Join(f.privateHome, "store"), "--registry", probeRegistry)
@@ -565,11 +612,21 @@ func (f *probeFixture) install() error {
 	if strings.Contains(f.lastOutput, "Ignoring broken lockfile") {
 		installErr = errors.Join(installErr, errors.New("native pnpm discarded the selected seed as a broken lockfile"))
 	}
-	peerErr := f.runPNPM(peersCheck()...)
-	if errors.Is(peerErr, errOwnedCommandUncertain) {
-		return peerErr
+	// Only the negative fixtures need the audit JSON after a failed install.
+	var peerErr error
+	if installErr == nil || expectMismatch {
+		peerErr = f.runPNPM(peersCheck()...)
+		if errors.Is(peerErr, errOwnedCommandUncertain) {
+			return peerErr
+		}
+		if peerErr != nil {
+			peerErr = fmt.Errorf("recursive peer audit: %w", peerErr)
+		}
 	}
-	return errors.Join(installErr, peerErr, writer.Finish(context.WithoutCancel(f.owned)))
+	if finishErr := writer.Finish(context.WithoutCancel(f.owned)); finishErr != nil {
+		f.noError(errors.Join(installErr, peerErr, fmt.Errorf("finish recorded install: %w", finishErr)), "composition cleanup")
+	}
+	return errors.Join(installErr, peerErr)
 }
 
 // nodeArgs are the arguments that run the script as the given consumer, for a marker the distributions must carry.
@@ -673,7 +730,7 @@ func (f *probeFixture) refusePeerEdits() {
 	f.object(invalid[probePeerDeps], "the peer dependencies")[probeReact] = "^18.0.0"
 	f.put(bad, invalid)
 	f.replan()
-	warmErr := f.install()
+	warmErr := f.install(true)
 	f.ok(!errors.Is(warmErr, errOwnedCommandUncertain), "warm installer subtree must actually terminate")
 	f.ok(warmErr != nil, "warm peer-only edit must not be accepted by the install/audit transaction")
 	f.assertReactMismatch()
@@ -685,7 +742,7 @@ func (f *probeFixture) refusePeerEdits() {
 	f.noError(os.Remove(filepath.Join(f.root, probeLockfile)), "remove the aggregate lock")
 	f.put(bad, invalid)
 	f.replan()
-	coldErr := f.install()
+	coldErr := f.install(true)
 	f.ok(!errors.Is(coldErr, errOwnedCommandUncertain), "cold installer subtree must actually terminate")
 	f.ok(coldErr != nil, "cold React18 peer must fail original-manifest audit")
 	f.assertReactMismatch()

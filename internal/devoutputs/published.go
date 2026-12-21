@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
@@ -17,40 +18,85 @@ import (
 // since publication. The digest omits directory identities, so an identical
 // republished tree has the same digest; it is not reuse authority by itself.
 func Published(ctx context.Context, w devcontract.ResolvedWorkspace, consumer string, kind Producer) (string, error) {
-	if kind != Distribution && kind != Bindings && kind != Shims && kind != YAMLWorker {
-		return "", fmt.Errorf("producer is not a staged repository output")
+	digests, err := PublishedTogether(ctx, w, []Publication{{Consumer: consumer, Kind: kind}})
+	if err != nil {
+		return "", err
 	}
+	return digests[0], nil
+}
+
+// Publication selects one controlled output. DeclarationsOnly projects a
+// validated distribution, never a subset of the ownership check.
+type Publication struct {
+	Consumer         string
+	Kind             Producer
+	DeclarationsOnly bool
+}
+
+// PublishedTogether verifies a dependency set against one locked journal
+// image. Results follow request order. No partial evidence escapes on error.
+func PublishedTogether(ctx context.Context, w devcontract.ResolvedWorkspace, outputs []Publication) ([]string, error) {
 	s, err := newScope(w)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	spec, err := s.spec(consumer, kind)
-	if err != nil {
-		return "", err
-	}
-	var digest string
+	digests := make([]string, len(outputs))
 	err = locked(ctx, s, func(j *journal) error {
 		if j.Restoring {
 			return fmt.Errorf("repository output restoration is incomplete")
 		}
-		entry := j.Entries[keyOf(spec)]
-		if entry == nil {
-			return conflict(spec, "unowned", "publication", nil, nil, fmt.Errorf("repository output has no controlled publication"))
+		for i, output := range outputs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			digest, err := output.verify(ctx, s, j)
+			if err != nil {
+				return fmt.Errorf("verify %s publication: %w", output.Kind, err)
+			}
+			digests[i] = digest
 		}
-		if len(entry.Live) > 0 || entry.Pending != nil || entry.Cleanup != nil || entry.Preservation != nil {
-			return entryConflict(entry, "publication", nil, fmt.Errorf("repository output has an unfinished writer"))
-		}
-		actual, err := snapshotPath(entry.Spec, entry.Exclude)
-		if err != nil {
-			return err
-		}
-		if len(actual) == 0 || !sameSnapshot(actual, physical(entry.Expected)) {
-			return entryConflict(entry, "publication", actual, fmt.Errorf("repository output changed since its controlled publication"))
-		}
-		digest = contentDigest(actual)
 		return nil
 	})
-	return digest, err
+	if err != nil {
+		return nil, err
+	}
+	return digests, nil
+}
+
+func (output Publication) verify(ctx context.Context, s scope, j *journal) (string, error) {
+	kind := output.Kind
+	if kind != Distribution && (output.DeclarationsOnly || kind != Bindings && kind != Shims && kind != YAMLWorker) {
+		return "", fmt.Errorf("producer is not a staged repository output")
+	}
+	spec, err := s.spec(output.Consumer, kind)
+	if err != nil {
+		return "", err
+	}
+	entry := j.Entries[keyOf(spec)]
+	if entry == nil {
+		return "", conflict(spec, "unowned", "publication", nil, nil, fmt.Errorf("repository output has no controlled publication"))
+	}
+	if len(entry.Live) > 0 || entry.Pending != nil || entry.Cleanup != nil || entry.Preservation != nil {
+		return "", entryConflict(entry, "publication", nil, fmt.Errorf("repository output has an unfinished writer"))
+	}
+	actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
+	if err != nil {
+		return "", err
+	}
+	if len(actual) == 0 || !sameSnapshot(actual, physical(entry.Expected)) {
+		return "", entryConflict(entry, "publication", actual, fmt.Errorf("repository output changed since its controlled publication"))
+	}
+	if output.DeclarationsOnly {
+		for path, item := range actual {
+			if item.Kind != "file" || !(strings.HasSuffix(path, ".d.ts") || strings.HasSuffix(path, ".d.mts") || strings.HasSuffix(path, ".d.cts")) {
+				delete(actual, path)
+			}
+		}
+		if len(actual) == 0 {
+			return "", nil
+		}
+	}
+	return contentDigest(actual), nil
 }
 
 // contentDigest hashes a snapshot's paths, kinds, content hashes, link

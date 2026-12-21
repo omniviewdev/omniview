@@ -41,13 +41,13 @@ func DiscoverCollections(ctx context.Context, directory string) ([]string, error
 			visited[root] = true
 			marker := filepath.Join(root, ".omniview-dev", "repositories.json")
 			if canonical, err := filepath.EvalSymlinks(marker); err == nil && canonical == marker {
-				registry, err := LoadRegistry(ctx, root)
+				registry, err := readRegistry(ctx, root)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
 				if err == nil {
 					for _, source := range registry.Repositories {
-						if source.ID == "omniview" && source.CommonDir == common {
+						if source.ID == "omniview" && source.CommonDir == common && verifySource(ctx, source, source.DefaultRef) == nil {
 							roots = append(roots, root)
 							break
 						}

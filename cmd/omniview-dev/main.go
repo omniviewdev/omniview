@@ -49,6 +49,14 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 		Args:          cobra.NoArgs,
 		RunE:          func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
+	root.Long = root.Short + `.
+
+Check command support with the exact binary you will run:
+  omniview-dev version --json --require "plugin verify"
+Older binaries may return success for an unknown command's --help.
+If version or --require is unavailable, check the parent command's
+command list (for example, omniview-dev plugin --help) for the exact
+subcommand. To get a current binary, ` + controllerBuildHint + `.`
 	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(diagnostics)
@@ -63,6 +71,14 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 		case errors.As(err, &unknown):
 			// Only registered names are public. Unknown names can themselves
 			// contain credentials, even when no flag value was supplied.
+			if unknown.GetSpecifiedName() == "reviewed-sdk-revision" {
+				switch cmd.CommandPath() {
+				case "omniview-dev workspace create":
+					return controlUsage("--reviewed-sdk-revision was removed; omit it for published SDK mode or select registered SDK source with --repo plugin-sdk; see omniview-dev workspace create --help")
+				case "omniview-dev workspace up", "omniview-dev workspace preflight":
+					return controlUsage("--reviewed-sdk-revision was removed; omit it and its value; workspace repository selection determines SDK mode")
+				}
+			}
 			if registeredFlag(root, unknown.GetSpecifiedName()) {
 				name = unknown.GetSpecifiedName()
 			}
@@ -87,6 +103,7 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 	addControlCommands(root, in)
 	addViteFeedbackCommand(root)
 	addDiagnosticsCommands(root)
+	root.AddCommand(newVersionCommand())
 	for _, feature := range featureCommandGroups() {
 		root.AddCommand(feature.newCommand())
 	}
@@ -145,8 +162,53 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 		}
 	}()
 	root := newRootCommand(in, out, diagnostics)
+	// Cobra dispatches --help before Args validation. Inspect only operands
+	// parsed for the resolved group, never raw flag values or leaf arguments.
+	help := root.HelpFunc()
+	var invalidGroup *cobra.Command
+	var unknownChild string
+	root.InitDefaultHelpCmd()
+	helpTopic, _, _ := root.Find([]string{"help"})
+	resolveTopic := func(args []string) *cobra.Command {
+		target, rest, err := root.Find(args)
+		if err != nil || len(rest) != 0 {
+			invalidGroup = target
+			if len(rest) != 0 {
+				unknownChild = rest[0]
+			}
+			return nil
+		}
+		return target
+	}
+	helpTopic.Args = func(_ *cobra.Command, args []string) error {
+		if resolveTopic(args) == nil {
+			return controlUsage("unknown help topic")
+		}
+		return nil
+	}
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		// "help PATH --help" bypasses the help command's Args check too.
+		if cmd == helpTopic && cmd.Flags().NArg() > 0 {
+			target := resolveTopic(cmd.Flags().Args())
+			if target != nil {
+				target.InitDefaultHelpFlag()
+				target.InitDefaultVersionFlag()
+				help(target, args)
+			}
+			return
+		}
+		if cmd.HasSubCommands() && cmd.Flags().NArg() > 0 {
+			invalidGroup = cmd
+			unknownChild = cmd.Flags().Arg(0)
+			return
+		}
+		help(cmd, args)
+	})
 	root.SetArgs(args)
 	cmd, err := root.ExecuteContextC(ctx)
+	if invalidGroup != nil {
+		cmd, err = invalidGroup, controlUsage("unknown command")
+	}
 	if err == nil {
 		return 0
 	}
@@ -178,7 +240,31 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 			}
 		}
 		if len(commands) > 0 {
-			failure.Message += "; valid commands: " + strings.Join(commands, " ")
+			helpCommand := parent.CommandPath() + " --help"
+			if failure.Details == nil {
+				failure.Details = map[string]any{}
+			}
+			failure.Details["helpCommand"] = helpCommand
+			failure.Message += "; inspect " + helpCommand + "; valid commands: " + strings.Join(commands, " ")
+			if parent.Name() == "workspace" {
+				var suggestion []string
+				if unknownChild == "" {
+					unknownChild = parent.Flags().Arg(0)
+				}
+				switch unknownChild {
+				case "source":
+					suggestion = []string{"repository", "add"}
+				case "start":
+					suggestion = []string{"workspace", "up"}
+				}
+				if suggestion != nil {
+					if target, rest, findErr := root.Find(suggestion); findErr == nil && len(rest) == 0 && target.IsAvailableCommand() {
+						suggested := target.CommandPath() + " --help"
+						failure.Details["suggestedHelp"] = suggested
+						failure.Message += "; see " + suggested
+					}
+				}
+			}
 		}
 	}
 	jsonOutput := wantsJSON(args)
@@ -203,7 +289,7 @@ func controlCommandOutput(cmd *cobra.Command) bool {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case "instance", "plugin", "settings", "operation", "extensions", "diagnostics":
+	case "instance", "plugin", "settings", "operation", "extensions", "diagnostics", "connection":
 		return true
 	default:
 		return false

@@ -306,14 +306,8 @@ func (s *Service) Export(ctx context.Context, data *metricdata.ResourceMetrics) 
 		c.ElapsedSeconds = sampledElapsed(c)
 		c.Coverage = captureCoverage(c)
 		if c.ElapsedSeconds >= float64(c.DurationSeconds) {
-			c.Status = "complete"
+			c.Status = coverageStatus(c.Coverage)
 			c.EndedAt = now
-			if !c.Coverage.Complete {
-				c.Status = "incomplete"
-				if c.Coverage.LastError == "counter reset or endpoint unavailable" {
-					c.Status = "reset"
-				}
-			}
 		}
 		if err := s.persist(c); err != nil {
 			c.Status = "error"

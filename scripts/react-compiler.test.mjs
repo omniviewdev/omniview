@@ -3,7 +3,11 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { resolveConfig } from 'vite';
+import { createServer, normalizePath, resolveConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { cacheHostReact } from './cacheHostReact.ts';
 import { transform as lowerJSX } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -98,4 +102,59 @@ test('the production compiler skips test fixtures but not adjacent components', 
 
 test('actual compiler source admission does not match a sibling root prefix', async () => {
   assert.equal(await transform(component, path.join(`${root}-other`, 'ui/SourcePanel.tsx')), undefined);
+});
+
+test('managed React transforms survive a Vite restart without freezing Refresh, maps or edits', async (t) => {
+  const owned = await realpath(await mkdtemp(path.join(tmpdir(), 'host-react-')));
+  t.after(() => rm(owned, { force: true, recursive: true }));
+  const configFile = path.join(owned, 'vite.config.mjs');
+  await writeFile(configFile, 'export default {}');
+  const lock = path.join(owned, 'pnpm-lock.yaml');
+  await writeFile(lock, 'first');
+  let calls = 0;
+  async function run(source, hmr = true) {
+    const plugins = react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } });
+    const hook = plugins.find((plugin) => plugin.name === 'vite:react-babel').transform;
+    const compile = hook.handler;
+    hook.handler = function (...args) {
+      calls++;
+      return compile.apply(this, args);
+    };
+    const server = await createServer({
+      configFile, root: path.join(root, 'ui-next'),
+      cacheDir: path.join(owned, 'node_modules', '.vite'),
+      server: { middlewareMode: true, watch: null, ws: false, hmr, preTransformRequests: false },
+      optimizeDeps: { noDiscovery: true, include: [] },
+      plugins: [
+        {
+          name: 'fixture',
+          resolveId(id) { if (id === '/SourcePanel.tsx') return normalizePath(path.join(root, 'ui-next/SourcePanel.tsx')); },
+          load(id) { if (id.endsWith('/SourcePanel.tsx')) return source; },
+        },
+        ...cacheHostReact(plugins, owned),
+      ],
+    });
+    try {
+      return await server.transformRequest('/SourcePanel.tsx');
+    } finally {
+      await server.close();
+    }
+  }
+  const first = await run(component);
+  assert.match(first.code, /compiler-runtime/);
+  assert.match(first.code, /registerExportsForReactRefresh/);
+  assert.ok(first.map.sourcesContent.includes(component));
+  assert.equal(calls, 1);
+  const reused = await run(component);
+  assert.equal(calls, 1);
+  assert.equal(reused.code, first.code);
+  assert.deepEqual(reused.map.sourcesContent, first.map.sourcesContent);
+  const change = component.replaceAll('span', 'strong');
+  const edited = await run(change);
+  assert.match(edited.code, /strong/);
+  assert.equal(calls, 2);
+  await writeFile(lock, 'second');
+  await run(change);
+  assert.equal(calls, 3);
+  assert.doesNotMatch((await run(change, false)).code, /registerExportsForReactRefresh/);
 });

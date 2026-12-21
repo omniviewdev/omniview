@@ -282,7 +282,7 @@ func ValidateCustomProfileClaim(stateRoot, workspaceID, home string) error {
 func validateCustomProfileOwner(record profilecontract.Record) error {
 	err := validateExistingCustomProfileOwner(record)
 	if os.IsNotExist(err) {
-		return profileConflict("custom profile binding is missing its owner marker")
+		return profileConflict("custom profile binding is missing its owner marker; restore the original marker from a trusted backup or create a separate workspace with a fresh profile; do not recreate the marker by hand")
 	}
 	return err
 }
@@ -458,6 +458,12 @@ func SetCustomProfile(ctx context.Context, w ResolvedWorkspace, path, home strin
 		return result, err
 	}
 	defer release()
+	return BindCustomProfileLocked(ctx, w, path, home)
+}
+
+// BindCustomProfileLocked requires the caller to hold the workspace UUID guard.
+func BindCustomProfileLocked(ctx context.Context, w ResolvedWorkspace, path, home string) (ResolvedWorkspace, error) {
+	var result ResolvedWorkspace
 	base, err := customProfileBase(home)
 	if err != nil {
 		return result, err
@@ -474,10 +480,34 @@ func SetCustomProfile(ctx context.Context, w ResolvedWorkspace, path, home strin
 	if current.Manifest.WorkspaceID != w.Manifest.WorkspaceID || current.Root != w.Root || current.StateRoot != w.StateRoot {
 		return result, profileConflict("workspace profile changed before binding")
 	}
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != "state" {
-		return result, Fail(2, "invalid_state_root", "custom state root must be an absolute canonical state child")
+	return customProfileClaim(ctx, current, path, home, base, true)
+}
+
+// PreflightCustomProfile checks the same destination and claims as binding,
+// without creating locks, directories or files. The workspace may be planned.
+func PreflightCustomProfile(w ResolvedWorkspace, path, home string) error {
+	base, err := customProfileBase(home)
+	if err != nil {
+		return err
 	}
-	record := profilecontract.Record{SchemaVersion: 1, WorkspaceID: w.Manifest.WorkspaceID, StateRoot: path}
+	_, err = customProfileClaim(context.Background(), w, path, filepath.Dir(base), base, false)
+	return err
+}
+
+func customProfileClaim(ctx context.Context, current ResolvedWorkspace, path, home, base string, commit bool) (ResolvedWorkspace, error) {
+	var result ResolvedWorkspace
+	const guidance = "use an absolute canonical path ending in /state without symlinks, e.g. /private/tmp/example/profile/state; its parent /private/tmp/example/profile must be dedicated and absent or empty"
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != "state" {
+		return result, Fail(2, "invalid_state_root", guidance)
+	}
+	canonical, err := CanonicalPath(path)
+	if err != nil {
+		return result, err
+	}
+	if canonical != path {
+		return result, profileConflict(guidance)
+	}
+	record := profilecontract.Record{SchemaVersion: 1, WorkspaceID: current.Manifest.WorkspaceID, StateRoot: path}
 	if err = validateCustomBoundary(current, record, home); err != nil {
 		return result, err
 	}
@@ -509,14 +539,17 @@ func SetCustomProfile(ctx context.Context, w ResolvedWorkspace, path, home strin
 	if ownerErr == nil && (owner != record || !claimed) {
 		return result, profileConflict("custom profile has a foreign or unregistered owner")
 	}
-	if !claimed {
+	if ownerErr != nil {
 		entries, e := os.ReadDir(container)
 		if e != nil && !os.IsNotExist(e) {
 			return result, e
 		}
 		if len(entries) != 0 {
-			return result, profileConflict("new custom profile container must be absent or empty")
+			return result, profileConflict("custom profile container " + container + " is not empty; " + guidance)
 		}
+	}
+	if !commit {
+		return result, nil
 	}
 	// Hold both current and requested existing root flocks, without creating a
 	// missing state root or changing the lock order used by startup/baselines.

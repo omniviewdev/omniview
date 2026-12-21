@@ -10,17 +10,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"golang.org/x/sync/errgroup"
 	"gopkg.in/yaml.v3"
 )
 
@@ -352,7 +353,16 @@ func workspaceOwner(dir string, configs map[string]map[string]any) string {
 	}
 }
 
-func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
+// PluginParticipation keeps directory discovery for legacy manifests without
+// capabilities. An explicit list, even an empty one, is authoritative.
+func PluginParticipation(meta *sdkconfig.PluginMeta) (dataOnly, includeUI bool) {
+	if themepack.IsDataOnly(*meta) {
+		return true, false
+	}
+	return false, meta.Capabilities == nil || meta.HasUICapabilities()
+}
+
+func skipPluginRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
 	path := filepath.Join(repo, "plugin.yaml")
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -372,15 +382,87 @@ func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, re
 	if decodeErr := projection.Load(bytes.NewReader(data)); decodeErr != nil {
 		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), decodeErr)
 	}
-	if !themepack.IsDataOnly(projection) {
-		return false, nil
+	// Participation is the input, not branding. UI and skeletons retain
+	// their existing implicit fingerprint; entering or leaving either
+	// excluded class changes the hash map.
+	dataOnly, includeUI := PluginParticipation(&projection)
+	if dataOnly {
+		sources.hashes[relative(w.Root, path)] = "theme-only"
+	} else if !includeUI {
+		sources.hashes[relative(w.Root, path)] = "no-ui"
 	}
-	// Track the classification, not branding or family edits that do not affect pnpm.
-	sources.hashes[relative(w.Root, path)] = "theme-only"
-	return true, nil
+	return !includeUI, nil
 }
 
 func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) {
+	return discoverSources(w, roots, nil)
+}
+
+// Scan every directory on each freshness barrier, including new package trees.
+// Bound concurrent directory reads across all repositories. When busy, descend
+// inline rather than blocking a worker on its children. Only candidate files
+// need paths; read their contents serially in stable order after discovery.
+func discoverPackageFiles(repos []string) (manifests, configs []string, err error) {
+	var group errgroup.Group
+	group.SetLimit(8)
+	var mu sync.Mutex
+	var scan func(string) error
+	scan = func(dir string) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return refusal("cannot discover selected repository")
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			switch {
+			case entry.IsDir():
+				if excludedDirectory(name) {
+					continue
+				}
+				child := filepath.Join(dir, name)
+				if !group.TryGo(func() error { return scan(child) }) {
+					if err := scan(child); err != nil {
+						return err
+					}
+				}
+			case entry.Type()&os.ModeSymlink != 0:
+				if excludedDirectory(name) {
+					continue
+				}
+				info, err := os.Stat(filepath.Join(dir, name))
+				if name == "package.json" || name == "pnpm-workspace.yaml" || (err == nil && info.IsDir()) {
+					return refusal("source package/config directory was redirected through a symlink")
+				}
+			case name == "package.json", name == "pnpm-workspace.yaml":
+				path := filepath.Join(dir, name)
+				mu.Lock()
+				if name == "package.json" {
+					manifests = append(manifests, path)
+				} else {
+					configs = append(configs, path)
+				}
+				mu.Unlock()
+			}
+		}
+		return nil
+	}
+	for _, repo := range repos {
+		group.Go(func() error {
+			if info, err := os.Lstat(repo); err != nil || !info.IsDir() {
+				return refusal("cannot discover selected repository")
+			}
+			return scan(repo)
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, nil, err
+	}
+	sort.Strings(manifests)
+	sort.Strings(configs)
+	return manifests, configs, nil
+}
+
+func discoverSources(w devcontract.ResolvedWorkspace, roots []Root, previous *Plan) (sourceSet, error) {
 	sources := sourceSet{
 		manifests: map[string]map[string]any{},
 		configs:   map[string]map[string]any{},
@@ -406,19 +488,19 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 	}
 	selected := map[string]bool{}
 	pluginRepos := map[string]bool{}
-	dataOnlyRepos := map[string]bool{}
+	excludedRepos := map[string]bool{}
 	rootMap := map[string]Root{}
 	for _, plugin := range w.Manifest.Plugins {
 		repo, err := w.RepositoryPath(plugin.RepositoryID)
 		if err != nil {
 			return sources, err
 		}
-		only, err := themeOnlyRepository(w, &sources, repo)
+		skip, err := skipPluginRepository(w, &sources, repo)
 		if err != nil {
 			return sources, err
 		}
-		if only {
-			dataOnlyRepos[repo] = true
+		if skip {
+			excludedRepos[repo] = true
 		} else {
 			selected[repo] = true
 			pluginRepos[repo] = true
@@ -429,8 +511,19 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 		if err != nil {
 			return sources, err
 		}
-		if dataOnlyRepos[repo] {
-			return sources, refusal("selected JavaScript root belongs to a theme-only plugin")
+		if excludedRepos[repo] {
+			manifest := relative(w.Root, filepath.Join(repo, "plugin.yaml"))
+			if previous != nil {
+				drift := &InputDrift{WorkspaceID: previous.WorkspaceID, Changed: []string{manifest}}
+				for _, pkg := range previous.Packages {
+					if within(repo, pkg.Path) {
+						drift.PackagesRemoved = append(drift.PackagesRemoved, relative(w.Root, pkg.Path))
+					}
+				}
+				sort.Strings(drift.PackagesRemoved)
+				return sources, drift
+			}
+			return sources, refusal("selected JavaScript root %q conflicts with non-UI capabilities in %q", relative(w.Root, root.Path), manifest)
 		}
 		if root.Version != Version {
 			return sources, refusal("selected roots require exact pnpm@%s", Version)
@@ -445,49 +538,21 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 	if _, exists := rootMap[host]; !exists {
 		return sources, refusal("selected host JavaScript root is required")
 	}
-	var manifestPaths []string
-	for _, repo := range sortedKeys(selected) {
-		err := filepath.WalkDir(repo, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return refusal("cannot discover selected repository")
-			}
-			if entry.IsDir() {
-				if path != repo && excludedDirectory(entry.Name()) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if entry.Type()&os.ModeSymlink != 0 {
-				if excludedDirectory(entry.Name()) {
-					return nil
-				}
-				info, err := os.Stat(path)
-				if entry.Name() == "package.json" || entry.Name() == "pnpm-workspace.yaml" || (err == nil && info.IsDir()) {
-					return refusal("source package/config directory was redirected through a symlink")
-				}
-				return nil
-			}
-			switch entry.Name() {
-			case "package.json":
-				manifestPaths = append(manifestPaths, path)
-			case "pnpm-workspace.yaml":
-				raw, err := readInput(w, &sources, path)
-				if err != nil {
-					return err
-				}
-				docs, err := decodeDocuments(raw)
-				if err != nil || len(docs) != 1 {
-					return refusal("invalid workspace config at %s", relative(w.Root, path))
-				}
-				sources.configs[filepath.Dir(path)] = docs[0]
-			}
-			return nil
-		})
+	manifestPaths, configPaths, err := discoverPackageFiles(sortedKeys(selected))
+	if err != nil {
+		return sources, err
+	}
+	for _, path := range configPaths {
+		raw, err := readInput(w, &sources, path)
 		if err != nil {
 			return sources, err
 		}
+		docs, err := decodeDocuments(raw)
+		if err != nil || len(docs) != 1 {
+			return sources, refusal("invalid workspace config at %s", relative(w.Root, path))
+		}
+		sources.configs[filepath.Dir(path)] = docs[0]
 	}
-	sort.Strings(manifestPaths)
 	usedDirs := map[string]bool{}
 	for _, path := range manifestPaths {
 		dir := filepath.Dir(path)
@@ -602,6 +667,10 @@ func New(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]strin
 	if err != nil {
 		return Plan{}, err
 	}
+	return compose(w, roots, targets, sources)
+}
+
+func compose(w devcontract.ResolvedWorkspace, roots []Root, targets map[string]string, sources sourceSet) (Plan, error) {
 	for _, name := range []string{"package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"} {
 		if err := exactPath(filepath.Join(w.Root, name)); err != nil {
 			return Plan{}, err
@@ -861,7 +930,7 @@ func CheckInputs(plan Plan) error {
 	if manifest.WorkspaceID != plan.WorkspaceID {
 		return refusal("workspace identity changed")
 	}
-	current, err := discover(workspace, plan.Roots)
+	current, err := discoverSources(workspace, plan.Roots, &plan)
 	if err != nil {
 		return err
 	}
@@ -880,15 +949,12 @@ func CheckInputs(plan Plan) error {
 	if err := mergeInputHashes(current.hashes, reconciled.inputHashes); err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(current.hashes, plan.SourceHashes) || !reflect.DeepEqual(current.packages, plan.Packages) {
-		return refusal("source manifests/configs/locks changed; stop and reconfigure composition")
-	}
 	for key := range plan.SourceHashes {
 		if filepath.IsAbs(key) || filepath.ToSlash(filepath.Clean(key)) != key || !within(plan.Root, filepath.Join(plan.Root, key)) {
 			return refusal("invalid source fingerprint path")
 		}
 	}
-	return nil
+	return compareInputs(plan, current)
 }
 
 func decodeDocuments(raw []byte) ([]map[string]any, error) {

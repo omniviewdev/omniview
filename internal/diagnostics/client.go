@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -34,6 +35,14 @@ func NewClient(identity EndpointIdentity, token []byte) (*Client, error) {
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, ResponseHeaderTimeout: 10 * time.Second, IdleConnTimeout: 15 * time.Second, MaxIdleConnsPerHost: 2}
 	return &Client{identity: identity, token: bytes.Clone(token), http: &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
+
+const captureRemoval = "capture-removal"
+
+// CanRemoveCaptures distinguishes removal from the older cancellation-only DELETE.
+func (c *Client) CanRemoveCaptures() bool {
+	return slices.Contains(c.identity.Capabilities, captureRemoval)
+}
+
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 func (c *Client) Get(ctx context.Context, path string, result any) error {
 	return c.Request(ctx, http.MethodGet, path, nil, result)

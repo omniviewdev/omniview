@@ -1,9 +1,8 @@
 package devsdk
 
 import (
+	"crypto/sha256"
 	"fmt"
-	"slices"
-	"strings"
 
 	"golang.org/x/mod/semver"
 )
@@ -296,25 +295,45 @@ func NewReleasePolicy(floor string, reviewed ...Published) Policy {
 	return NewPolicy(func(published Published) error { return admitRelease(floor, known, published) })
 }
 
-// admitRelease states its cause alone: releaseUntrusted adds the next step.
+// PolicyFingerprint identifies the compiled admission inputs, not a grant of trust.
+func PolicyFingerprint() string {
+	h := sha256.New()
+	fmt.Fprintln(h, Module, Capability, FloorVersion)
+	for _, row := range reviewedReleases {
+		fmt.Fprintln(h, row.Module, row.Version, row.ModuleSum, row.GoModSum)
+	}
+	return fmt.Sprintf("sha256:%x", h.Sum(nil))
+}
+
+// Keep the remedy on the policy error: artifact readers also use Admit directly.
+type policyRefusal struct {
+	reason  string
+	message string
+}
+
+func (r *policyRefusal) Error() string { return r.message }
+
+const investigateSDK = "Stop and investigate the SDK provenance and controller policy; do not bypass verification."
+
 func admitRelease(floor string, known map[string]Published, published Published) error {
 	if semver.Prerelease(published.Version) != "" || semver.Build(published.Version) != "" {
-		return fmt.Errorf("%s is not a released tag (pseudo-versions and prereleases are not supported)", published.Version)
+		return &policyRefusal{"not_released", published.Version + " is not a released tag (pseudo-versions and prereleases are not supported). Select a reviewed release at or above " + floor + " or deliberately select trusted plugin-sdk source."}
 	}
 	if semver.Compare(published.Version, floor) < 0 {
-		return fmt.Errorf("%s is below the accepted floor %s (older releases are not supported)", published.Version, floor)
+		message := fmt.Sprintf("%s is below the accepted floor %s (older releases are not supported). ", published.Version, floor)
+		if _, reviewed := known[floor]; reviewed {
+			message += fmt.Sprintf("In the consuming repository run `go get %s@%s && go mod tidy`, then review the diff and rebuild.", Module, floor)
+		} else {
+			message += investigateSDK
+		}
+		return &policyRefusal{"below_floor", message}
 	}
 	reviewed, ok := known[published.Version]
 	if !ok {
-		versions := make([]string, 0, len(known))
-		for version := range known {
-			versions = append(versions, version)
-		}
-		slices.SortFunc(versions, semver.Compare)
-		return fmt.Errorf("%s is not a release this controller has reviewed (reviewed: %s)", published.Version, strings.Join(versions, ", "))
+		return &policyRefusal{"unreviewed", published.Version + " is not a release this controller has reviewed. In a trusted host checkout that adopts this release, rebuild the controller with `GOWORK=off task --silent dev:cli:build` and use the printed immutable executable path for subsequent commands."}
 	}
 	if reviewed != published {
-		return fmt.Errorf("%s records module checksums that differ from the reviewed release (a branch's go.sum cannot attest its own SDK)", published.Version)
+		return &policyRefusal{"checksum_mismatch", published.Version + " records module checksums that differ from the reviewed release (a branch's go.sum cannot attest its own SDK). " + investigateSDK}
 	}
 	return nil
 }

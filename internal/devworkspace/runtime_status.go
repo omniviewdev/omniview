@@ -6,9 +6,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 )
@@ -24,6 +24,12 @@ type RuntimeHealth struct {
 	Readiness          string `json:"readiness"`
 	HMR                string `json:"hmr"`
 	SourceReload       string `json:"sourceReload"`
+	UI                 string `json:"ui"`
+	Publication        uint64 `json:"publication,omitempty"`
+	PublicationHeld    bool   `json:"publicationHeld,omitempty"`
+	PublicationMillis  int64  `json:"publicationMillis,omitempty"`
+	// Populated only on an explicit, live document inspection.
+	Documents []DocumentObservation `json:"documents,omitempty"`
 }
 
 // CheckoutStatus is a filesystem observation, not a served-source attestation.
@@ -31,24 +37,33 @@ type CheckoutStatus struct {
 	Commit       string `json:"commit"`
 	Branch       string `json:"branch,omitempty"`
 	Dirty        bool   `json:"dirty"`
-	SourceDigest string `json:"sourceDigest"`
-	Error        string `json:"error,omitempty"`
+	// Dirty is raw Git status. These counts never change checkout identity.
+	AttestedChanges   int    `json:"attestedChanges,omitempty"`
+	AuthoredOrUnknown int    `json:"authoredOrUnknown,omitempty"`
+	SourceDigest      string `json:"sourceDigest"`
+	Error             string `json:"error,omitempty"`
 }
 
 func checkoutStatuses(ctx context.Context, w Workspace) map[string]CheckoutStatus {
 	result := make(map[string]CheckoutStatus, len(w.Manifest.Repositories))
+	var pending checkoutChanges
 	for _, repository := range w.Manifest.Repositories {
 		directory := filepath.Join(w.Root, repository.Directory)
-		state, err := observeCheckout(ctx, directory)
+		state, err := observeCheckoutChanges(ctx, directory, &pending, repository.ID)
 		if err != nil {
 			state.Error = "cannot inspect selected checkout"
 		}
 		result[repository.ID] = state
 	}
+	pending.classify(ctx, w, result)
 	return result
 }
 
 func observeCheckout(ctx context.Context, directory string) (CheckoutStatus, error) {
+	return observeCheckoutChanges(ctx, directory, nil, "")
+}
+
+func observeCheckoutChanges(ctx context.Context, directory string, pending *checkoutChanges, id string) (CheckoutStatus, error) {
 	var state CheckoutStatus
 	porcelain, err := git(ctx, directory, "", "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "--untracked-files=all", "-z")
 	if err != nil {
@@ -74,11 +89,15 @@ func observeCheckout(ctx context.Context, directory string) (CheckoutStatus, err
 		case record == "" || strings.HasPrefix(record, "# "):
 			continue
 		default:
-			path, _, parseErr := parseGitStatusRecord(record)
+			path, xy, parseErr := parseGitStatusRecord(record)
 			if parseErr != nil {
 				return state, parseErr
 			}
 			state.Dirty = true
+			state.AuthoredOrUnknown++
+			if pending != nil && (xy == ".M" || xy == ".D" || record[0] == '?') {
+				pending.add(filepath.Join(directory, path), id, xy == ".D")
+			}
 			changes = append(changes, record)
 			if record[0] == '?' {
 				untracked = append(untracked, path)
@@ -164,7 +183,18 @@ func (r checkoutContextReader) Read(buffer []byte) (int, error) {
 
 func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) Status {
 	status.Health = RuntimeHealth{Liveness: "alive", Build: "unknown", Dependencies: "unknown", ServedSource: "unknown", CheckoutSinceReady: "unknown", Readiness: "unknown", HMR: "unverified", SourceReload: "unverified"}
+	status.Health.UI = "unobserved"
+	s.feedbackMu.Lock()
+	if f := s.feedback; f != nil {
+		status.Health.Publication = f.sequence
+		status.Health.PublicationHeld = !f.started.IsZero() || f.pending || f.hostPending
+		status.Health.PublicationMillis = f.elapsed.Milliseconds()
+	}
+	s.feedbackMu.Unlock()
 	status.Checkouts = checkoutStatuses(ctx, status.Workspace)
+	if status.LastError != nil {
+		status.RecoveryCommand = failureRecoveryCommand(status.Workspace, status.LastError)
+	}
 	if len(status.Builds) > 0 {
 		status.Health.Build = "ready"
 	}
@@ -172,7 +202,6 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 		if build.Phase == "error" || build.Phase == "invalidated" {
 			status.Health.Build = "failed"
 			status.FailedStage = node
-			status.RecoveryCommand = workspaceRecoveryCommand(status.Workspace, "refresh")
 			break
 		}
 		if build.Phase == "building" {
@@ -191,7 +220,7 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 	}
 	if len(status.ReadyCheckouts) > 0 {
 		status.Health.CheckoutSinceReady = "changed"
-		if reflect.DeepEqual(status.Checkouts, status.ReadyCheckouts) {
+		if maps.EqualFunc(status.Checkouts, status.ReadyCheckouts, sameCheckout) {
 			status.Health.CheckoutSinceReady = "unchanged"
 		}
 	}

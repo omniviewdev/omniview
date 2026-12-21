@@ -3,8 +3,6 @@
   // through that barrel and make plugin authors resolve the previous UI library and router. scripts/check-ui-v2.ts checks the emitted graphs.
   "extends": "./tsconfig.app.json",
   "compilerOptions": {
-    "incremental": false,
-    "tsBuildInfoFile": null,
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,

@@ -36,7 +36,7 @@ func observeEntry(ctx context.Context, entry *outputEntry, allowRecovery bool) (
 		}
 		return nil, nil
 	}
-	actual, err := snapshotPath(entry.Spec, entry.Exclude)
+	actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 	if err != nil {
 		return nil, err
 	}

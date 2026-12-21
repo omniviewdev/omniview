@@ -5,6 +5,7 @@
   "version": "0.7.4",
   "description": "Runtime shared library for Omniview",
   "sideEffects": false,
+  "omniviewExternalKit": true,
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
@@ -64,10 +65,10 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && vite build && node scripts/build-ui-v2-types.ts && node scripts/check-ui-v2.ts",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:verbose": "vitest run --reporter=verbose",
+    "build": "tsc && vite build && node --import ./scripts/build-ui-v2-types.ts scripts/check-ui-v2.ts",
+    "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
+    "test:watch": "node node_modules/vitest/vitest.mjs --configLoader runner",
+    "test:verbose": "node node_modules/vitest/vitest.mjs run --configLoader runner --reporter=verbose",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json",
     "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json",
@@ -95,6 +96,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "7.3.7",
     "vite-plugin-dts": "5.1.2",
+    "vitest": "5.1.2",
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "peerDependencies": {

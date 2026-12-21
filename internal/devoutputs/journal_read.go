@@ -1,7 +1,7 @@
 package devoutputs
 
 import (
-	"io"
+	"bytes"
 	"os"
 
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -25,7 +25,11 @@ func readObservedJournalBytes(path string, observed os.FileInfo) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	raw, readErr := io.ReadAll(stream)
+	// The aggregate dependency snapshot can dominate the journal. Reserve
+	// its observed size plus the EOF probe, but cap speculative allocation
+	// for unusually large or sparse files. Still read through EOF.
+	buf := bytes.NewBuffer(make([]byte, 0, min(observed.Size(), 64<<20)+bytes.MinRead))
+	_, readErr := buf.ReadFrom(stream)
 	closeErr := stream.Close()
 	if readErr != nil {
 		return nil, readErr
@@ -40,5 +44,5 @@ func readObservedJournalBytes(path string, observed os.FileInfo) ([]byte, error)
 	if !after.Mode().IsRegular() || !os.SameFile(observed, after) || observed.Mode() != after.Mode() || observed.Size() != after.Size() || observed.ModTime() != after.ModTime() {
 		return nil, changedPath(path, observed, after, "ownership journal changed during observation")
 	}
-	return raw, nil
+	return buf.Bytes(), nil
 }

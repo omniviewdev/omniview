@@ -44,6 +44,7 @@ const world = vi.hoisted(() => {
     attachInventory: vi.fn<() => Promise<unknown>>(),
     cancelAttachment: vi.fn(async () => undefined),
     reconnects: new Set<() => void>(),
+    reads: [] as string[],
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
@@ -63,7 +64,10 @@ vi.mock('./restoreSession', () => ({ readRestoreSession: async () => Promise.res
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   WindowClient: {
-    GetState: async () => Promise.resolve(Object.fromEntries(world.slots)),
+    GetState: async (name: string) => {
+      world.reads.push(name);
+      return Object.fromEntries(world.slots);
+    },
     SaveState: async (_name: string, slot: string, json: string) => {
       world.slots.set(slot, json);
       return Promise.resolve();
@@ -153,6 +157,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   world.slots.clear();
+  world.reads.length = 0;
   world.given.length = 0;
   vi.useRealTimers();
   world.authority = undefined;
@@ -189,6 +194,19 @@ it('draws the shell while background resource inventory cannot answer', async ()
     expect(drawn()).toBeDefined();
   });
   expect(world.attachInventory).toHaveBeenCalledOnce();
+});
+
+it('reads one consistent set of window slots per mount and restores again after a reload', async () => {
+  const first = render(<PluginHostScreen />);
+  await waitFor(() => expect(drawn()).toBeDefined());
+  expect(world.reads).toEqual(['main']);
+  first.unmount();
+  world.given.length = 0;
+  world.slots.set('supplied', 'true');
+  render(<PluginHostScreen />);
+  await waitFor(() => expect(drawn()).toBeDefined());
+  expect(world.reads).toEqual(['main', 'main']);
+  expect(world.slots.get('supplied')).toBe('false');
 });
 
 it('attaches after a browser socket registers late', async () => {

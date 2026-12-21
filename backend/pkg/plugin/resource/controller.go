@@ -120,6 +120,8 @@ type Controller interface {
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
+	// BorrowableConnections reads local lifecycle bookkeeping, not provider health.
+	BorrowableConnections(pluginID string) []BorrowableConnection
 	AdmitReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (context.Context, error)
 	// AdmitExtensionRoot binds one live collection member to the invoking window. It is not a Wails method.
 	AdmitExtensionRoot(context.Context, string, ExtensionRootProof) (resource.ResourceReference, resource.AccessRoute, func(context.Context) error, error)

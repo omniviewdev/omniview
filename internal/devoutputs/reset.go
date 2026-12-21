@@ -52,6 +52,9 @@ func ResetDependencyTrees(ctx context.Context, w devcontract.ResolvedWorkspace, 
 		targets := map[string]bool{}
 		var keys []string
 		for key, entry := range j.Entries {
+			if entry.Preservation != nil {
+				return entryConflict(entry, "preservation", nil, fmt.Errorf("finish output preservation before resetting dependencies"))
+			}
 			switch entry.Spec.Kind {
 			case modules, typeCache, loaderCache, viteCache:
 			default:
@@ -99,7 +102,10 @@ func ResetDependencyTrees(ctx context.Context, w devcontract.ResolvedWorkspace, 
 		}
 		// Delete before forgetting: an interrupted reset leaves recorded entries
 		// for trees that are already gone, and a rerun completes the deletion.
-		for _, path := range ordered {
+		for _, path := range removed {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := os.RemoveAll(path); err != nil {
 				return err
 			}

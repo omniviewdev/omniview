@@ -54,6 +54,7 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 	if err != nil {
 		return report, err
 	}
+	defer observeVolumes()()
 	report.MetadataPath, report.MetadataDirectory = s.path, s.directory
 	if err = devsession.ValidatePrivateDirectory(s.directory); err != nil && !os.IsNotExist(err) {
 		return report, err
@@ -117,13 +118,19 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 			if !errors.As(e, &substitution) {
 				return report, e
 			}
-			item.Conflict = conflict(spec, item.Ownership, item.Phase, nil, nil, e)
+			if entry != nil {
+				item.Conflict = entryConflict(entry, item.Phase, nil, e)
+			} else {
+				item.Conflict = conflict(spec, item.Ownership, item.Phase, nil, nil, e)
+			}
 		} else if entry != nil {
 			_, e := observeEntry(ctx, entry, true)
 			if e == nil && (entry.Pending != nil || entry.Cleanup != nil) {
-				e = entryConflict(entry, item.Phase, nil, fmt.Errorf("producer publication or cleanup is incomplete"))
-			}
-			if e != nil {
+				item.Conflict = entryConflict(entry, item.Phase, nil, fmt.Errorf("producer publication or cleanup is incomplete"))
+				if j.Restoring {
+					item.Conflict.Guidance = "Restoration preflight passed for this producer. Resume the interrupted teardown only after every producer passes and all writers stop."
+				}
+			} else if e != nil {
 				if !inspectionBoundaryConflict(e) {
 					return report, e
 				}
@@ -133,9 +140,15 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 				} else {
 					item.Conflict = entryConflict(entry, item.Phase, nil, e)
 				}
+				if j.Restoring && !item.Conflict.WriterPending && (entry.Pending != nil || entry.Cleanup != nil) {
+					item.Conflict.Guidance = "Restoration blocked. Keep the journal, stage and backup intact. Review the recorded commit and output changes before retrying teardown."
+					if item.Conflict.cause != nil {
+						item.Conflict.Guidance += " Reason: " + item.Conflict.cause.Error()
+					}
+				}
 			}
 		} else {
-			actual, e := snapshotPath(spec, nil)
+			actual, e := snapshotPathContext(ctx, spec, nil)
 			if e != nil {
 				var substitution *pathConflict
 				if !errors.As(e, &substitution) {
@@ -166,6 +179,9 @@ func Inspect(ctx context.Context, w devcontract.ResolvedWorkspace, requests []Re
 			report.Ready = false
 		}
 		report.Entries = append(report.Entries, item)
+	}
+	if err = ctx.Err(); err != nil {
+		return report, err
 	}
 	after, err := readJournalBytes(s.path)
 	if err != nil && !os.IsNotExist(err) {

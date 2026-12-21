@@ -280,13 +280,14 @@ func TestWorkspaceUpstreamFlagSemantics(t *testing.T) {
 }
 
 func TestWorkspaceSavedLaunchFlagsIncludeFollowAndExplicitFalse(t *testing.T) {
+	t.Setenv("OMNIVIEW_UI", "")
 	w := devworkspace.Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: t.TempDir()}}
 	directory, err := devsession.EnsurePrivateDirectory(filepath.Join(w.Root, ".local"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	saved := devworkspace.LaunchOptions{
-		Mode: "native", MCP: true, Watch: true, LiveFrontend: true,
+		Mode: "native", UI: "next", MCP: true, Watch: true, LiveFrontend: true, IsolatedPluginHome: true,
 		Timeout: 7 * time.Minute,
 	}
 	if err = devsession.WritePrivateJSON(filepath.Join(directory, "launch.json"), saved); err != nil {
@@ -708,6 +709,7 @@ func TestEvidenceRequiresReportFileWithoutEchoingPayload(t *testing.T) {
 }
 
 func TestWorkspacePluginRuntimeIsPersistedAndOnlyExplicitlyChanged(t *testing.T) {
+	t.Setenv("OMNIVIEW_UI", "")
 	w := devworkspace.Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: t.TempDir()}}
 	directory, err := devsession.EnsurePrivateDirectory(filepath.Join(w.Root, ".local"))
 	if err != nil {

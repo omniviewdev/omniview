@@ -95,7 +95,7 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	if err != nil {
 		return nil, err
 	}
-	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus", "telemetry"}}
+	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", captureRemoval, "compare", "prometheus", "telemetry"}}
 	s := &HTTPServer{ //nolint:exhaustruct // the server, the sync fields and the telemetry hooks are set later or zero
 		service: service, identity: identity, token: token, directory: directory, sentDir: filepath.Join(options.StateRoot, "telemetry", "sent"), stateRoot: options.StateRoot, done: make(chan struct{})}
 	s.server = &http.Server{Handler: s, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}

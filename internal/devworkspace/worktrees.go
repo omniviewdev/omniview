@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
@@ -38,33 +39,25 @@ func preflightWorktreeAddition(ctx context.Context, root string, r *resource) er
 		return err
 	}
 	if marker == "" {
-		refs, err := git(ctx, r.CommonDir, "", "for-each-ref", "--format=%(refname)")
-		if err != nil {
-			return err
-		}
-		plannedRefs := [2]string{branch, r.Marker}
-		for _, existing := range strings.Split(refs, "\n") {
-			for _, planned := range plannedRefs {
-				if existing == planned || strings.HasPrefix(existing, planned+"/") || strings.HasPrefix(planned, existing+"/") {
-					return devcontract.Fail(4, "occupied_branch", "source ref namespace conflicts with an existing Git ref")
-				}
-			}
-		}
-		return nil
+		return refConflict(ctx, r)
 	}
 	if marker != r.Repository.BaseCommit || tip == "" || (tip != r.Repository.BaseCommit && !r.Removed) {
 		return devcontract.Fail(4, "ownership_changed", "reserved feature branch or ownership marker changed")
 	}
-	list, err := git(ctx, r.CommonDir, "", "worktree", "list", "--porcelain")
+	attached, err := branchAttachments(ctx, r)
 	if err != nil {
 		return err
 	}
-	for _, line := range strings.Split(list, "\n") {
-		if line == "branch "+branch {
-			return devcontract.Fail(4, "occupied_branch", "owned branch is attached to a foreign worktree")
-		}
+	if attached != 0 {
+		return devcontract.Fail(4, "occupied_branch", "owned branch is attached to a foreign worktree")
 	}
 	return nil
+}
+
+func prepareAttachment(root string, j *journal, r *resource) error {
+	r.GitDir = ""
+	r.Attachment = &worktreeAttachment{Nonce: uuid.NewString()}
+	return saveJournal(root, j)
 }
 
 func (m *Manager) addWorktree(ctx context.Context, root string, j *journal, r *resource) error {
@@ -84,14 +77,21 @@ func (m *Manager) addWorktree(ctx context.Context, root string, j *journal, r *r
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return devcontract.Fail(4, "foreign_worktree", "worktree destination already exists without ownership")
 		}
+		// Persist the nonce before reserving either ref. If interrupted between
+		// reservation and add, a checkout created elsewhere is not ours.
+		if r.Attachment == nil || r.GitDir != "" {
+			if err := prepareAttachment(root, j, r); err != nil {
+				return err
+			}
+		}
 		// Atomic create-if-absent of both refs distinguishes our interrupted
 		// creation from an identically named user branch, even at the same commit.
 		transaction := fmt.Sprintf("start\ncreate %s %s\ncreate %s %s\nprepare\ncommit\n", branchRef, r.Repository.BaseCommit, r.Marker, r.Repository.BaseCommit)
-		if _, err = git(ctx, r.CommonDir, transaction, "update-ref", "--stdin"); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if _, err = git(ctx, r.CommonDir, transaction, "update-ref", "--no-deref", "--stdin"); err != nil {
+			if conflict, ok := refConflict(ctx, r).(*devcontract.Error); ok && conflict.Code == "occupied_branch" {
+				return conflict
 			}
-			return devcontract.Fail(4, "occupied_branch", "feature branch already exists or cannot be reserved; no existing branch was attached")
+			return reservationFailure(ctx, r, "atomic ref reservation")
 		}
 		marker = r.Repository.BaseCommit
 	}
@@ -100,17 +100,18 @@ func (m *Manager) addWorktree(ctx context.Context, root string, j *journal, r *r
 		return devcontract.Fail(4, "ownership_changed", "reserved feature branch or ownership marker changed")
 	}
 	if _, err = os.Lstat(path); os.IsNotExist(err) {
-		if r.Removed {
-			r.GitDir = ""
-			if err = saveJournal(root, j); err != nil {
+		if r.Attachment == nil || r.GitDir != "" {
+			if err := prepareAttachment(root, j, r); err != nil {
 				return err
 			}
 		}
-		if _, err = git(ctx, r.CommonDir, "", "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--", path, r.Repository.Branch); err != nil {
-			return err
+		if _, err = git(ctx, r.CommonDir, "", "-c", "core.hooksPath="+os.DevNull, "worktree", "add", "--lock", "--reason", r.Attachment.Nonce, "--", path, r.Repository.Branch); err != nil {
+			return reservationFailure(ctx, r, "worktree add")
 		}
 	} else if err != nil {
 		return err
+	} else if r.Removed && r.GitDir != "" {
+		return devcontract.Fail(4, "foreign_worktree", "removed worktree destination became occupied before reselection")
 	}
 	if err = verifyWorktree(ctx, r, false); err != nil {
 		return err
@@ -123,11 +124,31 @@ func (m *Manager) addWorktree(ctx context.Context, root string, j *journal, r *r
 	if err != nil {
 		return err
 	}
+	if a := r.Attachment; a != nil {
+		if err := a.finish(ctx, r, false); err != nil {
+			return err
+		}
+	}
 	r.Removed = false
 	return saveJournal(root, j)
 }
 
-func verifyWorktree(ctx context.Context, r *resource, clean bool) error {
+func verifyWorktree(ctx context.Context, r *resource, clean bool) (result error) {
+	defer func() {
+		if ctx.Err() != nil {
+			result = ctx.Err()
+		} else if failure, ok := result.(*devcontract.Error); ok && (failure.Code == "foreign_worktree" || failure.Code == "ownership_changed") {
+			failure.Message = fmt.Sprintf("repository %q at %q: %s; preserve checkout and Git administrative records for review; missing files may include uncommitted changes; create a sibling workspace if identity cannot be proven", r.Repository.ID, r.Path, failure.Message)
+			if _, err := os.Lstat(r.Path); os.IsNotExist(err) && r.GitDir != "" {
+				if _, err := os.Lstat(r.GitDir); os.IsNotExist(err) {
+					argv := []string{"omniview-dev", "workspace", "resume", "--workspace", filepath.Join(filepath.Dir(r.Path), "workspace.json"), "--restore-worktree", r.Repository.ID}
+					command := shellCommand(argv)
+					failure.Message += "; if stopped and unlinked, restore only the recorded commit with " + command
+					failure.Details = map[string]any{"repository": r.Repository.ID, "path": r.Path, "recoveryCommand": command}
+				}
+			}
+		}
+	}()
 	path, err := devcontract.CanonicalPath(r.Path)
 	if err != nil {
 		return err
@@ -176,6 +197,11 @@ func verifyWorktree(ctx context.Context, r *resource, clean bool) error {
 	if gitDir == common || !inside(filepath.Join(common, "worktrees"), gitDir) {
 		return devcontract.Fail(4, "foreign_worktree", "resource is not a linked worktree")
 	}
+	if a := r.Attachment; a != nil {
+		if err := a.verify(path, gitDir); err != nil {
+			return err
+		}
+	}
 	if branch != "refs/heads/"+r.Repository.Branch {
 		return devcontract.Fail(4, "foreign_worktree", "worktree is no longer on its owned branch")
 	}
@@ -184,12 +210,12 @@ func verifyWorktree(ctx context.Context, r *resource, clean bool) error {
 		return devcontract.Fail(4, "ownership_changed", "Git ownership marker does not match the journal")
 	}
 	if clean {
-		status, err := git(ctx, path, "", "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching")
+		status, err := git(ctx, path, "", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching")
 		if err != nil {
 			return err
 		}
 		if status != "" {
-			return devcontract.Fail(4, "dirty_worktree", "worktree contains tracked, untracked or ignored changes; no forced cleanup is allowed")
+			return dirtyWorktree(r, status)
 		}
 	}
 	return nil
@@ -214,11 +240,14 @@ func (m *Manager) updateRefChecked(
 		return err
 	}
 	if head != r.Repository.BaseCommit && !(r.RefTarget == desired.BaseCommit && head == desired.BaseCommit) {
-		return devcontract.Fail(4, "user_commits", "source ref change would replace user commits; preserve them on the feature branch")
+		return historyBlocker(r, desired, head, "user_commits")
 	}
 	if head != desired.BaseCommit {
 		if _, err := git(ctx, r.CommonDir, "", "merge-base", "--is-ancestor", r.Repository.BaseCommit, desired.BaseCommit); err != nil {
-			return devcontract.Fail(4, "non_fast_forward", "source ref edit cannot rewrite feature history")
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return historyBlocker(r, desired, head, "non_fast_forward")
 		}
 	}
 	if r.RefTarget == "" {
@@ -249,7 +278,7 @@ func removeWorktree(ctx context.Context, r *resource) error {
 		// directory disappeared too. A manually moved worktree is not ours to prune.
 		if r.GitDir != "" {
 			if _, e := os.Stat(r.GitDir); !os.IsNotExist(e) {
-				return devcontract.Fail(4, "foreign_worktree", "owned worktree was moved or its Git registration remains")
+				return devcontract.Fail(4, "foreign_worktree", fmt.Sprintf("repository %q at %q: owned worktree was moved or its Git registration remains at %q; preserve administrative records and inspect before removal", r.Repository.ID, r.Path, r.GitDir))
 			}
 		}
 		return nil
@@ -259,34 +288,42 @@ func removeWorktree(ctx context.Context, r *resource) error {
 	if err := verifyWorktree(ctx, r, true); err != nil {
 		return err
 	}
+	// Rollback can reach an interrupted add before its first identity save.
+	if a := r.Attachment; a != nil && a.Admin == "" {
+		admin, err := git(ctx, r.Path, "", "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return err
+		}
+		r.GitDir = admin
+		if err := a.finish(ctx, r, false); err != nil {
+			return err
+		}
+	}
 	_, err := git(ctx, r.CommonDir, "", "worktree", "remove", "--", r.Path)
 	return err
 }
 
 func deleteOwnedBranch(ctx context.Context, r *resource) error {
 	branch := "refs/heads/" + r.Repository.Branch
-	marker := refValue(ctx, r.CommonDir, r.Marker)
-	tip := refValue(ctx, r.CommonDir, branch)
-	if err := ctx.Err(); err != nil {
+	tip, marker, err := inspectOwnedBranch(ctx, r)
+	if err != nil {
 		return err
 	}
 	if marker == "" && tip == "" {
 		return nil
 	}
 	if marker != r.Repository.BaseCommit || tip != r.Repository.BaseCommit {
-		return devcontract.Fail(4, "user_commits", "branch or ownership marker changed; branch deletion would lose user commits")
+		return branchRetentionError(r, tip)
 	}
 	// Refuse deletion if a user attached the retained branch to another worktree.
-	list, err := git(ctx, r.CommonDir, "", "worktree", "list", "--porcelain")
+	attached, err := branchAttachments(ctx, r)
 	if err != nil {
 		return err
 	}
-	for _, line := range strings.Split(list, "\n") {
-		if line == "branch "+branch {
-			return devcontract.Fail(4, "occupied_branch", "owned branch remains checked out in another worktree")
-		}
+	if attached != 0 {
+		return devcontract.Fail(4, "occupied_branch", "owned branch remains checked out in another worktree")
 	}
 	transaction := fmt.Sprintf("start\ndelete %s %s\ndelete %s %s\nprepare\ncommit\n", branch, tip, r.Marker, marker)
-	_, err = git(ctx, r.CommonDir, transaction, "update-ref", "--stdin")
+	_, err = git(ctx, r.CommonDir, transaction, "update-ref", "--no-deref", "--stdin")
 	return err
 }

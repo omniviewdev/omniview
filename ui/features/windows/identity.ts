@@ -30,8 +30,18 @@ export const currentWindow: CurrentWindow = resolvedWindow;
 export async function resolveCurrentWindow(): Promise<void> {
   const start = Date.now();
   try {
-    const name = await Window.Name();
-    const windows = await WindowClient.List();
+    let name = await Window.Name();
+    let windows = await WindowClient.List();
+    // Wails can still be opening the page's events socket, or can finish
+    // between Name and List. Never substitute the native fallback identity.
+    const deadline = Date.now() + 5000;
+    while ((!windows.length || (windows.length === 1 && windows[0].name.startsWith('browser-') && windows[0].name !== name)) && Date.now() + 100 <= deadline) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      window.setTimeout(resolve, 100);
+      await promise;
+      name = await Window.Name();
+      windows = await WindowClient.List();
+    }
     const info = windows.find((window) => window.name === name);
     if (!info) {
       throw new Error(`window "${name}" is not registered with the window service`);

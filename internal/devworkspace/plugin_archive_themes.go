@@ -123,20 +123,8 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 }
 
 func archiveSourceThemeOnly(source string) (bool, error) {
-	root, err := openArchiveRoot(source)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer root.Close()
-	meta, _, err := readArchiveManifest(root)
-	if os.IsNotExist(err) {
-		// Planning also supports source skeletons without plugin.yaml.
-		return false, nil
-	}
-	return themepack.IsDataOnly(meta), err
+	dataOnly, _, err := pluginParticipation(source)
+	return dataOnly, err
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {

@@ -13,7 +13,7 @@ func validateSnapshotPaths(spec specification, values snapshot) error {
 		if relative != "." && (!filepath.IsLocal(relative) || filepath.Clean(relative) != relative || strings.Contains(relative, "\\") && filepath.Separator != '\\') {
 			return fmt.Errorf("journal snapshot escapes its producer boundary")
 		}
-		for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
+		for part := range strings.SplitSeq(filepath.ToSlash(relative), "/") {
 			if part == ".git" {
 				return fmt.Errorf("journal snapshot contains Git metadata")
 			}
@@ -42,10 +42,13 @@ func validateEntryRecord(entry *outputEntry) error {
 		return fmt.Errorf("nil output journal entry")
 	}
 	if p := entry.Preservation; p != nil {
-		if entry.Spec.Kind != Distribution && entry.Spec.Kind != Bindings && entry.Spec.Kind != Shims && entry.Spec.Kind != YAMLWorker {
-			return fmt.Errorf("preservation is not a staged producer")
+		if kind, err := producerKind(string(entry.Spec.Kind)); err != nil || kind != entry.Spec.Kind {
+			return fmt.Errorf("invalid preservation producer")
 		}
-		if !filepath.IsAbs(p.Path) || filepath.Clean(p.Path) != p.Path || p.ParentIdentity == "" || p.SourceParentIdentity == "" || p.Head == "" {
+		if dependencyBoundary(entry.Spec.Kind) && (entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) > 0 || p.Before["."].Kind != "directory") {
+			return fmt.Errorf("invalid dependency preservation state")
+		}
+		if !filepath.IsAbs(p.Path) || filepath.Clean(p.Path) != p.Path || p.ParentIdentity == "" || p.SourceParentIdentity == "" || p.Head == "" && entry.Spec.Repository != "" {
 			return fmt.Errorf("invalid producer preservation record")
 		}
 		if err := validateSnapshotPaths(entry.Spec, p.Before); err != nil {

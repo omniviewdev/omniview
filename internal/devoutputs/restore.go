@@ -243,19 +243,7 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 		}
 	}
 	remove := len(files) == 0
-	if remove {
-		entry.Pending.After = snapshot{}
-	} else {
-		entry.Pending.After, err = snapshotPath(stageSpec(entry), nil)
-		if err != nil {
-			return err
-		}
-	}
-	container := entry.Spec
-	container.Mode = "tree"
-	container.Target = entry.Pending.Directory
-	entry.Pending.Container, err = snapshotPath(container, nil)
-	if err != nil {
+	if err = captureStage(ctx, entry, remove); err != nil {
 		return err
 	}
 	state := restoreCaptured

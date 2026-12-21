@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const invalidPluginMetadataExitCode = 2
@@ -47,6 +46,7 @@ func (m *Manager) durablePhase(kind, phase string) error {
 
 type Workspace struct {
 	devcontract.ResolvedWorkspace
+	InspectionError string `json:"inspectionError,omitempty"`
 	Phase    string            `json:"phase"`
 	Metadata map[string]string `json:"metadata"`
 }
@@ -64,6 +64,8 @@ type WorkspacePaths struct {
 }
 
 type CreateOptions struct {
+	StateRoot         string
+	LaunchPreferences *LaunchPreferences
 	Slug         string
 	DisplayName  string
 	Repositories []string
@@ -74,10 +76,15 @@ type CreateOptions struct {
 	workspaceID  string
 	// pinnedCommits preserves existing resource metadata during selection edits.
 	// Unlike Refs, entries need not remain selected in the resulting manifest.
-	pinnedCommits map[string]string
+	pinnedCommits    map[string]string
+	pluginIdentities map[string]string
+	assessed         *devcontract.WorkspaceManifest
+	assessedSources  map[string]Source
 }
 
 type EditOptions struct {
+	// UI freezes dependency selection across a reconfigure and its refresh.
+	UI                 string
 	DisplayName        *string
 	AddRepositories    []string
 	RemoveRepositories []string
@@ -98,7 +105,7 @@ func Open(root string, opts Options) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = LoadRegistry(context.Background(), canonical); err != nil {
+	if _, err = readRegistry(context.Background(), canonical); err != nil {
 		return nil, err
 	}
 	if opts.Home == "" {
@@ -139,6 +146,29 @@ func sameManifest(a, b devcontract.WorkspaceManifest) bool {
 	return string(x) == string(y)
 }
 
+// PreflightCreateProfile reserves only an in-memory identity. Keep these options
+// through planning and creation so boundary checks describe the actual claim.
+func (m *Manager) PreflightCreateProfile(opts *CreateOptions) error {
+	if opts.workspaceID == "" {
+		opts.workspaceID = uuid.NewString()
+	}
+	if opts.LaunchPreferences != nil {
+		if err := opts.LaunchPreferences.options().Validate(); err != nil {
+			return err
+		}
+	}
+	if opts.StateRoot == "" {
+		return nil
+	}
+	if !safeID(opts.Slug) {
+		return devcontract.Fail(2, "invalid_target", "a safe workspace slug is required")
+	}
+	return devcontract.PreflightCustomProfile(devcontract.ResolvedWorkspace{
+		Root: filepath.Join(m.Root, "workspaces", opts.Slug),
+		Manifest: devcontract.WorkspaceManifest{WorkspaceID: opts.workspaceID, Slug: opts.Slug},
+	}, opts.StateRoot, m.options.Home)
+}
+
 func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (devcontract.WorkspaceManifest, error) {
 	id := opts.workspaceID
 	if id == "" {
@@ -166,102 +196,15 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 		}
 		plugins[id] = true
 	}
-	sources := map[string]Source{}
-	commits := map[string]string{}
-	pluginSources := map[string]string{}
-	selections := map[string]string{}
-	for _, s := range reg.Repositories {
-		sources[s.ID] = s
-		ref := s.DefaultRef
-		if r, ok := opts.Refs[s.ID]; ok {
-			ref = r
-		}
-		selection := ref
-		if pinned := opts.pinnedCommits[s.ID]; pinned != "" {
-			if _, explicit := opts.Refs[s.ID]; !explicit {
-				selection = pinned
-			}
-		}
-		selections[s.ID] = selection
-		if !selected[s.ID] && len(plugins) == 0 {
-			continue
-		}
-		resolve := resolveSelectedCommit
-		if !selected[s.ID] {
-			// Discovery must not contact unrelated remotes.
-			resolve = resolveCommit
-		}
-		commit, err := resolve(ctx, s.CommonDir, selection)
-		if err != nil {
-			if ctx.Err() != nil {
-				return manifest, ctx.Err()
-			}
-			if IsPinnedRef(selection) {
-				failure := devcontract.Fail(3, "local_ref_missing", "repository "+s.ID+" cannot resolve pinned ref "+selection+" locally; explicitly fetch the containing branch in its registered source repository, then retry; pinned refs are never fetched automatically")
-				failure.Details = map[string]any{"repository": s.ID, "ref": selection, "source": s.Worktree, "automaticFetch": false}
-				return manifest, failure
-			}
-			return manifest, err
-		}
-		commits[s.ID] = commit
-		if len(plugins) == 0 {
-			continue
-		}
-		// Read committed metadata at the selected ref, never an unrelated dirty
-		// source checkout or a directory name inferred from a URL.
-		raw, err := git(ctx, s.CommonDir, "", "show", commit+":plugin.yaml")
-		if err != nil {
-			if ctx.Err() != nil {
-				return manifest, ctx.Err()
-			}
-			continue
-		}
-		var meta sdkconfig.PluginMeta
-		if meta.Load(strings.NewReader(raw)) != nil || !safeID(meta.ID) {
-			return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "registered plugin has invalid committed plugin.yaml")
-		}
-		if previous, ok := pluginSources[meta.ID]; ok && previous != s.ID {
-			return manifest, devcontract.Fail(3, "ambiguous_plugin", "plugin ID belongs to multiple registered sources")
-		}
-		pluginSources[meta.ID] = s.ID
+	commits, providers, err := planSources(ctx, reg, opts, selected, plugins)
+	if err != nil {
+		return manifest, err
 	}
-	pluginIDs := make([]string, 0, len(plugins))
-	for id := range plugins {
-		pluginIDs = append(pluginIDs, id)
-	}
-	sort.Strings(pluginIDs)
-	for _, id := range pluginIDs {
-		repositoryID, ok := pluginSources[id]
-		if !ok {
-			return manifest, devcontract.Fail(3, "missing_plugin", "plugin ID is not present in registered source metadata")
-		}
-		if !selected[repositoryID] {
-			source := sources[repositoryID]
-			commit, err := resolveSelectedCommit(ctx, source.CommonDir, selections[repositoryID])
-			if err != nil {
-				return manifest, err
-			}
-			raw, err := git(ctx, source.CommonDir, "", "show", commit+":plugin.yaml")
-			if err != nil {
-				if ctx.Err() != nil {
-					return manifest, ctx.Err()
-				}
-				return manifest, devcontract.Fail(3, "missing_plugin", "selected source no longer contains committed plugin metadata")
-			}
-			var meta sdkconfig.PluginMeta
-			if meta.Load(strings.NewReader(raw)) != nil || meta.ID != id {
-				return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "selected source changed committed plugin identity")
-			}
-			commits[repositoryID] = commit
-		}
+	for id, repositoryID := range providers {
 		selected[repositoryID] = true
 		manifest.Plugins = append(manifest.Plugins, devcontract.Plugin{ID: id, RepositoryID: repositoryID, Mode: "managed"})
 	}
-	for name := range selected {
-		if _, ok := sources[name]; !ok {
-			return manifest, devcontract.Fail(3, "missing_repository", "selected repository is not registered")
-		}
-	}
+	sort.Slice(manifest.Plugins, func(i, j int) bool { return manifest.Plugins[i].ID < manifest.Plugins[j].ID })
 	for name := range opts.Refs {
 		if !selected[name] {
 			return manifest, devcontract.Fail(2, "unselected_ref", "ref override must target a selected repository")
@@ -290,6 +233,9 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 			v := s.ID
 			manifest.Links.SDKRepositoryID = &v
 		}
+	}
+	if opts.assessed != nil && !sameManifest(manifest, *opts.assessed) {
+		return manifest, devcontract.Fail(4, "source_changed", "create selection changed since launch assessment; run preflight again")
 	}
 	return manifest, manifest.Validate()
 }
@@ -474,9 +420,17 @@ func (m *Manager) List(ctx context.Context) ([]Workspace, error) {
 		if err != nil {
 			return nil, err
 		}
-		w, err := m.inspectRoot(filepath.Join(base, e.Name()))
+		root := filepath.Join(base, e.Name())
+		w, err := m.inspectRoot(root)
 		if err != nil {
-			return nil, err
+			manifest, readErr := readManifest(root)
+			if readErr != nil {
+				return nil, err
+			}
+			w = Workspace{
+				ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, ManifestPath: filepath.Join(root, "workspace.json"), Manifest: manifest},
+				Phase: "degraded", InspectionError: err.Error(),
+			}
 		}
 		items = append(items, w)
 	}

@@ -20,6 +20,7 @@ import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfBarItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
+import { MountedDocument } from './MountedDocument';
 import { ConsentPrompt } from './shell/consent/ConsentPrompt';
 import { useInteractive, windowInteractive } from './shell/consent/windowInteractive';
 import { providePageTelemetry } from './plugins/loader/pageTelemetry';
@@ -123,6 +124,7 @@ function Screen() {
       <WindowAppearance boot={firstPaint}>
         <Suspense fallback={null}>
           <SettingsWindow />
+          <MountedDocument role="settings" />
         </Suspense>
       </WindowAppearance>
     );
@@ -130,7 +132,12 @@ function Screen() {
 
   return (
     <WindowAppearance boot={firstPaint}>
-      <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />} report={<ReportWindow />}>
+      <WindowKindScreen
+        native={isNativeWindow()}
+        resolve={windowKind}
+        settings={<><SettingsWindow /><MountedDocument role="settings" /></>}
+        report={<><ReportWindow /><MountedDocument role="report" /></>}
+      >
         <ChromeItemsProvider>
           {profilingItem}
           <RegistryThemePreviewItem />

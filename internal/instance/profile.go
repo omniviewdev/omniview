@@ -435,6 +435,16 @@ func Snapshot(d devcontract.InstanceDescriptor) devcontract.InstanceDescriptor {
 // PluginEnvironment derives process ownership from the injected state service,
 // not an inherited state-root variable. This also supports non-main embedders.
 func PluginEnvironment(stateRoot, pluginID string, base []string) ([]string, error) {
+	return pluginEnvironment(stateRoot, pluginID, base, false)
+}
+
+// PluginBackendEnvironment applies opted-in home isolation only to the backend
+// executable. Build tools and process inspection keep the caller's home.
+func PluginBackendEnvironment(stateRoot, pluginID string, base []string) ([]string, error) {
+	return pluginEnvironment(stateRoot, pluginID, base, true)
+}
+
+func pluginEnvironment(stateRoot, pluginID string, base []string, backend bool) ([]string, error) {
 	base, err := RestoreNativeChildEnvironment(base)
 	if err != nil {
 		return nil, err
@@ -485,6 +495,12 @@ func PluginEnvironment(stateRoot, pluginID string, base []string) ([]string, err
 		}
 		if socketRoot != "" {
 			env = append(env, "PLUGIN_UNIX_SOCKET_DIR="+socketRoot)
+		}
+		if backend && values["OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME"] == "1" {
+			env, err = isolatedPluginEnvironment(managed.RuntimeRoot, pluginID, env)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	return env, nil

@@ -427,13 +427,18 @@ func TestNativePNPMLauncherRefusesDependencyWritesOutsideCompositionInstall(t *t
 		}
 		return string(recorded), nil
 	}
-	for _, args := range [][]string{{"install"}, {"i", "--offline"}, {"-C", "ui", "add", "left-pad"}, {"--filter", "base-ui", "remove", "react"}, {"-r", "update"}, {"dedupe"}} {
+	for _, args := range [][]string{{"install"}, {"i", "--offline"}, {"-C", "ui", "add", "left-pad"}, {"--filter", "base-ui", "remove", "react"}, {"-r", "update"}, {"dedupe"}, {"--filter", "host", "update", "--lockfile-only", "--ignore-scripts"}} {
 		recorded, err := run(false, args...)
-		if err == nil || !strings.Contains(err.Error(), "omniview-dev workspace refresh") {
+		if err == nil || !strings.Contains(err.Error(), "workspace pnpm-lock --consumer") || !strings.Contains(err.Error(), "even outside") {
 			t.Fatalf("pnpm %q was not refused: %v", args, err)
 		}
 		if recorded != "" {
 			t.Fatalf("refused pnpm %q still reached native pnpm: %q", args, recorded)
+		}
+	}
+	for _, args := range [][]string{{"--config.verify-deps-before-run=install", "exec", "tsc"}, {"run", "--workspace-dir", "/tmp", "build"}} {
+		if recorded, err := run(false, args...); err == nil || recorded != "" {
+			t.Fatalf("managed settings were overridden by %q: %q %v", args, recorded, err)
 		}
 	}
 	for _, args := range [][]string{{"run", "build"}, {"exec", "tsc", "--noEmit"}, {"-r", "peers", "check", "--json", "--lockfile-only"}, {"--filter", "install", "test"}} {

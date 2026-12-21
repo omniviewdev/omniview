@@ -139,6 +139,26 @@ func addDiagnosticsCommands(root *cobra.Command) {
 		})
 	}
 	group.AddCommand(capture)
+	group.AddCommand(&cobra.Command{Use: "delete CAPTURE_ID", Short: "Remove a finished capture without canceling a running job", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if !diagnostics.ValidCaptureID(args[0]) {
+			return devcontract.Fail(2, "invalid_request", "expected a 32-digit hexadecimal capture ID")
+		}
+		return execute(cmd, func(ctx context.Context, c *diagnostics.Client) (any, error) {
+			if !c.CanRemoveCaptures() {
+				return nil, devcontract.Fail(3, "capture_removal_unavailable", "target does not advertise capture removal; update the host before deleting captures")
+			}
+			var result struct {
+				Removed bool `json:"removed"`
+			}
+			if err := c.Request(ctx, http.MethodDelete, "/diagnostics/v1/captures/"+args[0]+"?remove=1", nil, &result); err != nil {
+				return nil, err
+			}
+			if !result.Removed {
+				return nil, devcontract.Fail(5, "invalid_response", "target did not confirm capture removal")
+			}
+			return result, nil
+		})
+	}})
 	group.AddCommand(&cobra.Command{Use: "compare BASELINE CANDIDATE", Short: "Compare persisted capture IDs, including captures from earlier builds", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		return execute(cmd, func(ctx context.Context, c *diagnostics.Client) (any, error) {
 			var result diagnostics.Comparison
@@ -155,9 +175,10 @@ type captureCancellation struct {
 	ErrorCode string `json:"errorCode,omitempty"`
 }
 type captureWaitFailure struct {
-	CaptureID    string               `json:"captureID"`
-	Status       string               `json:"status"`
-	Cancellation *captureCancellation `json:"cancellation,omitempty"`
+	CaptureID    string                     `json:"captureID"`
+	Status       string                     `json:"status"`
+	Cancellation *captureCancellation       `json:"cancellation,omitempty"`
+	Endpoints    diagnostics.EndpointIssues `json:"endpoints,omitzero"`
 }
 
 func captureTerminalError(status string) error {
@@ -211,7 +232,7 @@ func waitDiagnosticsCapture(ctx context.Context, client *diagnostics.Client, cap
 		}
 	}
 	if err := captureTerminalError(capture.Status); err != nil {
-		return captureWaitFailure{CaptureID: capture.ID, Status: capture.Status}, err
+		return captureWaitFailure{CaptureID: capture.ID, Status: capture.Status, Endpoints: capture.Coverage.Endpoints}, err
 	}
 	return capture, nil
 }

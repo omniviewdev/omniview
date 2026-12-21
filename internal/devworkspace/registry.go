@@ -3,6 +3,7 @@
 package devworkspace
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -64,7 +65,7 @@ func git(ctx context.Context, dir string, input string, args ...string) (string,
 		}
 		cmd.Env = append(cmd.Env, e)
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GOWORK=off")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GOWORK=off")
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
@@ -77,7 +78,7 @@ func git(ctx context.Context, dir string, input string, args ...string) (string,
 		return "", devcontract.Fail(5, "git_failed", fmt.Sprintf("Git %s failed in %s", args[0], dir))
 	}
 	// NUL-delimited inventories may begin with whitespace in a filename.
-	if len(out) > 0 && out[len(out)-1] == 0 {
+	if args[0] == "cat-file" || len(out) > 0 && out[len(out)-1] == 0 {
 		return string(out), nil
 	}
 	return strings.TrimSpace(string(out)), nil
@@ -90,7 +91,7 @@ func resolveCommit(ctx context.Context, common, ref string) (string, error) {
 	return git(ctx, common, "", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 }
 
-func sourceFromSpec(ctx context.Context, root string, spec SourceSpec, refresh bool) (Source, error) {
+func sourceFromSpec(ctx context.Context, root string, spec SourceSpec) (Source, error) {
 	var s Source
 	if err := ctx.Err(); err != nil {
 		return s, err
@@ -106,24 +107,9 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec, refresh b
 	if err != nil {
 		return s, err
 	}
-	// A registry read already supplies its default ref. Resolve it in the same
-	// Git process as the common directory, without caching either observation.
-	batched := !refresh && strings.TrimSpace(spec.DefaultRef) != "" &&
-		!strings.ContainsAny(spec.DefaultRef, "\x00\r\n") && !strings.ContainsAny(p, "\r\n")
-	args := []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}
-	if batched {
-		args = append(args, "--verify", "--end-of-options", spec.DefaultRef+"^{commit}")
-	}
-	common, err := git(ctx, p, "", args...)
+	common, err := git(ctx, p, "", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return s, err
-	}
-	if batched {
-		var complete bool
-		common, _, complete = strings.Cut(common, "\n")
-		if !complete {
-			return s, devcontract.Fail(5, "git_failed", "Git returned an invalid source identity")
-		}
+		return s, sourceFailure(ctx, spec.ID, p, spec.DefaultRef, "source identity", err)
 	}
 	common, err = devcontract.CanonicalPath(common)
 	if err != nil {
@@ -149,33 +135,23 @@ func sourceFromSpec(ctx context.Context, root string, spec SourceSpec, refresh b
 		if err != nil {
 			return s, err
 		}
-		c, e := git(ctx, worktree, "", "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if e != nil {
-			return s, e
-		}
-		c, e = devcontract.CanonicalPath(c)
-		if e != nil || c != common {
-			return s, devcontract.Fail(4, "source_mismatch", "source checkout belongs to another Git repository")
-		}
+	}
+	s = Source{ID: spec.ID, CommonDir: common, Worktree: worktree}
+	if err = verifySource(ctx, s, spec.DefaultRef); err != nil {
+		return s, err
 	}
 	ref := spec.DefaultRef
 	if ref == "" {
-		ref, err = git(ctx, common, "", "symbolic-ref", "--short", "HEAD")
+		ref, err = git(ctx, s.checkout(), "", "symbolic-ref", "--short", "HEAD")
 		if ctx.Err() != nil {
 			return s, ctx.Err()
 		}
 		if err != nil {
-			return s, devcontract.Fail(2, "missing_default_ref", "detached source requires an explicit default ref")
+			return s, sourceFailure(ctx, spec.ID, s.checkout(), "HEAD", "default branch", devcontract.Fail(2, "missing_default_ref", "detached source requires an explicit default ref"))
 		}
 	}
-	if !batched {
-		resolve := resolveCommit
-		if refresh {
-			resolve = resolveSelectedCommit
-		}
-		if _, err = resolve(ctx, common, ref); err != nil {
-			return s, err
-		}
+	if _, err = s.resolve(ctx, ref, true); err != nil {
+		return s, err
 	}
 	directory := spec.Directory
 	if directory == "" {
@@ -282,7 +258,7 @@ func Init(ctx context.Context, opts InitOptions) (Registry, error) {
 	}
 	reg.SchemaVersion = 1
 	for _, spec := range specs {
-		s, e := sourceFromSpec(ctx, root, spec, true)
+		s, e := sourceFromSpec(ctx, root, spec)
 		if e != nil {
 			return Registry{}, e
 		}
@@ -309,30 +285,87 @@ func Init(ctx context.Context, opts InitOptions) (Registry, error) {
 	return reg, atomicJSON(path, reg)
 }
 
+// LoadRegistry audits all sources before catalog writes and explicit inventory.
 func LoadRegistry(ctx context.Context, root string) (Registry, error) {
+	if err := ctx.Err(); err != nil {
+		return Registry{}, err
+	}
+	root, err := registryRoot(root)
+	if err != nil {
+		return Registry{}, err
+	}
+	reg, err := readRegistry(ctx, root)
+	if err != nil {
+		return reg, err
+	}
+	for _, s := range reg.Repositories {
+		if err := verifySource(ctx, s, s.DefaultRef); err != nil {
+			return reg, err
+		}
+		if _, err := s.resolve(ctx, s.DefaultRef, false); err != nil {
+			return reg, err
+		}
+	}
+	return reg, validateSources(ctx, reg.Repositories)
+}
+
+// readRegistry checks persistent identities without requiring every registered
+// checkout to be online. Plans verify Git identity before selecting each source.
+func readRegistry(ctx context.Context, root string) (Registry, error) {
 	var reg Registry
 	if err := ctx.Err(); err != nil {
 		return reg, err
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".omniview-dev", "repositories.json"))
-	if err != nil {
+	path := filepath.Join(root, ".omniview-dev", "repositories.json")
+	if canonical, err := devcontract.CanonicalPath(path); err != nil || canonical != path {
+		return reg, devcontract.Fail(4, "invalid_registry", "registry cannot be redirected")
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
 		return reg, devcontract.Fail(3, "missing_registry", "initialize the repository root first")
 	}
-	if err = json.Unmarshal(data, &reg); err != nil || reg.SchemaVersion != 1 {
+	if err != nil {
+		return reg, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&reg); err != nil || reg.SchemaVersion != 1 || decoder.Decode(new(any)) != io.EOF {
 		return reg, devcontract.Fail(2, "invalid_registry", "invalid repository registry")
 	}
-	for i, s := range reg.Repositories {
-		if !filepath.IsAbs(s.CommonDir) || (s.Worktree != "" && !filepath.IsAbs(s.Worktree)) {
-			return reg, devcontract.Fail(2, "invalid_registry", "registry paths must be absolute")
+	ids, commons, dirs, trees := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, s := range reg.Repositories {
+		if !safeID(s.ID) || !safeID(s.Directory) || s.Directory == ".local" || s.Directory == "workspace.json" ||
+			strings.TrimSpace(s.DefaultRef) == "" || strings.ContainsAny(s.DefaultRef, "\x00\r\n") {
+			return reg, devcontract.Fail(2, "invalid_registry", "invalid source mapping")
 		}
-		resolved, e := sourceFromSpec(ctx, root, SourceSpec{ID: s.ID, Path: s.CommonDir, Worktree: s.Worktree, DefaultRef: s.DefaultRef, Directory: s.Directory}, false)
-		if e != nil {
-			return reg, e
+		if ids[s.ID] || commons[s.CommonDir] || dirs[s.Directory] {
+			return reg, devcontract.Fail(4, "duplicate_source", "repository ID, common directory or workspace directory has duplicate mappings")
 		}
-		if resolved != s {
-			return reg, devcontract.Fail(4, "source_changed", "registered source path changed")
+		if s.Worktree != "" && trees[s.Worktree] {
+			return reg, devcontract.Fail(4, "duplicate_source", "source checkout has duplicate mappings")
 		}
-		reg.Repositories[i] = resolved
+		trees[s.Worktree] = true
+		ids[s.ID], commons[s.CommonDir], dirs[s.Directory] = true, true, true
+		for _, path := range []string{s.CommonDir, s.Worktree} {
+			if path == "" && s.CommonDir != "" {
+				continue
+			}
+			if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+				return reg, devcontract.Fail(2, "invalid_registry", "registry paths must be absolute and clean")
+			}
+			// A denied traversal is not evidence of a redirect. Selected sources
+			// and catalog audits must still pass verifySource before use.
+			canonical, err := devcontract.CanonicalPath(path)
+			if os.IsPermission(err) {
+				continue
+			}
+			if err != nil || canonical != path {
+				return reg, devcontract.Fail(4, "source_changed", "registered source path changed: "+s.ID)
+			}
+		}
 	}
-	return reg, validateSources(ctx, reg.Repositories)
+	if !ids["omniview"] {
+		return reg, devcontract.Fail(2, "missing_host", "source registry requires omniview")
+	}
+	return reg, ctx.Err()
 }

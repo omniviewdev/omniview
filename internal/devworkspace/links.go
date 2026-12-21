@@ -68,6 +68,7 @@ func (e LinkProtocolEvidence) validateRoots(roots []linkRoot) error {
 
 type LinkOptions struct {
 	Evidence LinkProtocolEvidence
+	UI       string
 }
 
 type LinkResolution struct {
@@ -178,15 +179,59 @@ func ownedLinkDirectory(root, path string) error {
 // may vendor a tarball of it), and the build graph builds the kit (in either flavour), so an edit of the kit reaches the plugin. The protocol probe's
 // synthetic host has none: it checks pnpm, not the flavour. So has a host that left the kit's directory behind (ignored build output stays when a branch
 // without the kit is checked out): a directory with no package.json is no kit. A kit that is a symlink counts as present, so that the redirect is refused below.
-func kitLinked(host string) bool {
-	if !nextUI() {
+func kitLinked(host, ui string) bool {
+	if ui != "next" {
 		return false
 	}
 	_, err := os.Lstat(filepath.Join(host, "packages", "kit", "package.json")) //nolint:gosec // host is the selected host checkout; a redirected kit directory is refused by ownedLinkDirectory below
 	return err == nil
 }
 
+func linkedUI(j *linkJournal) string {
+	if j.Plan.Composition != nil && j.Plan.Composition.Targets["@omniviewdev/kit"] != "" {
+		return "next"
+	}
+	return "current"
+}
+
+// The UI is relevant to linking only when this host supplies a local Kit.
+// Never reuse or resume an install that would serve the other flavour's graph.
+func checkLinkedUI(w Workspace, j *linkJournal, ui string) error {
+	if ui == "" || !w.Manifest.Links.HostPackages {
+		return nil
+	}
+	host, err := w.RepositoryPath("omniview")
+	if err != nil {
+		return err
+	}
+	if (linkedUI(j) == "next") == kitLinked(host, ui) {
+		return nil
+	}
+	next := workspaceRecoveryCommand(w, "ownership")
+	failure := devcontract.Fail(4, "link_conflict", "linked Kit selection differs from the requested UI; inspect ownership, stop writers and unlink before running up with --ui "+ui)
+	failure.Details = map[string]any{"requestedUI": ui, "linkPhase": j.Phase, "recoveryCommand": next}
+	return failure
+}
+
 func makeLinkPlan(w Workspace) (linkPlan, error) {
+	return makeLinkPlanForUI(w, "")
+}
+
+func makeLinkPlanForUI(w Workspace, ui string) (linkPlan, error) {
+	if ui == "" {
+		var options LaunchOptions
+		if w.ManifestPath != "" {
+			saved, err := LaunchDefaults(w)
+			if err != nil && !os.IsNotExist(err) {
+				return linkPlan{}, err
+			}
+			options.UI = saved.UI
+		}
+		if err := ResolveLaunchUI(&options, false); err != nil {
+			return linkPlan{}, err
+		}
+		ui = options.UI
+	}
 	var p linkPlan
 	repos := map[string]string{}
 	for _, r := range w.Manifest.Repositories {
@@ -220,7 +265,7 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 		return nil
 	}
 	hostPackages := []string{"packages/omniviewdev-providers", "packages/omniviewdev-runtime", "packages/omniviewdev-vite-plugin"}
-	if kitLinked(host) {
+	if kitLinked(host, ui) {
 		hostPackages = append(hostPackages, "packages/kit")
 	}
 	if w.Manifest.Links.UIRepositoryID != nil {
@@ -276,26 +321,28 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 			continue
 		}
 		seen[root] = true
-		only, metadataErr := archiveSourceThemeOnly(root)
+		only, includeUI, metadataErr := pluginParticipation(root)
 		if metadataErr != nil {
 			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
 		if only {
 			continue
 		}
-		frontend := root
-		if err := ownedLinkDirectory(w.Root, filepath.Join(root, "ui")); err != nil {
-			return p, err
-		}
-		if _, e := os.Stat(filepath.Join(root, "ui/package.json")); e == nil {
-			frontend = filepath.Join(root, "ui")
-		}
-		if _, e := os.Stat(filepath.Join(frontend, "package.json")); e == nil {
-			if err = appendRoot(frontend); err != nil {
+		if includeUI {
+			frontend := root
+			if err := ownedLinkDirectory(w.Root, filepath.Join(root, "ui")); err != nil {
 				return p, err
 			}
-		} else if !os.IsNotExist(e) {
-			return p, e
+			if _, e := os.Stat(filepath.Join(root, "ui/package.json")); e == nil {
+				frontend = filepath.Join(root, "ui")
+			}
+			if _, e := os.Stat(filepath.Join(frontend, "package.json")); e == nil {
+				if err = appendRoot(frontend); err != nil {
+					return p, err
+				}
+			} else if !os.IsNotExist(e) {
+				return p, e
+			}
 		}
 		if _, e := os.Stat(filepath.Join(root, "go.mod")); e == nil {
 			p.GoRoots = append(p.GoRoots, root)
@@ -327,7 +374,7 @@ type linkToolchainKey struct{}
 
 // Prepare outside linkWorkspace's profile guard: that guard is deliberately
 // non-reentrant. Read-only/protocol commands never acquire an active profile lock.
-func (m *Manager) linkCommandContext(ctx context.Context, name string) (context.Context, error) {
+func (m *Manager) linkCommandContext(ctx context.Context, name, ui string) (context.Context, error) {
 	w, err := m.Inspect(ctx, name)
 	if err != nil {
 		return nil, err
@@ -340,7 +387,7 @@ func (m *Manager) linkCommandContext(ctx context.Context, name string) (context.
 	} else if !os.IsNotExist(journalErr) {
 		return nil, journalErr
 	} else {
-		plan, err = makeLinkPlan(w)
+		plan, err = makeLinkPlanForUI(w, ui)
 		if err != nil {
 			return nil, err
 		}
@@ -389,7 +436,7 @@ func linkCommandWithInput(ctx context.Context, dir, program string, input io.Rea
 	cmd.Stdin = input
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if workspaceRootEnvironment(key) || sdkSourceEnvironment(key) || key == compositionInstallEnvironment {
+		if workspaceRootEnvironment(key) || sdkSourceEnvironment(key) || strings.EqualFold(key, kitHMREnvironment) || key == compositionInstallEnvironment {
 			continue
 		}
 		if key != "GOWORK" && key != "GOFLAGS" && key != "NODE_PATH" && key != "GOCACHE" && key != "OMNIVIEW_PNPM_NODE_PATH" {
@@ -727,8 +774,9 @@ func dependencyLinkConflict(root string, j *linkJournal, path, reason string) er
 		failure.Message += "; reconcile the selected source changes with " + command + "; refresh may stop and restart the workspace and preserves conflicting edits"
 		failure.Details["recoveryCommand"] = command
 	} else {
-		failure.Message += "; preserve dependency edits; inspect workspace refresh --help for explicit launch settings and --link-evidence FILE prerequisites, or workspace recover --help for an interrupted operation; do not edit ownership receipts"
-		failure.Details["helpCommand"] = "omniview-dev workspace refresh --help"
+		inspect := workspaceRecoveryCommand(w, "ownership")
+		failure.Message += "; inspect output blockers with " + inspect + ". Stop the selected workspace and preserve your dependency edits separately. For a retained operation, resume workspace recover while stopped. Otherwise provide explicit launch settings and --link-evidence FILE to workspace refresh. Review any reported private standalone versions before resolving overlapping edits; do not edit receipts."
+		failure.Details["inspectionCommand"] = inspect
 	}
 	return failure
 }
@@ -909,7 +957,10 @@ func (m *Manager) Link(ctx context.Context, name string, opts LinkOptions) (Link
 	if err := opts.Evidence.validate(); err != nil {
 		return LinkReport{}, err
 	}
-	scoped, err := m.linkCommandContext(ctx, name)
+	if err := validateUI(opts.UI); err != nil {
+		return LinkReport{}, err
+	}
+	scoped, err := m.linkCommandContext(ctx, name, opts.UI)
 	if err != nil {
 		return LinkReport{}, err
 	}
@@ -930,6 +981,9 @@ func (m *Manager) link(ctx context.Context, name string, opts LinkOptions, run f
 		}
 		if !sameManifest(j.Manifest, w.Manifest) {
 			return LinkReport{}, devcontract.Fail(4, "link_conflict", "workspace selection changed; unlink before linking new selections")
+		}
+		if err = checkLinkedUI(w, j, opts.UI); err != nil {
+			return LinkReport{}, err
 		}
 		if err = checkLinkFiles(w.Root, j); err != nil {
 			return LinkReport{}, err
@@ -964,12 +1018,12 @@ func (m *Manager) link(ctx context.Context, name string, opts LinkOptions, run f
 			}
 			return LinkReport{WorkspaceID: j.WorkspaceID, Protocol: j.Evidence.Protocol, Phase: j.Phase, SeedConvergence: j.Plan.Composition.Convergence}, nil
 		}
-		return LinkReport{}, devcontract.Fail(4, "link_interrupted", "unlink the interrupted dependency transaction before retrying")
+		return LinkReport{}, interruptedLink(w, j.Phase)
 	}
 	if !os.IsNotExist(err) {
 		return LinkReport{}, err
 	}
-	plan, err := makeLinkPlan(w)
+	plan, err := makeLinkPlanForUI(w, opts.UI)
 	if err != nil {
 		return LinkReport{}, err
 	}
@@ -1046,6 +1100,9 @@ func (m *Manager) Unlink(ctx context.Context, name string) (LinkReport, error) {
 	if err = checkLinkFiles(w.Root, j); err != nil {
 		return LinkReport{}, err
 	}
+	if err = devoutputs.ValidateJournalIdentity(ctx, w.ResolvedWorkspace); err != nil {
+		return LinkReport{}, err
+	}
 	j.Phase = "unlinking"
 	if err = saveLinkJournal(j); err != nil {
 		return LinkReport{}, err
@@ -1089,7 +1146,7 @@ func (m *Manager) ResetModules(ctx context.Context, name string) (ResetModulesRe
 	if j, journalErr := loadLinkJournal(w); journalErr == nil && (j.Phase == "unlinking" || j.Phase == "applying") {
 		return m.resetModules(ctx, name, nil)
 	}
-	scoped, err := m.linkCommandContext(ctx, name)
+	scoped, err := m.linkCommandContext(ctx, name, "")
 	if err != nil {
 		return ResetModulesReport{}, err
 	}
@@ -1219,7 +1276,7 @@ func (m *Manager) LinkEvidence(ctx context.Context, name string) (LinkProtocolEv
 		return LinkProtocolEvidence{}, devcontract.Fail(4, "link_interrupted", "dependency composition is absent")
 	}
 	if j.Phase != "linked" {
-		return LinkProtocolEvidence{}, devcontract.Fail(4, "link_interrupted", "dependency link transaction is incomplete")
+		return LinkProtocolEvidence{}, interruptedLink(w, j.Phase)
 	}
 	if err = j.Evidence.validateRoots(j.Plan.Roots); err != nil {
 		return LinkProtocolEvidence{}, err

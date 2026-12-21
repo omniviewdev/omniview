@@ -1,5 +1,94 @@
 package diagnostics
 
+import "regexp"
+
+// EndpointIssue counts affected series and names one catalog instrument, never a dimension.
+type EndpointIssue struct {
+	Count  int    `json:"count"`
+	Metric string `json:"metric,omitempty"`
+}
+
+type EndpointIssues struct {
+	Added        EndpointIssue `json:"added,omitzero"`
+	Missing      EndpointIssue `json:"missing,omitzero"`
+	StartChanged EndpointIssue `json:"startChanged,omitzero"`
+	Decreased    EndpointIssue `json:"decreased,omitzero"`
+}
+
+var instrumentName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_./-]{0,254}$`)
+
+func (issue *EndpointIssue) record(name string) {
+	issue.Count++
+	if (issue.Metric == "" || name < issue.Metric) && instrumentName.MatchString(name) {
+		issue.Metric = name
+	}
+}
+
+type endpointReason string
+
+const (
+	added        endpointReason = "series added after first sample"
+	missing      endpointReason = "series missing from last sample"
+	startChanged endpointReason = "cumulative start time changed"
+	decreased    endpointReason = "cumulative value or count decreased"
+)
+
+// walkEndpoints joins only cumulative instruments. A different kind cannot be
+// used as a baseline, even when the name and attributes still match.
+func walkEndpoints(first, last Snapshot, visit func(string, Metric, Point, Point, endpointReason)) {
+	type endpoint struct {
+		metric *Metric
+		point  *Point
+	}
+	starts := make(map[string]endpoint)
+	for i := range first.Metrics {
+		m := &first.Metrics[i]
+		if m.Kind != "counter" && m.Kind != "histogram" {
+			continue
+		}
+		for j := range m.Points {
+			p := &m.Points[j]
+			starts[pointKey(m.Name, *p)] = endpoint{m, p}
+		}
+	}
+	for _, m := range last.Metrics {
+		if m.Kind != "counter" && m.Kind != "histogram" {
+			continue
+		}
+		for _, p := range m.Points {
+			key := pointKey(m.Name, p)
+			a, ok := starts[key]
+			if !ok || a.metric.Kind != m.Kind {
+				visit(key, m, Point{}, p, added)
+				continue
+			}
+			delete(starts, key)
+			var reason endpointReason
+			switch {
+			case !a.point.StartTime.Equal(p.StartTime):
+				reason = startChanged
+			case m.Kind == "counter" && p.Value < a.point.Value,
+				m.Kind == "histogram" && p.Count < a.point.Count:
+				reason = decreased
+			}
+			visit(key, m, *a.point, p, reason)
+		}
+	}
+	for key, a := range starts {
+		visit(key, *a.metric, *a.point, Point{}, missing)
+	}
+}
+
+func coverageStatus(h Health) string {
+	if h.Complete {
+		return "complete"
+	}
+	if h.Endpoints.StartChanged.Count != 0 || h.Endpoints.Decreased.Count != 0 {
+		return "reset"
+	}
+	return "incomplete"
+}
+
 func captureCoverage(c *Capture) Health {
 	health := Health{Complete: true}
 	if len(c.Samples) < 2 {
@@ -29,31 +118,33 @@ func captureCoverage(c *Capture) Health {
 			health.LastError = "configuration changed during capture"
 		}
 	}
-	starts := map[string]Point{}
-	for _, metric := range first.Metrics {
-		if metric.Kind != "counter" && metric.Kind != "histogram" {
-			continue
+	issues := &health.Endpoints
+	walkEndpoints(first, last, func(_ string, metric Metric, _, _ Point, reason endpointReason) {
+		switch reason {
+		case added:
+			issues.Added.record(metric.Name)
+		case missing:
+			issues.Missing.record(metric.Name)
+		case startChanged:
+			issues.StartChanged.record(metric.Name)
+		case decreased:
+			issues.Decreased.record(metric.Name)
 		}
-		for _, point := range metric.Points {
-			starts[pointKey(metric.Name, point)] = point
-		}
-	}
-	for _, metric := range last.Metrics {
-		if metric.Kind != "counter" && metric.Kind != "histogram" {
-			continue
-		}
-		for _, point := range metric.Points {
-			start, ok := starts[pointKey(metric.Name, point)]
-			delete(starts, pointKey(metric.Name, point))
-			if !ok || !start.StartTime.Equal(point.StartTime) || metric.Kind == "counter" && point.Value < start.Value || metric.Kind == "histogram" && point.Count < start.Count {
-				health.Complete = false
-				health.LastError = "counter reset or endpoint unavailable"
+	})
+	if *issues != (EndpointIssues{}) {
+		health.Complete = false
+		if health.LastError == "" {
+			switch {
+			case issues.Decreased.Count > 0:
+				health.LastError = string(decreased)
+			case issues.StartChanged.Count > 0:
+				health.LastError = string(startChanged)
+			case issues.Missing.Count > 0:
+				health.LastError = string(missing)
+			default:
+				health.LastError = string(added)
 			}
 		}
-	}
-	if len(starts) > 0 {
-		health.Complete = false
-		health.LastError = "counter reset or endpoint unavailable"
 	}
 	return health
 }

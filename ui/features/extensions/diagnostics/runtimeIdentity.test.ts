@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDiagnosticRuntimeIdentity, registerDiagnosticRuntime } from './runtimeIdentity';
+import { createDiagnosticRuntimeIdentity, registerDiagnosticRuntime } from '../../../../packages/omniviewdev-runtime/src/diagnosticRuntimeIdentity';
 
 type Registration = {
   windowName: string;

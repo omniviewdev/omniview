@@ -14,7 +14,7 @@
  *   node scripts/check-ui-v2.ts          after `pnpm run build`
  */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { crawl, violations, type ModuleGraph } from './ui-v2-graph.ts';
@@ -60,15 +60,23 @@ const forms: ReadonlyArray<{ readonly name: string; readonly entry: string; read
   { name: 'CommonJS', entry: inDist(entry.require ?? ''), allowed: ALLOWED.script },
 ];
 
-const bytes = (graph: ModuleGraph): { readonly raw: number; readonly gzip: number } =>
-  graph.files.reduce((sum, file) => ({ raw: sum.raw + statSync(file).size, gzip: sum.gzip + gzipSync(readFileSync(file)).length }), { raw: 0, gzip: 0 });
+function scriptSize(graph: ModuleGraph): string {
+  let raw = 0;
+  let gzip = 0;
+  for (const file of graph.files) {
+    const contents = readFileSync(file);
+    raw += contents.length;
+    gzip += gzipSync(contents).length;
+  }
+  return `, ${String(raw)} B (${String(gzip)} B gzip)`;
+}
 
 if (problems.length === 0) {
   for (const { name, entry: file, allowed } of forms) {
     const graph = crawl(file);
     const found = violations(graph, allowed, root);
     problems.push(...found.map((message) => `${name}: ${message}`));
-    const size = name === 'source' || name === 'declarations' ? '' : `, ${String(bytes(graph).raw)} B (${String(bytes(graph).gzip)} B gzip)`;
+    const size = name === 'source' || name === 'declarations' ? '' : scriptSize(graph);
     console.log(`ui/v2 ${name}: ${String(graph.files.length)} files${size}; imports ${[...graph.bare.keys()].join(', ') || 'nothing'}`);
   }
 }

@@ -20,13 +20,14 @@ type Identity struct {
 	ConfigScope string `json:"configScope"`
 }
 type Health struct {
-	Errors        uint64 `json:"errors"`
-	Dropped       uint64 `json:"dropped"`
-	Gaps          uint64 `json:"gaps"`
-	LastError     string `json:"lastError"`
-	Complete      bool   `json:"complete"`
-	RemoteErrors  uint64 `json:"remoteErrors"`
-	RemoteDropped uint64 `json:"remoteDropped"`
+	Errors        uint64         `json:"errors"`
+	Dropped       uint64         `json:"dropped"`
+	Gaps          uint64         `json:"gaps"`
+	LastError     string         `json:"lastError"`
+	Complete      bool           `json:"complete"`
+	RemoteErrors  uint64         `json:"remoteErrors"`
+	RemoteDropped uint64         `json:"remoteDropped"`
+	Endpoints     EndpointIssues `json:"endpoints,omitzero"`
 }
 type Limits struct {
 	HistorySamples     int   `json:"historySamples"`

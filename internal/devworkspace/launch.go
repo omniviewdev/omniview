@@ -25,10 +25,12 @@ import (
 // LaunchOptions is persisted privately so up/restart use the same explicit
 // source trust, tooling and mode. No credentials are copied into this record.
 type LaunchOptions struct {
-	Mode         string `json:"mode"`
-	MCP          bool   `json:"mcp"`
-	Watch        bool   `json:"watch"`
-	LiveFrontend bool   `json:"liveFrontend"`
+	Mode               string `json:"mode"`
+	UI                 string `json:"ui,omitempty"`
+	IsolatedPluginHome bool   `json:"isolatedPluginHome,omitempty"`
+	MCP                bool   `json:"mcp"`
+	Watch              bool   `json:"watch"`
+	LiveFrontend       bool   `json:"liveFrontend"`
 	// PluginRuntime selects how selected plugins reach the host: managed
 	// source links (default) or installed static archives built from the
 	// same selected sources. Empty means managed.
@@ -50,6 +52,9 @@ const (
 func (o LaunchOptions) archiveRuntime() bool { return o.PluginRuntime == PluginRuntimeArchive }
 
 func (o LaunchOptions) validate() error {
+	if err := validateUI(o.UI); err != nil {
+		return err
+	}
 	if o.Mode != "browser" && o.Mode != "native" {
 		return devcontract.Fail(2, "invalid_mode", "mode must be browser or native")
 	}
@@ -122,7 +127,10 @@ func workspaceEnvironment(base []string, w Workspace, generation string, o Launc
 		if strings.EqualFold(key, "PNPM_CONFIG_WORKSPACE_DIR") || strings.EqualFold(key, "NPM_CONFIG_WORKSPACE_DIR") {
 			continue
 		}
-		if strings.EqualFold(key, viteFeedbackEnvironment) || sdkSourceEnvironment(key) {
+		if strings.EqualFold(key, "OMNIVIEW_LAUNCH_ATTEMPT") || strings.EqualFold(key, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME") || (o.UI != "" && strings.EqualFold(key, "OMNIVIEW_UI")) {
+			continue
+		}
+		if strings.EqualFold(key, viteFeedbackEnvironment) || strings.EqualFold(key, kitHMREnvironment) || sdkSourceEnvironment(key) {
 			continue
 		}
 		if strings.HasPrefix(key, "OMNIVIEW_PROCESS_BRIDGE_") || key == "OMNIVIEW_NATIVE_PURGE_LOCK_FDS" || key == "OMNIVIEW_NATIVE_ORIGINAL_XDG" || key == "OMNIVIEW_PNPM_NODE_PATH" {
@@ -139,6 +147,9 @@ func workspaceEnvironment(base []string, w Workspace, generation string, o Launc
 		"OMNIVIEW_INSTANCE_ID="+w.Manifest.WorkspaceID, "OMNIVIEW_GENERATION="+generation)
 	if directory, ok := selection.Directory(); ok {
 		env = append(env, sdkSourceEnv+"="+directory)
+	}
+	if o.UI != "" {
+		env = append(env, "OMNIVIEW_UI="+o.UI)
 	}
 	if o.Watch {
 		env = append(env, "OMNIVIEW_WORKSPACE_GRAPH_WATCH=1")
@@ -185,13 +196,14 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 		return status, err
 	}
 	if status.Phase != "stopped" && status.Phase != "crashed" {
-		recovery := workspaceRecoveryCommand(w, "restart")
-		if status.RecoveryCommand != "" {
-			recovery = status.RecoveryCommand
-		} else if status.Phase == "error" {
-			recovery = workspaceRecoveryCommand(w, "refresh")
+		recovery := runningRecoveryCommand(status)
+		message := fmt.Sprintf("workspace has an owned supervisor in launch phase %q; next: %s", status.Phase, recovery)
+		if status.RecoveryGuidance != "" {
+			message += ". " + status.RecoveryGuidance
 		}
-		return status, devcontract.Fail(4, "workspace_running", fmt.Sprintf("workspace has an owned supervisor in launch phase %q; recover with: %s", status.Phase, recovery))
+		failure := devcontract.Fail(4, "workspace_running", message)
+		failure.Details = map[string]any{"recoveryCommand": recovery}
+		return status, failure
 	}
 	selection, err := devsdk.SelectionOf(w.ResolvedWorkspace)
 	if err != nil {
@@ -219,7 +231,8 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 		}
 	}
 	command := exec.Command(executable, "workspace", "supervise", "--root", m.Root, "--workspace", w.Root)
-	command.Env = environment
+	attempt := uuid.NewString()
+	command.Env = append(environment, "OMNIVIEW_LAUNCH_ATTEMPT="+attempt)
 	if generation != "" {
 		command.Env = append(command.Env, supervisorGenerationEnvironment+"="+generation)
 	}
@@ -260,38 +273,26 @@ func (m *Manager) startGeneration(ctx context.Context, name string, o LaunchOpti
 	// not signal it when the short CLI returns or grant detached PID ownership.
 	supervisorExited := make(chan error, 1)
 	go func() { supervisorExited <- command.Wait() }()
-	deadline, cancel := context.WithTimeout(ctx, o.Timeout)
-	defer cancel()
-	ticker := time.NewTicker(150 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		current, statusErr := m.Status(deadline, name)
-		if statusErr == nil && current.Generation != "" && current.Generation != status.Generation {
-			if generation != "" && current.Generation != generation {
-				return current, devcontract.Fail(4, "stale_target", "a different supervisor generation appeared during the retained launch")
-			}
-			switch current.Phase {
-			case "ready":
-				return current, nil
-			case "error", "crashed":
-				if current.LastError != nil {
-					return current, workspaceOwnershipError(current.LastError, w)
-				}
-				return current, devcontract.Fail(5, "launch_failed", "supervisor failed; inspect private supervisor.log")
-			}
-		}
-		select {
-		case <-supervisorExited:
-			return current, devcontract.Fail(5, "supervisor_exited", "owned supervisor exited before readiness; inspect private supervisor.log")
-		case <-deadline.Done():
-			return current, devcontract.Fail(7, "timeout", "workspace launch did not become ready before the deadline; supervisor state is retained for inspect/down")
-		case <-ticker.C:
-		}
-	}
+	return m.awaitLaunch(ctx, w, status.Generation, generation, attempt, command.Process.Pid, supervisorExited, diagnostics)
 }
 
 func (m *Manager) Down(ctx context.Context, name string) (Status, error) {
 	return m.down(ctx, name, true)
+}
+
+// StopObserved stops only the native invocation authenticated by Status. A
+// stopped observation must never grant authority over a later launch.
+func (m *Manager) StopObserved(ctx context.Context, status Status) error {
+	if status.observedOwner == nil {
+		release, err := m.fenceAndJoinUpdates(ctx, status.Manifest.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		defer release()
+		return RequireStopped(ctx, status.ResolvedWorkspace)
+	}
+	_, err := m.downSupervisor(ctx, status.Manifest.WorkspaceID, true, status.Generation, status.observedOwner)
+	return err
 }
 
 func (m *Manager) down(ctx context.Context, name string, fence bool) (Status, error) {
@@ -302,12 +303,16 @@ func (m *Manager) downAuthorizedGeneration(ctx context.Context, name string, pro
 	return m.downSupervisor(ctx, name, false, process.Generation, &process)
 }
 
+func (m *Manager) fenceAndJoinUpdates(ctx context.Context, name string) (func(), error) {
+	if err := m.fenceFollow(ctx, name); err != nil {
+		return nil, err
+	}
+	return m.waitUpdateAuthority(ctx, name)
+}
+
 func (m *Manager) downSupervisor(ctx context.Context, name string, fence bool, generation string, process *devcontract.ProcessIdentity) (Status, error) {
 	if fence {
-		if err := m.fenceFollow(ctx, name); err != nil {
-			return Status{}, err
-		}
-		release, err := m.waitUpdateAuthority(ctx, name)
+		release, err := m.fenceAndJoinUpdates(ctx, name)
 		if err != nil {
 			return Status{}, err
 		}
@@ -355,6 +360,9 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if err := ResolveLaunchUI(&options, false); err != nil {
+		return Status{}, err
+	}
 	// Restart can start an absent or exited generation, but never adopts a
 	// foreign live process. Live owners still use authenticated restart.
 	stopped, err := m.supervisorCommand(ctx, name, supervisorRestartCommand)
@@ -370,6 +378,9 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 		var record supervisorRecord
 		if err = readLaunchJSON(launchPath(w, "supervisor.json"), &record); err != nil {
 			return stopped, err
+		}
+		if record.Generation != stopped.Generation {
+			return stopped, devcontract.Fail(4, "stale_target", "workspace generation changed during restart")
 		}
 		if err = verifySupervisor(record, w); errors.Is(err, devsession.ErrProcessGone) {
 			break
@@ -411,7 +422,7 @@ func (m *Manager) supervisorTargetCommand(ctx context.Context, name, command, ge
 	}
 	if err = verifySupervisor(record, w); err != nil {
 		if errors.Is(err, devsession.ErrProcessGone) && (command == supervisorStopCommand || command == supervisorRestartCommand) {
-			return Status{Workspace: w, Generation: record.Generation, Phase: "crashed"}, nil
+			return supervisorHistory(Status{Workspace: w, Generation: record.Generation, Phase: "stopped"}), nil
 		}
 		return Status{}, err
 	}
@@ -422,7 +433,11 @@ func (m *Manager) supervisorTargetCommand(ctx context.Context, name, command, ge
 	if command != supervisorStopCommand && command != supervisorRestartCommand {
 		return callSupervisor(ctx, record, token, command)
 	}
-	return shutdownSupervisor(ctx, w, record, token, command)
+	status, err := shutdownSupervisor(ctx, w, record, token, command)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return status, devcontract.Fail(7, "timeout", "shutdown interrupted or timed out; it may still complete. Inspect the selected workspace before retrying: "+workspaceRecoveryCommand(w, "inspect"))
+	}
+	return status, err
 }
 
 func (s *workspaceSupervisor) runLaunchCommand(ctx context.Context, directory string, environment []string, output io.Writer, program string, args ...string) ([]byte, error) {
@@ -456,7 +471,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 	if err := compatibilityPreflight(ctx, s.workspace, s.sdkVerifier(), s.goRunner()); err != nil {
 		return nil, err
 	}
-	report, err := s.manager.Link(ctx, s.workspace.Manifest.WorkspaceID, LinkOptions{Evidence: o.LinkEvidence})
+	report, err := s.manager.Link(ctx, s.workspace.Manifest.WorkspaceID, LinkOptions{Evidence: o.LinkEvidence, UI: o.UI})
 	if err != nil {
 		var typed *devcontract.Error
 		if !errors.As(err, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != "linked" {
@@ -510,8 +525,8 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 			case "error", "invalidated":
 				s.status.Phase = "build-error"
 				s.status.FailedStage = event.Node
-				s.status.RecoveryCommand = workspaceRecoveryCommand(s.workspace, "refresh")
 				s.status.LastError = supervisedBuildError(event, s.workspace)
+				s.status.RecoveryCommand = failureRecoveryCommand(s.workspace, s.status.LastError)
 			}
 			s.mu.Unlock()
 			s.persist()

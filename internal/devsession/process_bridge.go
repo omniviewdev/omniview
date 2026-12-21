@@ -61,12 +61,13 @@ type ProcessLogPage struct {
 	Error      *devcontract.Error `json:"error,omitempty"`
 }
 type ProcessResponse struct {
-	RequestID   string             `json:"requestID"`
-	WorkspaceID string             `json:"workspaceID"`
-	Generation  string             `json:"generation"`
-	Process     *ProcessStatus     `json:"process,omitempty"`
-	Logs        *ProcessLogPage    `json:"logs,omitempty"`
-	Error       *devcontract.Error `json:"error,omitempty"`
+	RequestID    string             `json:"requestID"`
+	WorkspaceID  string             `json:"workspaceID"`
+	Generation   string             `json:"generation"`
+	Process      *ProcessStatus     `json:"process,omitempty"`
+	Logs         *ProcessLogPage    `json:"logs,omitempty"`
+	StartRefused *bool              `json:"startRefused,omitempty"`
+	Error        *devcontract.Error `json:"error,omitempty"`
 }
 type ProcessBridgeClient struct {
 	config ProcessBridgeConfig
@@ -190,8 +191,35 @@ func (c *ProcessBridgeClient) call(ctx context.Context, request ProcessRequest) 
 	}
 	return response, nil
 }
+
+// ProcessStartRefusal proves that the initial request left no child to stop.
+type ProcessStartRefusal struct{ cause *devcontract.Error }
+
+func (e *ProcessStartRefusal) Error() string { return e.cause.Error() }
+func (e *ProcessStartRefusal) Unwrap() error { return e.cause }
+
+func (response ProcessResponse) refusedStart() bool {
+	if response.Process != nil || response.Logs != nil {
+		return false
+	}
+	if response.StartRefused != nil {
+		return *response.StartRefused && response.RequestID != ""
+	}
+	// Older supervisors only distinguish these pre-launch refusals.
+	switch response.Error.Code {
+	case "unauthorized", "invalid_request", "invalid_process_source", "invalid_process_port", "invalid_process_override", "composition_not_installed", "process_start_failed", "ownership_conflict":
+		return true
+	}
+	return false
+}
+
 func (c *ProcessBridgeClient) Start(ctx context.Context, start ProcessStart) (*RemoteProcess, error) {
 	response, err := c.call(ctx, ProcessRequest{Operation: "start", Start: &start})
+	// Only trust a decoded, validated first response. A refusal on retry
+	// cannot rule out the original request still waiting at the start gate.
+	if response.Error != nil && err == response.Error && response.refusedStart() {
+		return nil, &ProcessStartRefusal{cause: response.Error}
+	}
 	if typed, ok := err.(*devcontract.Error); ok && (typed.Code == "timeout" || typed.Code == "process_bridge_unreachable") {
 		reconcile, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		response, err = c.call(reconcile, ProcessRequest{Operation: "start", Start: &start})

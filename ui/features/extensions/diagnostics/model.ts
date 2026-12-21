@@ -170,7 +170,11 @@ export function captureExtensionSnapshot(
       problem({ id: `dependency:${text(pluginId)}:${warnings.length}`, kind: 'dependency-warning', pluginId: text(pluginId), message });
     }
 
-    snapshot.plugins.push({ id: text(pluginId), phase: text(plugin.phase), warnings, ...(plugin.error ? { error: detail(plugin.error) } : {}) });
+    snapshot.plugins.push({
+      id: text(pluginId), phase: text(plugin.phase), warnings,
+      ...(plugin.phase === 'ready' && plugin.loadedAt !== null ? { loadedAt: plugin.loadedAt } : {}),
+      ...(plugin.error ? { error: detail(plugin.error) } : {}),
+    });
     if (Boolean(plugin.error) || plugin.phase === 'error') {
       problem({ id: `plugin:${text(pluginId)}`, kind: 'plugin-error', pluginId: text(pluginId), message: detail(plugin.error) });
     }

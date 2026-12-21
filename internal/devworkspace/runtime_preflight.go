@@ -98,11 +98,11 @@ func validateRuntimeUIContracts(w Workspace, plan linkPlan) error {
 		if err != nil {
 			return err
 		}
-		only, err := archiveSourceThemeOnly(root)
+		_, includeUI, err := pluginParticipation(root)
 		if err != nil {
 			return fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
 		}
-		if only {
+		if !includeUI {
 			continue
 		}
 		frontend := filepath.Join(root, "ui")
@@ -149,55 +149,12 @@ func workspaceOwnershipError(err error, w Workspace) *devcontract.Error {
 		payload.Details["recoveryUnavailable"] = "cannot identify the invoking executable for recovery guidance"
 		return payload
 	}
-	conflict.NextCommands = [][]string{
-		{executable, "workspace", "ownership", "--workspace", w.ManifestPath, "--json"},
-		{executable, "workspace", "down", "--workspace", w.ManifestPath},
-	}
-	repairAvailable := true
-	if j, e := loadLinkJournal(w); e == nil {
-		conflict.LifecyclePhase = j.Phase
-		if (j.Phase == "linked" || j.Phase == "unlinking" || j.Phase == "applying") && (conflict.Producer == "modules" || conflict.Producer == "vite-cache" || conflict.Producer == "vite-loader-cache" || conflict.Producer == "typescript-cache") {
-			// This is an available destructive action, never automatic consent.
-			conflict.NextCommands = append(conflict.NextCommands, []string{executable, "workspace", "reset-modules", "--workspace", w.ManifestPath})
-			if j.Phase != "unlinking" {
-				if inspection, inspectErr := InspectOwnership(context.Background(), w); inspectErr == nil {
-					for _, entry := range inspection.Entries {
-						if entry.Conflict != nil {
-							commands, repairErr := producerPreservationCommands(executable, w, entry.Conflict)
-							if repairErr != nil {
-								conflict.Guidance += " " + repairErr.Error()
-								repairAvailable = false
-							}
-							conflict.NextCommands = append(conflict.NextCommands, commands...)
-						}
-					}
-				}
-			}
-			if j.Phase == "unlinking" {
-				// Reset only deletes dependencies during teardown; finish the
-				// interrupted unlink before attempting another launch.
-				conflict.NextCommands = append(conflict.NextCommands, []string{executable, "workspace", "unlink", "--workspace", w.ManifestPath})
-			} else if launch, loadErr := LoadLaunchOptions(w); repairAvailable && loadErr == nil && launch.Validate() == nil {
-				// A retained refresh must finish first. Without one, Recover
-				// would create a stopped refresh and lose the initial up intent.
-				conflict.NextCommands = append(conflict.NextCommands, ownershipLaunchRecoveryCommand(executable, w))
-			}
-		}
-	}
-	switch conflict.Producer {
-	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker:
-		commands, repairErr := producerPreservationCommands(executable, w, &conflict)
-		if repairErr != nil {
-			conflict.Guidance += " " + repairErr.Error()
-			return workspaceError(&conflict)
-		}
-		conflict.NextCommands = append(conflict.NextCommands, commands...)
-		if launch, loadErr := LoadLaunchOptions(w); loadErr == nil && launch.Validate() == nil {
-			conflict.NextCommands = append(conflict.NextCommands, ownershipLaunchRecoveryCommand(executable, w))
-		}
-		conflict.Guidance += " Run nextCommands in order. New preservation directories must be private and external; interrupted reconciliation must reuse its original exact preservation path."
-	}
+	phase, phaseErr := linkRecoveryPhase(w)
+	ownershipCommands(executable, w, &conflict, phase, false)
 	payload := workspaceError(&conflict)
+	if phaseErr != nil {
+		payload.Details["recoveryUnavailable"] = phaseErr.Error()
+	}
 	return payload
 }
 
@@ -205,7 +162,7 @@ func workspaceOwnershipError(err error, w Workspace) *devcontract.Error {
 // Directory creation is exclusive; a collision cannot reuse a foreign location.
 func producerPreservationCommands(executable string, w Workspace, conflict *devoutputs.Conflict) ([][]string, error) {
 	switch conflict.Producer {
-	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker:
+	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker, "modules", "vite-cache", "vite-loader-cache", "typescript-cache":
 		destination := conflict.PreservedAt
 		var commands [][]string
 		if destination == "" {
@@ -220,15 +177,6 @@ func producerPreservationCommands(executable string, w Workspace, conflict *devo
 		return append(commands, []string{executable, "workspace", "reconcile-output", "--workspace", w.ManifestPath, "--consumer", conflict.Consumer, "--producer", string(conflict.Producer), "--preserve-at", destination}), nil
 	}
 	return nil, nil
-}
-
-func ownershipLaunchRecoveryCommand(executable string, w Workspace) []string {
-	verb := "restart"
-	base := filepath.Join(filepath.Dir(filepath.Dir(w.Root)), ".omniview-dev", "recovery", w.Manifest.WorkspaceID)
-	if pending, err := readRecoveryRefresh(w, filepath.Join(base, "refresh.json")); pending || err != nil {
-		verb = "recover"
-	}
-	return []string{executable, "workspace", verb, "--workspace", w.ManifestPath}
 }
 
 // Prefer a sibling of the collection, never an owned output or workspace.

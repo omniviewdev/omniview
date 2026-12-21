@@ -41,10 +41,11 @@ func (v *repeatedWorkspaceFlag) Set(value string) error { *v = append(*v, value)
 func (v *repeatedWorkspaceFlag) Type() string           { return "string" }
 
 type workspaceCommand struct {
+	restoreWorktree                                                                             string
 	verb, root, target, explicit, name, slug, stateRoot, linkEvidence                           string
 	modulePath, marker                                                                          string
 	producer, consumer, preserveAt                                                              string
-	ownership                                                                                   bool
+	ownership, observeUI                                                                        bool
 	json, start, deleteState, deleteBranches, apply, check                                      bool
 	repositories, plugins, refs, addRepositories, removeRepositories, addPlugins, removePlugins repeatedWorkspaceFlag
 	sources, sourceRefs, sourceDirectories                                                      repeatedWorkspaceFlag
@@ -70,6 +71,7 @@ func addWorkspaceCommands(root *cobra.Command) {
 			return commandExit(code)
 		}))
 	}
+	group.AddCommand(newCheckCommand(), newPNPMLockCommand(), newRetainedCommand())
 	root.AddCommand(group)
 	addRepositoryCommands(root)
 }
@@ -82,11 +84,13 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&c.root, "root", "", "machine-local source registry/collection root")
-	flags.StringVar(&c.explicit, "workspace", "", "explicit workspace manifest/directory")
+	flags.StringVar(&c.explicit, "workspace", "", "workspace name, UUID, manifest or directory (use ./name for a relative path)")
 	flags.BoolVar(&c.json, "json", false, "machine-readable output; diagnostics remain stderr")
 	launchFlags := func() {
 		flags.StringVar(&c.launch.Mode, "mode", "browser", "browser or native")
-		flags.BoolVar(&c.launch.MCP, "mcp", false, "enable authenticated native MCP")
+		flags.StringVar(&c.launch.UI, "ui", "", "current or next; overrides OMNIVIEW_UI, saved selection, then current")
+		flags.BoolVar(&c.launch.MCP, "mcp", false, "enable authenticated native MCP; private confirmation unavailable, use native without --mcp for confirmed actions")
+		flags.BoolVar(&c.launch.IsolatedPluginHome, "isolated-plugin-home", false, "run plugins with an isolated home instead of the user's home")
 		flags.BoolVar(&c.launch.Watch, "watch", true, "own source build/watch for the session lifetime")
 		flags.BoolVar(&c.launch.LiveFrontend, "live-frontend", true, "run actual strict host Vite and HMR")
 		flags.StringVar(&c.launch.PluginRuntime, "plugin-runtime", devworkspace.PluginRuntimeManaged, "managed (linked sources) or archive (installed static archives; requires --mode browser --watch=false --live-frontend=false)")
@@ -107,10 +111,10 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 	case "create":
 		flags.StringVar(&c.name, "name", "", "workspace display name")
 		flags.Var(&c.repositories, "repo", "selected repository ID (repeatable)")
-		flags.Var(&c.plugins, "plugin", "plugin ID read from selected committed plugin.yaml (repeatable)")
+		flags.Var(&c.plugins, "plugin", "plugin ID from committed plugin.yaml; explicit --repo providers take precedence, unresolved IDs require unambiguous offline discovery (repeatable)")
 		flags.Var(&c.refs, "ref", "ID=ref override (repeatable)")
 		flags.BoolVar(&c.start, "start", false, "build and launch after creation")
-		flags.StringVar(&c.stateRoot, "state-root", "", "explicit custom state leaf under a new dedicated profile container")
+		flags.StringVar(&c.stateRoot, "state-root", "", "absolute canonical path ending in /state under a dedicated absent or empty container, without symlinks (e.g. /private/tmp/example/profile/state)")
 		launchFlags()
 	case "up", "preflight":
 		launchFlags()
@@ -149,7 +153,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.StringVar(&c.linkEvidence, "link-evidence", "", "FILE containing a successful pinned pnpm protocol probe report; applies links, omit to inspect saved proof")
 	case "verify-reload":
 		flags.StringVar(&c.modulePath, "module", "", "Vite module URL path for edited source")
-		flags.StringVar(&c.marker, "marker", "", "unique marker added to source")
+		flags.StringVar(&c.marker, "marker", "", "unique standalone source marker, delimited by quotes or whitespace")
 	case "down", "restart":
 		flags.DurationVar(&c.launch.Timeout, "timeout", 20*time.Minute, "bounded stop/restart wait")
 		if c.verb == "restart" {
@@ -161,6 +165,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 			"omniview-dev workspace down --workspace MANIFEST first. " +
 			"--apply manages stopping and refresh using retained launch settings and protocol evidence."
 		flags.BoolVar(&c.apply, "apply", false, "apply edits and refresh; restart only a previously running workspace")
+		flags.DurationVar(&c.launch.Timeout, "timeout", 0, "single deadline for --apply, including stop and readiness (default: saved launch timeout)")
 		flags.StringVar(&c.name, "name", "", "new display name")
 		flags.StringVar(&c.slug, "slug", "", "new workspace slug")
 		flags.Var(&c.addRepositories, "add-repo", "repository ID (repeatable)")
@@ -175,16 +180,16 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		flags.BoolVar(&c.deleteState, "delete-state", false, "explicitly delete owned stopped profile state")
 		flags.BoolVar(&c.deleteBranches, "delete-branches", false, "explicitly delete owned feature branches")
 	case "profile":
-		flags.StringVar(&c.stateRoot, "state-root", "", "explicit custom state leaf under a new dedicated profile container")
+		flags.StringVar(&c.stateRoot, "state-root", "", "absolute canonical path ending in /state under a dedicated absent or empty container, without symlinks (e.g. /private/tmp/example/profile/state)")
 	case "ownership":
 		cmd.Short = "Inspect all selected dependency and producer boundaries without changing metadata or files"
 	case "bindings":
 		cmd.Short = "Generate bindings through the stopped managed workspace task producer"
 	case "reconcile-output":
 		cmd.Short = "Preserve one changed producer output externally and restore its committed baseline"
-		flags.StringVar(&c.producer, "producer", "", "exact producer: bindings, distribution, shims, or yaml-worker")
+		flags.StringVar(&c.producer, "producer", "", "bindings, distribution, shims, yaml-worker, or whole-boundary preservation: modules, vite-loader-cache, vite-cache, typescript-cache")
 		flags.StringVar(&c.consumer, "consumer", "", "absolute selected producer consumer directory")
-		flags.StringVar(&c.preserveAt, "preserve-at", "", "new absolute external path receiving the complete output; never overwritten")
+		flags.StringVar(&c.preserveAt, "preserve-at", "", "unused absolute path inside an existing private canonical same-filesystem parent outside the collection and profile")
 	case workspaceResetModules:
 		cmd.Short = "Delete and reinstall owned dependency trees of a stopped workspace"
 		cmd.Long = "Explicit recovery for an externally changed dependency tree (for example a stray pnpm install). " +
@@ -195,7 +200,11 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 			"it only deletes those trees; rerun the interrupted command afterwards."
 	case "collections":
 		cmd.Short = "List validated collections associated with this Git repository without selecting a profile"
-	case "inspect", "paths", "list", "unlink", "resume", "rollback", "supervise":
+	case "inspect":
+		flags.BoolVar(&c.observeUI, "observe-ui", false, "inspect mounted current or next shell documents and plugin state; not artifact or rendering proof")
+	case "resume":
+		flags.StringVar(&c.restoreWorktree, "restore-worktree", "", "explicitly recreate a missing stopped checkout by repository ID only when its Git registration is absent and its owned tip is unchanged; uncommitted files cannot be recovered")
+	case "paths", "list", "unlink", "rollback", "supervise":
 	}
 	cmd.RunE = func(cmd *cobra.Command, positionals []string) error {
 		c.supplied = map[string]bool{}
@@ -218,6 +227,21 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 			}
 			if c.verb == "collections" && (c.target != "" || c.root != "") {
 				return devcontract.Fail(2, "usage", "collections accepts no target or --root; run from a Git checkout, then select a listed root explicitly")
+			}
+			if c.supplied["workspace"] && c.explicit == "" {
+				return devcontract.Fail(2, "usage", "--workspace requires a nonempty selector")
+			}
+			if c.supplied["state-root"] && c.stateRoot == "" {
+				return devcontract.Fail(2, "usage", "--state-root requires a canonical path ending in /state")
+			}
+			if c.verb == "edit" && c.supplied["timeout"] && !c.apply {
+				return devcontract.Fail(2, "usage", "edit --timeout requires --apply")
+			}
+			if c.verb == "evidence" && c.supplied["link-evidence"] && c.linkEvidence == "" {
+				return devcontract.Fail(2, "invalid_link_evidence", "--link-evidence requires a report file path")
+			}
+			if c.verb == "create" && !c.start && c.supplied["link-evidence"] {
+				return devcontract.Fail(2, "usage", "create --link-evidence requires --start; otherwise supply --link-evidence FILE on workspace up")
 			}
 			if c.supplied["timeout"] && c.launch.Timeout <= 0 {
 				return devcontract.Fail(2, "usage", "timeout must be positive")
@@ -284,17 +308,7 @@ func workspaceManagerOptions() devworkspace.Options {
 func resolveWorkspaceCLI(ctx context.Context, c workspaceCommand) (devworkspace.Workspace, *devworkspace.Manager, error) {
 	// An explicit manifest/path is authoritative; an invalid explicit context can
 	// never fall through to another registry workspace or production state.
-	pathTarget := c.explicit != "" || c.target == "" || strings.ContainsAny(c.target, "/\\") || filepath.IsAbs(c.target)
-	if !pathTarget && c.root == "" {
-		if _, err := os.Lstat(c.target); err == nil {
-			pathTarget = true
-		} else if !os.IsNotExist(err) {
-			return devworkspace.Workspace{}, nil, err
-		} else if _, err = workspaceCollectionRoot(""); err != nil {
-			pathTarget = true
-		}
-	}
-	if pathTarget {
+	if !workspaceSelectorIsName(c.root, c.target) {
 		resolved, err := devcontract.ResolveWorkspace(devcontract.ResolveOptions{Explicit: c.target, EnvironmentManifest: os.Getenv(devcontract.WorkspaceEnvironment), StateRoot: os.Getenv("OMNIVIEW_STATE_DIR")})
 		if err != nil {
 			return devworkspace.Workspace{}, nil, err
@@ -339,11 +353,26 @@ func resolveWorkspaceCLI(ctx context.Context, c workspaceCommand) (devworkspace.
 }
 
 func workspaceLaunchOptions(c workspaceCommand, w devworkspace.Workspace) (devworkspace.LaunchOptions, error) {
+	options, _, err := workspaceLaunchPlan(c, w)
+	return options, err
+}
+
+func workspaceLaunchPlan(c workspaceCommand, w devworkspace.Workspace) (devworkspace.LaunchOptions, workspaceLaunchSelection, error) {
+	savedUI := false
 	options := c.launch
-	if previous, err := devworkspace.LoadLaunchOptions(w); err == nil {
-		options.LinkEvidence = previous.LinkEvidence
+	if previous, err := devworkspace.LaunchDefaults(w); err == nil {
+		savedUI = previous.UI != ""
+		if options.LinkEvidence.Protocol == "" {
+			options.LinkEvidence = previous.LinkEvidence
+		}
+		if !c.supplied["ui"] {
+			options.UI = previous.UI
+		}
 		if c.verb == "up" || c.verb == workspaceRefresh || c.verb == workspaceUpdate ||
 			c.verb == workspaceFollow || c.verb == workspaceRecover || c.verb == "preflight" {
+			if !c.supplied["isolated-plugin-home"] {
+				options.IsolatedPluginHome = previous.IsolatedPluginHome
+			}
 			if !c.supplied["mode"] {
 				options.Mode = previous.Mode
 			}
@@ -370,20 +399,20 @@ func workspaceLaunchOptions(c workspaceCommand, w devworkspace.Workspace) (devwo
 			}
 		}
 	} else if !os.IsNotExist(err) {
-		return options, err
+		return options, workspaceLaunchSelection{}, err
 	}
-	return workspaceLaunchInputs(c, options)
+	options, err := workspaceLaunchInputs(c, options)
+	return options, launchSelection(c, options, savedUI), err
 }
 
 // workspaceLaunchInputs also validates create inputs without reading workspace state.
 func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOptions) (devworkspace.LaunchOptions, error) {
 	evidence := c.linkEvidence
-	if evidence == "" && options.LinkEvidence.Protocol == "" && c.root != "" {
-		// The collection's own report is there once an earlier up has stored one; until then there is none to read, and up derives it.
-		stored := devworkspace.LinkProtocolReportPath(c.root)
-		if _, statErr := os.Stat(stored); statErr == nil {
-			evidence = stored
-		}
+	if err := devworkspace.ResolveLaunchUI(&options, c.supplied["ui"]); err != nil {
+		return options, err
+	}
+	if evidence == "" && c.supplied["link-evidence"] {
+		return options, devcontract.Fail(2, "invalid_link_evidence", "--link-evidence requires a report file path")
 	}
 	if evidence != "" {
 		if strings.HasPrefix(strings.TrimSpace(evidence), "{") || strings.HasPrefix(strings.TrimSpace(evidence), "[") {
@@ -399,9 +428,20 @@ func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOption
 			}
 			return options, failure
 		}
+		// Decode into a fresh value: absent fields must not inherit saved proof.
+		options.LinkEvidence = devworkspace.LinkProtocolEvidence{}
 		if err := json.Unmarshal(raw, &options.LinkEvidence); err != nil {
 			return options, devcontract.Fail(2, "invalid_link_evidence", "pinned protocol probe report is invalid JSON")
 		}
+		if err := options.ValidateProof(); err != nil {
+			return options, err
+		}
+	} else if c.root != "" && c.verb != "up" && c.verb != "create" {
+		stored, err := devworkspace.StoredLinkProtocolEvidence(c.root, options.LinkEvidence)
+		if err != nil {
+			return options, err
+		}
+		options.LinkEvidence = stored
 	}
 	if options.BaselineSource != "" {
 		canonical, err := devcontract.CanonicalPath(options.BaselineSource)
@@ -427,6 +467,10 @@ func deriveLinkEvidence(ctx context.Context, collection string, options devworks
 	}
 	evidence, err := devworkspace.EnsureLinkProtocolEvidence(ctx, collection, options.LinkEvidence, diagnostics)
 	if err != nil {
+		var issue *devcontract.Error
+		if errors.As(err, &issue) && issue.Code == "link_protocol_unproved" {
+			return options.LinkEvidence, err
+		}
 		return options.LinkEvidence, devcontract.Fail(evidenceExit, "link_protocol_probe_failed", err.Error()+"; retry the command, or pass --link-evidence FILE from a probe run on a machine that can reach the registry (docs/development-cli.md#protocol-evidence)")
 	}
 	return evidence, nil
@@ -434,6 +478,7 @@ func deriveLinkEvidence(ctx context.Context, collection string, options devworks
 
 func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagnostics io.Writer) (bool, int) {
 	var value any
+	var selection workspaceLaunchSelection
 	fail := func(err error) (bool, int) {
 		var ownershipConflict *devoutputs.Conflict
 		if errors.As(err, &ownershipConflict) {
@@ -446,7 +491,11 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		}
 		var payload *devcontract.Error
 		if !errors.As(err, &payload) {
-			payload = devcontract.Fail(5, "operation_failed", err.Error())
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				payload = devcontract.Fail(7, "timeout", "workspace operation interrupted or timed out; inspect the selected workspace before retrying")
+			} else {
+				payload = devcontract.Fail(5, "operation_failed", err.Error())
+			}
 		}
 		if payload.Exit == 0 {
 			payload.Exit = 5
@@ -466,6 +515,14 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				printWorkspaceUpdatePlan(diagnostics, *plan)
 			}
 			fmt.Fprintf(diagnostics, "%s: %s\n", payload.Code, payload.Message)
+			if issues, ok := payload.Details["issues"].([]*devcontract.Error); ok && len(issues) > 1 {
+				for _, issue := range issues[1:] {
+					fmt.Fprintf(diagnostics, "%s: %s\n", issue.Code, issue.Message)
+				}
+			}
+			if blocked, ok := payload.Details["blockedChecks"].([]string); ok {
+				fmt.Fprintf(diagnostics, "Not checked: %s\n", strings.Join(blocked, ", "))
+			}
 		}
 		return true, devcontract.ExitCode(payload)
 	}
@@ -535,40 +592,46 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			if parseErr != nil {
 				return fail(parseErr)
 			}
-			if c.start {
-				c.root = root
-				options, optionErr := workspaceLaunchInputs(c, c.launch)
-				if optionErr != nil {
-					return fail(optionErr)
-				}
-				if !c.supplied["link-evidence"] {
-					evidence, deriveErr := deriveLinkEvidence(ctx, root, options, diagnostics)
-					if deriveErr != nil {
-						return fail(deriveErr)
-					}
-					options.LinkEvidence = evidence
-				}
-				c.launch = options
-				if preflightErr := manager.PreflightCreateLaunch(ctx, devworkspace.CreateOptions{Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins, Refs: refs}, options); preflightErr != nil {
-					return fail(preflightErr)
-				}
-			}
 			ports, portErr := workspacePortPolicy(c, devcontract.PortPolicy{Policy: "sticky"}, c.plugins)
 			if portErr != nil {
 				return fail(portErr)
 			}
+			c.root = manager.Root
+			create := devworkspace.CreateOptions{
+				Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins,
+				Refs: refs, Ports: ports, StateRoot: c.stateRoot,
+			}
+			if profileErr := manager.PreflightCreateProfile(&create); profileErr != nil {
+				return fail(profileErr)
+			}
+			options, optionErr := workspaceLaunchInputs(c, c.launch)
+			if c.start {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+				defer cancel()
+				report, assessErr := manager.AssessCreateLaunch(ctx, &create, options)
+				if assessErr != nil {
+					return fail(assessErr)
+				}
+				if err = prepareWorkspaceLaunch(ctx, c, report, &options, optionErr, diagnostics); err != nil {
+					return fail(err)
+				}
+			} else if optionErr != nil {
+				return fail(optionErr)
+			} else if err = options.Validate(); err != nil {
+				return fail(err)
+			}
+			selection = launchSelection(c, options, false)
+			if workspaceLaunchOverride(c) {
+				create.LaunchPreferences = options.Preferences()
+			}
 			var w devworkspace.Workspace
-			w, err = manager.Create(ctx, devworkspace.CreateOptions{Slug: c.target, DisplayName: c.name, Repositories: c.repositories, Plugins: c.plugins, Refs: refs, Ports: ports})
-			if err == nil && c.stateRoot != "" {
-				w, err = bindWorkspaceProfile(ctx, manager, w, c.stateRoot)
+			w, err = manager.Create(ctx, create)
+			if err != nil && w.Manifest.WorkspaceID != "" && w.Phase != "" {
+				err = workspaceCreateFailure(err, w, manager.Root)
 			}
 			value = w
 			if err == nil && c.start {
-				c.root = root
-				options, optionErr := workspaceLaunchOptions(c, w)
-				if optionErr != nil {
-					return fail(optionErr)
-				}
 				value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
 			}
 		}
@@ -576,7 +639,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		target := c.target
 		path := ""
 		collection := c.root
-		if c.explicit != "" || strings.ContainsAny(target, "/\\") || filepath.IsAbs(target) {
+		if target != "" && !workspaceSelectorIsName(c.root, target) {
 			path = target
 			if filepath.Base(path) == "workspace.json" {
 				path = filepath.Dir(path)
@@ -616,7 +679,11 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		}
 		switch c.verb {
 		case "resume":
-			value, err = manager.ResumeWorkspace(ctx, target)
+			if c.supplied["restore-worktree"] {
+				value, err = manager.RestoreWorktree(ctx, target, c.restoreWorktree)
+			} else {
+				value, err = manager.ResumeWorkspace(ctx, target)
+			}
 			if err == nil {
 				value, err = manager.Status(ctx, target)
 			}
@@ -646,18 +713,31 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		if manager != nil {
 			c.root = manager.Root
 		}
+		var linkIssue *devcontract.Error
 		if manager != nil && (c.verb == "up" || c.verb == "link" || c.verb == "preflight") && c.linkEvidence == "" {
 			evidence, evidenceErr := manager.LinkEvidence(ctx, w.Manifest.WorkspaceID)
 			if evidenceErr == nil {
 				c.launch.LinkEvidence = evidence
 			} else if !os.IsNotExist(evidenceErr) {
-				return fail(evidenceErr)
+				if c.verb != "preflight" {
+					return fail(evidenceErr)
+				}
+				if !errors.As(evidenceErr, &linkIssue) {
+					linkIssue = devcontract.Fail(4, "link_conflict", "cannot read retained dependency link state; inspect workspace ownership before launch")
+				}
 			}
 		}
 		switch c.verb {
 		case "preflight":
-			options, optionErr := workspaceLaunchOptions(c, w)
-			report := devworkspace.PreflightLaunch(ctx, w, options, devsdk.ReleasePolicy())
+			options, selected, optionErr := workspaceLaunchPlan(c, w)
+			report, inputErr := devworkspace.PreflightLaunch(ctx, w, options, devsdk.ReleasePolicy()).WithInputs(optionErr, false)
+			if inputErr != nil {
+				return fail(inputErr)
+			}
+			if linkIssue != nil {
+				report.Issues = append(report.Issues, linkIssue)
+				report.Ready = false
+			}
 			report.OwnershipChecked = c.ownership
 			if c.ownership {
 				inspection, inspectionErr := devworkspace.InspectOwnership(ctx, w)
@@ -670,26 +750,15 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 					report.Ready = false
 				}
 			}
-			if optionErr != nil {
-				var issue *devcontract.Error
-				if !errors.As(optionErr, &issue) {
-					return fail(optionErr)
-				}
-				issues := []*devcontract.Error{issue}
-				for _, existing := range report.Issues {
-					evidenceError := issue.Code == "link_evidence_required" || issue.Code == "invalid_link_evidence"
-					if existing.Code != issue.Code && !(evidenceError && existing.Code == "link_evidence_required") {
-						issues = append(issues, existing)
-					}
-				}
-				report.Issues = issues
-				report.Ready = false
-			}
 			if c.json {
-				if encodeErr := json.NewEncoder(out).Encode(report); encodeErr != nil {
+				if encodeErr := json.NewEncoder(out).Encode(struct {
+					devworkspace.LaunchPreflight
+					Selection workspaceLaunchSelection `json:"launchSelection"`
+				}{report, selected}); encodeErr != nil {
 					return fail(encodeErr)
 				}
 			} else {
+				selected.print(out)
 				for _, issue := range report.Issues {
 					fmt.Fprintf(out, "%s: %s\n", issue.Code, issue.Message)
 				}
@@ -732,7 +801,12 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			value, err = manager.ReconcileOutput(ctx, w.Manifest.WorkspaceID, c.consumer, c.producer, c.preserveAt)
 		case "inspect":
 			if manager == nil {
+				if c.observeUI {
+					return fail(devcontract.Fail(3, "workspace_unavailable", "UI observation requires an owned workspace supervisor"))
+				}
 				value = w
+			} else if c.observeUI {
+				value, err = manager.InspectUI(ctx, w.Manifest.WorkspaceID)
 			} else {
 				value, err = manager.Status(ctx, w.Manifest.WorkspaceID)
 			}
@@ -755,23 +829,30 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			if portErr != nil {
 				return fail(portErr)
 			}
+			options, selected, optionErr := workspaceLaunchPlan(c, w)
+			if options.Timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+				defer cancel()
+			}
+			report := devworkspace.PreflightLaunch(ctx, w, options, devsdk.ReleasePolicy())
+			if stoppedErr := devworkspace.RequireStopped(ctx, w.ResolvedWorkspace); stoppedErr != nil {
+				var issue *devcontract.Error
+				if !errors.As(stoppedErr, &issue) {
+					return fail(stoppedErr)
+				}
+				report.Issues = append(report.Issues, issue)
+			}
+			if err = prepareWorkspaceLaunch(ctx, c, report, &options, optionErr, diagnostics); err != nil {
+				return fail(err)
+			}
+			selection = selected
 			if ports != nil {
-				edited, editErr := manager.Reconfigure(ctx, w.Manifest.WorkspaceID, devworkspace.EditOptions{Ports: ports})
+				edited, editErr := manager.Reconfigure(ctx, w.Manifest.WorkspaceID, devworkspace.EditOptions{Ports: ports, UI: options.UI})
 				if editErr != nil {
 					return fail(editErr)
 				}
 				w = edited.Workspace
-			}
-			options, optionErr := workspaceLaunchOptions(c, w)
-			if optionErr != nil {
-				return fail(optionErr)
-			}
-			if !c.supplied["link-evidence"] {
-				evidence, deriveErr := deriveLinkEvidence(ctx, filepath.Dir(filepath.Dir(w.Root)), options, diagnostics)
-				if deriveErr != nil {
-					return fail(deriveErr)
-				}
-				options.LinkEvidence = evidence
 			}
 			value, err = manager.Start(ctx, w.Manifest.WorkspaceID, options, "", diagnostics)
 		case "down", "restart":
@@ -794,7 +875,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			if optionErr != nil {
 				return fail(optionErr)
 			}
-			value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence})
+			value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
 		case "profile":
 			if c.stateRoot == "" {
 				return fail(devcontract.Fail(2, "usage", "profile requires --state-root"))
@@ -869,7 +950,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				if optionErr != nil {
 					return fail(optionErr)
 				}
-				value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence})
+				value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
 			}
 		case "edit":
 			refs, parseErr := workspaceAssignments(c.refs)
@@ -900,16 +981,24 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			refresh.Diagnostics = diagnostics
 			var applyExecutable string
 			if c.apply {
+				if c.supplied["timeout"] {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, c.launch.Timeout)
+					defer cancel()
+				}
 				applyExecutable, err = os.Executable()
 				if err != nil {
 					return fail(err)
 				}
+				if err = ctx.Err(); err != nil {
+					return fail(workspaceEditDeadline(err, "preflight"))
+				}
 				if preflightErr := manager.PreflightEdit(ctx, w.Manifest.WorkspaceID, options); preflightErr != nil {
-					return fail(preflightErr)
+					return fail(workspaceEditDeadline(preflightErr, "preflight"))
 				}
 				if _, proofErr := manager.ProtocolEvidence(ctx, w.Manifest.WorkspaceID); proofErr != nil {
 					if !os.IsNotExist(proofErr) {
-						return fail(proofErr)
+						return fail(workspaceEditDeadline(proofErr, "proof"))
 					}
 					return fail(devcontract.Fail(3, "apply_bootstrap_required", "edit --apply requires accepted protocol evidence; edit without --apply, then run workspace up with protocol evidence"))
 				}
@@ -920,17 +1009,36 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 					}
 					return fail(devcontract.Fail(3, "apply_bootstrap_required", "edit --apply requires saved launch options; edit without --apply, then run workspace up"))
 				}
+				if launchErr = devworkspace.ResolveLaunchUI(&savedLaunch, false); launchErr != nil {
+					return fail(launchErr)
+				}
+				options.UI = savedLaunch.UI
+				refresh.Launch = &savedLaunch
 				if launchErr = savedLaunch.Validate(); launchErr != nil {
 					return fail(launchErr)
 				}
-				// Capture authenticated liveness before Down intentionally stops it.
+				if c.supplied["timeout"] {
+					savedLaunch.Timeout = c.launch.Timeout
+				} else {
+					timeout := savedLaunch.Timeout
+					if timeout <= 0 {
+						timeout = 20 * time.Minute
+					}
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, timeout)
+					defer cancel()
+				}
+				// Never stop a successor published after this observation.
 				status, statusErr := manager.Status(ctx, w.Manifest.WorkspaceID)
 				if statusErr != nil {
-					return fail(statusErr)
+					return fail(workspaceEditDeadline(statusErr, "inspect"))
 				}
 				refresh.Restart = workspaceWasRunning(status)
-				if _, stopErr := manager.Down(ctx, w.Manifest.WorkspaceID); stopErr != nil {
-					return fail(stopErr)
+				if err = ctx.Err(); err != nil {
+					return fail(workspaceEditDeadline(err, "stop"))
+				}
+				if stopErr := manager.StopObserved(ctx, status); stopErr != nil {
+					return fail(workspaceEditDeadline(stopErr, "stop"))
 				}
 			}
 			selectionEdit := false
@@ -939,10 +1047,16 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			} {
 				selectionEdit = selectionEdit || c.supplied[flag]
 			}
+			if c.apply && ctx.Err() != nil {
+				return fail(workspaceEditDeadline(ctx.Err(), "edit"))
+			}
 			if len(upstreams) > 0 && !selectionEdit {
 				value, err = manager.ConfigureUpstreams(ctx, w.Manifest.WorkspaceID, upstreams)
 			} else {
 				value, err = manager.Reconfigure(ctx, w.Manifest.WorkspaceID, options)
+			}
+			if err != nil && c.apply {
+				return fail(workspaceEditDeadline(err, "edit"))
 			}
 			if err == nil && c.apply {
 				edited := value
@@ -954,13 +1068,31 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				}
 				value, err = manager.Refresh(ctx, w.Manifest.WorkspaceID, refresh)
 				if err != nil {
-					err = workspaceApplyFailure(err, w, edited, applyExecutable)
+					err = workspaceApplyFailure(workspaceEditDeadline(err, "refresh"), w, edited, applyExecutable)
 				}
 			}
 		}
 	}
 	if err != nil {
 		return fail(err)
+	}
+	if selection.Mode != "" {
+		if !c.json {
+			selection.print(out)
+		} else {
+			switch result := value.(type) {
+			case devworkspace.Workspace:
+				value = struct {
+					devworkspace.Workspace
+					Selection workspaceLaunchSelection `json:"launchSelection"`
+				}{result, selection}
+			case devworkspace.Status:
+				value = struct {
+					devworkspace.Status
+					Selection workspaceLaunchSelection `json:"launchSelection"`
+				}{result, selection}
+			}
+		}
 	}
 	if c.json || c.verb == "supervise" {
 		if err = json.NewEncoder(out).Encode(value); err != nil {
@@ -971,6 +1103,16 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		printWorkspaceValue(out, value)
 	}
 	return true, 0
+}
+
+func workspaceEditDeadline(err error, phase string) error {
+	var typed *devcontract.Error
+	if !errors.As(err, &typed) && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		failure := devcontract.Fail(7, "timeout", "workspace edit --apply interrupted or timed out during "+phase+"; inspect workspace state before retrying")
+		failure.Details = map[string]any{"phase": phase}
+		return failure
+	}
+	return err
 }
 
 func workspaceApplyFailure(err error, edited devworkspace.Workspace, selection any, executable string) *devcontract.Error {
@@ -996,6 +1138,14 @@ func workspaceApplyFailure(err error, edited devworkspace.Workspace, selection a
 
 func printWorkspaceValue(out io.Writer, value any) {
 	switch result := value.(type) {
+	case []devworkspace.Workspace:
+		for _, workspace := range result {
+			fmt.Fprintf(out, "%s (%s) %s %s\n", workspace.Manifest.Slug, workspace.Manifest.WorkspaceID, workspace.Phase, workspace.Root)
+			if workspace.InspectionError != "" {
+				fmt.Fprintf(out, "  Inspection error: %s\n", workspace.InspectionError)
+			}
+		}
+		return
 	case devworkspace.RefreshResult:
 		if result.Plan != nil {
 			printWorkspaceUpdatePlan(out, *result.Plan)
@@ -1035,7 +1185,53 @@ func printWorkspaceValue(out io.Writer, value any) {
 		return
 	}
 	if status, ok := value.(devworkspace.Status); ok {
-		fmt.Fprintf(out, "%s (%s)\nWorkspace: %s\nState: %s\nStatus: %s\n", status.Manifest.DisplayName, status.Manifest.WorkspaceID, status.Root, status.StateRoot, status.Phase)
+		fmt.Fprintf(out, "%s (%s)\nWorkspace: %s\nSelected state: %s\nStatus: %s\n", status.Manifest.DisplayName, status.Manifest.WorkspaceID, status.Root, status.StateRoot, status.Phase)
+		if status.Instance != nil {
+			fmt.Fprintf(out, "Authenticated host state: %s\n", status.Instance.StateRoot)
+		} else {
+			fmt.Fprintln(out, "Authenticated host state: unobserved")
+		}
+		if launch := status.Launch; launch != nil {
+			ui := launch.UI
+			if ui == "" {
+				ui = "current (legacy default)"
+			}
+			fmt.Fprintf(out, "Launch: ui=%s mode=%s watch=%t live-frontend=%t mcp=%t\n", ui, launch.Mode, launch.Watch, launch.LiveFrontend, launch.MCP)
+			if launch.MCP || launch.Mode == "browser" {
+				fmt.Fprintln(out, "Private confirmation unavailable. Use native mode without --mcp for actions requiring human confirmation.")
+			}
+		}
+		if status.Phase == "ready" {
+			fmt.Fprintln(out, "Infrastructure ready. This does not prove UI or plugin execution.")
+		}
+		switch status.Health.UI {
+		case "document-observed":
+			for _, document := range status.Health.Documents {
+				fmt.Fprintf(out, "UI: %s shell=%s role=%s generation=%s observed at %s\n", document.Window, document.Shell, document.Role, document.Generation, document.CapturedAt.Format(time.RFC3339Nano))
+				if document.FailedStage != "" {
+					fmt.Fprintf(out, "  Failed UI stage: %s\n", document.FailedStage)
+				}
+				for _, plugin := range status.Manifest.Plugins {
+					state := document.Plugins[plugin.ID]
+					fmt.Fprintf(out, "  Plugin UI %s: %s", plugin.ID, state.Phase)
+					if state.FailureKind != "" {
+						fmt.Fprintf(out, " (%s)", state.FailureKind)
+					}
+					fmt.Fprintln(out)
+				}
+			}
+		case "unsupported":
+			fmt.Fprintln(out, "UI: this host does not support document inspection. Check the selected host and controller versions.")
+		default:
+			if status.Instance == nil {
+				fmt.Fprintln(out, "UI: unobserved.")
+			} else {
+				fmt.Fprintln(out, "UI: unobserved. Use workspace inspect --observe-ui with a workspace window open.")
+			}
+		}
+		if status.Health.Publication != 0 {
+			fmt.Fprintf(out, "Frontend publication: %d held=%t duration=%dms\n", status.Health.Publication, status.Health.PublicationHeld, status.Health.PublicationMillis)
+		}
 		if status.Seed != nil {
 			fmt.Fprintf(out, "Seed policy: %s\nCopied scope: %s\nExcluded: %s\nSeed is not a profile clone or integration-readiness proof.\n", status.Seed.Policy, strings.Join(status.Seed.CopiedScope, ", "), strings.Join(status.Seed.Exclusions, ", "))
 		}
@@ -1043,8 +1239,17 @@ func printWorkspaceValue(out io.Writer, value any) {
 		if status.SDK != nil {
 			printSDKStatus(out, *status.SDK)
 		}
+		if status.WaitStage != "" {
+			fmt.Fprintf(out, "Waiting for: %s\n", status.WaitStage)
+		}
+		if status.LastProbeFailure != "" {
+			fmt.Fprintf(out, "Last failed readiness check: %s\n", status.LastProbeFailure)
+		}
 		if status.FailedStage != "" {
 			fmt.Fprintf(out, "Failed stage: %s\n", status.FailedStage)
+		}
+		if status.RecoveryGuidance != "" {
+			fmt.Fprintln(out, status.RecoveryGuidance)
 		}
 		if status.RecoveryCommand != "" {
 			fmt.Fprintf(out, "Recovery: %s\n", status.RecoveryCommand)
@@ -1053,7 +1258,10 @@ func printWorkspaceValue(out io.Writer, value any) {
 			path, _ := status.RepositoryPath(repo.ID)
 			fmt.Fprintf(out, "%s: %s\n", repo.ID, path)
 			if checkout, exists := status.Checkouts[repo.ID]; exists {
-				fmt.Fprintf(out, "  Checkout: %s branch=%s dirty=%t digest=%s\n", checkout.Commit, checkout.Branch, checkout.Dirty, checkout.SourceDigest)
+				fmt.Fprintf(out, "  Checkout: %s branch=%s raw Git dirty=%t digest=%s\n", checkout.Commit, checkout.Branch, checkout.Dirty, checkout.SourceDigest)
+				if checkout.Dirty {
+					fmt.Fprintf(out, "  Changes: attested producer/overlay=%d authored or unknown=%d\n", checkout.AttestedChanges, checkout.AuthoredOrUnknown)
+				}
 				if checkout.Error != "" {
 					fmt.Fprintf(out, "  Checkout error: %s\n", checkout.Error)
 				}
@@ -1117,6 +1325,15 @@ func printWorkspaceUpdatePlan(out io.Writer, plan devworkspace.UpdatePlan) {
 		if repo.BlockedReason != "" {
 			fmt.Fprintf(out, "  Blocked: %s\n", repo.BlockedReason)
 		}
+		if repo.BlockedDetail != "" {
+			fmt.Fprintf(out, "  Detail: %s\n", repo.BlockedDetail)
+		}
+		if pin := repo.LocalPin; pin != nil {
+			fmt.Fprintf(out, "  Local %s at %s: %s\n  %s\n", pin.Branch, pin.TargetSHA, pin.Guidance, pin.NextCommand)
+		}
+		for _, choice := range repo.ConfigurationChoices {
+			fmt.Fprintf(out, "  To track a reviewed remote branch: %s\n", choice.NextCommand)
+		}
 		for _, path := range repo.BlockerPaths {
 			fmt.Fprintf(out, "  Blocker path: %s\n", path)
 		}
@@ -1174,21 +1391,31 @@ func bindWorkspaceProfile(ctx context.Context, manager *devworkspace.Manager, w 
 	return w, nil
 }
 
+func workspaceLaunchOverride(c workspaceCommand) bool {
+	// Recovery without flags must replay the recorded intent, even from a
+	// shell configured for a different UI.
+	if c.verb != workspaceRecover && os.Getenv("OMNIVIEW_UI") != "" {
+		return true
+	}
+	for _, name := range []string{
+		"mode", "ui", "mcp", "isolated-plugin-home", "watch", "live-frontend", "plugin-runtime", "link-evidence", "seed-from", "seed-version", "timeout",
+	} {
+		if c.supplied[name] {
+			return true
+		}
+	}
+	return false
+}
+
 func workspaceRefreshOptions(c workspaceCommand, w devworkspace.Workspace, diagnostics io.Writer) (devworkspace.RefreshOptions, error) {
 	refresh := devworkspace.RefreshOptions{Diagnostics: diagnostics}
-	for _, name := range []string{
-		"mode", "mcp", "watch", "live-frontend", "plugin-runtime", "link-evidence", "seed-from", "seed-version", "timeout",
-	} {
-		if !c.supplied[name] {
-			continue
-		}
+	if workspaceLaunchOverride(c) {
 		launch, err := workspaceLaunchOptions(c, w)
 		if err != nil {
 			return refresh, err
 		}
 		refresh.Evidence = launch.LinkEvidence
 		refresh.Launch = &launch
-		break
 	}
 	return refresh, nil
 }

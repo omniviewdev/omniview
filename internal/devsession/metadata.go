@@ -2,9 +2,12 @@ package devsession
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
@@ -52,26 +55,74 @@ func ValidatePrivateFile(path string) error {
 	return checkPrivatePath(path, info)
 }
 
+// RecordError carries only known labels. Never expose decoder messages: even
+// the name of an unexpected field can contain private data.
+type RecordError struct {
+	Kind   string
+	Reason string
+	cause  error
+}
+
+func (e *RecordError) Error() string {
+	return "cannot read private " + e.Kind + " record: " + e.Reason +
+		"; preserve existing state and check ownership and controller compatibility. Use the matching controller or a separate fresh workspace"
+}
+
+func (e *RecordError) Unwrap() error { return e.cause }
+
+func privateRecordError(path, reason string, cause error) error {
+	kind := filepath.Base(path)
+	switch kind {
+	case "launch.json", "launch-status.json", "launch-preferences.json", "refresh.json", "supervisor.json", "discovery.json", "leases.json", "link-protocol.json":
+	default:
+		kind = "runtime"
+	}
+	return &RecordError{Kind: kind, Reason: reason, cause: cause}
+}
+
+func privateAccessError(path string, err error) error {
+	// Callers use os.IsNotExist to distinguish an absent record from a refusal.
+	if os.IsNotExist(err) {
+		return err
+	}
+	reason := "read failed"
+	if errors.Is(err, ErrOwnership) {
+		reason = "unsafe ownership, permissions or file type"
+	} else if errors.Is(err, os.ErrPermission) {
+		reason = "permission denied"
+	}
+	return privateRecordError(path, reason, err)
+}
+
 // ReadPrivateJSON decodes one complete private JSON document. Workspace and
 // generation checks remain the consuming record's responsibility. Unknown
 // fields and trailing documents are rejected rather than silently discarded.
 func ReadPrivateJSON(path string, value any) error {
 	if err := ValidatePrivateFile(path); err != nil {
-		return err
+		return privateAccessError(path, err)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return privateAccessError(path, err)
 	}
 	defer file.Close()
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {
-		return fmt.Errorf("decode private runtime file: %w", err)
+		reason := "malformed or incompatible JSON"
+		var readErr *os.PathError
+		switch {
+		case errors.As(err, &readErr):
+			return privateAccessError(path, err)
+		case (filepath.Base(path) == "launch.json" || filepath.Base(path) == "refresh.json") && err.Error() == `json: unknown field "reviewedSDKRevision"`:
+			reason = "obsolete SDK approval; this controller cannot import legacy launch settings"
+		case strings.HasPrefix(err.Error(), "json: unknown field "):
+			reason = "unsupported field in record schema"
+		}
+		return privateRecordError(path, reason, nil)
 	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return fmt.Errorf("%w: trailing content in runtime file", ErrOwnership)
+	if _, err := decoder.Token(); err != io.EOF {
+		return privateRecordError(path, "trailing content in runtime file", ErrOwnership)
 	}
 	return nil
 }

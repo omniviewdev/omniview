@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
@@ -8,10 +9,46 @@ import { vitestCaches } from '../../vitest.cache.ts';
 import { FONT_URL_PLACEHOLDER, kitFonts } from './scripts/kitFonts.ts';
 import { outputDirectory } from './scripts/outputDirectory.ts';
 import { editorRuntimeBoundary } from './scripts/editorAssets.ts';
+import { buildCache } from './scripts/buildCache.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const testCaches = vitestCaches(root);
 const cacheDir = process.env['OMNIVIEW_VITE_CACHE_DIRECTORY'] ?? testCaches.cacheDir;
+
+// Babel's pinned plugin disables babelrc/configFile and transforms each module
+// independently. Keep its native filters and lifecycle, including worker cleanup.
+async function compiler() {
+  const cache = buildCache<string>(root, 'react', [
+    'vite.config.ts',
+    'node_modules/@babel/core/package.json',
+    'node_modules/@rolldown/plugin-babel/package.json',
+    'node_modules/@vitejs/plugin-react/package.json',
+    'node_modules/babel-plugin-react-compiler/package.json',
+  ]);
+  const preset = reactCompilerPreset({ target: '19' });
+  const plugin = await babel({
+    presets: [preset],
+    exclude: [/[\\/]node_modules[\\/]/, /\.test\.[jt]sx?$/],
+    parallel: true,
+    sourceMap: !cache,
+  });
+  const hook = plugin.transform;
+  if (!cache || !hook || typeof hook === 'function') return plugin;
+
+  const transform = hook.handler;
+  hook.handler = async function (code, id, options) {
+    const key = JSON.stringify([preset.preset, id, options?.moduleType, hash('sha256', code)]);
+    const hit = cache.get(key);
+    if (hit !== undefined) return { code: hit, map: null };
+    const result = await transform.call(this, code, id, options);
+    if (result && typeof result === 'object' && typeof result.code === 'string' && !result.map) {
+      cache.set(key, result.code);
+    }
+    return result;
+  };
+  const save: Plugin = { name: 'kit-save-compiler-cache', writeBundle: () => cache.save() };
+  return [plugin, save];
+}
 
 // TSX tests render components. Keep plain TS tests that use DOM APIs or renderHook here too,
 // so only these files start jsdom and load React Testing Library's cleanup hook.
@@ -24,8 +61,8 @@ const domTests = [
   'scripts/rootWrites.test.ts',
 ];
 
-// structuredClone crosses VM realms. Stylelint's config loader needs Node's native module loader.
-const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'scripts/stylelint.test.ts'];
+// structuredClone crosses VM realms. Stylelint's config loader and Rolldown's native bindings need the Node realm.
+const forksOnly = ['src/components/GraphCanvas/laneBands.test.ts', 'scripts/stylelint.test.ts', 'scripts/editorAssets.test.ts'];
 
 // LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
 const lazyMarkdown: Plugin = {
@@ -51,11 +88,7 @@ export default defineConfig({
   ...(cacheDir === undefined ? {} : { cacheDir }),
   plugins: [
     react(),
-    babel({
-      presets: [reactCompilerPreset({ target: '19' })],
-      exclude: [/[\\/]node_modules[\\/]/, /\.test\.[jt]sx?$/],
-      parallel: true,
-    }),
+    compiler(),
     kitFonts(root),
     editorRuntimeBoundary(),
     lazyMarkdown,
@@ -69,6 +102,7 @@ export default defineConfig({
   },
   build: {
     outDir: outputDirectory(root),
+    reportCompressedSize: false,
     emptyOutDir: true,
     license: { fileName: 'licenses.md' },
     lib: {

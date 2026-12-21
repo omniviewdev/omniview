@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"context"
+	"errors"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
@@ -18,7 +19,8 @@ type LaunchPreflight struct {
 	// SDK reports the plugin SDK selection the manifest decides and each Go
 	// consumer's declared requirement. Preflight resolves nothing: every consumer
 	// is "unresolved" until a launch verifies its effective SDK.
-	SDK *SDKStatus `json:"sdk,omitempty"`
+	SDK           *SDKStatus `json:"sdk,omitempty"`
+	BlockedChecks []string   `json:"blockedChecks,omitempty"`
 }
 
 // PreflightLaunch checks all independent launch prerequisites, retaining the normal gates.
@@ -44,9 +46,17 @@ func preflightLaunch(ctx context.Context, manifest devcontract.WorkspaceManifest
 	if issue := inspectGoEnvironment(status); issue != nil {
 		report.Issues = append(report.Issues, issue)
 	}
+	report.checkOptions(o, status.Mode == devsdk.ModePublished)
+	return report
+}
+
+func (report *LaunchPreflight) checkOptions(o LaunchOptions, published bool) {
+	if err := validateUI(o.UI); err != nil {
+		report.Issues = append(report.Issues, err.(*devcontract.Error))
+	}
 	if o.Mode != "browser" && o.Mode != "native" {
 		report.Issues = append(report.Issues, devcontract.Fail(2, "invalid_mode", "mode must be browser or native"))
-	} else if status.Mode == devsdk.ModePublished && o.Mode == "native" {
+	} else if published && o.Mode == "native" {
 		report.Issues = append(report.Issues, publishedNativeUnsupported())
 	}
 	if o.MCP && o.Mode != "native" {
@@ -56,5 +66,55 @@ func preflightLaunch(ctx context.Context, manifest devcontract.WorkspaceManifest
 		report.Issues = append(report.Issues, err.(*devcontract.Error))
 	}
 	report.Ready = len(report.Issues) == 0
-	return report
+}
+
+// WithInputs replaces a missing-proof finding with its actual input error.
+// Only a launch with implicit evidence can defer the proof check to the probe.
+func (report LaunchPreflight) WithInputs(inputErr error, derive bool) (LaunchPreflight, error) {
+	var issue *devcontract.Error
+	if inputErr != nil && !errors.As(inputErr, &issue) {
+		return report, inputErr
+	}
+	proofError := issue != nil && (issue.Code == "invalid_link_evidence" ||
+		issue.Code == "link_evidence_required" || issue.Code == "link_protocol_unproved")
+	if (derive || proofError) && len(report.Issues) > 0 {
+		// Evidence is assessed first, exactly once. A blocked source plan
+		// can lack a proof finding entirely.
+		switch report.Issues[0].Code {
+		case "link_evidence_required", "link_protocol_unproved":
+			report.Issues = report.Issues[1:]
+		}
+	}
+	if issue != nil {
+		issues := make([]*devcontract.Error, 1, len(report.Issues)+1)
+		issues[0] = issue
+		for _, existing := range report.Issues {
+			if existing.Code != issue.Code {
+				issues = append(issues, existing)
+			}
+		}
+		report.Issues = issues
+	}
+	report.Ready = len(report.Issues) == 0
+	return report, nil
+}
+
+// Failure retains the primary exit and its details, including all independent
+// findings without introducing a self-reference into the JSON error object.
+func (report LaunchPreflight) Failure() error {
+	if len(report.Issues) == 0 {
+		return nil
+	}
+	primary := *report.Issues[0]
+	if len(report.Issues) > 1 || len(report.BlockedChecks) != 0 {
+		primary.Details = make(map[string]any, len(primary.Details)+2)
+		for k, v := range report.Issues[0].Details {
+			primary.Details[k] = v
+		}
+		primary.Details["issues"] = report.Issues
+		if len(report.BlockedChecks) != 0 {
+			primary.Details["blockedChecks"] = report.BlockedChecks
+		}
+	}
+	return &primary
 }

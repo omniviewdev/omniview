@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
@@ -1083,7 +1084,7 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	record, ok := pm.records[id]
 	if !ok {
 		pm.recordsMu.RUnlock()
-		return plugintypes.PluginInfo{}, fmt.Errorf("plugin '%s' not found", id)
+		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 	info, install := pm.extensionInfoLocked(record)
 	pm.recordsMu.RUnlock()

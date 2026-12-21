@@ -526,7 +526,7 @@ func TestARefusalIsTheCodeAndTheSentenceAndNothingBehindThem(t *testing.T) {
 func TestARegistrationForAnInstanceThatIsNotADevelopmentInstanceDoesNothing(t *testing.T) {
 	for _, kind := range []string{"production", "", "staging"} {
 		profile := instance.Profile{Descriptor: devcontract.InstanceDescriptor{Kind: kind}}
-		ready, err := Register(nil, profile, nil, nil, nil, nil, nil, nil, nil)
+		ready, err := Register(nil, profile, nil, nil, nil, nil, nil, nil, nil, nil)
 		if ready != nil || err != nil {
 			t.Fatalf("kind %q: ready %v, error %v", kind, ready != nil, err)
 		}

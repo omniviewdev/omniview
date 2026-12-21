@@ -54,6 +54,9 @@ func TestControlCommandTypedParameters(t *testing.T) {
 	}{
 		{[]string{"instance", "inspect"}, "", "instance.inspect", `{}`},
 		{[]string{"plugin", "list"}, "", "plugin.list", `{}`},
+		{[]string{"connection", "list", "--plugin", "one"}, "", "connection.list", `{"pluginID":"one"}`},
+		{[]string{"connection", "start", "--plugin", "one", "--", "--opaque"}, "", "connection.start", `{"pluginID":"one","connectionID":"--opaque"}`},
+		{[]string{"connection", "check", "--plugin", "one", "scope/id"}, "", "connection.check", `{"pluginID":"one","connectionID":"scope/id"}`},
 		{[]string{"plugin", "get", "one"}, "", "plugin.get", `{"id":"one"}`},
 		{[]string{"plugin", "install-version", "one", "--version", "1.2.3"}, "", "plugin.install-version", `{"id":"one","version":"1.2.3"}`},
 		{[]string{"plugin", "get", "--id", "one", "--timeout=2s", "one", "--wait=false"}, "", "plugin.get", `{"id":"one"}`},
@@ -101,6 +104,8 @@ func TestControlCommandRejectsInvalidInput(t *testing.T) {
 		{"settings", "set", "--id", "x", "--value", "1", "--values", "{}"},
 		{"instance", "inspect", "--shell", "rm"},
 		{"plugin", "list", "--timeout", "0s"},
+		{"connection", "list"}, {"connection", "list", "--plugin", "one", "extra"},
+		{"connection", "start", "one"}, {"connection", "check", "--plugin", "one"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			_, err := parseControlCommandForTest(args, strings.NewReader(""), &bytes.Buffer{})

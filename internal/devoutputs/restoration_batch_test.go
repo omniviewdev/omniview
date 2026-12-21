@@ -199,6 +199,93 @@ func TestRestorationBatchRetiresNestedCachesWithoutLosingParentOwnership(t *test
 	}
 }
 
+func TestPendingDependencyRemovalAfterCommit(t *testing.T) {
+	for _, change := range []string{"unrelated", "tracked", "staged", "foreign bytes", "interrupted rename"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := context.Background()
+			s, repo, writer, cache := liveCacheFixture(t)
+			file := filepath.Join(repo, "node_modules/.tmp/build.tsbuildinfo")
+			writeOutput(t, file, "owned")
+			if err := writer.Finish(ctx); err != nil {
+				t.Fatal(err)
+			}
+			interruptRestorationAfterBatchIntent(t, s)
+			if change == "interrupted rename" {
+				j, err := readJournal(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range j.Entries {
+					if entry.Spec.Kind == typeCache {
+						if err := os.Rename(entry.Spec.Target, entry.Pending.Backup); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			writeOutput(t, filepath.Join(repo, "feature.txt"), "new source")
+			outputGit(t, repo, "add", "feature.txt")
+			if change == "tracked" {
+				outputGit(t, repo, "add", "-f", file)
+			}
+			outputCommit(t, repo, "advance")
+			if change == "staged" {
+				outputGit(t, repo, "add", "-f", file)
+			}
+			want := "owned"
+			if change == "foreign bytes" {
+				want = "foreign"
+				writeOutput(t, file, want)
+			}
+			report, err := Inspect(ctx, s.workspace, nil)
+			if err != nil || report.Ready || !report.Restoring {
+				t.Fatalf("unexpected interrupted restoration inspection: %+v %v", report, err)
+			}
+			resumable := change == "unrelated" || change == "interrupted rename"
+			for _, item := range report.Entries {
+				if item.Producer == typeCache && (item.Conflict == nil || strings.Contains(item.Conflict.Guidance, "preflight passed") != resumable) {
+					t.Fatalf("wrong cache recovery guidance: %+v", item.Conflict)
+				}
+			}
+			err = Restore(ctx, s.workspace)
+			if resumable {
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{cache, filepath.Join(repo, "node_modules"), s.path} {
+					if _, err := os.Lstat(path); !os.IsNotExist(err) {
+						t.Fatalf("did not retire %s: %v", path, err)
+					}
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("accepted unsafe removal after commit")
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != want {
+				t.Fatalf("changed cache: %q %v", data, err)
+			}
+			if _, err := os.Stat(cache); err != nil {
+				t.Fatalf("mutated unrelated cache before refusal: %v", err)
+			}
+		})
+	}
+}
+
+func TestPendingSourceRestorationStillRejectsAdvancedCommit(t *testing.T) {
+	w, repo, s := restorationBatchFixture(t)
+	interruptRestorationAfterBatchIntent(t, s)
+	file := filepath.Join(repo, "packages/omniviewdev-runtime/src/bindings/model.ts")
+	writeOutput(t, file, "new committed source")
+	outputCommit(t, repo, "advance tracked baseline")
+	if err := Restore(context.Background(), w); err == nil || !strings.Contains(err.Error(), "historical source") {
+		t.Fatalf("missing historical publication refusal: %v", err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "new committed source" {
+		t.Fatalf("overwrote committed source: %q %v", data, err)
+	}
+}
+
 func TestRestorationBatchObservesCompletedProducerRecovery(t *testing.T) {
 	w, repo, _ := restorationBatchFixture(t)
 	ctx := context.Background()

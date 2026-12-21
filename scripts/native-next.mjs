@@ -108,13 +108,20 @@ const launch = () => {
   const log = openSync(path.join(dataDir, 'app.log'), 'a');
   const child = spawn(path.join(dataDir, 'Omniview.app/Contents/MacOS/Omniview'), [], {
     stdio: ['ignore', log, log],
-    env: { ...process.env, HOME: home, OMNIVIEW_CHANNEL: channel(), KUBECONFIG: path.resolve(env('KUBECONFIG')) },
+    env: { ...process.env, HOME: home, OMNIVIEW_CHANNEL: channel(), NATIVE_NEXT_LAUNCH_CHANNEL: channel(), KUBECONFIG: path.resolve(env('KUBECONFIG')) },
   });
   child.on('error', (error) => {
     console.error(`native-next: ${error.message}`);
     process.exit(1);
   });
-  child.on('exit', (code) => process.exit(code ?? 1));
+  child.on('exit', (code) => {
+    if (code === 73) {
+      console.error(`native-next: channel ${channel()} is already running; quit it or choose a different NAME and channel`);
+    } else if (code !== 0) {
+      console.error(`native-next: ${channel()} exited unsuccessfully; see ${dataDir}/app.log`);
+    }
+    process.exit(code ?? 1);
+  });
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

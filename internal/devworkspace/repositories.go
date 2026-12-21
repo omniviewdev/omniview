@@ -22,12 +22,27 @@ func AddRepository(ctx context.Context, root string, spec SourceSpec) (Registry,
 	defer unlock()
 	reg, err := LoadRegistry(ctx, root)
 	if err != nil {
+		if failure, ok := err.(*devcontract.Error); ok && failure.Code == "missing_registry" {
+			argv := []string{"omniview-dev", "workspace", "init", "--root", root}
+			if spec.ID == "omniview" {
+				argv = append(argv, "--source", "omniview="+spec.Path)
+				if spec.DefaultRef != "" {
+					argv = append(argv, "--source-ref", "omniview="+spec.DefaultRef)
+				}
+				if spec.Directory != "" {
+					argv = append(argv, "--source-directory", "omniview="+spec.Directory)
+				}
+			} else {
+				argv = append(argv, "--source", "omniview=/path/to/host")
+			}
+			failure.Message = "verify the collection root; initialize the host first with " + shellCommand(argv)
+		}
 		return Registry{}, err
 	}
 	if err = ctx.Err(); err != nil {
 		return Registry{}, err
 	}
-	source, err := sourceFromSpec(ctx, root, spec, true)
+	source, err := sourceFromSpec(ctx, root, spec)
 	if err != nil {
 		return Registry{}, err
 	}

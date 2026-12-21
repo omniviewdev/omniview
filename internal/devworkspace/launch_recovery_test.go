@@ -145,7 +145,9 @@ func TestStoppedRefreshMovesFailureToHistory(t *testing.T) {
 	require.Equal(t, "stopped", status.Phase)
 	require.Nil(t, status.LastError)
 	require.Empty(t, status.FailedStage)
-	require.Empty(t, status.RecoveryCommand)
+	// The historical error is retired; the separate applying link still needs recovery.
+	require.Equal(t, workspaceRecoveryCommand(w, "ownership"), status.RecoveryCommand)
+	require.Contains(t, status.RecoveryGuidance, "workspace link")
 	require.NotNil(t, status.HistoricalError)
 	require.Equal(t, failure.Code, status.HistoricalError.Code)
 	require.Equal(t, failure.Message, status.HistoricalError.Message)
@@ -235,6 +237,8 @@ func TestFailedRefreshShutdownRejectsSuccessorGeneration(t *testing.T) {
 	require.NoError(t, err)
 	expected := child.identity
 	expected.Generation = NewGeneration()
+	require.ErrorContains(t, m.StopObserved(ctx, Status{Workspace: w, Phase: "stopped"}), "before changing workspace state")
+	require.ErrorContains(t, m.StopObserved(ctx, Status{Workspace: w, Generation: expected.Generation, observedOwner: &expected}), "generation changed")
 	_, err = m.downAuthorizedGeneration(ctx, w.Manifest.WorkspaceID, expected)
 	var failure *devcontract.Error
 	require.ErrorAs(t, err, &failure)
@@ -247,7 +251,7 @@ func TestFailedRefreshShutdownRejectsSuccessorGeneration(t *testing.T) {
 
 func TestRecoverDoesNotRetireUnrelatedFailedSuccessor(t *testing.T) {
 	t.Parallel()
-	for _, replacement := range []string{"before-start", "before-verify", "between-verify-and-start", "same-generation-before-start", "same-generation-between-reads", "unbound-legacy", "missing-native-handoff"} {
+	for _, replacement := range []string{"before-stop", "before-start", "before-verify", "between-verify-and-start", "same-generation-before-start", "same-generation-between-reads", "unbound-legacy", "missing-native-handoff"} {
 		t.Run(replacement, func(t *testing.T) {
 			t.Parallel()
 			m, _ := fixtureManager(t, "omniview")
@@ -293,6 +297,10 @@ func TestRecoverDoesNotRetireUnrelatedFailedSuccessor(t *testing.T) {
 			if replacement == "before-verify" || replacement == "between-verify-and-start" || replacement == "same-generation-between-reads" {
 				intent.Phase = refreshVerify
 			}
+			if replacement == "before-stop" {
+				intent.Phase = refreshStop
+				intent.StopOwner = &attempt.Process
+			}
 			if replacement == "unbound-legacy" {
 				intent.LaunchGenerations = nil
 			}
@@ -312,6 +320,12 @@ func TestRecoverDoesNotRetireUnrelatedFailedSuccessor(t *testing.T) {
 			require.NoError(t, rawSaveLaunchJSON(launchPath(w, "supervisor.json"), record))
 			path := filepath.Join(m.Root, ".omniview-dev", "recovery", w.Manifest.WorkspaceID, "refresh.json")
 			require.NoError(t, atomicJSON(path, intent))
+			if replacement == "before-stop" {
+				status, err := m.Status(ctx, w.Manifest.WorkspaceID)
+				require.NoError(t, err)
+				require.Equal(t, workspaceRecoveryCommand(w, "inspect"), status.RecoveryCommand)
+				require.Contains(t, status.RecoveryGuidance, successor.Generation)
+			}
 			_, err := m.Recover(ctx, w.Manifest.WorkspaceID, RefreshOptions{})
 			var failure *devcontract.Error
 			require.ErrorAs(t, err, &failure)
@@ -322,6 +336,18 @@ func TestRecoverDoesNotRetireUnrelatedFailedSuccessor(t *testing.T) {
 			var retained supervisorRecord
 			require.NoError(t, readLaunchJSON(launchPath(w, "supervisor.json"), &retained))
 			require.Equal(t, expectedRecord, retained)
+			if replacement == "before-stop" {
+				require.NoError(t, replacementChild.stop(ctx))
+				require.NoError(t, original.stop(ctx))
+				paused := errors.New("stop phase safely completed")
+				m.afterDurablePhase = func(kind, phase string) error {
+					require.Equal(t, refreshRetire, phase)
+					return paused
+				}
+				_, err = m.Recover(ctx, w.Manifest.WorkspaceID, RefreshOptions{})
+				require.ErrorIs(t, err, paused)
+				require.Zero(t, stops.Load())
+			}
 		})
 	}
 }

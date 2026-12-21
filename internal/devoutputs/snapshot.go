@@ -1,6 +1,7 @@
 package devoutputs
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -24,15 +25,37 @@ type snapshot map[string]item
 type snapshotReader struct {
 	digest hash.Hash
 	sum    [sha256.Size]byte
-	source struct{ io.Reader }
+	source snapshotSource
+}
+
+type snapshotSource struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (s *snapshotSource) Read(p []byte) (int, error) {
+	if s.ctx != nil {
+		if err := s.ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
+	return s.Reader.Read(p)
 }
 
 // Only scratch bytes are pooled. File metadata and content digests stay fresh.
 var snapshotBuffers = sync.Pool{New: func() any { return new([32 * 1024]byte) }}
 
 func snapshotPath(spec specification, exclude []string) (snapshot, error) {
+	return snapshotPathContext(context.Background(), spec, exclude)
+}
+
+func snapshotPathContext(ctx context.Context, spec specification, exclude []string) (snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	result := snapshot{}
 	var reader snapshotReader
+	reader.source.ctx = ctx
 	info, err := observeSnapshotPath(spec.Target)
 	if os.IsNotExist(err) {
 		return result, nil
@@ -64,6 +87,9 @@ func snapshotPath(spec specification, exclude []string) (snapshot, error) {
 	var resultMu sync.Mutex
 	regularFiles := 0
 	err = filepath.WalkDir(spec.Target, func(path string, entry os.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
 			return walkErr
 		}
@@ -90,7 +116,7 @@ func snapshotPath(spec specification, exclude []string) (snapshot, error) {
 				return nil
 			}
 		}
-		for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
+		for part := range strings.SplitSeq(filepath.ToSlash(relative), "/") {
 			if part == ".git" {
 				return fmt.Errorf("producer output overlaps Git metadata")
 			}
@@ -112,6 +138,7 @@ func snapshotPath(spec specification, exclude []string) (snapshot, error) {
 					go func() {
 						defer readers.Done()
 						var reader snapshotReader
+						reader.source.ctx = ctx
 						for file := range files {
 							value, readErr := reader.item(file.path, file.info, false)
 							if readErr != nil {

@@ -27,7 +27,8 @@ import (
 // recorded after its last successful build AND its owned outputs still match
 // that build's recorded output digest. Inputs are the node's selected source
 // files, its dependencies' output digests, the installed composition, the
-// toolchains and this builder executable. Watch rebuilds never consult it.
+// toolchains and this builder executable. Watch may verify these receipts
+// for external kit consumers but never writes them.
 type buildReuseRecord struct {
 	Inputs  string `json:"inputs"`
 	Outputs string `json:"outputs"`
@@ -275,42 +276,68 @@ func (g *BuildGraph) reuseIdentity(ctx context.Context, n BuildNode) (devsdk.Ide
 // verified unchanged since its controlled publication.
 func (g *BuildGraph) outputDigest(ctx context.Context, n BuildNode) (string, error) {
 	w := g.workspace.ResolvedWorkspace
-	var parts []string
-	add := func(directory string, kind devoutputs.Producer) error {
-		digest, err := devoutputs.Published(ctx, w, directory, kind)
-		parts = append(parts, string(kind)+"="+digest)
-		return err
-	}
-	var err error
 	switch n.Kind {
-	case "bindings":
-		err = add(n.Directory, devoutputs.Bindings)
-	case "javascript":
-		err = add(n.Directory, devoutputs.Distribution)
-		if err == nil && n.ID == "vite-plugin" {
-			err = add(n.Directory, devoutputs.Shims)
+	case "bindings", "javascript":
+		outputs := []devoutputs.Publication{nodePublication(n)}
+		switch n.ID {
+		case "vite-plugin":
+			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.Shims})
+		case "host-frontend":
+			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.YAMLWorker})
 		}
-		if err == nil && n.ID == "host-frontend" {
-			err = add(n.Directory, devoutputs.YAMLWorker)
+		parts, err := devoutputs.PublishedTogether(ctx, w, outputs)
+		if err != nil {
+			return "", err
 		}
+		for i, output := range outputs {
+			parts[i] = string(output.Kind) + "=" + parts[i]
+		}
+		return strings.Join(parts, ";"), nil
 	case "plugin-backend":
-		var digest string
-		digest, err = publishedGeneratedTree(g.workspace, filepath.Join("build", n.PluginID))
-		parts = append(parts, digest)
+		return publishedGeneratedTree(g.workspace, filepath.Join("build", n.PluginID))
 	case "host-backend":
 		if g.options.HostOutput == "" {
 			return "", errors.New("host output location is unknown")
 		}
-		var digest string
-		digest, err = publishedGeneratedTree(g.workspace, g.options.HostOutput)
-		parts = append(parts, digest)
+		return publishedGeneratedTree(g.workspace, g.options.HostOutput)
 	default:
-		err = fmt.Errorf("unknown build node kind %q", n.Kind)
+		return "", fmt.Errorf("unknown build node kind %q", n.Kind)
 	}
-	if err != nil {
-		return "", err
+}
+
+func nodePublication(n BuildNode) devoutputs.Publication {
+	kind := devoutputs.Distribution
+	if n.Kind == bindingsNode {
+		kind = devoutputs.Bindings
 	}
-	return strings.Join(parts, ";"), nil
+	return devoutputs.Publication{Consumer: n.Directory, Kind: kind}
+}
+
+// The runtime can externalize kit values while consuming kit declarations.
+// Keep the complete digest for every other consumer and for older checkouts.
+// Include the export map: identical files may resolve to different entries.
+func (g *BuildGraph) runtimeKitInput(ctx context.Context, runtime BuildNode, full string) (string, error) {
+	pkg, err := readLinkPackage(runtime.Directory)
+	if err != nil || pkg["omniviewExternalKit"] != true {
+		return full, err
+	}
+	for _, kit := range g.Nodes {
+		if kit.ID != "kit" {
+			continue
+		}
+		types, err := devoutputs.PublishedTogether(ctx, g.workspace.ResolvedWorkspace, []devoutputs.Publication{
+			{Consumer: kit.Directory, Kind: devoutputs.Distribution, DeclarationsOnly: true},
+		})
+		if err != nil || types[0] == "" {
+			return full, err
+		}
+		manifest, err := os.ReadFile(filepath.Join(kit.Directory, "package.json"))
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("declarations=%s;manifest=%x", types[0], sha256.Sum256(manifest)), nil
+	}
+	return full, nil
 }
 
 // nodeInputs fingerprints everything a node's producer reads. It runs only
@@ -332,6 +359,12 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 		digest, ok := g.outputOf(dependency)
 		if !ok {
 			return "", fmt.Errorf("dependency %s has no verified output", dependency)
+		}
+		if n.ID == "runtime" && dependency == "kit" {
+			digest, err = g.runtimeKitInput(ctx, n, digest)
+			if err != nil {
+				return "", err
+			}
 		}
 		fmt.Fprintf(hash, "dependency\x00%s\x00%s\x00", dependency, digest)
 	}
@@ -470,6 +503,10 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 	}
 	directory = filepath.ToSlash(directory)
 	trees := []string{directory}
+	if n.ID == "vite-plugin" {
+		// check-shim-exports reads the host's singleton registry directly.
+		trees = append(trees, hostSharedRegistry)
+	}
 	if raw, err := os.ReadFile(filepath.Join(n.Directory, "package.json")); err == nil {
 		var manifest struct {
 			Scripts map[string]string `json:"scripts"`

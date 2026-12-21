@@ -19,6 +19,61 @@ func fixtureDescriptor(t *testing.T, generation string) devcontract.InstanceDesc
 	return devcontract.InstanceDescriptor{SchemaVersion: devcontract.SchemaVersion, WorkspaceID: fixtureWorkspace, InstanceID: fixtureWorkspace, Generation: generation, Kind: "development", StateRoot: t.TempDir(), Process: fixtureOwner(t, fixtureWorkspace, generation), Readiness: "starting"}
 }
 
+func TestDiscoveryReadsLegacyRepositoryWithoutMigrating(t *testing.T) {
+	root := t.TempDir()
+	store, err := OpenDiscoveryStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := fixtureDescriptor(t, "legacy")
+	repo := devcontract.RepositoryResolution{ID: "host", Path: "/host", ConfiguredRef: "main", BaseCommit: "base"}
+	descriptor.Repositories = []devcontract.RepositoryResolution{repo}
+	if _, err := store.Publish(t.Context(), descriptor, []byte("secret-token-fixture-at-least-32-bytes")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "discovery.json")
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pair = `"configuredRef":"main","baseCommit":"base"`
+	const old = `"ref":"main","commit":"base"`
+	if !bytes.Contains(current, []byte(pair)) {
+		t.Fatal("publisher did not emit current repository configuration")
+	}
+	write := func(fields string) []byte {
+		t.Helper()
+		data := bytes.Replace(current, []byte(pair), []byte(fields), 1)
+		if err := WritePrivateFile(path, data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	legacy := write(old)
+	got, err := store.Read(t.Context(), fixtureWorkspace, descriptor.Generation)
+	if err != nil || len(got.Repositories) != 1 || got.Repositories[0] != repo || got.Commit != "" {
+		t.Fatalf("legacy configuration changed or became host revision: %v, %q, %v", got.Repositories, got.Commit, err)
+	}
+	if _, err := store.Read(t.Context(), fixtureWorkspace, "foreign"); !errors.Is(err, ErrOwnership) {
+		t.Fatalf("legacy generation mismatch: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, legacy) {
+		t.Fatalf("read changed legacy discovery: %v", err)
+	}
+	for _, fields := range []string{
+		old + `,"private-key":"secret"`, pair + `,"private-key":"secret"`,
+		old + `,` + pair, old + `,"configuredRef":null`, pair + `,"commit":"other"`,
+		`"ref":"main","baseCommit":"base"`, `"configuredRef":"main","commit":"base"`,
+		old + `,"r\u0065f":"other"`, `"ref":null,"commit":"base"`, `"ref":"main"`,
+	} {
+		write(fields)
+		var record *RecordError
+		if _, err := store.Read(t.Context(), fixtureWorkspace, ""); !errors.As(err, &record) || strings.Contains(err.Error(), "private-key") {
+			t.Errorf("expected redacted refusal for %s: %v", fields, err)
+		}
+	}
+}
+
 func TestDiscoveryPublishesPrivateTokenReferenceAndRejectsForeignRemoval(t *testing.T) {
 	root := t.TempDir()
 	store, err := OpenDiscoveryStore(root)

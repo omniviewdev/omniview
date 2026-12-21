@@ -1,10 +1,10 @@
 package devworkspace
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"time"
@@ -12,7 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
-func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFile, options LaunchOptions, binary string, diagnostics io.Writer) error {
+func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFile, options LaunchOptions, binary string, progress *removalProgress) error {
 	if len(guards) == 0 {
 		return devcontract.Fail(4, "native_profile_conflict", "native removal requires the canonical guarded transaction")
 	}
@@ -46,13 +46,25 @@ func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFil
 	}
 	command.Env = append(environment, "OMNIVIEW_NATIVE_PURGE_LOCK_FDS="+string(encoded))
 	command.ExtraFiles = files
-	command.Stdout = diagnostics
-	command.Stderr = diagnostics
+	log, err := openGeneratedLog(w, "native-removal.log")
+	if err != nil {
+		return err
+	}
+	output := bufio.NewWriterSize(log, 64<<10)
+	command.Stdout = output
+	command.Stderr = output
+	// Do not let a descendant holding a diagnostic pipe extend the callback
+	// deadline indefinitely. A truncated pipe is not a successful purge.
+	command.WaitDelay = time.Second
+	progress.stage("remove native WebKit profile (40s deadline)")
 	// ExtraFiles duplicates borrowed parent OFDs; this function never closes or
 	// unlocks them. The native child validates/carries them through its callback.
-	if err = command.Run(); err != nil {
+	err = command.Run()
+	logErr := errors.Join(output.Flush(), log.Close())
+	if err != nil {
+		hint := "; inspect private log " + launchPath(w, "native-removal.log")
 		if deadline.Err() != nil {
-			return devcontract.Fail(7, "timeout", "native removal callback did not complete before its deadline")
+			return devcontract.Fail(7, "timeout", "native removal callback did not complete before its deadline"+hint)
 		}
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -60,9 +72,9 @@ func runNativeRemovalCommand(ctx context.Context, w Workspace, guards []GuardFil
 			if code != 2 && code != 4 && code != 5 && code != 7 {
 				code = 5
 			}
-			return devcontract.Fail(code, "native_profile_purge_failed", "native WebKit removal did not complete; source/state removal was not committed")
+			return devcontract.Fail(code, "native_profile_purge_failed", "native WebKit removal did not complete; source/state removal was not committed"+hint)
 		}
-		return err
+		return errors.Join(err, logErr)
 	}
-	return nil
+	return logErr
 }

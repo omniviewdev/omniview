@@ -25,9 +25,11 @@ const (
 )
 
 type graphFixtureOptions struct {
-	NativeOnly bool
-	NoUI       bool
-	Stage      graphFixtureStage
+	NativeOnly  bool
+	NoUI        bool
+	ExternalKit bool
+	CheckedKit  bool
+	Stage       graphFixtureStage
 }
 
 // sdkDirectory returns the SDK checkout the fixture's plan selected.
@@ -49,6 +51,7 @@ func fakeSDKIdentity(directory, revision, digest string) (devsdk.Identity, error
 func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	t.Helper()
 	nativeOnly := len(options) != 0 && options[0].NativeOnly
+	externalKit := len(options) != 0 && options[0].ExternalKit
 	noUI := nativeOnly || len(options) != 0 && options[0].NoUI
 	stage := graphFixtureInstalled
 	if len(options) != 0 {
@@ -90,7 +93,23 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 			t.Fatal(err)
 		}
 		version := "12.14.0"
-		raw, _ := json.Marshal(map[string]any{"name": name, "version": "1.0.0", "private": true, "packageManager": "pnpm@" + version, "dependencies": map[string]string{"react": "19.0.0", "react-dom": "19.0.0"}, "scripts": map[string]string{"build": "builder", "typecheck": "checker"}})
+		scripts := map[string]string{"build": "builder", "typecheck": "checker"}
+		if len(options) > 0 && options[0].CheckedKit && rel == "host/packages/kit" {
+			scripts["build:checked"] = "checked-builder"
+		}
+		if rel == "host" {
+			scripts["typecheck:live"] = "tsc -p tsconfig.app.json --noEmit"
+		}
+		if externalKit && rel == "host/packages/kit" && options[0].CheckedKit {
+			scripts["generate"] = "generator"
+			scripts["build:generated"] = "checked-builder"
+			scripts["build:checked"] = "generator && checked-builder"
+		}
+		manifest := map[string]any{"name": name, "version": "1.0.0", "private": true, "packageManager": "pnpm@" + version, "dependencies": map[string]string{"react": "19.0.0", "react-dom": "19.0.0"}, "scripts": scripts}
+		if externalKit && name == "@omniviewdev/runtime" {
+			manifest["omniviewExternalKit"] = true
+		}
+		raw, _ := json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, "package.json"), raw, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +138,7 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 		for _, rel := range repositories {
 			dir := filepath.Join(root, rel)
 			writeGraphFixture(t, filepath.Join(dir, ".gitignore"), "node_modules/\ndist/\n")
-			fixtureSeedRepository(t, dir, fmt.Sprintf("graph:%s:native=%t", rel, nativeOnly))
+			fixtureSeedRepository(t, dir, fmt.Sprintf("graph:%s:native=%t:externalKit=%t:checkedKit=%t", rel, nativeOnly, externalKit && rel == "host", len(options) > 0 && options[0].CheckedKit && rel == "host"))
 		}
 	}
 	cache := filepath.Join(filepath.Dir(filepath.Dir(root)), "profile-cache")
@@ -256,7 +275,8 @@ func TestBuildGraphBuildsTheKitBeforeItsConsumers(t *testing.T) {
 	}
 }
 
-// The runtime's declarations and checks read the kit's built types, so an edit of the kit builds the runtime again, and the Vite plugin whose shims read the runtime's exports, as well as what imports the kit.
+// Plan for a changed kit API. Only verified, unchanged declarations can cut
+// propagation to the externalizing runtime and the shims at execution time.
 func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *testing.T) {
 	for _, flavour := range []string{"", "next"} {
 		t.Run("OMNIVIEW_UI="+flavour, func(t *testing.T) {
@@ -269,6 +289,10 @@ func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *tes
 			ids := map[string]bool{}
 			for _, n := range got {
 				ids[n.ID] = true
+			}
+			change, _ := g.sourceWatchChange(nil, got)
+			if !change.RestartHostVite || !change.RestartPlugins["plugin"] {
+				t.Fatalf("kit publication missed a live Vite consumer: %+v", change)
 			}
 			for _, id := range []string{"kit", "runtime", "vite-plugin", "plugin-ui:plugin", "host-frontend"} {
 				if !ids[id] {
@@ -419,6 +443,45 @@ func TestVerifyBuildSDKRejectsSourceMutationDuringBuild(t *testing.T) {
 	}
 	if err = g.verifyUnchangedSDK(context.Background(), filepath.Join(g.workspace.Root, "host"), before); err == nil {
 		t.Fatal("source mutated during build but old identity remained trusted")
+	}
+}
+
+func TestCheckedKitFailureKeepsPreviousPublication(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: staged publication in real repositories")
+	}
+	t.Parallel()
+	g := graphFixture(t, graphFixtureOptions{NoUI: true, CheckedKit: true})
+	kit := outputGraphNode(t, g, "kit")
+	build := g.runProducer
+	fail := false
+	g.runProducer = func(ctx context.Context, dir string, env []string, program string, args ...string) ([]byte, error) {
+		if !slices.Equal(args, []string{"run", "build:checked"}) {
+			t.Fatalf("unexpected kit command: %v", args)
+		}
+		if fail {
+			for _, entry := range env {
+				if out, ok := strings.CutPrefix(entry, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="); ok {
+					writeGraphFixture(t, filepath.Join(out, "index.js"), "unchecked")
+				}
+			}
+			return nil, os.ErrInvalid
+		}
+		return build(ctx, dir, env, program, "run", "build")
+	}
+	if err := g.buildNode(t.Context(), kit); err != nil {
+		t.Fatal(err)
+	}
+	before, err := g.outputDigest(t.Context(), kit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail = true
+	if err := g.buildNode(t.Context(), kit); err == nil {
+		t.Fatal("failed kit check succeeded")
+	}
+	if after, err := g.outputDigest(t.Context(), kit); err != nil || before != after {
+		t.Fatalf("failed check replaced previous kit: %q vs %q (%v)", before, after, err)
 	}
 }
 

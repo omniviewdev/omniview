@@ -30,6 +30,27 @@ type publicationInspection struct {
 	current, backup snapshot
 }
 
+// Dependency removals publish no source. An unrelated commit cannot invalidate
+// their exact before image, but a newly tracked or staged path must fence them.
+func checkPublicationHead(ctx context.Context, entry *outputEntry, state publicationState) error {
+	revision, err := specHead(ctx, entry.Spec)
+	if err != nil {
+		return err
+	}
+	p := entry.Pending
+	if revision == p.Head {
+		return nil
+	}
+	if state.operation() == produceOutput {
+		return fmt.Errorf("source commit changed before producer publication")
+	}
+	if state.operation() == removeOutput && dependencyBoundary(entry.Spec.Kind) &&
+		p.Head != "" && len(p.After) == 0 && len(p.Container) == 0 && sameSnapshot(p.Before, entry.Expected) {
+		return checkUntrackedDependency(ctx, entry.Spec, revision)
+	}
+	return fmt.Errorf("committed source advanced during pending restoration; refusing historical source publication")
+}
+
 func inspectPublication(ctx context.Context, entry *outputEntry) (result publicationInspection, resultErr error) {
 	defer func() {
 		if resultErr != nil {
@@ -45,12 +66,8 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 	}
 	inspection := publicationInspection{state: state}
 	if state.operation() != produceOutput {
-		revision, err := specHead(ctx, entry.Spec)
-		if err != nil {
+		if err = checkPublicationHead(ctx, entry, state); err != nil {
 			return inspection, err
-		}
-		if revision != p.Head {
-			return inspection, fmt.Errorf("committed source advanced during pending restoration; refusing historical source publication")
 		}
 	}
 	switch state {
@@ -62,7 +79,7 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		} else if !os.IsNotExist(err) {
 			return inspection, err
 		}
-		inspection.current, err = snapshotPath(entry.Spec, entry.Exclude)
+		inspection.current, err = snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 		if err != nil {
 			return inspection, err
 		}
@@ -81,7 +98,7 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		spec := entry.Spec
 		spec.Mode = "tree"
 		spec.Target = p.Directory
-		actual, err := snapshotPath(spec, nil)
+		actual, err := snapshotPathContext(ctx, spec, nil)
 		if err != nil {
 			return inspection, err
 		}
@@ -93,13 +110,13 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		inspection.action = discardAbortedStage
 		return inspection, nil
 	}
-	inspection.current, err = snapshotPath(entry.Spec, entry.Exclude)
+	inspection.current, err = snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 	if err != nil {
 		return inspection, err
 	}
 	backupSpec := entry.Spec
 	backupSpec.Target = p.Backup
-	inspection.backup, err = snapshotPath(backupSpec, nil)
+	inspection.backup, err = snapshotPathContext(ctx, backupSpec, nil)
 	if err != nil {
 		return inspection, err
 	}
@@ -116,14 +133,10 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		if !removed && state != state.operation().published() {
 			inspection.action = recordPublication
 		}
-		return inspection, validateRetiredStage(entry)
+		return inspection, validateRetiredStage(ctx, entry)
 	}
-	sourceHead, err := specHead(ctx, entry.Spec)
-	if err != nil {
+	if err = checkPublicationHead(ctx, entry, state); err != nil {
 		return inspection, err
-	}
-	if sourceHead != p.Head {
-		return inspection, fmt.Errorf("source commit changed before producer publication")
 	}
 	parent, err := directoryIdentity(filepath.Dir(entry.Spec.Target))
 	if err != nil {
@@ -133,9 +146,9 @@ func inspectPublication(ctx context.Context, entry *outputEntry) (result publica
 		return inspection, fmt.Errorf("publication destination parent was replaced")
 	}
 	if removed {
-		err = validateRetiredStage(entry)
+		err = validateRetiredStage(ctx, entry)
 	} else {
-		err = validateCapturedStage(entry)
+		err = validateCapturedStage(ctx, entry)
 	}
 	if err != nil {
 		return inspection, err

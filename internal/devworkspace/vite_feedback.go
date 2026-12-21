@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -55,6 +56,12 @@ type viteFeedback struct {
 	pending     bool
 	scratch     []byte
 	hostPending bool
+	kitVite     *ownedChild
+	// Sequence is scoped to the authenticated supervisor generation. A failed
+	// transaction stays held until the next coherent release.
+	sequence uint64
+	started  time.Time
+	elapsed  time.Duration
 }
 
 func feedbackConflict(message string) error {
@@ -305,18 +312,7 @@ func feedbackReplacesHost(change WatchChange) bool {
 }
 
 func feedbackRestartsConsumers(change WatchChange) bool {
-	if change.RuntimeChanged {
-		return true
-	}
-	for _, node := range change.Nodes {
-		switch node {
-		case "base-ui", "ai-ui", "editors", "runtime", "vite-plugin":
-			return true
-		case "kit":
-			return true
-		}
-	}
-	return false
+	return change.RestartHostVite || len(change.RestartPlugins) != 0
 }
 
 func (s *workspaceSupervisor) beginFeedback(ctx context.Context, change WatchChange) error {
@@ -337,6 +333,21 @@ func (s *workspaceSupervisor) beginFeedback(ctx context.Context, change WatchCha
 	if host {
 		s.feedback.hostPending = true
 	}
+	// A second begin joins an outstanding transaction (including recovery
+	// from a failed build). Never reuse a consumer across those boundaries.
+	s.feedback.kitVite = nil
+	if s.feedback.started.IsZero() {
+		if !s.feedback.hostPending && change.RestartHostVite && s.kitHMREnabled() {
+			s.mu.Lock()
+			if s.status.Phase == "ready" && s.status.LastError == nil && !s.hostReplacementPending {
+				s.feedback.kitVite = s.children["vite"]
+			}
+			s.mu.Unlock()
+		}
+		s.feedback.sequence++
+		s.feedback.started = time.Now()
+		s.feedback.elapsed = 0
+	}
 	return s.writeFeedbackLocked(ctx, true)
 }
 
@@ -344,7 +355,7 @@ func (s *workspaceSupervisor) commitFeedback(ctx context.Context, change WatchCh
 	s.feedbackMu.Lock()
 	defer s.feedbackMu.Unlock()
 	if !feedbackReplacesHost(change) && !feedbackRestartsConsumers(change) {
-		if s.feedback == nil || !s.feedback.hostPending {
+		if s.feedback == nil || (!s.feedback.hostPending && s.feedback.started.IsZero()) {
 			s.setPhase("ready", nil)
 		}
 		return nil
@@ -359,6 +370,9 @@ func (s *workspaceSupervisor) commitFeedback(ctx context.Context, change WatchCh
 		return err
 	}
 	s.feedback.hostPending = false
+	s.feedback.kitVite = nil
+	s.feedback.elapsed = time.Since(s.feedback.started)
+	s.feedback.started = time.Time{}
 	s.setPhase("ready", nil)
 	return nil
 }

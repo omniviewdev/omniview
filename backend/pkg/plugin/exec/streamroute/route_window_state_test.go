@@ -85,7 +85,7 @@ func encode(t *testing.T, value any) string {
 func (w *windowState) answers() map[string]string {
 	w.t.Helper()
 	names := []string{window.MainWindowName}
-	for _, info := range w.service.List() {
+	for _, info := range w.service.List(w.t.Context()) {
 		if !slices.Contains(names, info.Name) {
 			names = append(names, info.Name)
 		}

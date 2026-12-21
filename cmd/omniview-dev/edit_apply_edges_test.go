@@ -18,7 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devworkspace"
 )
 
-// Manager.Start invokes the test executable as the actual supervisor entrypoint.
+// Manager.Recover invokes the test executable as the actual supervisor entrypoint.
 // Intercept before testing parses the production workspace arguments.
 func init() {
 	if os.Getenv("OMNIVIEW_EDIT_OWNER_HELPER") != "1" {
@@ -82,10 +82,30 @@ func startCLIEdgeOwner(t *testing.T, f *cliEdgeFixture) (*devworkspace.Manager, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, launchErr := manager.Start(
-		ctx, f.workspace.Manifest.WorkspaceID,
-		devworkspace.LaunchOptions{Mode: "browser", Timeout: 20 * time.Second}, os.Args[0], io.Discard,
-	)
+	// A fresh refusal retires automatically. Use a real retained launch so
+	// the owner remains authenticated after the deliberately failed build.
+	intent := filepath.Join(f.root, ".omniview-dev", "recovery", f.workspace.Manifest.WorkspaceID, "refresh.json")
+	if err := os.MkdirAll(filepath.Dir(intent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"workspaceID": f.workspace.Manifest.WorkspaceID, "root": f.workspace.Root, "phase": "start", "wasRunning": true,
+		"launch":   devworkspace.LaunchOptions{Mode: "browser", Timeout: 20 * time.Second},
+		"evidence": devworkspace.LinkProtocolEvidence{Protocol: "workspace", Versions: []string{"12.14.0"}, AtomicDist: true, Peers: true, Runtime: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(intent, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, launchErr := manager.Recover(ctx, f.workspace.Manifest.WorkspaceID, devworkspace.RefreshOptions{Executable: os.Args[0]})
+	status := result.Status
+	// Subsequent edit/recovery requests exercise an existing failed owner
+	// without a pending refresh operation.
+	if err := os.Remove(intent); err != nil {
+		t.Fatal(err)
+	}
 	if status.Generation == "" {
 		_ = listener.Close()
 	}
@@ -273,6 +293,18 @@ func TestWorkspaceDirtyMetadataEditPreservesSourceEdges(t *testing.T) {
 func TestRecoverFailedOwnerPreflightsProofWithoutMaterializationStopGuard(t *testing.T) {
 	f := newCLIEdgeFixture(t)
 	manager, before, record := startCLIEdgeOwner(t, &f)
+	// Retained launches save their proof. Model an existing failed owner
+	// whose saved launch configuration is unavailable during recovery.
+	launch := filepath.Join(f.workspace.Root, ".local", "launch.json")
+	saved := filepath.Join(t.TempDir(), "launch.json")
+	if err := os.Rename(launch, saved); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(saved, launch); err != nil {
+			t.Error(err)
+		}
+	})
 	manifest := f.manifest()
 	var out, diagnostics bytes.Buffer
 	code := run([]string{"workspace", "recover", "--workspace", f.workspace.ManifestPath, "--json"}, &out, &diagnostics)

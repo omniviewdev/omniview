@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/gofrs/flock"
+	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
@@ -16,6 +17,7 @@ type resource struct {
 	CommonDir  string                 `json:"commonDir"`
 	Path       string                 `json:"path"`
 	GitDir     string                 `json:"gitDir,omitempty"`
+	Attachment *worktreeAttachment    `json:"attachment,omitempty"`
 	Marker     string                 `json:"marker"`
 	Removed    bool                   `json:"removed"`
 	// RefTarget is persisted before an owned fast-forward, so a crash between
@@ -24,6 +26,9 @@ type resource struct {
 }
 
 type journal struct {
+	Restore              *worktreeRestore              `json:"restore,omitempty"`
+	CreateStateRoot      string                        `json:"createStateRoot,omitempty"`
+	CreatePreferences    *LaunchPreferences            `json:"createPreferences,omitempty"`
 	SchemaVersion        int                           `json:"schemaVersion"`
 	WorkspaceID          string                        `json:"workspaceID"`
 	Root                 string                        `json:"root"`
@@ -129,7 +134,22 @@ func loadJournal(root string) (*journal, error) {
 		if !safeID(r.Repository.ID) || seen[r.Repository.ID] || r.Path != filepath.Join(j.Root, r.Repository.Directory) || !inside(j.Root, r.Path) || r.Marker != "refs/omniview-dev/workspaces/"+j.WorkspaceID+"/"+r.Repository.ID || !filepath.IsAbs(r.CommonDir) {
 			return nil, devcontract.Fail(4, "invalid_journal", "invalid owned resource")
 		}
+		if a := r.Attachment; a != nil {
+			id, err := uuid.Parse(a.Nonce)
+			if err != nil || id == uuid.Nil || id.String() != a.Nonce || (a.Admin == "") != (a.Checkout == "") || (a.Admin == "") != (r.GitDir == "") {
+				return nil, devcontract.Fail(4, "invalid_journal", "invalid worktree attachment identity")
+			}
+		}
 		seen[r.Repository.ID] = true
+	}
+	if (j.Phase == "restore") != (j.Restore != nil) {
+		return nil, devcontract.Fail(4, "invalid_journal", "worktree restore phase differs from its receipt")
+	}
+	if restore := j.Restore; restore != nil {
+		id, err := uuid.Parse(restore.Nonce)
+		if err != nil || id == uuid.Nil || id.String() != restore.Nonce || !seen[restore.Repository] || (restore.Admin == nil) != (restore.Checkout == nil) {
+			return nil, devcontract.Fail(4, "invalid_journal", "invalid worktree restore intent")
+		}
 	}
 	return &j, nil
 }

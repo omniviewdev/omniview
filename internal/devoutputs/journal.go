@@ -50,6 +50,15 @@ type Stage struct {
 	key, token string
 	mu         sync.Mutex
 	closed     bool
+	digest     string
+}
+
+// PublicationDigest identifies the bytes published by this stage, not their
+// current state. Call Published instead when checking ownership or reuse.
+func (stage *Stage) PublicationDigest() string {
+	stage.mu.Lock()
+	defer stage.mu.Unlock()
+	return stage.digest
 }
 
 // Metadata parents must already be private or be exclusively created here.
@@ -105,31 +114,44 @@ func locked(ctx context.Context, s scope, action func(*journal) error) error {
 		return err
 	}
 	defer lock.Close()
+	defer observeVolumes()()
+	if err := verifyScopeIdentities(s); err != nil {
+		return err
+	}
 	j, err := readJournal(s)
 	if err != nil {
 		return err
 	}
 	return decorateConflict(s, action(&j))
 }
-func save(s scope, j *journal) error  { return devsession.WritePrivateJSON(s.path, j) }
 func keyOf(spec specification) string { return spec.Target + "|" + string(spec.Kind) }
+// physical returns a read-only view. Installed modules and caches have no
+// tombstones, so comparing them never needs another copy of the whole store.
 func physical(expected snapshot) snapshot {
-	result := snapshot{}
-	for path, value := range expected {
-		if value.Kind != "absent" {
-			result[path] = value
+	for _, value := range expected {
+		if value.Kind == "absent" {
+			result := make(snapshot, len(expected))
+			for path, value := range expected {
+				if value.Kind != "absent" {
+					result[path] = value
+				}
+			}
+			return result
 		}
 	}
-	return result
+	return expected
 }
-func applied(before, after snapshot) snapshot {
-	result := snapshot{}
+
+func applied(expected, before, after snapshot) snapshot {
+	result := make(snapshot, len(after))
 	for path, value := range after {
 		result[path] = value
 	}
-	for path := range before {
-		if _, ok := after[path]; !ok {
-			result[path] = item{Kind: "absent"}
+	for _, previous := range []snapshot{expected, before} {
+		for path := range previous {
+			if _, ok := after[path]; !ok {
+				result[path] = item{Kind: "absent"}
+			}
 		}
 	}
 	return result
@@ -157,7 +179,7 @@ func Prepare(ctx context.Context, w devcontract.ResolvedWorkspace, consumer stri
 		}
 		key := keyOf(spec)
 		entry := j.Entries[key]
-		current, err := snapshotPath(spec, nil)
+		current, err := snapshotPathContext(ctx, spec, nil)
 		if err != nil {
 			return err
 		}
@@ -253,12 +275,9 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 		}
 	}()
 	first := stages[0]
-	if first == nil {
-		return fmt.Errorf("nil producer capability")
-	}
 	return locked(ctx, first.s, func(j *journal) error {
 		for _, stage := range stages {
-			if stage == nil || stage.s.path != first.s.path || stage.closed {
+			if stage.s.path != first.s.path || stage.closed {
 				return fmt.Errorf("producer capabilities have different or closed ownership")
 			}
 			entry := j.Entries[stage.key]
@@ -268,7 +287,7 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 			if err := checkStage(entry); err != nil {
 				return err
 			}
-			current, err := snapshotPath(entry.Spec, entry.Exclude)
+			current, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
 			if err != nil {
 				return err
 			}
@@ -282,20 +301,11 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 			if currentHead != entry.Pending.Head {
 				return entryConflict(entry, "generation", current, fmt.Errorf("source commit changed during generation"))
 			}
-			after, err := snapshotPath(stageSpec(entry), nil)
-			if err != nil {
+			if err := captureStage(ctx, entry, false); err != nil {
 				return err
 			}
-			if entry.Spec.Mode == "file" && len(after) != 1 {
+			if entry.Spec.Mode == "file" && len(entry.Pending.After) != 1 {
 				return fmt.Errorf("producer did not create its selected output file")
-			}
-			entry.Pending.After = after
-			container := entry.Spec
-			container.Mode = "tree"
-			container.Target = entry.Pending.Directory
-			entry.Pending.Container, err = snapshotPath(container, nil)
-			if err != nil {
-				return err
 			}
 			if entry.Spec.Mode == "file" && len(entry.Pending.Container) != 2 {
 				return fmt.Errorf("single-file producer wrote additional paths")
@@ -308,16 +318,21 @@ func Publish(ctx context.Context, stages ...*Stage) error {
 		if err := save(first.s, j); err != nil {
 			return err
 		}
-		for _, stage := range stages {
+		// Preflight the first stage last: completePublication inspects it
+		// immediately before its first action. Later stages must pass both
+		// this batch check and fresh admission at their own transitions.
+		for _, stage := range stages[1:] {
 			if _, err := inspectPublication(ctx, j.Entries[stage.key]); err != nil {
 				return err
 			}
 		}
 		for _, stage := range stages {
+			after := j.Entries[stage.key].Pending.After
 			if err := completePublication(ctx, first.s, j, stage.key); err != nil {
 				return err
 			}
 			stage.closed = true
+			stage.digest = contentDigest(after)
 		}
 		return nil
 	})
@@ -333,6 +348,9 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 		// destination, stage, backup and source revision at each durable step.
 		inspection, err := inspectPublication(ctx, entry)
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		p := entry.Pending
@@ -383,7 +401,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 					container := entry.Spec
 					container.Mode = "tree"
 					container.Target = p.Directory
-					if err = validateRetiredStage(entry); err != nil {
+					if err = validateRetiredStage(ctx, entry); err != nil {
 						return err
 					}
 					if err = removeSnapshot(container, p.Container); err != nil {
@@ -396,14 +414,7 @@ func completePublication(ctx context.Context, s scope, j *journal, key string) e
 			if operation != produceOutput {
 				forgetEntry(j, key)
 			} else {
-				known := snapshot{}
-				for path, value := range entry.Expected {
-					known[path] = value
-				}
-				for path, value := range p.Before {
-					known[path] = value
-				}
-				entry.Expected = applied(known, p.After)
+				entry.Expected = applied(entry.Expected, p.Before, p.After)
 				entry.Pending = nil
 			}
 			return save(s, j)
@@ -549,23 +560,54 @@ func allocateRemoval(s scope, j *journal, entry *outputEntry, sourceHead string,
 	return save(s, j)
 }
 
-func validateCapturedStage(entry *outputEntry) error {
+// A tree is its own container. A single-file output is not: the entire
+// sibling directory must also be authenticated, including any extra paths.
+func captureStage(ctx context.Context, entry *outputEntry, remove bool) error {
+	p := entry.Pending
+	if remove {
+		p.After = snapshot{}
+	} else {
+		after, err := snapshotPathContext(ctx, stageSpec(entry), nil)
+		if err != nil {
+			return err
+		}
+		p.After = after
+		if entry.Spec.Mode == "tree" {
+			p.Container = after
+			return nil
+		}
+	}
+	container := entry.Spec
+	container.Mode = "tree"
+	container.Target = p.Directory
+	all, err := snapshotPathContext(ctx, container, nil)
+	if err != nil {
+		return err
+	}
+	p.Container = all
+	return nil
+}
+
+func validateCapturedStage(ctx context.Context, entry *outputEntry) error {
 	if err := checkStage(entry); err != nil {
 		return err
 	}
-	actual, err := snapshotPath(stageSpec(entry), nil)
+	actual, err := snapshotPathContext(ctx, stageSpec(entry), nil)
 	if err != nil {
 		return err
 	}
 	if !sameSnapshot(actual, entry.Pending.After) {
 		return entryConflict(entry, "publication", actual, fmt.Errorf("captured producer stage changed before publication"))
 	}
-	container := entry.Spec
-	container.Mode = "tree"
-	container.Target = entry.Pending.Directory
-	all, err := snapshotPath(container, nil)
-	if err != nil {
-		return err
+	all := actual
+	if entry.Spec.Mode != "tree" {
+		container := entry.Spec
+		container.Mode = "tree"
+		container.Target = entry.Pending.Directory
+		all, err = snapshotPathContext(ctx, container, nil)
+		if err != nil {
+			return err
+		}
 	}
 	if !sameSnapshot(all, entry.Pending.Container) {
 		return fmt.Errorf("producer stage contains unknown extra paths")
@@ -573,7 +615,7 @@ func validateCapturedStage(entry *outputEntry) error {
 	return nil
 }
 
-func validateRetiredStage(entry *outputEntry) error {
+func validateRetiredStage(ctx context.Context, entry *outputEntry) error {
 	p := entry.Pending
 	if _, err := os.Lstat(p.Directory); os.IsNotExist(err) {
 		return nil
@@ -597,7 +639,7 @@ func validateRetiredStage(entry *outputEntry) error {
 	spec := entry.Spec
 	spec.Mode = "tree"
 	spec.Target = p.Directory
-	actual, err := snapshotPath(spec, nil)
+	actual, err := snapshotPathContext(ctx, spec, nil)
 	if err != nil {
 		return err
 	}

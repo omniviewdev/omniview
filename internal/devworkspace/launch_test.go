@@ -124,15 +124,16 @@ func TestSupervisorPersistReportsUnderlyingError(t *testing.T) {
 	root := t.TempDir()
 	s := &workspaceSupervisor{
 		workspace: Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root}},
-		output:    io.Discard,
+		output:    new(strings.Builder),
 	}
 	s.persist()
 	status := s.snapshot()
 	if status.Phase != "error" || status.LastError == nil || status.LastError.Code != "generated_conflict" {
 		t.Fatalf("unexpected status: %+v", status)
 	}
-	if !strings.Contains(status.LastError.Message, "workspace manifest is missing") {
-		t.Fatalf("underlying error missing: %s", status.LastError.Message)
+	if !strings.Contains(s.output.(*strings.Builder).String(), "workspace manifest is missing") ||
+		!strings.Contains(status.LastError.Message, "supervisor.log") || strings.Contains(status.LastError.Message, root) {
+		t.Fatalf("expected private cause and safe public guidance: %v, %s", s.output, status.LastError.Message)
 	}
 }
 

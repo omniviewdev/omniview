@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -128,6 +129,7 @@ func (s *workspaceSupervisor) launch(ctx context.Context) error {
 	}
 	s.graphInstance = graph
 	graph.rebuildEmbeddedFrontend = !s.options.LiveFrontend
+	graph.liveBrowser = s.options.LiveFrontend && s.options.Mode == "browser"
 	s.setPhase("building", nil)
 	if err = graph.Bootstrap(deadline); err != nil {
 		return err
@@ -158,14 +160,22 @@ func (s *workspaceSupervisor) launch(ctx context.Context) error {
 	if err = s.startPlugins(deadline); err != nil {
 		return err
 	}
+	s.noteLaunchWait("host-control")
 	client, descriptor, err := ConnectWorkspaceControl(deadline, s.workspace, s.manager.options.Home, s.generation)
 	if err != nil {
 		return err
 	}
 	client.Close()
+	s.noteLaunchWait("host-identity")
 	s.mu.Lock()
+	host := s.children["host"]
+	if host == nil || descriptor.Process != host.identity {
+		s.mu.Unlock()
+		return devcontract.Fail(4, "stale_target", "final ready descriptor is not the exact captured host child")
+	}
 	s.status.Instance = &descriptor
 	s.mu.Unlock()
+	s.noteLaunchWait("")
 	if err := s.commitFeedback(deadline, initialChange); err != nil {
 		return err
 	}
@@ -190,20 +200,30 @@ func (s *workspaceSupervisor) monitorChildren(ctx context.Context) {
 					return
 				case <-child.done:
 				}
+				// Replacement and removal use the same authority. Recheck the
+				// exact handle after joining either operation.
+				if err := s.runMu.LockContext(ctx); err != nil {
+					return
+				}
+				defer s.runMu.Unlock()
 				s.mu.Lock()
 				current := s.children[role] == child
+				_, exited := s.exitedServiceLocked()
+				confirmed := child.nativeQuit && exited == child && s.status.Phase == "ready" && s.status.Instance != nil &&
+					s.status.Instance.Process == child.identity && child.identity.Generation == s.generation &&
+					child.identity.WorkspaceID == s.workspace.Manifest.WorkspaceID
 				s.mu.Unlock()
 				child.mu.Lock()
 				stopping := child.stopping
 				child.mu.Unlock()
-				if !current || stopping {
+				if !current || stopping || s.sessionCanceled() {
 					return
 				}
-				s.failed(child.failure())
-				s.sessionCancel()
-				s.runMu.Lock()
-				_ = s.stopChildren(context.Background())
-				s.runMu.Unlock()
+				if role == "host" && confirmed && s.options.Mode == nativeLaunchMode && child.outcome().kind == "clean" {
+					s.requestRetirement(nil)
+					return
+				}
+				s.requestRetirement(s.childFailure(role, child))
 			}()
 		})
 	}
@@ -245,6 +265,9 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 			return err
 		}
 		env := append(baseEnvironment, allowed...)
+		if s.kitHMREnabled() {
+			env = append(env, kitHMREnvironment+"=1")
+		}
 		env = append(env, devcompose.RootEnvironment+"="+composition.Root, "WAILS_VITE_PORT="+strconv.Itoa(lease.Port))
 		env = append(env, writer.Environment...)
 		output := &childOutput{output: s.output}
@@ -253,11 +276,12 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 			s.addChild("vite", child)
 		}
 		if err != nil {
-			return err
+			return s.childStartFailure("vite", err)
 		}
 		address := "http://127.0.0.1:" + strconv.Itoa(lease.Port)
 		var hmrAddress string
-		err = waitForService(ctx, child, func(ctx context.Context) error {
+		err = s.waitForService(ctx, "vite", child, func(ctx context.Context) error {
+			s.noteLaunchWait("vite-listener")
 			if output.failedBind(lease.Port) {
 				return errOwnedBindFailure
 			}
@@ -265,6 +289,7 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 			if !output.contains(address) {
 				return fmt.Errorf("owned Vite has not acknowledged its assigned URL")
 			}
+			s.noteLaunchWait("vite-hmr")
 			hmrAddress, err = devsession.ProbeViteHMR(ctx, address)
 			if err != nil {
 				return err
@@ -301,14 +326,14 @@ func (s *workspaceSupervisor) startVite(ctx context.Context) error {
 	}
 }
 
-func waitForService(ctx context.Context, child *ownedChild, probe func(context.Context) error) error {
+func (s *workspaceSupervisor) waitForService(ctx context.Context, role string, child *ownedChild, probe func(context.Context) error) error {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	var last error
 	for {
 		select {
 		case <-child.done:
-			return child.failure()
+			return s.childFailure(role, child)
 		default:
 		}
 		probeContext, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -320,16 +345,39 @@ func waitForService(ctx context.Context, child *ownedChild, probe func(context.C
 		if last == nil {
 			select {
 			case <-child.done:
-				return child.failure()
+				return s.childFailure(role, child)
 			default:
+				s.mu.Lock()
+				s.status.LastProbeFailure = ""
+				if !s.sessionCanceled() {
+					s.status.WaitStage = ""
+				}
+				s.mu.Unlock()
 				return nil
 			}
 		}
+		// A parent deadline cutting through the next attempt must not replace
+		// the last completed observation. Never project raw transport errors.
+		s.mu.Lock()
+		if ctx.Err() == nil && !s.sessionCanceled() {
+			reason := "not ready"
+			if errors.Is(last, context.DeadlineExceeded) {
+				reason = "probe timed out"
+			}
+			s.status.LastProbeFailure = s.status.WaitStage + ": " + reason
+		}
+		stage, previous := s.status.WaitStage, s.status.LastProbeFailure
+		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("service readiness deadline: %w (last identity probe: %v)", ctx.Err(), last)
+			failure := devcontract.Fail(7, "timeout", fmt.Sprintf("%s readiness interrupted at %s; inspect private log %s", role, stage, launchPath(s.workspace, "supervisor.log")))
+			if previous != "" {
+				failure.Message += "; last failed check: " + previous
+				failure.Details = map[string]any{"lastProbeFailure": previous, "waitStage": stage}
+			}
+			return errors.Join(failure, ctx.Err())
 		case <-child.done:
-			return child.failure()
+			return s.childFailure(role, child)
 		case <-ticker.C:
 		}
 	}
@@ -383,6 +431,9 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			return err
 		}
 		env = append(env, "OMNIVIEW_PROCESS_BRIDGE_ENDPOINT="+strings.TrimSuffix(s.record.Endpoint, "/v1/supervisor")+"/v1/process", "OMNIVIEW_PROCESS_BRIDGE_TOKEN_FILE="+s.record.TokenFile)
+		if s.options.IsolatedPluginHome {
+			env = append(env, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME=1")
+		}
 		allowed, err := s.graphInstance.ViteEnvironment()
 		if err != nil {
 			return err
@@ -445,21 +496,24 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 			s.addChild("host", child)
 		}
 		if err != nil {
-			return err
+			return s.childStartFailure("host", err)
 		}
 		target := devcontract.InstanceDescriptor{WorkspaceID: s.workspace.Manifest.WorkspaceID, InstanceID: s.workspace.Manifest.WorkspaceID, Generation: s.generation, StateRoot: s.workspace.StateRoot}
-		err = waitForService(ctx, child, func(ctx context.Context) error {
+		err = s.waitForService(ctx, "host", child, func(ctx context.Context) error {
 			if s.options.Mode == "browser" && output.failedBind(browser.Port) || s.options.MCP && output.failedBind(mcp.Port) {
 				return errOwnedBindFailure
 			}
+			s.noteLaunchWait("host-control")
 			client, descriptor, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
 			if err != nil {
 				return err
 			}
 			defer client.Close()
+			s.noteLaunchWait("host-identity")
 			if descriptor.Process != child.identity {
 				return devcontract.Fail(4, "stale_target", "ready descriptor is not the exact captured host child")
 			}
+			s.noteLaunchWait("host-readiness")
 			if s.options.Mode == "browser" {
 				err = frontendDescriptorReady(descriptor, target)
 			} else {
@@ -469,15 +523,18 @@ func (s *workspaceSupervisor) startHost(ctx context.Context) error {
 				return err
 			}
 			if s.options.Mode == "browser" {
+				s.noteLaunchWait("browser-endpoint")
 				expected := "http://127.0.0.1:" + strconv.Itoa(browser.Port)
 				if descriptor.Endpoints.Browser == nil || strings.TrimSuffix(*descriptor.Endpoints.Browser, "/") != expected {
 					return fmt.Errorf("host has not confirmed its actual assigned browser endpoint")
 				}
+				s.noteLaunchWait("browser-probe")
 				if err = probeBrowser(ctx, expected, descriptor.BootIdentity()); err != nil {
 					return err
 				}
 			}
 			if s.options.MCP {
+				s.noteLaunchWait("mcp-endpoint")
 				expected := "http://127.0.0.1:" + strconv.Itoa(mcp.Port) + "/mcp"
 				if descriptor.Endpoints.MCP == nil || *descriptor.Endpoints.MCP != expected {
 					return fmt.Errorf("host has not confirmed authenticated assigned native MCP endpoint")
@@ -627,6 +684,7 @@ func managedPluginStartupOrder(workspace *Workspace) ([]devcontract.Plugin, erro
 	return ordered, nil
 }
 func (s *workspaceSupervisor) startPlugins(ctx context.Context) error {
+	s.noteLaunchWait("plugin-metadata")
 	plugins, err := managedPluginStartupOrder(&s.workspace)
 	if err != nil {
 		return err
@@ -634,6 +692,7 @@ func (s *workspaceSupervisor) startPlugins(ctx context.Context) error {
 	if s.options.archiveRuntime() {
 		return s.installPluginArchives(ctx, plugins)
 	}
+	s.noteLaunchWait("plugin-control")
 	client, _, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
 	if err != nil {
 		return err
@@ -644,13 +703,16 @@ func (s *workspaceSupervisor) startPlugins(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		s.noteLaunchWait("plugin-link")
 		if _, err = controlMutation(ctx, client, "plugin.dev.link", devcontrol.PathParams{Path: path}, s.options.Timeout); err != nil {
-			return fmt.Errorf("managed plugin %s: %w", plugin.ID, err)
+			return s.pluginFailure(plugin.ID, "link", workspaceError(err))
 		}
+		s.noteLaunchWait("plugin-readiness")
 		if err = s.waitPluginReady(ctx, plugin.ID, ""); err != nil {
 			return err
 		}
 	}
+	s.noteLaunchWait("")
 	s.mu.Lock()
 	s.hostFrontendPort = s.leases["vite"].Port
 	s.hostReplacementPending = false
@@ -673,10 +735,12 @@ func (s *workspaceSupervisor) installPluginArchives(ctx context.Context, plugins
 	defer client.Close()
 	cohort := make(map[string]ArchivePluginStatus, len(plugins))
 	for _, plugin := range plugins {
+		s.noteLaunchWait("archive-publish")
 		path, receipt, err := s.graphInstance.PublishPluginArchive(ctx, plugin)
 		if err != nil {
 			return fmt.Errorf("archive plugin %s: %w", plugin.ID, err)
 		}
+		s.noteLaunchWait("archive-install")
 		response, err := controlMutation(ctx, client, "plugin.install-archive", devcontrol.PathParams{Path: path}, s.options.Timeout)
 		if err != nil {
 			return fmt.Errorf("archive plugin %s install: %w", plugin.ID, err)
@@ -685,11 +749,13 @@ func (s *workspaceSupervisor) installPluginArchives(ctx context.Context, plugins
 			return devcontract.Fail(5, "archive_install_failed", fmt.Sprintf("archive plugin %s install operation ended %q", plugin.ID, response.Status))
 		}
 		receipt.OperationID = response.OperationID
+		s.noteLaunchWait("archive-readiness")
 		if err = s.waitArchivePluginReady(ctx, client, plugin.ID); err != nil {
 			return err
 		}
 		cohort[plugin.ID] = receipt
 	}
+	s.noteLaunchWait("")
 	s.mu.Lock()
 	s.status.ArchivePlugins = cohort
 	s.hostReplacementPending = false
@@ -748,26 +814,51 @@ func readPluginState(ctx context.Context, client *devcontrol.Client, id string) 
 	err = json.Unmarshal(response.Result, &state)
 	return state, err
 }
+
+// Host control projects typed failures before transmission. Preserve that
+// code and its public details without passing through raw transport errors.
+func (s *workspaceSupervisor) pluginFailure(id, stage string, cause *devcontract.Error) *devcontract.Error {
+	if stage == "" {
+		stage = "readiness"
+	}
+	var failure *devcontract.Error
+	if cause == nil {
+		failure = devcontract.Fail(supervisorPluginFailureExitCode, "plugin_not_ready", "plugin is not ready")
+	} else {
+		failure = workspaceError(cause)
+		if failure.Code == "launch_failed" {
+			failure.Message = "plugin control failed"
+		}
+	}
+	log := launchPath(s.workspace, "supervisor.log")
+	failure.Message = fmt.Sprintf("managed plugin %s (%s): %s; inspect private log %s", id, stage, failure.Message, log)
+	details := make(map[string]any, len(failure.Details)+3)
+	maps.Copy(details, failure.Details)
+	details["pluginID"], details["pluginStage"], details["logPath"] = id, stage, log
+	failure.Details = details
+	return failure
+}
+
 func (s *workspaceSupervisor) waitPluginReady(ctx context.Context, id, generation string) error {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		state, err := s.pluginState(ctx, id)
 		if err != nil {
-			return err
+			return s.pluginFailure(id, "status", workspaceError(err))
 		}
 		if generation != "" && state.Generation != generation {
 			return devcontract.Fail(4, "stale_target", "managed plugin generation changed during readiness wait")
 		}
 		if stage := devcontract.FailedReadinessStage(state.BuildStatus, state.ViteStatus, state.RPCStatus, state.ControllerStatus); state.LastError != nil || stage != "" {
-			return devcontract.Fail(5, "plugin_not_ready", fmt.Sprintf("managed plugin reported a failed readiness stage: build=%s Vite=%s RPC=%s controllers=%s", state.BuildStatus, state.ViteStatus, state.RPCStatus, state.ControllerStatus))
+			return s.pluginFailure(id, stage, state.LastError)
 		}
 		if state.Ready && state.Generation != "" {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return s.pluginFailure(id, "readiness", workspaceError(ctx.Err()))
 		case <-ticker.C:
 		}
 	}
@@ -853,7 +944,11 @@ func (s *workspaceSupervisor) watchHooks() WatchHooks {
 				return err
 			}
 		}
-		if s.options.LiveFrontend {
+		restartVite := change.RestartHostVite
+		if restartVite && change.verifiedKitReuse && !hostRebuilt && !frontendRebindPending && len(change.RestartPlugins) == 0 {
+			restartVite = !s.prepareKitHMR(ctx)
+		}
+		if s.options.LiveFrontend && (hostRebuilt || restartVite || frontendRebindPending) {
 			s.mu.Lock()
 			old := s.children["vite"]
 			s.mu.Unlock()
@@ -966,7 +1061,7 @@ func (s *workspaceSupervisor) clearHostDiscovery(ctx context.Context) error {
 }
 
 func (s *workspaceSupervisor) refreshManagedConsumers(ctx context.Context, change WatchChange) error {
-	if !feedbackRestartsConsumers(change) {
+	if len(change.RestartPlugins) == 0 {
 		return nil
 	}
 	client, _, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
@@ -975,11 +1070,27 @@ func (s *workspaceSupervisor) refreshManagedConsumers(ctx context.Context, chang
 	}
 	defer client.Close()
 	for _, plugin := range s.workspace.Manifest.Plugins {
-		if _, err = controlMutation(ctx, client, "plugin.dev.restart", devcontrol.PluginParams{ID: plugin.ID}, s.options.Timeout); err != nil {
+		if !change.RestartPlugins[plugin.ID] {
+			continue
+		}
+		response, restartErr := controlMutation(ctx, client, "plugin.dev.restart", devcontrol.PluginParams{ID: plugin.ID}, s.options.Timeout)
+		if restartErr != nil {
+			return restartErr
+		}
+		var restarted devcontrol.DevState
+		if err = json.Unmarshal(response.Result, &restarted); err != nil || restarted.ID != plugin.ID || restarted.Generation == "" {
+			return devcontract.Fail(4, "stale_target", "managed restart did not identify the new generation for "+plugin.ID)
+		}
+		if err = s.waitPluginReady(ctx, plugin.ID, restarted.Generation); err != nil {
 			return err
 		}
-		if err = s.waitPluginReady(ctx, plugin.ID, ""); err != nil {
-			return err
+		// The replacement owns a new Go watcher. The hold applied before
+		// publication covered only the retired generation.
+		if s.options.Watch && restarted.Mode == supervisorManagedMode && restarted.BuildStatus != "n/a" {
+			params := devcontrol.DependenciesParams{ID: plugin.ID, Generation: restarted.Generation, Enabled: false}
+			if _, err = controlMutation(ctx, client, "plugin.dev.dependencies", params, s.options.Timeout); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -1041,11 +1152,14 @@ func (s *workspaceSupervisor) stopManagedPlugins(ctx context.Context) error {
 		return nil
 	default:
 	}
-	client, _, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
+	client, descriptor, err := ConnectWorkspaceControl(ctx, s.workspace, s.manager.options.Home, s.generation)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if descriptor.Process != host.identity {
+		return devcontract.Fail(4, "stale_target", "plugin stop requires the exact captured host child")
+	}
 	for _, plugin := range s.workspace.Manifest.Plugins {
 		if _, err = controlMutation(ctx, client, "plugin.dev.stop", devcontrol.PluginParams{ID: plugin.ID}, 30*time.Second); err != nil {
 			return err

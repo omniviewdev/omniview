@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func validID(id string) bool {
+func ValidCaptureID(id string) bool {
 	if len(id) != 32 {
 		return false
 	}
@@ -44,7 +44,7 @@ func (s *Service) load() error {
 	var total int64
 	for _, entry := range entries {
 		id := strings.TrimSuffix(entry.Name(), ".json")
-		if !strings.HasSuffix(entry.Name(), ".json") || !validID(id) {
+		if !strings.HasSuffix(entry.Name(), ".json") || !ValidCaptureID(id) {
 			continue
 		}
 		info, err := entry.Info()

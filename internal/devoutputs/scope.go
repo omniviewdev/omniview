@@ -7,10 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +81,7 @@ func newScope(w devcontract.ResolvedWorkspace) (scope, error) {
 	if filepath.Dir(root) != filepath.Join(collection, "workspaces") {
 		return s, fmt.Errorf("repository outputs require registered workspaces collection")
 	}
+	defer observeVolumes()()
 	s.rootIdentity, err = directoryIdentity(root)
 	if err != nil {
 		return s, err
@@ -505,47 +506,60 @@ func readJournal(s scope) (journal, error) {
 }
 
 func emptyJournal(s scope) journal {
-	return journal{Version: 1, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}}
+	return journal{Version: journalVersion, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, RootIdentity: s.rootIdentity, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}}
 }
 
 func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
-	j := emptyJournal(s)
-	if err := json.Unmarshal(raw, &j); err != nil {
+	// Never decode into scope maps: encoding/json merges map keys, which could
+	// replace our independent observations with the journal's own claims.
+	var j journal
+	if err := unmarshalJournal(raw, &j); err != nil {
 		return j, err
 	}
-	if j.Version != 1 || j.WorkspaceID != s.workspace.Manifest.WorkspaceID || j.Entries == nil {
+	if j.Version < 1 || j.Version > journalVersion || j.WorkspaceID != s.workspace.Manifest.WorkspaceID || j.Entries == nil {
 		return j, fmt.Errorf("repository output journal identity differs")
 	}
 	if len(j.Entries) == 0 && !j.Restoring {
-		j.Root = s.workspace.Root
-		j.Repositories = s.repos
-		j.RepositoryIdentities = s.identities
-		return j, nil
+		return emptyJournal(s), nil
 	}
 	if j.Root != s.workspace.Root {
-		return j, fmt.Errorf("unfinished repository outputs belong to another workspace location")
+		return j, fmt.Errorf("unfinished repository outputs belong to another workspace location: journal %q, recorded %q, observed %q; reopen the original workspace or create a fresh workspace", s.path, j.Root, s.workspace.Root)
 	}
-	if j.RootIdentity != "" {
-		actual, err := directoryIdentity(s.workspace.Root)
-		if err != nil {
+	if !maps.Equal(j.Repositories, s.repos) {
+		return j, fmt.Errorf("selected repositories changed before repository outputs were restored: %s", s.path)
+	}
+	if len(j.RepositoryIdentities) != len(s.identities) {
+		return j, fmt.Errorf("selected repository directory identity set changed: %s", s.path)
+	}
+	if j.Version != journalVersion {
+		if err := upgradeIdentities(s, &j); err != nil {
 			return j, err
 		}
-		if actual != j.RootIdentity || actual != s.rootIdentity {
-			return j, fmt.Errorf("aggregate feature directory identity changed")
+	}
+	if j.RootIdentity != "" || j.Version > 1 {
+		if j.RootIdentity != s.rootIdentity {
+			return j, identityMismatch(s, s.workspace.Root, j.RootIdentity, s.rootIdentity)
 		}
 	}
-	left, _ := json.Marshal(j.Repositories)
-	right, _ := json.Marshal(s.repos)
-	if !bytes.Equal(left, right) {
-		return j, fmt.Errorf("selected repositories changed before repository outputs were restored")
+	for id, path := range s.repos {
+		if j.RepositoryIdentities[id] != s.identities[id] {
+			return j, identityMismatch(s, path, j.RepositoryIdentities[id], s.identities[id])
+		}
 	}
-	left, _ = json.Marshal(j.RepositoryIdentities)
-	right, _ = json.Marshal(s.identities)
-	if !bytes.Equal(left, right) {
-		return j, fmt.Errorf("selected repository directory identity changed")
+	var packedEntry *outputEntry
+	if bytes.HasPrefix(raw, []byte(journalMagic)) {
+		packedEntry = j.Entries[aggregateKey(j.Root)]
 	}
 	for key, entry := range j.Entries {
-		if err := validateEntryRecord(entry); err != nil {
+		// Only the packed aggregate's Expected paths were validated by the
+		// decoder. Validate every other field, including recovery snapshots.
+		record := entry
+		if packedEntry != nil && entry == packedEntry {
+			metadata := *entry
+			metadata.Expected = nil
+			record = &metadata
+		}
+		if err := validateEntryRecord(record); err != nil {
 			return j, err
 		}
 		expected, e := s.spec(entry.Spec.Consumer, entry.Spec.Kind)
@@ -565,7 +579,7 @@ func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
 			}
 			kind := cacheKind(excluded)
 			child, exists := j.Entries[filepath.Join(entry.Spec.Target, excluded)+"|"+string(kind)]
-			if !exists || child.Spec.Consumer != entry.Spec.Consumer || child.Spec.Kind != kind {
+			if !exists || child == nil || child.Spec.Consumer != entry.Spec.Consumer || child.Spec.Kind != kind {
 				return j, fmt.Errorf("cache exclusion has no independent writer ownership")
 			}
 		}

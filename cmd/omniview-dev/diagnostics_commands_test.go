@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,69 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/diagnostics"
 )
+
+func TestDiagnosticsDeleteCapture(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", root)
+	state := filepath.Join(root, "state")
+	dir := filepath.Join(state, "diagnostics", "captures")
+	service, err := diagnostics.New(diagnostics.Options{Directory: dir, Identity: diagnostics.Identity{InstanceID: "stable"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	options := diagnostics.HTTPOptions{RuntimeDirectory: filepath.Join(state, "runtime"), StateRoot: state}
+	server, err := diagnostics.StartHTTP(context.Background(), service, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	c, err := service.StartCapture(diagnostics.CaptureRequest{Name: "retain", DurationSeconds: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := func(id string, want int) {
+		t.Helper()
+		var out, stderr strings.Builder
+		code := run([]string{"diagnostics", "delete", id, "--channel", "stable", "--state-root", state, "--json"}, &out, &stderr)
+		if code != want || !json.Valid([]byte(out.String())) || strings.Contains(out.String()+stderr.String(), "private-value") {
+			t.Fatalf("exit %d, want %d: %s %s", code, want, out.String(), stderr.String())
+		}
+		if want == 0 && !strings.Contains(out.String(), `"removed":true`) {
+			t.Fatalf("missing confirmation: %s", out.String())
+		}
+	}
+	remove("../private-value", 2)
+	remove(c.ID+"?remove=0", 2)
+	remove(c.ID, 4)
+	if current, err := service.GetCapture(c.ID); err != nil || current.Status != "running" {
+		t.Fatalf("delete canceled running job: %s %v", current.Status, err)
+	}
+	if _, err := service.CancelCapture(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, c.ID+".json")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	remove(c.ID, 0)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("capture file not removed: %v", err)
+	}
+	remove(c.ID, 3)
+}
+
+func TestCaptureTerminalFailureReportsEndpoints(t *testing.T) {
+	c := diagnostics.Capture{ID: "capture", Status: "incomplete"}
+	c.Coverage.Endpoints.Added = diagnostics.EndpointIssue{Metric: "requests", Count: 4}
+	result, err := waitDiagnosticsCapture(context.Background(), nil, c, time.Second)
+	if err == nil || result.(captureWaitFailure).Endpoints != c.Coverage.Endpoints {
+		t.Fatalf("missing endpoint breakdown: %+v %v", result, err)
+	}
+}
 
 func TestDiagnosticsCommandErrorExitCodes(t *testing.T) {
 	for _, test := range []struct {
