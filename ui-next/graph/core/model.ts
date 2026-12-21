@@ -1820,7 +1820,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const from = request.at ?? '';
     const to = request.compare;
-    const base = JSON.stringify([request.plugin, request.connection, picked.id, from, to, retries.details]);
+    const base = JSON.stringify([picked.resource.pluginID, picked.resource.route.connection, picked.id, from, to, retries.details]);
     const shown = compareDetail.kind === 'ready' && compareDetailBase === base;
     const key = startable(rereads.compareDetail, compareDetailLane, [base], shown ? 'shown' : compareDetailBase === base && compareDetail.kind === 'failed' ? 'failed' : 'nothing', told && to === 'live');
     if (key === undefined) {
@@ -1833,7 +1833,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // The comparison joins by address. The selected node comes from the union and its incarnation need not stand at both instants.
-    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: picked.resource.reference.address } };
+    const target = { pluginID: picked.resource.pluginID, route: { connection: picked.resource.route.connection }, reference: { address: picked.resource.reference.address } };
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
     compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
@@ -2010,7 +2010,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const at = graph.data.at;
     // What is said of the resource is read again when the host says the history changed, while the page shows now, and what was said stays until it is: a resource that changed is not known by the graph, which holds none of what is recorded of it.
-    const base = JSON.stringify([request.plugin, request.connection, picked.id, at ?? null, picked.state, retries.details]);
+    const base = JSON.stringify([picked.resource.pluginID, picked.resource.route.connection, picked.id, at ?? null, picked.state, retries.details]);
     const shown = details?.kind === 'ready' && detailsBase === base;
     const key = startable(rereads.details, detailsLane, [base], shown ? 'shown' : detailsBase === base && (details?.kind === 'failed' || (details?.kind === 'loading' && !detailsLane.busy())) ? 'failed' : 'nothing', told && at === undefined);
     if (key === undefined) {
@@ -2019,7 +2019,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     detailsBase = base;
     const point = at === undefined ? undefined : parseInstant(at);
-    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: picked.resource.reference };
+    // The versions of a resource are the history of the connection that holds it, which is not this page's when a link brought it from another.
+    const target = { pluginID: picked.resource.pluginID, route: { connection: picked.resource.route.connection }, reference: picked.resource.reference };
     if (!shown) {
       details = { kind: 'loading' };
     }
@@ -3314,7 +3315,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
       // The History view is about one resource: the one that is selected on the graph when there is one, else the one it is centred on.
       const drawn = sceneNow();
-      const picked = next === 'history' && selection?.kind === 'node' && drawn !== undefined ? drawn.byId.get(selection.id)?.resource.reference.address : undefined;
+      // A resource that a link brought from another connection or plugin is not one of this page's history: the page is about its own connection.
+      const held = next === 'history' && selection?.kind === 'node' && drawn !== undefined ? drawn.byId.get(selection.id) : undefined;
+      const picked = held !== undefined && held.resource.pluginID === request.plugin && held.resource.route.connection === request.connection ? held.resource.reference.address : undefined;
       if (picked !== undefined) {
         selection = undefined;
       }

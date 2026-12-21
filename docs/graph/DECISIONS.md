@@ -893,6 +893,18 @@ A plugin's page may bind `{source:'graph'}` for four reads: `neighbourhood`, `fi
 - **Carried to the permissions phase.** Pages need a provable identity; then read them as `ForPluginUI` with `AuthorizePluginUI` (neighbourhood, find, coverage and info; a connection of its own plugin or none), key by holder, make the verbs a per-principal table, and decide the count proof for a page.
 - **Carried.** Followed page bindings need a designed page share of the live interests and a hub-proved coverage rule: not built.
 
+## The Graph page asks for the links a person chooses, and a stub is a node of its own: decided (G9 PR 7)
+
+**The toggle has three states, and the default names none.** `off`, `strong` and `all` are the hub's own modes (`LinkMode`). The page sends `links` only for `off` and `all`: `strong` is what the hub does for a request that names no mode (`normalizeRequest` turns an explicit `strong` into the same key), so an untouched page asks exactly what it did before, and a page that was put back to `strong` asks the same. The choice is in the tab's memory (`UiState.links`), not in the route: it is a way of looking, and a saved link or a shared route would otherwise carry a permission-shaped parameter that the hub does not read from a route. Every read of the neighbourhood the page draws carries it (the graph, the two ends of a comparison, the changes of the axis and of the comparison, the feed that follows the graph), and a different choice is a read again of each, once.
+
+**`all` is a read again, not a delta.** The hub tells the changes of a request that follows weak links as an answer to read again (`followsWeakLinks`): the connections that make weak links are watched whole, so no delta says which link opened. The page has nothing to special-case: it applies no change in place (`readsAgain`) and reads the graph again for every change the feed delivers, in every mode. A test says so.
+
+**A stub is a node of its own and never a resource.** The scene keeps it in `Scene.stubs` with an id of its place in the read (`stub\0<index>`), apart from `Scene.byId`, so that nothing that asks of a resource (its versions, its facts, its status, its signals, its page, a coverage unit, a version of the History view) can be given one. It is drawn as the kind in the person's words, the mark of its plugin's kind (`type:<plugin>/<type>`, the address's provider being the plugin's id), the state "unknown" and the words "Not readable", with no name, place, chip, status, activity or action, and in no frame, lane or tier. A relationship that reaches only a stub is drawn, and a lens offers no choice for it. It is not counted among the resources of the status line or of the canvas's name; a kind filter or a relationship filter hides it as it hides a resource. A comparison keys each stub by the read and the place it has in it: two are two nodes, and none is marked added or removed.
+
+**A line of a link is dashed whatever the drawing.** The scene gave `strength` only when a lens was chosen; it gives it for every line a key made, so the rings draw a probable link as the flow does.
+
+**Not done.** No refresh button and no weak setting here (G5b PR 11). No connection picker: the request has no connection list, and the hub joins keys across every connection the caller may read.
+
 ## Not done in this change
 
 - A **named statement** cannot keep named nodes local while letting other nodes cross connections. That needs a named-node environment selector on `StatementQuery`, separate from `Allow`.

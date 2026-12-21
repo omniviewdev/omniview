@@ -19,16 +19,17 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { STRUCTURE_ROOM } from './useStructure';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
-const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined }));
+const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined, open: undefined as ((resource: unknown) => string) | undefined }));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   useGraphBinding: (binding: unknown) => graph.use?.(binding),
+  openResource: (resource: unknown) => graph.open?.(resource) ?? 'unavailable',
 }));
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -36,6 +37,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  graph.open = undefined;
 });
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
@@ -145,6 +147,102 @@ beforeEach(() => {
 });
 afterEach(() => {
   expect(tips?.stop(), 'every tip on the page is a name').toEqual([]);
+});
+
+// Another plugin's connection is linked to the Ingress by keys: the load balancer is one the window may read, the vault's secret is one it may not (a stub), and the second link is a probable one.
+describe('the Graph page: links', () => {
+  const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
+  const BALANCER = farNode('orbit', 'east', 'balancers', 'lb-1', 1);
+  const LINKED = neighbourhood([CENTRE, BALANCER, stubNode('vault', 'secrets', 1)], [keyEdge(0, 1), keyEdge(0, 2, 'weak')]);
+  const pane = () => within(screen.getByRole('region', { name: 'Graph of resources' }));
+  const details = () => within(screen.getByRole('complementary', { name: 'Details' }));
+  const list = () => {
+    fireEvent.click(pane().getByRole('radio', { name: 'List' }));
+    return pane();
+  };
+
+  it('asks for nothing of links until one is chosen, says which is on, and asks again once for the choice without touching the route', async () => {
+    const made = mount();
+    await ready(made, LINKED);
+    const choice = () => pane().getByRole('combobox', { name: 'Links' });
+
+    expect(choice()).toHaveDisplayValue('Sure');
+    expect(made.history.calls.neighbourhood[0]?.request).not.toHaveProperty('links');
+    const reads = made.history.calls.neighbourhood.length;
+    fireEvent.change(choice(), { target: { value: 'off' } });
+    expect(made.history.calls.neighbourhood).toHaveLength(reads + 1);
+    expect(made.history.calls.neighbourhood.at(-1)?.request.links).toBe('off');
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve(neighbourhood([CENTRE]));
+      await settle();
+    });
+
+    expect(choice()).toHaveDisplayValue('None');
+    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships, /u })).toBeDefined();
+    expect(made.params()).not.toHaveProperty('links');
+  });
+
+  it('draws what the hub answers for every plugin, with the weak link said as weak and the sure one not', async () => {
+    const made = mount();
+    await ready(made, LINKED);
+    fireEvent.change(pane().getByRole('combobox', { name: 'Links' }), { target: { value: 'all' } });
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve(LINKED);
+      await settle();
+    });
+    const rows = list();
+
+    expect(made.history.calls.neighbourhood.at(-1)?.request.links).toBe('all');
+    expect(rows.getByRole('rowheader', { name: /^lb-1\b/u })).toBeDefined();
+    const connections = rows.getAllByText(/Linked/u).map((cell) => cell.textContent ?? '');
+    expect(connections.filter((text) => text.endsWith(', weak'))).toHaveLength(1);
+    expect(connections.filter((text) => !text.endsWith(', weak')).length).toBeGreaterThan(0);
+  });
+
+  it('draws what it may not read as the kind and nothing else: no name, no link, no facts, not counted as a resource, and the relationship that reaches it', async () => {
+    const made = mount();
+    await ready(made, neighbourhood([CENTRE, stubNode('vault', 'secrets', 1)], [keyEdge(0, 1)]));
+
+    // One resource and one relationship: the stub is drawn and is not a resource.
+    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 1 relationship, /u })).toBeDefined();
+    const rows = list();
+    const stub = rows.getByRole('rowheader', { name: /^secrets\b/u });
+    expect(within(stub).queryByRole('link')).toBeNull();
+    fireEvent.click(within(stub).getByRole('button'));
+
+    const panel = details();
+    expect(panel.getByRole('heading', { name: 'secrets' })).toBeDefined();
+    expect(panel.getByRole('img', { name: 'Not readable' })).toBeDefined();
+    expect(panel.queryByRole('link')).toBeNull();
+    expect(panel.queryByRole('heading', { name: 'Relationships' })).toBeNull();
+    // No version of it is read: the page knows no resource to ask about.
+    expect(made.history.calls.history).toHaveLength(0);
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+  });
+
+  it('opens the page of a resource of another plugin from the canvas, and a stub opens nothing', async () => {
+    const opened: unknown[] = [];
+    graph.open = (resource) => {
+      opened.push(resource);
+      return 'opened';
+    };
+
+    const made = mount();
+    await ready(made, LINKED);
+    const rows = list();
+    fireEvent.click(within(rows.getByRole('rowheader', { name: /^lb-1\b/u }).closest('tr') ?? document.body).getByRole('button', { name: /^Open/u }));
+
+    expect(opened).toEqual([{ plugin: 'orbit', connection: 'east', reference: { address: expect.objectContaining({ provider: 'orbit', type: 'balancers', id: 'lb-1' }) } }]);
+    expect(within(rows.getByRole('rowheader', { name: /^secrets\b/u }).closest('tr') ?? document.body).queryByRole('button', { name: /^Open/u })).toBeNull();
+  });
+
+  it('says by one mark that the links are not all known yet while the hub lists a connection, and by no name of it', async () => {
+    const made = mount();
+    await ready(made, { ...LINKED, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'listing' }] } });
+
+    expect(screen.getAllByRole('img', { name: 'Links incomplete' })).toHaveLength(1);
+    expect(screen.queryByText(/east/u)).toBeNull();
+  });
 });
 
 describe('the Graph page: the Legend', () => {

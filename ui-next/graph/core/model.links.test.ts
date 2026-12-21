@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { STATUS_LINE } from '../words';
-import { address, COMPLETE, edge, neighbourhood, node, opened, PLUGIN, REQUEST, settle, world, type World } from '../testing';
+import { address, COMPLETE, edge, farNode, keyEdge, neighbourhood, node, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
 import { MAX_NODES } from './model';
 import { sayOf, statusLineOf } from './present';
 
@@ -20,7 +20,7 @@ const SETTLED = '1700000000000000';
 const latest = (made: World) => made.host.calls.neighbourhood.at(-1);
 
 /** A page drawn from a read that is complete up to an instant, so that it follows the changes around its centre, with every read it started answered. */
-async function followed(options: Parameters<typeof world>[0] = {}) {
+async function followed(options: Parameters<typeof opened>[0] = {}) {
   const made = await opened(options);
   for (let answered = 0; answered < 2; answered += 1) {
     made.host.calls.neighbourhood[answered]?.resolve({ ...READ, settled: SETTLED });
@@ -133,6 +133,38 @@ describe('the links the page asks for', () => {
     await settle();
 
     expect(made.model.getSnapshot().scene?.nodes.map((drawn) => drawn.label)).toEqual(['w1']);
+  });
+});
+
+describe('a resource that a link brought from another plugin', () => {
+  const FAR = farNode('orbit', 'east', 'balancers', 'lb-1', 1);
+
+  async function selected() {
+    const made = await opened();
+    made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR], [keyEdge(0, 1)]));
+    await settle();
+    made.model.select({ kind: 'node', id: FAR.resource.addressKey });
+    return made;
+  }
+
+  it('has its versions read from the connection that holds it, not from the one the page is about', async () => {
+    const made = await selected();
+
+    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({ pluginID: 'orbit', route: { connection: 'east' }, reference: { address: { id: 'lb-1' } } });
+  });
+
+  it('does not make the History view about a resource of another connection: the page keeps its own', async () => {
+    const made = await selected();
+    made.model.setView('history');
+
+    expect(made.model.getSnapshot().request.resource).toEqual(CENTRE);
+  });
+
+  it('is no population of this connection: the axis asks what was observed of its own kinds only', async () => {
+    const made = await selected();
+    await settle();
+
+    expect(made.host.calls.coverage.at(-1)?.request.units?.map((unit) => unit.type)).toEqual(['widgets']);
   });
 });
 
