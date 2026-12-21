@@ -1,6 +1,6 @@
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { Features, GetActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
@@ -10,7 +10,7 @@ import { sameLoad, type PluginEntry } from '../pluginStore';
 import { sidebarScope } from '../sidebarMount';
 import { createActionRunner, type ActionRunner } from './run';
 import { createActionStore, type ActionStore } from './store';
-import type { ActionItemV1, ActionTargetV1 } from './types';
+import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export type ActionHost = {
   readonly store: ActionStore;
@@ -67,6 +67,7 @@ type HostDeps = {
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
+  readonly loadHost?: Parameters<typeof createActionStore>[2];
 };
 
 type Lease = {
@@ -146,7 +147,7 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, connections, contributors, load }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint.
     // No page entry is normal for a backend-only contributor.
@@ -195,7 +196,7 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       } catch {
         return undefined;
       }
-    });
+    }, loadHost ?? GetHostActions);
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };
@@ -459,7 +460,24 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
     }
   }
 
+  let hosted: { readonly foreground: readonly ActionItemV1[]; readonly host: readonly ActionItemV1[]; readonly items: readonly ActionItemV1[] } | undefined;
+
+  /** What the foreground offers, and the host's own entries beside it. The entries are the host's: they are in the list on every page, and on none. */
   function active(): readonly ActionItemV1[] {
+    const foregroundItems = pageItems();
+    const host = runtime.store.hostItems();
+    if (host.length === 0) {
+      return foregroundItems;
+    }
+
+    if (hosted?.foreground !== foregroundItems || hosted.host !== host) {
+      hosted = { foreground: foregroundItems, host, items: [...foregroundItems, ...host] };
+    }
+
+    return hosted.items;
+  }
+
+  function pageItems(): readonly ActionItemV1[] {
     const current = foreground;
     if (current === undefined || current !== readForeground()) {
       return EMPTY;
@@ -634,6 +652,8 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       };
 
       const placeChanged = () => {
+        // A read of the host's list that failed is owed again, and a person who goes to another page is a signal that needs no timer.
+        lifecycle.store.retryHost();
         update(syncForeground); 
       };
 
@@ -646,6 +666,13 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
           lifecycle.store.refreshAfterReset(data);
         }
       }));
+      // The event carries no data: the store reads the host's list again. It is listened to before the first read, so a change in between is not lost.
+      stops.push(Events.On(HOST_CATALOG_CHANGED, ({ sender }) => {
+        if ((sender ?? '') === '') {
+          lifecycle.store.readHost();
+        }
+      }));
+      lifecycle.store.readHost();
       const retryCatalogs = () => {
         lifecycle.store.retryFailedDiscovery();
       };
@@ -691,6 +718,8 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         const epoch = ++eventsEpoch;
         waitingForConnections = connections !== undefined;
         if (!eventsDown) {
+          // An event told while the connection was down is not replayed: the list is read again, as the connections' states are.
+          lifecycle.store.readHost();
           blocked.clear();
           void connections?.changed().then(() => {
             if (attached && runtime === lifecycle && eventsEpoch === epoch) {

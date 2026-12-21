@@ -1,9 +1,10 @@
 import { MenuHost } from '@omniviewdev/kit';
+import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
 import type { ActivityRecord } from '@omniviewdev/runtime';
-import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
+import type { ActionDescriptor, HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
@@ -18,6 +19,7 @@ import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
 import type { ContextV1, DetailPageV1, FilterListPageV1, ListFilterField, ListFilterSource, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
+import { hostCatalogWithDelete, hostDeleteEntry } from './actions/hostCatalogTesting';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
@@ -27,6 +29,22 @@ import type { HostRoute } from './route';
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
   ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn(),
 }));
+const hostChanged = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+vi.mock('@omniviewdev/runtime/runtime', async original => {
+  const runtime = await original<typeof Runtime>();
+  const on: typeof runtime.Events.On = (name, listen) => {
+    if (name !== 'action/host-catalog/changed') {
+      return runtime.Events.On(name, listen);
+    }
+
+    hostChanged.add(listen as never);
+    return () => hostChanged.delete(listen as never);
+  };
+
+  return { ...runtime, Events: { ...runtime.Events, On: on } };
+});
+const listHost = vi.hoisted(() => vi.fn<() => Promise<{ revision: number; actions: ActionDescriptor[] }>>());
+vi.mock(import('../../../packages/omniviewdev-runtime/src/action/host'), async original => ({ ...await original(), GetHostActions: listHost }));
 vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper'), async original => ({
   ...await original(), CheckConnection: vi.fn().mockResolvedValue({ status: 'CONNECTED' }),
 }));
@@ -162,11 +180,14 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   const { useValue: useDetail } = detail;
   const { useValue: useRefreshing } = refreshing;
   let askFromList: ContextV1['deleteResources'];
+  // The first one handed out: what a plugin that kept it still holds when the host stops listing a delete.
+  let askKept: ContextV1['deleteResources'];
   const widgets = widgetPage('Widgets', function useWidgetsPage(context) {
     const current = useRows();
     const ask = context.deleteResources;
     useLayoutEffect(() => {
       askFromList = ask;
+      askKept ??= ask;
     }, [ask]);
     // A row that is no longer listed has nothing displayed.
     const record = useCallback((row: Widget) => {
@@ -273,6 +294,8 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     user: userEvent.setup(), rows, detail, refresh, refreshing,
     unmount: view.unmount, reload: () => tabs?.reload(),
     deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
+    deleteFromKept: (target: ResourceDeleteTargetV1) => askKept?.([target]),
+    kept: () => askKept !== undefined,
     open: (at: HostRoute) => {
       view.rerender(host(at));
     },
@@ -282,6 +305,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
 const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
 beforeEach(() => {
+  listHost.mockReset().mockImplementation(hostCatalogWithDelete);
   // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
   withdraw.mockReset();
@@ -375,6 +399,82 @@ describe('plugin list selection commands', () => {
     expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
     fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
     expect(await screen.findByRole('menuitem', { name: 'Copy name' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('takes the row and bulk Delete from the host catalog, never from a constant of the page', async () => {
+    installPopover();
+    listHost.mockImplementation(async () => ({ revision: 1, actions: [{ ...hostDeleteEntry, label: 'Remove' }] }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(await screen.findByRole('button', { name: 'Remove selected' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('dismisses an open row menu when the host declares the delete differently, rather than showing the old one over the new descriptor', async () => {
+    installPopover();
+    scenario(route('widgets'), [ALPHA, BETA], { optedIn: true });
+    await screen.findByRole('checkbox', { name: 'Select alpha' });
+    await vi.waitFor(() => {
+      expect(hostChanged.size).toBe(1);
+    });
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeVisible();
+    listHost.mockImplementation(async () => ({ revision: 2, actions: [{ ...hostDeleteEntry, label: 'Remove' }] }));
+    await act(async () => {
+      for (const listen of hostChanged) {
+        listen({ data: undefined, sender: '' });
+      }
+    });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('offers no Delete on a detail page while the host lists none', async () => {
+    listHost.mockImplementation(async () => ({ revision: 1, actions: [] }));
+    scenario(route('widget', { name: 'alpha' }));
+    expect(await screen.findByText('Observed first-alpha')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('answers a call a plugin kept with the page-unavailable failure when the host stops listing the delete, never with nothing', async () => {
+    const { deleteFromKept, kept } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true });
+    await screen.findByRole('checkbox', { name: 'Select alpha' });
+    await vi.waitFor(() => {
+      expect(kept()).toBe(true);
+      expect(hostChanged.size).toBe(1);
+    });
+    listHost.mockImplementation(async () => ({ revision: 2, actions: [] }));
+    await act(async () => {
+      for (const listen of hostChanged) {
+        listen({ data: undefined, sender: '' });
+      }
+    });
+    await vi.waitFor(() => {
+      expect(listHost).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => deleteFromKept(rowTarget(ALPHA.name, ALPHA.incarnation)));
+    expect(await screen.findByText('Couldn’t delete resources')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('offers no Delete while the host lists none', async () => {
+    installPopover();
+    listHost.mockImplementation(async () => ({ revision: 1, actions: [] }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true, selectionActions: [copyNames] });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(screen.getByRole('button', { name: 'Copy selected names' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    // With nothing else to offer, the row has no menu at all.
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
   });

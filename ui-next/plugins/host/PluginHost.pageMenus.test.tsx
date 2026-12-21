@@ -53,7 +53,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 const readAsset = vi.fn();
 const nativeActions = vi.hoisted(() => ({
-  callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(),
+  callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(), GetHostActions: async () => ({ revision: 0, actions: [] }),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...nativeActions }));

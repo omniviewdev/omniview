@@ -31,6 +31,7 @@ const HOST_ONLY_NAMES = [
   'CopyClientSetup',
   'EstateInventoryBinding',
   'AttachEstateInventory',
+  'GetHostActions',
   'ListPinned',
   'actionDescriptorDigestOf',
   'assertHostActionRequestBudget',

@@ -88,6 +88,7 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"mcp/config_changed",
 		"mcp/tools_changed",
 		"action/stream/action-1",
+		"action/host-catalog/changed",
 		"menu/view/terminal/create",
 		"menu/context/drawer-tab/close",
 		"extensions/diagnostics/request",

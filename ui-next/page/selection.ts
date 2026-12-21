@@ -34,6 +34,8 @@ export type ListSelectionOptions<TRow> = {
   readonly capture?: SelectionCapture<TRow> | undefined;
   readonly subscribe?: ((listener: () => void) => () => void) | undefined;
   readonly rowItems?: ((row: TRow, batch: ListSelectionBatch<TRow>) => readonly MenuItem[]) | undefined;
+  /** What `rowItems` draws, as text that changes only when what it draws does. A row menu that is open when it changes is dismissed: it would show the old drawing over the new. */
+  readonly rowItemsRevision?: string | undefined;
 };
 
 type SelectionCapture<TRow> = {

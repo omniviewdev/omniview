@@ -670,6 +670,9 @@ function ListCollection<TRow>({
   const getRowIdentity = options?.getRowIdentity;
   const capture = options?.capture;
   const rowItems = options?.rowItems;
+  const rowItemsRevision = options?.rowItemsRevision;
+  // The row menu is asked for again, and an open one is dismissed, when its scope or what the host draws into it changes.
+  const rowMenuRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
   // A return to an earlier query or readable scope must not revive a row action captured there.
   const selectionScope = useMemo(() => hasOptions ? {
     scope, hostScope, text: appliedText, filter: appliedFilter,
@@ -830,7 +833,7 @@ function ListCollection<TRow>({
         };
       },
     };
-  }, menuScope);
+  }, rowMenuRevision);
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} operation={operation} stale={stale} />;

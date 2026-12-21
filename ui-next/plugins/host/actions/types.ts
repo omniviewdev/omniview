@@ -1,6 +1,18 @@
 import type { AccessRoute, ActionDescriptor, ResourceRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
-export const BUILTIN_DELETE_ACTION = 'omniview/resource.delete.v1';
+/** The plugin id the host's own entries are listed under, and the prefix of their action ids: every id that begins with it is the host's (the Go `ident.HostPlugin`). */
+export const HOST_PLUGIN = 'omniview';
+
+/** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
+export function isHostActionID(id: string): boolean {
+  return id.startsWith(`${HOST_PLUGIN}/`);
+}
+
+/** The event that says the host's list changed. It carries no data: the window reads the list again. */
+export const HOST_CATALOG_CHANGED = 'action/host-catalog/changed';
+
+/** Names the entry of the host catalog that the delete flow reads. It declares nothing: the descriptor is the one `Service.ListHost` answers, and a catalog without it offers no delete. */
+export const HOST_DELETE_ENTRY = 'omniview/resource.delete.v1';
 
 /** One part of a resource that has no address of its own (the Go `resourcev2.Part`). It is for display: no action request carries it. */
 export type ActionPartV1 = { readonly kind: string; readonly name: string };

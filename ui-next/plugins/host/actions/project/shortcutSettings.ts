@@ -1,4 +1,4 @@
-import type { ActionItemV1 } from '../types';
+import { isHostActionID, type ActionItemV1 } from '../types';
 import type { AcceptedAction } from '../../../../shell/chords/bindings';
 import type { ActionIdentity } from '../../../../shell/core/keymap/document';
 import { actionChordKey } from './chords';
@@ -21,7 +21,8 @@ export function projectShortcutSettings(items: readonly ActionItemV1[], bindings
   const rows = new Map<string, ActionShortcutRow>();
   for (const item of items) {
     const { descriptor } = item;
-    if (descriptor.hidden === true || (descriptor.effect === 'read' && descriptor.confirmation !== undefined)) {
+    // A host entry has no resource type to bind a chord to, and the generic run refuses its id: no chord can run it, so the list has no row for it.
+    if (descriptor.hidden === true || (descriptor.effect === 'read' && descriptor.confirmation !== undefined) || isHostActionID(descriptor.id)) {
       continue;
     }
 
