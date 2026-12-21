@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -149,7 +152,7 @@ func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourc
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		return request, err
+		return request, groupArgumentError(err)
 	}
 	if request.Operation != op.name {
 		return request, errors.New("invalid operation")
@@ -167,6 +170,31 @@ func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourc
 		return request, errors.New("unexpected operation selector")
 	}
 	return request, nil
+}
+
+// groupArgumentError is what an agent is told of arguments that do not decode: a fixed sentence, and the name of an argument that
+// is not known, which the agent wrote, in the envelope and cut. The decoder's own words are not passed on.
+func groupArgumentError(err error) error {
+	const unknown = "json: unknown field "
+	if rest, ok := strings.CutPrefix(err.Error(), unknown); ok {
+		if name, unquoteErr := strconv.Unquote(rest); unquoteErr == nil {
+			return errors.New("unknown argument " + echoed("", name))
+		}
+	}
+	return errors.New("arguments are not valid")
+}
+
+// catalogArguments are what a call of the catalog operation asks for besides a resource type, which it names in its arguments:
+// {"action": id} for one action in full, and {"after": key} for the tools that follow the last of a compact list.
+func catalogArguments(arguments json.RawMessage) (string, string) {
+	var asked struct {
+		Action string `json:"action"`
+		After  string `json:"after"`
+	}
+	if json.Unmarshal(arguments, &asked) != nil {
+		return "", ""
+	}
+	return asked.Action, asked.After
 }
 
 // resolveResourceGroupTool chooses only a freshly observed catalog binding of
@@ -315,13 +343,14 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	if t.Group == "" || connection == nil || connection.ID == "" || r.connections == nil {
 		return nil, errors.New("invalid grouped resource invocation")
 	}
+	size := agentout.ResponseBytesFrom(ctx)
 	op, err := resourceGroupSelectedOperation(t.Group, argsJSON)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return errorFitting(err.Error(), size), nil
 	}
 	request, err := parseResourceGroupArguments(op, argsJSON)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return errorFitting(err.Error(), size), nil
 	}
 	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
 		return nil, err
@@ -341,16 +370,13 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	finalizeCatalog(catalog)
 	if op.operation == "resource.Catalog" {
-		var encoded []byte
-		encoded, err = json.Marshal(map[string]any{"tools": resourceGroupCatalogDescriptors(t.PluginID, catalog)})
-		if err != nil {
-			return nil, err
-		}
-		return &mcp.CallToolResult{StructuredContent: json.RawMessage(encoded)}, nil
+		action, after := catalogArguments(request.Arguments)
+		return catalogResult(ctx, t.PluginID, connection.ID, catalogRequest{resourceType: request.ResourceType, action: action, after: after},
+			resourceGroupCatalogDescriptors(t.PluginID, catalog))
 	}
 	tool, args, err := resolveResourceGroupTool(op, t.PluginID, connection.ID, argsJSON, catalog)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return errorFitting(err.Error(), size), nil
 	}
 	return r.dispatchResolvedResource(ctx, tool, args)
 }

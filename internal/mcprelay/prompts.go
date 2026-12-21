@@ -6,8 +6,6 @@ import (
 	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
 // This file serves the MCP prompts of the providers: the only place that gives a server a prompt.
@@ -85,14 +83,15 @@ func (r *Relay) getPrompt(item listedPrompt) mcp.PromptHandler {
 	ref := PromptRef{Plugin: spec.Plugin, Name: spec.Name}
 	target := readTarget{operation: PromptsGet, subject: item.name, plugin: spec.Plugin, also: nil}
 	return func(requestCtx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		var reply agentout.Result
+		var text string
 		err := r.serveRead(requestCtx, req.Session, target, func(ctx context.Context, call BoundRead) error {
 			if refusal := checkPromptArguments(spec, req.Params.Arguments); refusal != nil {
 				return refusal
 			}
-			var getErr error
-			reply, getErr = provider.Get(ctx, call, ref, req.Params.Arguments)
-			return checkReply(reply, getErr)
+			reply, getErr := provider.Get(ctx, call, ref, req.Params.Arguments)
+			var shownErr error
+			text, shownErr = shownReply(call, spec.Plugin, "prompt", reply, getErr, func(shown string) any { return promptResult(shown) })
+			return shownErr
 		})
 		if errors.Is(err, ErrNotFound) {
 			return nil, unknownPrompt(item.name)
@@ -100,11 +99,16 @@ func (r *Relay) getPrompt(item listedPrompt) mcp.PromptHandler {
 		if err != nil {
 			return nil, err
 		}
-		message := new(mcp.PromptMessage)
-		message.Role = "user"
-		message.Content = &mcp.TextContent{Text: shown(spec.Plugin, "prompt", reply.Text), Meta: nil, Annotations: nil}
-		result := new(mcp.GetPromptResult)
-		result.Messages = []*mcp.PromptMessage{message}
-		return result, nil
+		return promptResult(text), nil
 	}
+}
+
+// promptResult is the result of a prompt of a provider whose text, as shown, is text: one user message.
+func promptResult(text string) *mcp.GetPromptResult {
+	message := new(mcp.PromptMessage)
+	message.Role = "user"
+	message.Content = &mcp.TextContent{Text: text, Meta: nil, Annotations: nil}
+	result := new(mcp.GetPromptResult)
+	result.Messages = []*mcp.PromptMessage{message}
+	return result
 }

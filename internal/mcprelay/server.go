@@ -386,10 +386,10 @@ func (r *Relay) startListenerLocked() {
 		return
 	}
 	mux := http.NewServeMux()
-	mux.Handle(mcpPath, r.auth(mcp.NewStreamableHTTPHandler(
+	mux.Handle(mcpPath, r.auth(boundErrors(mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return r.server },
 		&mcp.StreamableHTTPOptions{Stateless: false},
-	)))
+	))))
 	listenerCtx, listenerCancel := context.WithCancel(context.Background())
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext: func(net.Listener) context.Context { return listenerCtx }}
@@ -986,7 +986,7 @@ func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
 		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
 		if refusal != "" {
 			r.authority.refuseTool(ctx, tool)
-			return errorResult(refusal), nil
+			return r.refusalResult(refusal), nil
 		}
 		argsJSON, err := json.Marshal(args)
 		if err != nil {
@@ -1057,9 +1057,10 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	}
 	if !cfg.ConnectionEnabled(tool.PluginID, id, tool) {
 		// Do not disclose a blocked connection's display name.
-		subject := id
+		// The name is what a person or a plugin wrote: it is data, in the envelope, and not a word of the sentence.
+		subject := echoedName(id)
 		if cfg.ConnectionAccess(tool.PluginID, id) {
-			subject = fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id)
+			subject = echoed(tool.PluginID, fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id))
 		}
 		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
 	}
@@ -1072,7 +1073,7 @@ func disabledTool(name string) string {
 }
 
 func unknownConnection(tool ToolInfo, id string) string {
-	return fmt.Sprintf("unknown connection %s for plugin %s", id, tool.PluginID)
+	return fmt.Sprintf("unknown connection %s for plugin %s", echoedName(id), tool.PluginID)
 }
 
 // Consent may outlive the connection. Re-read the target, including the
@@ -1139,13 +1140,13 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 	case tool.Host:
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
-		return relayToolResult(tool, reply.Result, err)
+		return relayToolResult(ctx, tool, "", reply.Result, err)
 	default:
 		ctx = tools.WithGeneration(ctx, tool.Generation)
 		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
 		reply, err := r.tools.CallTool(ctx, tool.PluginID, attempt.connection, tool.Name, args)
 		attempt.dispatched = reply.Dispatched
-		return relayToolResult(tool, reply.Result, err)
+		return relayToolResult(ctx, tool, attempt.connectionID(), reply.Result, err)
 	}
 }
 
@@ -1177,13 +1178,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	result := new(mcp.CallToolResult)
-	result.StructuredContent = json.RawMessage(encoded)
-	return result, nil
+	return resourceReply(ctx, tool, value)
 }
 
 type connectionListing struct {
@@ -1286,15 +1281,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			EnabledTools: enabled,
 		})
 	}
-	payload := map[string]any{"connections": listings}
-	text, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return &mcp.CallToolResult{
-		Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
-		StructuredContent: payload,
-	}, nil
+	return connectionsResult(ctx, t.PluginID, listings)
 }
 
 func (r *Relay) inventoryChanged() {

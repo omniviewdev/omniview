@@ -54,21 +54,25 @@ type ResourceOperationResult struct {
 	Value      *resourcev2.Value             `json:"value,omitempty"`
 }
 
+// The results of a read that has a list say, in the member Cut, when the reply left some of the list out (see reply.go).
 type ResourceLogsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
 	Logs      *hostlogs.HeadlessResult     `json:"logs"`
+	Cut       *cutNotice                   `json:"cut,omitempty"`
 }
 type ResourceScopeValuesResult struct {
 	Route     resourcev2.AccessRoute `json:"route"`
 	Dimension string                 `json:"dimension"`
 	Values    []string               `json:"values"`
+	Cut       *cutNotice             `json:"cut,omitempty"`
 }
 
 type ResourceEventsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
 	Events    []resourcev2.ResourceEvent   `json:"events"`
+	Cut       *cutNotice                   `json:"cut,omitempty"`
 }
 
 type ResourceHealthResult struct {
@@ -81,4 +85,5 @@ type ResourceMetricsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
 	Results   []sdkmetric.MetricResult     `json:"results"`
+	Cut       *cutNotice                   `json:"cut,omitempty"`
 }

@@ -118,7 +118,10 @@ func BenchmarkBoundRead(b *testing.B) {
 	b.Cleanup(func() { _ = client.Close() })
 	receipt := authority.Authenticate(ctx)
 	reply := agentout.Result{Text: strings.Repeat("x", 1<<10), Structured: nil}
-	provider := func(context.Context, BoundRead) error { return checkReply(reply, nil) }
+	provider := func(_ context.Context, call BoundRead) error {
+		_, shownErr := shownReply(call, "", "resource", reply, nil, func(text string) any { return promptResult(text) })
+		return shownErr
+	}
 
 	b.Run("provider alone", func(b *testing.B) {
 		b.ReportAllocs()

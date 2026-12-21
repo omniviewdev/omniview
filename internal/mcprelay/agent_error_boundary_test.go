@@ -101,8 +101,8 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 	}
 }
 
-// errorResult is the one way a relay failure becomes text an agent reads. Its
-// argument must be fixed text. The sites below are the only ones that pass an
+// errorResult (and errorFitting, which cuts it to the size) is the one way a relay failure becomes text an agent
+// reads. Its argument must be fixed text. The sites below are the only ones that pass an
 // error's own text, and each is host-originated:
 //
 //   - dispatchResourceGroup: the host's validation of the agent's own
@@ -134,10 +134,10 @@ func TestErrorResultCarriesFixedTextOnly(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if name, isIdent := call.Fun.(*ast.Ident); !isIdent || name.Name != "errorResult" {
+				if name, isIdent := call.Fun.(*ast.Ident); !isIdent || (name.Name != "errorResult" && name.Name != "errorFitting") {
 					return true
 				}
-				if len(call.Args) == 1 && carriesAnError(call.Args[0]) {
+				if len(call.Args) >= 1 && carriesAnError(call.Args[0]) {
 					found[filepath.Base(path)+":"+fn.Name.Name]++
 				}
 				return true
