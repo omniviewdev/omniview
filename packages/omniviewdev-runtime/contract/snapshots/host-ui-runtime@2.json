@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 5,
+  "revision": 6,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -754,6 +754,14 @@
     {
       "key": "export:PluginDataSwap",
       "since": 0
+    },
+    {
+      "key": "export:PluginGraphBinding",
+      "since": 6
+    },
+    {
+      "key": "export:PluginGraphRead",
+      "since": 6
     },
     {
       "key": "export:PluginTelemetry",
@@ -4358,6 +4366,18 @@
     {
       "key": "member:PluginDataSwap.reason",
       "since": 0
+    },
+    {
+      "key": "member:PluginGraphBinding.read",
+      "since": 6
+    },
+    {
+      "key": "member:PluginGraphBinding.request",
+      "since": 6
+    },
+    {
+      "key": "member:PluginGraphBinding.source",
+      "since": 6
     },
     {
       "key": "member:PluginTelemetry.count",

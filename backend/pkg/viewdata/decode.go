@@ -279,6 +279,7 @@ func (r *reader) object() Binding {
 
 func (r *reader) graph() Binding {
 	var b GraphBinding
+	readText(r, "plugin", &b.Plugin)
 	readText(r, "read", &b.Read)
 	b.Request, _ = r.take("request")
 	return b
@@ -350,10 +351,13 @@ func (b GraphBinding) validate() error {
 	if err := checkVerb("read", b.Read); err != nil {
 		return err
 	}
+	if err := checkText("plugin", b.Plugin, false); err != nil {
+		return err
+	}
 	switch {
 	case len(b.Request) == 0:
 		return refuse("request", reasonRequired)
-	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read):
+	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read)-len(b.Plugin)-len(`"plugin":"",`):
 		return overCap(memberBinding, MaxBindingBytes, "bytes")
 	case b.Request.Kind() != jsontext.KindBeginObject || resourcev2.ValidateJSON(b.Request) != nil:
 		return refuse("request", "must be an object")

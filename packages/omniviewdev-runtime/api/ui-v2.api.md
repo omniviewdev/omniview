@@ -285,8 +285,10 @@ export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 // @public
 export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
 
+// Warning: (ae-forgotten-export) The symbol "GraphAnswers" needs to be exported by the entry point v2.d.ts
+//
 // @public
-export type BindingData<B extends Binding | undefined> = B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -1900,6 +1902,18 @@ export type PluginDataSwap = {
 };
 
 // @public
+export type PluginGraphBinding = {
+    readonly [Read in PluginGraphRead]: {
+        readonly source: 'graph';
+        readonly read: Read;
+        readonly request: GraphRequests[Read];
+    };
+}[PluginGraphRead];
+
+// @public
+export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info';
+
+// @public
 export type PluginTelemetry = {
     readonly pluginId: string;
     startSpan(name: string, attrs?: PluginTelemetryAttrs): PluginTelemetrySpan;
@@ -2692,7 +2706,7 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphHistoryPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {
@@ -3175,6 +3189,7 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 // dist/ui-v2/ui/history.d.ts:548:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:578:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:615:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/viewdata/binding.d.ts:128:9 - (ae-forgotten-export) The symbol "GraphRequests" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 
