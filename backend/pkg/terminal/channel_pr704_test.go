@@ -186,7 +186,7 @@ func TestAChannelStallTimerIsArmedForTheDeadlineWhenTheClockMovesPartwayWhileItI
 // the snapshot would otherwise be listed as running with the offset it wrote last.
 func TestAChannelListedIsNotTakenOfATerminalThatEndedBeforeItsSnapshot(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	listed, ok := s.channelListed()
 	require.True(t, ok, "a terminal that is running is listed")
@@ -255,7 +255,7 @@ func TestAChannelTerminalTakesNoOwner(t *testing.T) {
 // are more than the 1 MiB that the protocol says the queue holds.
 func TestAChannelInputThatDoesNotFitTheRoomLeftInTheQueueWaitsForIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)

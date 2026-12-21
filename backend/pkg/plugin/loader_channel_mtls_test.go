@@ -269,6 +269,8 @@ func TestCreateBackendRefusesPluginThatIgnoresChannelCertificate(t *testing.T) {
 	backend, err := pm.createBackend("activity-broker-test", config.PluginMeta{ID: "activity-broker-test"}, root)
 	require.NoError(t, err, "go-plugin dials lazily: createBackend returns, the first call must fail")
 	defer backend.Kill()
+	// The rejected channel cannot carry a graceful shutdown. End the child before reaping it.
+	defer pm.quit.cancel()
 
 	// The main channel itself must refuse: the plugin answers in plaintext, the
 	// host speaks TLS. A bare error assertion would also pass when only the

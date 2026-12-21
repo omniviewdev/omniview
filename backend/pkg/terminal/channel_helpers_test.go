@@ -775,6 +775,27 @@ func smallChannel(l *channelLimits) {
 	l.stall = 2 * time.Second
 }
 
+// Replace the shell rather than forking a child. On Linux a child still visible when
+// the shell is reaped can keep the close ladder running until HangupGrace.
+const idleChannelScript = "exec sleep 600"
+
+// finishChannelClose lets the close ladder run after the test has observed the
+// closing state. It arms on another goroutine, possibly after the first advance.
+func finishChannelClose(t *testing.T, clock *fakeClock, closed <-chan error) error {
+	t.Helper()
+	var err error
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		select {
+		case err = <-closed:
+			return true
+		default:
+			return false
+		}
+	}, settle, time.Millisecond, "the channel close did not finish")
+	return err
+}
+
 // startChannel starts a channel terminal that runs script, and says its capability.
 func (m *Manager) startChannel(t *testing.T, script string, opts Options) Session {
 	t.Helper()

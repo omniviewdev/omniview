@@ -190,6 +190,7 @@ func TestAcceptedPluginCloseDoesNotWaitForUnresponsiveShutdown(t *testing.T) {
 		"Kill": func(backend plugintypes.PluginBackend) { backend.Kill() },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			pm := newTestManager(t)
 			fixture := installShutdownPlugin(t, pm, modeHangShutdown)
 			backend, _, err := createWithin(t, pm, fixture, 10*time.Second)

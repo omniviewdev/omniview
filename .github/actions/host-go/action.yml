@@ -12,7 +12,7 @@ outputs:
     description: Cache paths shared by restore and save
     value: ${{ steps.paths.outputs.paths }}
   key:
-    description: Immutable weekly snapshot key
+    description: Immutable snapshot key for this week and module graph
     value: ${{ steps.paths.outputs.key }}
   hit:
     description: Exact snapshot hit
@@ -30,6 +30,7 @@ runs:
       env:
         GOWORK: 'off'
         GOFLAGS: ''
+        MODULES: ${{ hashFiles('go.mod', 'go.sum') }}
       run: |
         go env -json GOVERSION GOOS GOARCH CGO_ENABLED GOCACHE GOMODCACHE
         # Go tracks source and module changes, but not changes to external C libraries.
@@ -43,17 +44,21 @@ runs:
           # Only download archives, never VCS checkouts or installed tools.
           echo "$(go env GOMODCACHE)/cache/download"
           echo END
-          echo "key=$prefix-$(date -u +%G-%V)"
+          echo "key=$prefix-$(date -u +%G-%V)-$MODULES"
+          echo "current=$prefix-$(date -u +%G-%V)"
           echo "previous=$prefix-$(date -u -d '7 days ago' +%G-%V)"
         } >> "$GITHUB_OUTPUT"
 
-    # Only PRs fall back across rollover. The primer starts a clean snapshot each week.
+    # Let PRs reuse unchanged objects across dependency updates and week
+    # boundaries. The trusted primer builds each new graph from scratch.
     - id: restore
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.paths }}
         key: ${{ steps.paths.outputs.key }}
-        restore-keys: ${{ github.event_name == 'pull_request' && steps.paths.outputs.previous || '' }}
+        restore-keys: |
+          ${{ github.event_name == 'pull_request' && steps.paths.outputs.current || '' }}
+          ${{ github.event_name == 'pull_request' && steps.paths.outputs.previous || '' }}
 
     - id: task
       shell: bash

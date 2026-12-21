@@ -327,12 +327,19 @@ func createWithin(t *testing.T, pm *pluginManager, fixture protocolFixture, boun
 // processEnds waits until every process that wrote its id to pidFile is gone: a plugin the host refused is not a process the host keeps.
 func processEnds(t *testing.T, pidFile string) {
 	t.Helper()
-	require.Eventually(t, func() bool { return len(pidsIn(t, pidFile)) > 0 }, 5*time.Second, 10*time.Millisecond, "the plugin's process said who it is")
-	for _, pid := range pidsIn(t, pidFile) {
-		require.Eventually(t, func() bool {
+	pids := pidsIn(t, pidFile)
+	if len(pids) == 0 {
+		require.Eventually(t, func() bool { return len(pidsIn(t, pidFile)) > 0 }, 5*time.Second, 10*time.Millisecond, "the plugin's process said who it is")
+		pids = pidsIn(t, pidFile)
+	}
+	for _, pid := range pids {
+		gone := func() bool {
 			_, err := devsession.ObserveProcess(pid)
 			return err != nil
-		}, 5*time.Second, 10*time.Millisecond, "the process of a plugin the host refused is gone (pid %d)", pid)
+		}
+		if !gone() {
+			require.Eventually(t, gone, 5*time.Second, 10*time.Millisecond, "the plugin process is gone (pid %d)", pid)
+		}
 	}
 }
 
