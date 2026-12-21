@@ -488,6 +488,23 @@ type Answer<J extends EngineJob> = { readonly job: J; readonly result: JobResult
 
 type LiveJob = LayoutJob & { readonly interim: (layout: GraphLayout) => Drawing };
 
+/** The scene of a layout and what it was made from. A render that draws the layout with the same inputs takes the scene; any other input makes a new one. */
+const madeScenes = new WeakMap<GraphLayout, {
+  readonly model: GraphModel;
+  readonly kinds: Drawing['kinds'];
+  readonly icons: Drawing['icons'];
+  readonly ringLabels: Drawing['ringLabels'];
+  readonly slots: Drawing['slots'];
+  readonly projection: Drawing['projection'];
+  readonly paint: Drawing['paint'];
+  readonly scene: GraphScene;
+}>();
+
+/** Makes the answer's scene as the render that asked would, in the task that received it. */
+const prepareScene = (job: LiveJob, layout: GraphLayout) => {
+  job.interim(layout);
+};
+
 type Answered<J extends EngineJob> = { readonly job: J; readonly result: JobResult<J> };
 
 /**
@@ -495,7 +512,7 @@ type Answered<J extends EngineJob> = { readonly job: J; readonly result: JobResu
  * worker: under a feed that changes faster than a round trip every answer is for inputs the canvas no longer has, and the newest of them is still drawn in
  * the meantime. A request is cancelled when the canvas needs none, and on unmount. Without a channel the job runs here, during render.
  */
-function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job: J | undefined): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
+function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job: J | undefined, prepare?: (job: J, result: JobResult<J>) => void): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
   const [request, setRequest] = useState<J>();
   const [answer, setAnswer] = useState<Answer<J>>();
   const matched = job !== undefined && answer !== undefined && sameJob(answer.job, job) ? answer : undefined;
@@ -517,13 +534,15 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 
     cancel.current = channel.request(request, {
       done: (result) => {
+        // In the task that received the answer, before the render that draws it: the two are each shorter than both in one.
+        prepare?.(request, result);
         setAnswer({ job: request, result });
       },
       fail: (error) => {
         setAnswer({ job: request, error });
       },
     });
-  }, [channel, request]);
+  }, [channel, request, prepare]);
   useEffect(() => () => {
     cancel.current?.();
   }, []);
@@ -628,7 +647,14 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
 
       hitEdges = laid.hitEdges;
     } else {
-      scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
+      const made = madeScenes.get(next);
+      if (made?.model === model && made.kinds === kinds && made.icons === icons && made.ringLabels === ringLabels && made.slots === slots && made.projection === projection && made.paint === paint) {
+        scene = made.scene;
+      } else {
+        scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
+        madeScenes.set(next, { model, kinds, icons, ringLabels, slots, projection, paint, scene });
+      }
+
       hitEdges = scene.edges;
     }
 
@@ -639,7 +665,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   // An unmeasured flow is drawn again once it has a size, from no seed: there is nothing to send for it yet. A job carries the drawing of its own render, so that
   // a late answer, for inputs the canvas no longer has, is drawn in the meantime as that render would have drawn it; it then seeds the request for the current inputs.
   const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, interim: (next) => draw(next) };
-  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, liveJob);
+  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, liveJob, prepareScene);
   const placed = job === undefined ? placement as GraphLayout | undefined : liveMatch?.result;
   const pending = shapePending || (job !== undefined && placed === undefined);
   const stale = liveMatch === undefined ? liveLatest : undefined;

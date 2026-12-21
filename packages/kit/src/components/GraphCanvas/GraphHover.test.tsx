@@ -949,6 +949,8 @@ describe('how it sits in the window', () => {
     const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
     const many = sceneOf(Array.from({ length: 200 }, (_, index) => node(`worker-${String(index)}`, (index % 20) * 200, Math.floor(index / 20) * 100)), []);
     update({ ...props, scene: many });
+    // The cards past the first slice mount in later tasks; none of those binds anything either.
+    advance(1000);
     expect(document.querySelectorAll('[data-ov-graph-node]')).toHaveLength(200);
     expect(add).not.toHaveBeenCalled();
   });

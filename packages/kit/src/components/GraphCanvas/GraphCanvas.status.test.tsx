@@ -265,9 +265,14 @@ describe('GraphCanvas live status', () => {
     try {
       const nodes = Array.from({ length: 50 }, (_, index) => node(`task-${String(index)}`, { form: 'card' }));
       const edges = nodes.flatMap(({ id }, index) => index % 5 === 0 ? [] : [edge(nodes.at(index - 1)!.id, id)]);
-      // Fitted, so that all fifty cards are near the viewport and mounted.
+      // Fitted, so that all fifty cards are near the viewport; past the first slice they mount after later frames.
       const props = { state: 'ready', layout: 'flow', label: LABEL, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'task-0', onSelect: vi.fn(), onSelectEdge: vi.fn() } as const;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
       const { rerender } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} />);
+      act(() => {
+        vi.runAllTimers();
+      });
+      vi.useRealTimers();
       const graph = drawing();
       const boxes = () => Object.fromEntries([...graph.querySelectorAll<HTMLElement>('[data-ov-form="card"][data-ov-id]')].map((card) => [card.dataset.ovId!, card.style.cssText] as const));
       const before = boxes();

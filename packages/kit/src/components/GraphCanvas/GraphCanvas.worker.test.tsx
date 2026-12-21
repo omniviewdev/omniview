@@ -4,6 +4,7 @@ import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import type { LayoutAnswer } from './layoutClient';
 import { runJob, type EngineJob } from './layoutJob';
+import * as scenes from './scene';
 import type { CanvasEdge, CanvasNode, GraphCanvasProps } from './types';
 
 // A layout engine that answers when the test says, in any order, including an answer that arrives after its request was cancelled.
@@ -108,6 +109,24 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     const sent = last();
     rerender(<GraphCanvas {...input} layout="rings" />);
     expect(sent.cancelled).toBe(true);
+  });
+
+  it('makes the scene of a layout in the task its answer arrives in, and draws it without making it again', () => {
+    const built = vi.spyOn(scenes, 'buildScene');
+    const { container } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
+    answer(requests[0]!);
+    const layout = last();
+    expect(layout.job.op).toBe('layout');
+    built.mockClear();
+    layout.answered = true;
+    let before = -1;
+    act(() => {
+      layout.answer.done(runJob(layout.job));
+      before = built.mock.calls.length;
+    });
+    expect(before).toBe(1);
+    expect(built).toHaveBeenCalledTimes(1);
+    expect(drawn(container)).toEqual(['a', 'b', 'hub']);
   });
 
   it('repaints a status without a request', () => {

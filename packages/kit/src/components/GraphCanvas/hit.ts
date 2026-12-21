@@ -63,8 +63,21 @@ function dotPill(node: PlacedNode): GraphRect {
   return { x0: x - half, y0: y - 8, x1: x + half, y1: y + 8 };
 }
 
-/** Only index pickable connections. The scene may have moved or hidden their words after layout. */
+/**
+ * Only index pickable connections. The scene may have moved or hidden their words after layout.
+ * The grid is built at the first question, not with the drawing: a drawing the pointer never visits never pays for it, and a first drawing's commit does not.
+ */
 export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly GraphSceneEdge[], docked?: ReadonlyMap<string, readonly string[]>): HitIndex {
+  let index: HitIndex | undefined;
+  return {
+    at(x, y, k, words, zoom) {
+      index ??= indexNow(nodes, edges, docked);
+      return index.at(x, y, k, words, zoom);
+    },
+  };
+}
+
+function indexNow(nodes: GraphLayout['nodes'], edges: readonly GraphSceneEdge[] | undefined, docked: ReadonlyMap<string, readonly string[]> | undefined): HitIndex {
   const entries: Entry[] = [];
   const grid = new Map<string, number[]>();
   let reach = 0;
