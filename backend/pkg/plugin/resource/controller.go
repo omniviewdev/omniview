@@ -88,6 +88,8 @@ func init() {
 var tracer = otel.Tracer("omniview.resource")
 
 const (
+	// connectionInventoryTimeout is shared by all providers in one state read.
+	connectionInventoryTimeout = 10 * time.Second
 	// connectionAdmissionTimeout bounds required support/authority admission.
 	connectionAdmissionTimeout = 30 * time.Second
 	// featureReadyTimeout bounds feature discovery during plugin startup.
@@ -1102,6 +1104,8 @@ func (c *controller) DiscoverConnectionStates(ctx context.Context, pluginID stri
 }
 
 func (c *controller) readConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectionInventoryTimeout)
+	defer cancel()
 	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates")
 	var target invocation.Target
 	ctx, err := c.admit(ctx, "resource.GetAllConnectionStates", target)
@@ -1110,6 +1114,9 @@ func (c *controller) readConnectionStates(ctx context.Context, only string, disc
 		return nil, err
 	}
 	states, err := c.collectConnectionStates(ctx, only, discovery)
+	if err == nil {
+		err = ctx.Err()
+	}
 	finishResource(ctx, &err)
 	if err != nil {
 		return nil, err
