@@ -319,3 +319,8 @@ export function boundedLabel(text: unknown): string | undefined {
   const last = text.charCodeAt(MAX_LABEL_UNITS - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_LABEL_UNITS - 1 : MAX_LABEL_UNITS);
 }
+
+/** Stub: filled in by the change that follows the tests. */
+export function admitSubject(_value: unknown): SubjectV1 | undefined {
+  return undefined;
+}

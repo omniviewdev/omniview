@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addressKey } from './addressKey';
 import type { ResourceAddress, ResourceReference, ScopeEntry } from './reference';
-import { boundedLabel, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
+import { admitSubject, boundedLabel, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
 
 // `testdata/subject.json` is the JSON of `resourcev2.Subject` as Go writes it, and the subjects `ValidateSubject` refuses. A Go test of the host (`backend/internal/goldens/subject_test.go`) marshals the same table and compares the bytes, so this test decodes what Go writes.
 type Golden = {
@@ -470,6 +470,105 @@ describe('sameSubject', () => {
     expect(sameSubject(undefined, undefined)).toBe(true);
     expect(sameSubject(subject, undefined)).toBe(false);
     expect(sameSubject(undefined, subject)).toBe(false);
+  });
+});
+
+describe('admitSubject, which takes a subject a page or a plugin wrote in code', () => {
+  const route = { connection: 'c1' };
+  const reference = { address: addressOf('g-1', scopeOf(['zone', 'north'])), incarnation: 'uid-1' };
+  const type = { plugin: 'widgets', provider: 'widgets', type: 'gadgets' };
+
+  it('keeps each arm with its label cut at 120 units, as a frozen copy', () => {
+    const resourceSubject = admitSubject({ kind: 'resource', route, reference, part: { kind: 'container', name: 'main' }, label: 'a'.repeat(130) });
+    const connectionSubject = admitSubject({ kind: 'connection', route, label: 'Production' });
+    const typeSubject = admitSubject({ kind: 'type', route, ...type });
+
+    expect(resourceSubject).toEqual({ kind: 'resource', route, reference, part: { kind: 'container', name: 'main' }, label: 'a'.repeat(120) });
+    expect(connectionSubject).toEqual({ kind: 'connection', route, label: 'Production' });
+    expect(typeSubject).toEqual({ kind: 'type', route, ...type });
+    for (const subject of [resourceSubject, connectionSubject, typeSubject]) {
+      expect(Object.isFrozen(subject)).toBe(true);
+      expect(Object.isFrozen(subject?.route)).toBe(true);
+    }
+    expect(Object.isFrozen(resourceSubject?.kind === 'resource' ? resourceSubject.reference.address.scope : undefined)).toBe(true);
+  });
+
+  it('holds no label that is empty and hands back a subject it admitted, as the same object', () => {
+    const admitted = admitSubject({ kind: 'connection', route, label: '' });
+
+    expect(admitted).toEqual({ kind: 'connection', route });
+    expect(admitted && 'label' in admitted).toBe(false);
+    expect(admitSubject(admitted)).toBe(admitted);
+  });
+
+  it('holds none of the object it was given', () => {
+    const scope = scopeOf(['zone', 'north']);
+    const given = { kind: 'resource', route: { connection: 'c1' }, reference: { address: addressOf('g-1', scope) } };
+    const admitted = admitSubject(given);
+    scope[0].value = 'south';
+    given.route.connection = 'c2';
+
+    expect(admitted?.route.connection).toBe('c1');
+    expect(admitted?.kind === 'resource' ? admitted.reference.address.scope[0].value : undefined).toBe('north');
+  });
+
+  it('refuses a missing or unknown kind and a subject of one arm with the members of another', () => {
+    const part = { kind: 'container', name: 'main' };
+    const refused = [
+      { route },
+      { kind: 'bogus', route },
+      { kind: 7, route },
+      { kind: 'resource', route },
+      { kind: 'resource', route, reference: null },
+      { kind: 'resource', route, reference, ...type },
+      { kind: 'connection', route, reference },
+      { kind: 'connection', route, part },
+      { kind: 'connection', route, ...type },
+      { kind: 'type', route, ...type, reference },
+      { kind: 'type', route, ...type, part },
+      { kind: 'type', route, plugin: 'widgets', provider: '', type: 'gadgets' },
+      { kind: 'type', route, plugin: 'widgets', provider: 'widgets' },
+      { kind: 'connection', route: { connection: '' } },
+      { kind: 'connection', route, label: 7 },
+      { kind: 'resource', route, reference: { address: addressOf('') } },
+    ];
+    for (const value of refused) {
+      expect(admitSubject(value), JSON.stringify(value)).toBeUndefined();
+    }
+    for (const value of [undefined, null, 'text', 7, [], [{ kind: 'connection', route }]]) {
+      expect(admitSubject(value)).toBeUndefined();
+    }
+  });
+
+  it('reads own data once: no inherited member, no getter, no throw', () => {
+    let calls = 0;
+    const getter = (target: Record<string, unknown>, key: string, value: unknown) => Object.defineProperty(target, key, { get: () => (calls += 1, value), enumerable: true });
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const attempts: unknown[] = [
+      Object.create({ kind: 'connection', route }),
+      Object.assign(Object.create({ route }), { kind: 'connection' }),
+      getter({ route }, 'kind', 'connection'),
+      getter({ kind: 'connection' }, 'route', route),
+      { kind: 'connection', route: getter({}, 'connection', 'c1') },
+      getter({ kind: 'connection', route }, 'label', 'Production'),
+      { kind: 'resource', route, reference: getter({}, 'address', addressOf()) },
+      new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap }),
+    ];
+
+    expect(() => attempts.map((value) => admitSubject(value))).not.toThrow();
+    expect(attempts.map((value) => admitSubject(value))).toEqual(attempts.map(() => undefined));
+    expect(calls).toBe(0);
+  });
+
+  it('holds the limits of Go before it copies: a scope past 1,048,576 entries is not read', () => {
+    let reads = 0;
+    const scope = new Array<ScopeEntry>(1_048_577);
+    Object.defineProperty(scope, 0, { get: () => (reads += 1), enumerable: true });
+
+    expect(admitSubject({ kind: 'resource', route, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
+    expect(reads).toBe(0);
   });
 });
 
