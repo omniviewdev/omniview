@@ -884,7 +884,9 @@ describe('registry', () => {
 
   it('reports a refused automatic update for the installed plugin', async () => {
     const { notices, h } = await mount(four);
-    act(() => h.events.emit('plugin/update_error', { pluginID: 'alpha', error: manifestError }));
+    act(() => {
+      h.events.emit('plugin/update_error', { pluginID: 'alpha', error: manifestError });
+    });
     expect(toastsOf(notices)[0]?.record).toMatchObject({
       title: manifestTitle, text: 'Alpha: plugin.yaml: line 6 (at requires.connections[0].type). The installed version was kept.',
     });
@@ -895,9 +897,11 @@ describe('registry', () => {
     const { notices } = await mount([], { entries: [], local: { pick, install: vi.fn() } });
     fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Install from file…', hidden: true }));
-    await waitFor(() => expect(toastsOf(notices)[0]?.record).toMatchObject({
-      title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.',
-    }));
+    await waitFor(() => {
+      expect(toastsOf(notices)[0]?.record).toMatchObject({
+        title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.',
+      });
+    });
   });
 
   it('shows the selected local package before confirming its one-use receipt', async () => {

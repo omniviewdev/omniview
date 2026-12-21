@@ -184,6 +184,7 @@ func TestManager_StopDevServer_NotRunning(t *testing.T) {
 func TestManager_StartDevServer_AlreadyRunning(t *testing.T) {
 	mgr := newTestManager(t)
 	source := managedSourceFixture(t, "same")
+	installFixtureOf(t, mgr, "same", source)
 	inst, _, _ := newTestInstance(t, "same")
 	inst.devPath = source
 	mgr.instances["same"] = inst
@@ -347,6 +348,7 @@ func TestManager_EmitProblems_EmptyProblems(t *testing.T) {
 func TestManager_StartDevServer_PortExhaustion(t *testing.T) {
 	mgr := newTestManager(t)
 	source := managedSourceFixture(t, "new-plugin")
+	installFixtureOf(t, mgr, "new-plugin", source)
 	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
 	for port := PortRangeStart; port < PortRangeEnd; port++ {
 		mgr.ports.assigned[port] = fmt.Sprint(port)
