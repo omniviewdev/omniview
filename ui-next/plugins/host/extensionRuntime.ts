@@ -129,10 +129,6 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResolvedResourceTarget');
       return fence(runtime.useResolvedResourceTarget({ ...options, pluginID: contributor }), 'useResolvedResourceTarget');
     },
-    useResources: options => {
-      ready('useResources');
-      return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
-    },
     // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's.
     useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');

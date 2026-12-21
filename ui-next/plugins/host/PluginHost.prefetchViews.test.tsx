@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useResources, type HostEnumerateRequest, type HostSourceStatus } from '@omniviewdev/runtime/ui/v2';
+import { useBinding, type DataState, type HostSourceStatus, type ResourcesBinding } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -18,9 +18,9 @@ import { NO_ROUTE } from './route';
 // entry (`@omniviewdev/runtime/ui/v2`) and the window scopes through the main entry: the same module, or the mark would never reach the view.
 
 const native = vi.hoisted(() => ({ open: vi.fn() }));
-vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/sourceView', async (importOriginal) => ({
+vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/store', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  openSourceView: native.open,
+  openView: native.open,
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', async (importOriginal) => ({
@@ -41,19 +41,13 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
 
-const request: HostEnumerateRequest = {
-  targetId: 'target',
-  request: {
-    target: { route: { connection: 'north' }, provider: 'acme', authority: 'authority', type: 'items', scope: [], representation: 'raw' },
-    pageSize: 1,
-  },
-};
 const following: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' } };
-const READ = { pluginID: 'acme', request, collection: true } as const;
+const live: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'sessions', key: 'audience:digest' } };
+const READ: ResourcesBinding = { source: 'resources', plugin: 'acme', connection: 'north', type: 'items' };
 
-/** The native source view the runtime opens, as far as `useResources` asks of it. */
+/** The native view the runtime opens, as far as `useBinding` asks of it. */
 type OpenedView = {
-  readonly getSnapshot: () => { readonly viewGeneration: string; readonly records: Map<string, Record<string, unknown>>; readonly status: HostSourceStatus; readonly complete: boolean };
+  readonly getSnapshot: () => { readonly viewGeneration: string; readonly records: Map<string, Record<string, unknown>>; readonly status: HostSourceStatus; readonly complete: boolean; readonly state: DataState; readonly answers: number };
   readonly recordCount: () => number;
   readonly subscribe: () => () => void;
   readonly refresh: Mock;
@@ -63,16 +57,15 @@ type OpenedView = {
 
 /** A source view whose snapshot is complete from the start, with one record. */
 function opened(): OpenedView {
-  const snapshot = { viewGeneration: 'g1', records: new Map<string, Record<string, unknown>>([['r1', {}]]), status: following, complete: true };
+  const snapshot = { viewGeneration: 'g1', records: new Map<string, Record<string, unknown>>([['r1', {}]]), status: following, complete: true, state: live, answers: 1 };
   return { getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => undefined, refresh: vi.fn(), visible: vi.fn(), close: vi.fn() };
 }
 
 /** What the page reads: the one collection, through the curated entry, as its own data hook and its warm-up both do. */
 function useGizmos(_context: ContextV1): ListPageViewV1<Widget> {
-  const { resources } = useResources(READ);
-  const records = resources.data?.records;
-  const rows = useMemo(() => (records ?? []).map((_record, index) => ({ key: String(index), name: `gizmo ${String(index)}` })), [records]);
-  const ready = records !== undefined;
+  const { data: records, state } = useBinding(READ);
+  const rows = useMemo(() => records.map((_record, index) => ({ key: String(index), name: `gizmo ${String(index)}` })), [records]);
+  const ready = state.phase === 'ready';
   return {
     frame: { tab: { title: 'Gizmos', icon: 'box' }, path: ['Acme', 'Gizmos'], scope: [{ label: 'Scope', icon: 'server', text: 'none' }] },
     source: { state: { kind: ready ? 'ready' : 'loading' }, rows, complete: ready, refreshing: false, refresh: async () => undefined },
@@ -80,7 +73,7 @@ function useGizmos(_context: ContextV1): ListPageViewV1<Widget> {
 }
 
 function useWarmGizmos(): void {
-  useResources(READ);
+  useBinding(READ);
 }
 
 const gizmos: ListPageV1<Widget> = { ...widgetPage('Gizmos', useGizmos), usePrefetch: useWarmGizmos };

@@ -9,12 +9,11 @@ const tanstackHooks = new Map([
 // hook is deliberately absent: it withholds stale authority during a fetch.
 const runtimeHooks = new Map([
   ["useConnections", "connections"],
-  ["useResources", "resources"],
   ["useResourceTypes", "resourceTypes"],
 ]);
 const queryModules = new Map([
   ["@tanstack/react-query", tanstackHooks],
-  ["@omniviewdev/runtime", new Map([...runtimeHooks, ["useResource", "resource"]])],
+  ["@omniviewdev/runtime", new Map([...runtimeHooks, ["useResources", "resources"], ["useResource", "resource"]])],
   ["@omniviewdev/runtime/ui/v2", runtimeHooks],
 ]);
 

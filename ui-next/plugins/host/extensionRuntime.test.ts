@@ -8,7 +8,7 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'listConnections'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
@@ -155,8 +155,9 @@ describe('the curated entry as a contributor sees it', () => {
     }
 
     expect(() => {
-      delete seen.useResources;
+      delete seen.useConnections;
     }).toThrow(TypeError);
+    expect('useResources' in seen).toBe(false);
     expect(() => Object.setPrototypeOf(seen, real)).toThrow(TypeError);
     expect(Object.getOwnPropertyDescriptor(seen, 'useConnections')?.writable).toBe(false);
   });
@@ -353,8 +354,8 @@ describe('the curated entry as a contributor sees it', () => {
       return [task];
     } };
     const [list, error, when, map] = [[task], new Error('x'), new Date(0), new Map()];
-    spies.useResources.mockReturnValue({ resources, task, list, error, when, map });
-    const result = seen.useResources({}) as { resources: typeof resources; task: unknown; list: unknown; error: unknown; when: unknown; map: unknown };
+    spies.useConnections.mockReturnValue({ resources, task, list, error, when, map });
+    const result = seen.useConnections({}) as { resources: typeof resources; task: unknown; list: unknown; error: unknown; when: unknown; map: unknown };
     expect(reads).toBe(0);
     expect(result.task).not.toBe(task);
     expect(result.resources.refetch).not.toBe(task);

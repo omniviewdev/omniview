@@ -185,7 +185,6 @@ describe('the runtime entry a contributor’s view imports', () => {
       rt.useConnectionMetadata({ ...named, connectionID: 'owner-connection' });
       rt.useResourceTypes({ ...named, route: route });
       rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
-      rt.useResources({ ...named, request: { targetId: 't', request: { target: { route: route, type: 'thing' } } } });
       rt.useBinding({ source: 'resources', plugin: '${OWNER}', connection: 'owner-connection', type: 'thing' });
       rt.useBinding({ source: 'resources', connection: 'another-connection', type: 'thing' });
       var measured = { ownerPluginID: '${OWNER}', ownerConnectionID: 'owner-connection', resourceKey: 'thing' };
@@ -197,7 +196,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     render(h.frame(children => withProviders(new QueryClient())(<PluginContext.Provider value={ownerContext}>{children}</PluginContext.Provider>)));
     expect(await screen.findByText('matrix')).toBeVisible();
     await waitFor(() => {
-      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'Open', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources',
+      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Open', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources',
         'GetResourceMetricsCatalog', 'OpenMetricsObservation']));
     });
     expect(addressed()).toEqual([PEER]);

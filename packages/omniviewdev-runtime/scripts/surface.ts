@@ -95,8 +95,64 @@ function reportKeys(report: string): Set<string> {
 
 const itemKey = /^(?:export:\S+|member:\S+\.\S+)$/;
 
-/** Preserve the first revision of every item. Only a new major may discard one. */
-export function runtimeSurface(report: string, previous?: RuntimeSurface): RuntimeSurface {
+/**
+ * A removal that the owner approved for this major. It permits the listed exports, and the members of those exports,
+ * to leave the snapshot once, at `revision`, which is the revision that the removal produces. After that revision
+ * the entry stays as the record and permits nothing; it fails if a listed export exists again.
+ */
+export interface OwnerApprovedRemoval {
+  readonly surface: string;
+  readonly exports: readonly string[];
+  readonly pr: number;
+  readonly reason: string;
+  readonly revision: number;
+}
+
+/** Each entry is an owner decision. Any other removal needs a new major. */
+export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
+  {
+    surface: 'host/ui-runtime@2',
+    exports: ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'],
+    pr: 1505,
+    reason: 'The owner chose to remove useResources from the plugin entry in place, with no new major (V3 PR 14b).',
+    revision: 13,
+  },
+];
+
+/** The exports whose removal is permitted now, after every entry has been checked against the report and the snapshot. */
+function permittedRemovals(
+  removals: readonly OwnerApprovedRemoval[],
+  keys: ReadonlySet<string>,
+  history: ReadonlyMap<string, number>,
+  last: number,
+): Set<string> {
+  const permitted = new Set<string>();
+  for (const entry of removals) {
+    assert.equal(entry.surface, surface.id, `An approved removal names ${entry.surface}, not ${surface.id}`);
+    assert.ok(entry.exports.length > 0 && entry.exports.every((name) => /^[\w$]+$/.test(name)), 'An approved removal must list exports');
+    assert.ok(Number.isSafeInteger(entry.pr) && entry.pr > 0 && entry.reason.length > 0, 'An approved removal needs a pull request and a reason');
+    assert.ok(Number.isSafeInteger(entry.revision) && entry.revision > 0, 'An approved removal needs the revision that it produces');
+    for (const name of entry.exports) {
+      assert.ok(!keys.has(`export:${name}`), `Approved removal of ${name} from ${surface.id} names an export that still exists`);
+    }
+    if (last >= entry.revision) {
+      continue;
+    }
+    assert.equal(entry.revision, last + 1, `An approved removal for revision ${String(entry.revision)} cannot apply to revision ${String(last)}`);
+    for (const name of entry.exports) {
+      assert.ok(history.has(`export:${name}`), `Approved removal of ${name} from ${surface.id} names an export that the snapshot never had`);
+      permitted.add(name);
+    }
+  }
+  return permitted;
+}
+
+/** Preserve the first revision of every item. Only a new major may discard one, or an owner-approved removal. */
+export function runtimeSurface(
+  report: string,
+  previous?: RuntimeSurface,
+  removals: readonly OwnerApprovedRemoval[] = approvedRemovals,
+): RuntimeSurface {
   const keys = reportKeys(report);
   const history = new Map<string, number>();
   let revision = 0;
@@ -110,10 +166,16 @@ export function runtimeSurface(report: string, previous?: RuntimeSurface): Runti
       assert.ok(Object.keys(item).length === 2 && typeof key === 'string' && itemKey.test(key), 'Invalid snapshot item');
       assert.ok(Number.isSafeInteger(since) && since >= 0 && since <= last, `Invalid since revision for ${key}`);
       assert.ok(!history.has(key), `Duplicate snapshot item: ${key}`);
-      assert.ok(keys.has(key), `Removed ${key} from ${surface.id}; a removal requires a new major`);
       history.set(key, since);
     }
-    revision = keys.size === history.size ? last : last + 1;
+    const permitted = permittedRemovals(removals, keys, history, last);
+    for (const key of history.keys()) {
+      // `export:Name` and `member:Name.field` share the export that owns them.
+      const owner = key.startsWith('export:') ? key.slice('export:'.length) : key.slice('member:'.length, key.indexOf('.'));
+      assert.ok(keys.has(key) || permitted.has(owner), `Removed ${key} from ${surface.id}; a removal requires a new major`);
+    }
+    const changed = [...history.keys()].some((key) => !keys.has(key)) || [...keys].some((key) => !history.has(key));
+    revision = changed ? last + 1 : last;
     assert.ok(Number.isSafeInteger(revision), 'Snapshot revision overflow');
   }
   const items = [...keys].sort().map((key) => {
