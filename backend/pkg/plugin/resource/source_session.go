@@ -429,7 +429,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	searchResnapshot := s.searchResnapshot
 	s.mu.Unlock()
 	if err != nil {
-		failure = sourceTraceError(err)
+		failure, stage = sourceTraceError(err), "catalog"
 		switch {
 		case errors.Is(err, errObjectReadChanged):
 			s.retireObjectRead(request.Generation)
