@@ -103,6 +103,8 @@ function guidance({ phase, error }: DataState): string {
     case 'UNSUPPORTED': return 'This request is not supported. Check the plugin version and available resources.';
     case 'RESOURCE_LIMIT': return 'The request exceeded a limit. Narrow the scope and try again.';
     case 'PROVIDER_ERROR': return 'The provider could not read this data. Check the plugin status and try again.';
+     case 'canceled':
+     case 'CANCELLED':
     case 'CANCELED': return 'The request was canceled. Retry to load this data.';
     default: return UNREAD;
   }

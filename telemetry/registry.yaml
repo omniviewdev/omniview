@@ -3680,7 +3680,7 @@ spans:
     expires: never
     sampling: always_keep_errors
     sources: [host]
-    attributes: [attempt, error.type, http.response.status_code, omniview.error.code, omniview.resource.kind, omniview.outcome, plugin_id]
+    attributes: [attempt, error.type, http.response.status_code, omniview.error.code, omniview.resource.kind, omniview.outcome, plugin_id, stage]
   resource.start_connection:
     owner: core
     expires: never

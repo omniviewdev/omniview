@@ -115,6 +115,16 @@ describe('source view spans', () => {
     view.close();
   });
 
+   it.each(['CANCELLED', 'CANCELED', 'canceled'])('retains a terminal %s from a live source as a page error', async (code) => {
+     const records: Parameters<FrontendSpanRecorder>[] = [];
+     setFrontendSpanRecorder((...args) => records.push(args));
+     const view = await openSourceView('kubernetes', request);
+     event('one', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code, message: 'private', title: '' } } });
+     expect(records[0][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.error.code': 'CANCELED', 'error.type': 'canceled' });
+     expect(records[0][4]).toBe(true);
+     view.close();
+   });
+
   it('waits through a loading snapshot and records a repeated verdict once per explicit refresh', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));

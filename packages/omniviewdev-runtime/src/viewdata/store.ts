@@ -634,7 +634,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       if (failedAttempt || (!terminal && (status || kind === 'changes'))) {
         const span = pending ?? beginSync('snapshot', 'other');
         pending = undefined;
-        span.end(undefined, { code: state.error?.code ?? next.status?.error?.code });
+         span.end(undefined, { code: state.error?.code ?? next.status?.error?.code, terminal: true });
         terminal = { traceId: span.traceId };
       }
       if (!state.error && next.status?.state === 'failed' && !withdraws(state)) state = failedState(next.status.error?.code, state);

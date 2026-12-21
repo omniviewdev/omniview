@@ -92,6 +92,44 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 	})
 }
 
+func TestSourceTraceDistinguishesProviderCancellationFromClose(t *testing.T) {
+	for _, providerFailure := range []bool{true, false} {
+		t.Run(fmt.Sprintf("providerFailure=%t", providerFailure), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				exporter := recordResourceSpans(t)
+				ctrl, _, provider, target := sourceTestFixture(t)
+				view := sourceTestOpen(t, ctrl, target)
+				first := sourceNextOpen(t, provider)
+				if providerFailure {
+					sourceSend(first.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "CANCELLED", Message: "private"}})
+					synctest.Wait()
+				}
+				require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
+				synctest.Wait()
+				for _, span := range exporter.GetSpans() {
+					if span.Name != telemetrykeys.SpanResourceSourceSnapshot {
+						continue
+					}
+					attrs := make(map[string]string)
+					for _, attr := range span.Attributes {
+						attrs[string(attr.Key)] = attr.Value.AsString()
+					}
+					require.Equal(t, "CANCELED", attrs["omniview.error.code"])
+					if providerFailure {
+						require.Equal(t, codes.Error, span.Status.Code)
+						require.Equal(t, "provider_failure", attrs["stage"])
+					} else {
+						require.Equal(t, codes.Unset, span.Status.Code)
+						require.NotContains(t, attrs, "stage")
+					}
+					return
+				}
+				t.Fatal("missing source snapshot")
+			})
+		})
+	}
+}
+
 func TestSourceTraceRejectsProviderDimensions(t *testing.T) {
 	exporter := recordResourceSpans(t)
 	_, span := startSourceSpan(t.Context(), telemetrykeys.SpanResourceSourceOpen, "private-plugin", "private::v1::PrivateKind")

@@ -1451,7 +1451,7 @@ export const SpanAttributes: Record<SpanName, readonly AttrKey[]> = {
   "resource.save_connection_profile": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.scope_values": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id"],
   "resource.source_open": ["attempt", "error.type", "error_class", "http.response.status_code", "omniview.connection.present", "omniview.error.code", "omniview.error.go_type", "omniview.outcome", "omniview.resource.kind", "outcome", "plugin_id", "resource_type"],
-  "resource.source_snapshot": ["attempt", "error.type", "http.response.status_code", "omniview.error.code", "omniview.resource.kind", "omniview.outcome", "plugin_id"],
+  "resource.source_snapshot": ["attempt", "error.type", "http.response.status_code", "omniview.error.code", "omniview.resource.kind", "omniview.outcome", "plugin_id", "stage"],
   "resource.start_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
   "resource.stop_connection": ["error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "plugin_id"],
   "resource.stream_action": ["action", "error.type", "error_class", "omniview.connection.present", "omniview.error.go_type", "omniview.outcome", "outcome", "plugin_id", "resource_type"],
