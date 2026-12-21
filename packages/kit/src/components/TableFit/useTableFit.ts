@@ -7,6 +7,8 @@ import {
   measureSample,
   mergeSamples,
   sampleIndexes,
+  SAMPLE_HEAD,
+  SAMPLE_TAIL,
   warmTextMeasurer,
   type ColumnSample,
   type FitFont,
@@ -217,12 +219,32 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
   // Only the flexible columns are measured: a fixed column has the width it declares, and a column the person sized the width they gave.
   const flexible = useMemo(() => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined), [columns]);
   const longest = useMemo(() => longestRows(rows, flexible), [rows, flexible]);
-  const first = window?.first;
-  const last = window?.last;
-  const samples = useMemo(() => {
-    const visible = first === undefined || last === undefined ? undefined : { first, last };
-    return grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
-  }, [rows, columns, flexible, longest, first, last, measure]);
+  // grow keeps the maximum, so the fixed sample and overlapping rows cannot add anything
+  // on a scroll. Reset the interval whenever the data, column readers or font changes.
+  const sampleWindow = useMemo(() => {
+    let previous: TableFitOptions<TRow>['window'];
+    let samples: ReadonlyMap<string, ColumnSample> | undefined;
+    return (visible: TableFitOptions<TRow>['window']) => {
+      if (samples === undefined) {
+        samples = grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
+      } else if (visible !== undefined) {
+        const first = Math.max(SAMPLE_HEAD, visible.first);
+        const last = Math.min(rows.length - SAMPLE_TAIL - 1, visible.last);
+        const entering: number[] = [];
+        for (let i = first; i <= last; i += 1) {
+          if (previous === undefined || i < previous.first || i > previous.last) {
+            entering.push(i);
+          }
+        }
+        if (entering.length > 0) {
+          samples = grow(columns, measure, measureSample(rows, entering, flexible, measure));
+        }
+      }
+      previous = visible;
+      return samples;
+    };
+  }, [rows, columns, flexible, longest, measure]);
+  const samples = sampleWindow(window);
   const inputs = useMemo(() => fitInputs(columns, samples, measure), [columns, samples, measure]);
   const plan = useMemo(() => planFit(inputs, available), [inputs, available]);
   return useMemo(() => ({ plan, inputs }), [plan, inputs]);
