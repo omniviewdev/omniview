@@ -12,7 +12,7 @@ export type SyncReason = typeof schema.reason.values[number];
 type Code = typeof schema['omniview.error.code']['values'][number];
 const classes: Record<Code, typeof schema['error.type']['values'][number]> = {
   FORBIDDEN: 'forbidden', UNAUTHORIZED: 'unauthorized', NOT_FOUND: 'not_found', CONFLICT: 'conflict',
-  INVALID_REQUEST: 'invalid', UNSUPPORTED: 'invalid', UNAVAILABLE: 'unavailable', TIMEOUT: 'timeout',
+  INVALID_REQUEST: 'invalid', UNSUPPORTED: 'invalid', UNAVAILABLE: 'unavailable', RESOURCE_LIMIT: 'unavailable', TIMEOUT: 'timeout',
   CANCELED: 'canceled', INTERNAL: 'internal', PROVIDER_ERROR: 'internal', SOURCE_SYNC_FAILED: 'internal', UNKNOWN: 'unknown',
 };
 
@@ -23,7 +23,7 @@ function safeCode(value: string | undefined): Code {
     case 'timeout': return 'TIMEOUT';
     case 'GRANT_DENIED': case 'DELEGATION_NOT_ACTIVE': case 'PERMISSION_DENIED': return 'FORBIDDEN';
     case 'ALREADY_EXISTS': case 'RESET_REQUIRED': return 'CONFLICT';
-    case 'RESOURCE_LIMIT': case 'CONNECTION_ERROR': case 'OWNER_UNAVAILABLE': case 'CONNECTION_NOT_STARTED': case 'CERTIFICATE_ERROR': return 'UNAVAILABLE';
+    case 'CONNECTION_ERROR': case 'OWNER_UNAVAILABLE': case 'CONNECTION_NOT_STARTED': case 'CERTIFICATE_ERROR': return 'UNAVAILABLE';
     default: return schema['omniview.error.code'].values.find(code => code === value) ?? 'UNKNOWN';
   }
 }
@@ -62,7 +62,7 @@ export function sourceSpan(pluginID: string, resourceType: string, mode: SyncMod
   const start = Date.now();
   const recorder = frontendRecorder.current;
   let scope: ViewTrace | undefined;
-  try { scope = recorder?.beginSourceView?.(); } catch { /* No telemetry must still allow the read. */ }
+  try { scope = recorder?.beginSourceView?.(pluginID, resourceType); } catch { /* No telemetry must still allow the read. */ }
   const finish = recorder?.beginSourceView ? scope?.finish : recorder;
   const traceId = scope?.traceId;
   return {
@@ -74,12 +74,11 @@ export function sourceSpan(pluginID: string, resourceType: string, mode: SyncMod
       if (!finish) return;
       try {
         const code = failure && safeCode(failure.code);
-        const separator = resourceType?.lastIndexOf('::') ?? -1;
-        const kind = resourceType?.slice(separator < 0 ? 0 : separator + 2).toLowerCase();
         const outcome = code === 'CANCELED' ? 'canceled' : failure ? 'error' : 'success';
         finish(name, sanitizeFrontendAttributes(name, {
-          mode: this.mode, reason: this.reason, attempt: this.attempt, records, plugin_id: pluginID,
-          'omniview.resource.kind': schema['omniview.resource.kind'].values.find(v => v === kind) ?? 'other',
+          mode: this.mode, reason: this.reason, attempt: this.attempt, records,
+          plugin_id: scope?.resourceKind ? pluginID : undefined,
+          'omniview.resource.kind': scope?.resourceKind ?? 'other',
           'omniview.op.name': op ?? this.operation, 'omniview.outcome': outcome,
           'error.type': code && classes[code], 'omniview.error.code': code, 'http.response.status_code': failure?.status,
         }), start, Date.now(), outcome === 'error');

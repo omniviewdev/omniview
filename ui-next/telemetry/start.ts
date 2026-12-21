@@ -4,13 +4,13 @@
 
 import { sealFrontendSpanRecorder, setFrontendSpanRecorder, TelemetryClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import { pluginOfScript } from '../plugins/loader/attribution';
+import { pluginOfScript, sourceTelemetryKind } from '../plugins/loader/attribution';
 import { bootUiTelemetry, type BootedTelemetry } from './boot';
 import { pageStartup } from './startup';
 
 export const windowTelemetry: BootedTelemetry = bootUiTelemetry({
   // A long frame and an error stack are attributed to a plugin by the loader's own record of the scripts it loaded (plugins/loader/attribution.ts).
-  install: { resolvePlugin: pluginOfScript },
+  install: { resolvePlugin: pluginOfScript, sourceTelemetryKind },
   ingest: async (payload) => TelemetryClient.IngestFrontend(payload),
   // The startup marks follow the level the host gives (startup.ts): held until then, dropped at `off`.
   onLevel: (level) => {

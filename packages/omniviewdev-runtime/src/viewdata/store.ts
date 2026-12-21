@@ -113,6 +113,7 @@ interface VisibilityChannel {
  */
 export function viewVisibility(reopen: () => Promise<void>) {
   let current: VisibilityChannel | undefined;
+  let deferred = false;
   let hiddenAt: number | undefined;
   const expired = () => current?.gone === true || hiddenPausePassed(hiddenAt);
 
@@ -155,6 +156,13 @@ export function viewVisibility(reopen: () => Promise<void>) {
 
   return {
     expired,
+    // A lost view needs a fresh admission, not another Visible call. Retire
+    // its listener immediately, but don't spend a slot or retry while hidden.
+    deferWhileHidden(explicit: boolean) {
+      // A requested refresh still owes the caller a fresh run, even off screen.
+      deferred = !explicit && hiddenAt !== undefined;
+      return deferred;
+    },
     attach(viewId: string) {
       const channel: VisibilityChannel = { viewId };
       current = channel;
@@ -168,6 +176,11 @@ export function viewVisibility(reopen: () => Promise<void>) {
       if (shown === (hiddenAt === undefined)) return current?.sending ?? Promise.resolve();
       const replace = shown && expired();
       hiddenAt = shown ? undefined : performance.now();
+      if (shown && deferred) {
+        deferred = false;
+        // Let the recovery that deferred this open clear its shared promise first.
+        return Promise.resolve().then(reopen);
+      }
       if (!current) return Promise.resolve();
       current.wake?.();
       if (replace) {
@@ -980,10 +993,11 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     update({ viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
   }
 
-  async function recoverLatest() {
+  async function recoverLatest(explicitVersion: number | undefined) {
     while (!closed) {
       const version = reconnectVersion;
       for (let attempt = 0; !closed && version === reconnectVersion; attempt++) {
+        if (visibility.deferWhileHidden(version === explicitVersion)) return;
         let replacement: ViewDataOpened | undefined;
         try {
           // The replacement must admit the original read, not adopt an old handle.
@@ -1038,7 +1052,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     reconnectVersion++;
     resetForReopen();
     wakeRetry?.();
-    return recovery ??= recoverLatest().finally(() => { recovery = undefined; });
+    return recovery ??= recoverLatest(reason === 'refresh' ? reconnectVersion : undefined).finally(() => { recovery = undefined; });
   }
 
   listen(opened);

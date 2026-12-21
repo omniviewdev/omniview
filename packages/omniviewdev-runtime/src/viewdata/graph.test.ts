@@ -30,7 +30,8 @@ vi.mock('./store', async importOriginal => ({
   },
   closeHostView: host.close,
 }));
-vi.mock('../eventsReconnect', () => ({ onEventsReconnect: () => () => undefined }));
+let reconnect: () => void;
+vi.mock('../eventsReconnect', () => ({ onEventsReconnect: (listener: () => void) => { reconnect = listener; return () => undefined; } }));
 
 const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
 const DENIED: DataState = { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } };
@@ -353,6 +354,20 @@ describe('the panel\'s visibility', () => {
     hide(false);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(host.open, 'one initial open and one refusal, no automatic retries').toHaveBeenCalledTimes(2);
+  });
+
+  it('retires a lost graph view without reopening it in a hidden window', async () => {
+    vi.useFakeTimers();
+    await open('neighbourhood');
+    hide(true);
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.listening.size).toBe(0);
+    expect(host.open).toHaveBeenCalledTimes(1);
+    hide(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.open).toHaveBeenCalledTimes(2);
+    expect(host.listening.has('v1')).toBe(true);
   });
 
   it('is told at once when the panel is hidden as the view opens, so that the host closes the view if the panel stays hidden', async () => {

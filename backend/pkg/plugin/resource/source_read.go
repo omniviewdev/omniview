@@ -343,7 +343,7 @@ func (i *sourceInterest) beginRead(ctx context.Context) (*sourceReadSnapshot, er
 	}
 	if sc.readViews.Add(1) > maxSourceReadViews {
 		sc.readViews.Add(-1)
-		return nil, errSourceReadLimit
+		return nil, sourceAdmissionError{"read_views", errSourceReadLimit}
 	}
 	x := new(sourceReadSnapshot)
 	x.interest, x.ctx, x.watermark = i, ctx, s.readWatermarkLocked()

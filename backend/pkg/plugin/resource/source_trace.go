@@ -1,9 +1,7 @@
 package resource
 
 import (
-	"context"
 	"errors"
-	"strings"
 
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -22,38 +20,7 @@ const (
 	sourceInternalCode   = "INTERNAL"
 )
 
-// Source types and failure codes are provider assertions. Never use them as
-// telemetry dimensions without reducing them to the shared vocabulary.
-func sourceTraceKind(resourceType string) string {
-	if i := strings.LastIndex(resourceType, "::"); i >= 0 {
-		resourceType = resourceType[i+2:]
-	}
-	switch resourceType {
-	case "Pod", "pod":
-		return "pod"
-	case "Deployment", "deployment":
-		return "deployment"
-	case "CronJob", "cronjob":
-		return "cronjob"
-	case "StatefulSet", "statefulset":
-		return "statefulset"
-	case "DaemonSet", "daemonset":
-		return "daemonset"
-	case "ReplicaSet", "replicaset":
-		return "replicaset"
-	case "Job", "job":
-		return "job"
-	case "Service", "service":
-		return "service"
-	case "Namespace", "namespace":
-		return "namespace"
-	case "Node", "node":
-		return "node"
-	default:
-		return "other"
-	}
-}
-
+// Reduce provider assertions to the shared failure vocabulary.
 func sourceTraceFailure(code string) (string, string) {
 	switch code {
 	case unauthorizedCode:
@@ -66,6 +33,8 @@ func sourceTraceFailure(code string) (string, string) {
 		return "CONFLICT", telemetrykeys.ErrorTypeConflict
 	case scopeCodeInvalidRequest, scopeCodeUnsupported:
 		return code, telemetrykeys.ErrorTypeInvalid
+	case scopeCodeResourceLimit:
+		return code, telemetrykeys.ErrorTypeUnavailable
 	case sourceReadUnavailableCode, graphConnectionCode, "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE":
 		return sourceReadUnavailableCode, telemetrykeys.ErrorTypeUnavailable
 	case sourceTimeoutCode, "timeout":
@@ -81,6 +50,30 @@ func sourceTraceFailure(code string) (string, string) {
 	}
 }
 
+// Keep the gate separate from the wire error: several gates share a code,
+// and a provider can return the same code without hitting a host limit.
+type sourceAdmissionError struct {
+	reason string
+	error
+}
+
+func (e sourceAdmissionError) Unwrap() error { return e.error }
+
+func endSourceOpen(span trace.Span, err error) {
+	var code string
+	if err != nil && span.IsRecording() {
+		code = sourceTraceError(err)
+		var rejection sourceAdmissionError
+		switch {
+		case errors.As(err, &rejection):
+			span.SetAttributes(telemetrykeys.AttrReason.String(rejection.reason))
+		case code == scopeCodeResourceLimit:
+			span.SetAttributes(telemetrykeys.AttrReason.String("other"))
+		}
+	}
+	endSourceSpan(span, code)
+}
+
 func sourceTraceError(err error) string {
 	var operation *resourcev2.ResourceOperationError
 	if errors.As(err, &operation) && operation != nil {
@@ -90,19 +83,6 @@ func sourceTraceError(err error) string {
 		return operation.Code
 	}
 	return telemetryutil.ErrorClass(err)
-}
-
-func startSourceSpan(ctx context.Context, name, pluginID, resourceType string) (context.Context, trace.Span) {
-	ctx, span := tracer.Start(ctx, name)
-	if span.IsRecording() {
-		if pluginID == "kubernetes" {
-			span.SetAttributes(telemetrykeys.AttrPluginIDSnake.String("kubernetes"))
-		}
-		if resourceType != "" {
-			span.SetAttributes(telemetrykeys.AttrResourceKindSafe.String(sourceTraceKind(resourceType)))
-		}
-	}
-	return ctx, span
 }
 
 func endSourceSpan(span trace.Span, code string) {

@@ -75,7 +75,7 @@ describe('source view spans', () => {
     const view = await openSourceView('plugin', { ...request, target: { ...request.target, type: 'core::v1::Pod' } });
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
-    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, 'omniview.resource.kind': 'pod', 'omniview.outcome': 'success' });
+    expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, 'omniview.resource.kind': 'other', 'omniview.outcome': 'success' });
     expect(records[0][1]).not.toHaveProperty('plugin_id');
     expect(records[0][1]).not.toHaveProperty('resource_type');
     event('one', '9', 'changes', { upserts: [record('b')] });
@@ -83,6 +83,24 @@ describe('source view spans', () => {
     event('two', '2', 'snapshotEnd', { status });
     expect(records[1][1]).toMatchObject({ mode: 'resync', reason: 'sequence_gap', attempt: 1, records: 1, 'omniview.outcome': 'success' });
     view.close();
+  });
+
+  it('uses the provider alias for an admission failure without forwarding its native key', async () => {
+    const records: Parameters<FrontendSpanRecorder>[] = [];
+    const recorder: FrontendSpanRecorder = (...args) => records.push(args);
+    recorder.beginSourceView = (id, type) => ({
+      traceId: 'a'.repeat(32), call: (_, invoke) => invoke(), finish: recorder,
+      resourceKind: id === 'sample' && type === 'private:collection' ? 'widget' : undefined,
+    });
+    setFrontendSpanRecorder(recorder);
+    const error = { code: 'RESOURCE_LIMIT', title: 'Limit', message: 'private source' };
+    mocks.open.mockRejectedValueOnce(error);
+    await expect(openSourceView('sample', { ...request, target: { ...request.target, type: 'private:collection' } })).rejects.toBe(error);
+    expect(records[0][1]).toMatchObject({
+      plugin_id: 'sample', 'omniview.resource.kind': 'widget', 'omniview.error.code': 'RESOURCE_LIMIT',
+      'error.type': 'unavailable', 'http.response.status_code': 429, 'omniview.op.name': 'open',
+    });
+    expect(JSON.stringify(records)).not.toContain('private');
   });
 
   it('records a failed open without the error text', async () => {
@@ -118,12 +136,13 @@ describe('source view spans', () => {
   it('waits through a loading snapshot and records a repeated verdict once per explicit refresh', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('kubernetes', { ...request, target: { ...request.target, type: 'apps::v1::Deployment' } });
+    const view = await openSourceView('sample', { ...request, target: { ...request.target, type: 'private::v1::Widget' } });
     event('one', '1', 'snapshotEnd', { status: { ...status, state: 'snapshotting' } });
     expect(records).toEqual([]);
     const failure = { ...status, state: 'failed' as const, error: { code: 'UNAVAILABLE', message: 'private', title: '' } };
     event('one', '2', 'status', { status: failure });
-    expect(records[0][1]).toMatchObject({ 'omniview.resource.kind': 'deployment', plugin_id: 'kubernetes', 'omniview.error.code': 'UNAVAILABLE' });
+    expect(records[0][1]).toMatchObject({ 'omniview.resource.kind': 'other', 'omniview.error.code': 'UNAVAILABLE' });
+    expect(records[0][1]).not.toHaveProperty('plugin_id');
     await view.refresh();
     event('one', '3', 'status', { status: failure });
     event('one', '4', 'status', { status: failure });
@@ -298,15 +317,37 @@ describe('the panel that reads a view', () => {
     await view.close();
   });
 
-  it('tells the view that it opens again that its panel is hidden, as the host opens every view shown', async () => {
+  it('retires a hidden view on reconnect and waits for a reader before replacing it', async () => {
+    useTimers();
     const view = await openSourceView('plugin', request);
+    event('old', '1', 'snapshot', { records: [record('old')] });
+    event('old', '2', 'snapshotEnd', { status });
     await view.visible(false);
-    mocks.visible.mockClear();
     mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
 
     reconnect();
-    await vi.waitFor(() => { expect(mocks.visible.mock.calls).toEqual([['new-view', false]]); });
-    view.close();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(mocks.close.mock.calls).toEqual([['view']]);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    expect([...view.getSnapshot().records.keys()]).toEqual(['old']);
+    await view.visible(true);
+    expect(mocks.sync.mock.calls).toEqual([['view'], ['new-view']]);
+    await view.close();
+  });
+
+  it('stops retrying a full host when the last reader leaves during backoff', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: '', message: 'Busy' });
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    await view.visible(false);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await view.visible(true);
+    expect(mocks.open).toHaveBeenCalledTimes(3);
+    await view.close();
   });
 
   it('does not open a replacement while the panel is hidden, even if the host has lost the view', async () => {

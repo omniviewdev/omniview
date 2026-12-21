@@ -58,7 +58,8 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
     };
     const open = () => {
       // The client of a graph view comes with the first graph binding, and not with the entry of every window: a static import would put it in the entry, which `check:ui-build` holds to a budget.
-      import('./graph').then(async ({ openGraphView }) => openGraphView({ binding: text }, read)).then((client) => {
+      import('./graph').then(async ({ openGraphView }) => active ? openGraphView({ binding: text }, read) : undefined).then((client) => {
+        if (!client) return;
         if (!active) {
           void client.close();
           return;

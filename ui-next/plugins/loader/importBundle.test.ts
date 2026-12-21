@@ -4,7 +4,7 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify }
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
-import { pluginOfScript } from './attribution';
+import { pluginOfScript, sourceTelemetryKind } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
 import { FakeTime, RecordingRecorder, seqRandom } from '../../telemetry/test/fakes';
@@ -444,6 +444,61 @@ describe('importDevBundle', () => {
       expect(read).not.toHaveBeenCalled();
       clearBundle('generation');
     }
+  });
+});
+
+describe('source telemetry kinds', () => {
+  const id = 'paper-shop';
+  const manifest = (...values: string[]): PluginTelemetryManifest => ({
+    spans: [{ name: 'source_view.sync', attributes: [{ key: 'plugin.resource.kind', type: 'enum', values }] }],
+  });
+  function serve(record: string) {
+    files[entryUrl(id)] = {
+      body: `System.register([],function(e){return{execute:function(){e("resourceTelemetryKinds",${record});e("ready",true)}}});`,
+    };
+  }
+
+  afterEach(() => clearBundle(id));
+
+  it('attributes exact keys only for the owning load and never forwards an unknown key', async () => {
+    serve('Object.freeze({"Paper 42":"sheet"})');
+    const owner = new AbortController();
+    await importBundle(id, undefined, owner.signal, Promise.resolve(manifest('sheet', 'other')));
+    expect(sourceTelemetryKind(id, 'Paper 42')).toBe('sheet');
+    expect(sourceTelemetryKind(id, 'paper 42')).toBe('other');
+    expect(sourceTelemetryKind(id, 'constructor')).toBe('other');
+    expect(sourceTelemetryKind('neighbor', 'Paper 42')).toBeUndefined();
+    owner.abort();
+    expect(sourceTelemetryKind(id, 'Paper 42')).toBeUndefined();
+  });
+
+  it('ignores a late declaration from a withdrawn generation and requires an explicit fallback', async () => {
+    const pending = Promise.withResolvers<PluginTelemetryManifest>();
+    serve('Object.freeze({paper:"old"})');
+    await importBundle(id, undefined, undefined, pending.promise);
+    clearBundle(id);
+    serve('Object.freeze({paper:"sheet"})');
+    await importBundle(id, undefined, undefined, Promise.resolve(manifest('sheet')));
+    pending.resolve(manifest('old', 'other'));
+    await importBundle(id);
+    expect(sourceTelemetryKind(id, 'paper')).toBe('sheet');
+    expect(sourceTelemetryKind(id, 'private')).toBeUndefined();
+    clearBundle(id);
+    expect(sourceTelemetryKind(id, 'paper')).toBeUndefined();
+  });
+
+  it.each([
+    'Object.freeze({paper:"sheet",bad:"private"})',
+    '{paper:"sheet"}',
+    'Object.freeze({})',
+    'Object.freeze({get paper(){window.__ran=true;return "sheet"}})',
+    'Object.freeze(Object.fromEntries(Array.from({length:1025},(_,i)=>[i,"sheet"])))',
+    'new Proxy({}, {ownKeys(){throw Error()}})',
+  ])('discards invalid mappings without interrupting load: %s', async (record) => {
+    serve(record);
+    await expect(importBundle(id, undefined, undefined, Promise.resolve(manifest('sheet', 'other')))).resolves.toMatchObject({ ready: true });
+    expect(sourceTelemetryKind(id, 'paper')).toBeUndefined();
+    expect(Reflect.has(window, '__ran')).toBe(false);
   });
 });
 

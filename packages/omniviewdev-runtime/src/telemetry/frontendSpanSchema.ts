@@ -78,11 +78,8 @@ export const frontendSpanSchema = {
       "max": 10000000
     },
     "attempt": { "kind": "int", "max": 1000 },
-    "plugin_id": { "kind": "enum", "values": ["kubernetes"] },
-    "omniview.resource.kind": {
-      "kind": "enum",
-      "values": ["pod", "deployment", "cronjob", "statefulset", "daemonset", "replicaset", "job", "service", "namespace", "node", "other"]
-    },
+    "plugin_id": { "kind": "id" },
+    "omniview.resource.kind": { "kind": "id" },
     "omniview.op.name": { "kind": "enum", "values": ["open", "sync", "refresh", "reset", "snapshot", "resync"] },
     "omniview.outcome": { "kind": "enum", "values": ["success", "error", "canceled"] },
     "error.type": {
@@ -91,7 +88,7 @@ export const frontendSpanSchema = {
     },
     "omniview.error.code": {
       "kind": "enum",
-      "values": ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST", "UNSUPPORTED", "UNAVAILABLE", "TIMEOUT", "CANCELED", "INTERNAL", "PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "UNKNOWN"]
+      "values": ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST", "UNSUPPORTED", "UNAVAILABLE", "RESOURCE_LIMIT", "TIMEOUT", "CANCELED", "INTERNAL", "PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "UNKNOWN"]
     },
     "http.response.status_code": { "kind": "int", "min": 100, "max": 599 }
   },

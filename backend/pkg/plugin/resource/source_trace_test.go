@@ -65,7 +65,7 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 			for _, attr := range span.Attributes {
 				attrs[string(attr.Key)] = attr.Value.AsString()
 			}
-			require.Equal(t, "pod", attrs["omniview.resource.kind"])
+			require.NotContains(t, attrs, "omniview.resource.kind")
 			require.NotContains(t, attrs, "plugin_id")
 			require.NotContains(t, attrs, "resource_type")
 			require.NotContains(t, fmt.Sprint(span.Attributes, span.Events, span.Status), "private provider detail")
@@ -92,9 +92,47 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 	})
 }
 
+func TestSourceTraceOpenSessionLimit(t *testing.T) {
+	exporter := recordResourceSpans(t)
+	ctrl, _, _, target := sourceTestFixture(t)
+	sc := ctrl.sources
+	sc.mu.Lock()
+	for i := range maxSourceSessions {
+		s := lingeringSessionOf(target.Target.Route.Connection, i, 0)
+		s.ctx = t.Context()
+		sc.sessions[s.key] = s
+	}
+	sc.mu.Unlock()
+	_, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	sc.mu.Lock()
+	clear(sc.sessions)
+	remaining := len(sc.interests)
+	sc.mu.Unlock()
+	require.Zero(t, remaining)
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	for _, span := range exporter.GetSpans() {
+		if span.Name == telemetrykeys.SpanViewdataOpen {
+			require.Contains(t, span.Attributes, telemetrykeys.AttrReason.String("connection_sessions"))
+			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorCode.String("RESOURCE_LIMIT"))
+			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorType.String("unavailable"))
+			return
+		}
+	}
+	t.Fatal("missing viewdata.open")
+}
+
+func TestSourceTraceProviderCannotNameAdmissionGate(t *testing.T) {
+	exporter := recordResourceSpans(t)
+	_, span := tracer.Start(t.Context(), telemetrykeys.SpanViewdataOpen)
+	endSourceOpen(span, resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached."))
+	got := exporter.GetSpans()[0]
+	require.Contains(t, got.Attributes, telemetrykeys.AttrReason.String("other"))
+	require.Contains(t, got.Attributes, telemetrykeys.AttrErrorCode.String("RESOURCE_LIMIT"))
+}
+
 func TestSourceTraceRejectsProviderDimensions(t *testing.T) {
 	exporter := recordResourceSpans(t)
-	_, span := startSourceSpan(t.Context(), telemetrykeys.SpanResourceSourceOpen, "private-plugin", "private::v1::PrivateKind")
+	_, span := tracer.Start(t.Context(), telemetrykeys.SpanResourceSourceOpen)
 	endSourceCall(span, resourcev2.NewError("private-code", "private-message"), "")
 	got := exporter.GetSpans()[0]
 	require.Equal(t, codes.Error, got.Status.Code)
@@ -103,6 +141,6 @@ func TestSourceTraceRejectsProviderDimensions(t *testing.T) {
 	for _, attr := range got.Attributes {
 		attrs[string(attr.Key)] = attr.Value.AsString()
 	}
-	require.Equal(t, "other", attrs["omniview.resource.kind"])
+	require.NotContains(t, attrs, "omniview.resource.kind")
 	require.Equal(t, "UNKNOWN", attrs["omniview.error.code"])
 }

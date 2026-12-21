@@ -1,3 +1,4 @@
+import { declarationsOf, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { isPluginId } from '../../telemetry/registry';
 
 // Which plugin a script belongs to (plans/04 section 2.7): the window's long-frame sampler (a LoAF script entry) and its error reporter (a frame of a stack)
@@ -9,6 +10,63 @@ import { isPluginId } from '../../telemetry/registry';
 
 const INSTALLED_PREFIX = '/_/plugins/';
 const DEV_PREFIX = '/__omniview/page/v1/';
+
+const sourceKinds = new Map<string, { aliases: ReadonlyMap<string, string>; fallback: string | undefined; signal: AbortSignal }>();
+
+/** Never interpret a type key or use it as a telemetry value. */
+export function sourceTelemetryKind(pluginId: string, resourceType: string): string | undefined {
+  const kinds = sourceKinds.get(pluginId);
+  return kinds && !kinds.signal.aborted ? kinds.aliases.get(resourceType) ?? kinds.fallback : undefined;
+}
+
+function dataProperty(target: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+  return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+}
+
+/** Snapshot only own data properties. An invalid optional export disables attribution, not the page. */
+export function registerSourceKinds(pluginId: string, bundle: unknown, manifest: PluginTelemetryManifest, signal: AbortSignal): void {
+  if (signal.aborted || !loaded.has(pluginId) || !bundle || typeof bundle !== 'object') {
+    return;
+  }
+
+  try {
+    const record = dataProperty(bundle, 'resourceTelemetryKinds');
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      return;
+    }
+
+    const keys = Reflect.ownKeys(record);
+    if (keys.length === 0 || keys.length > 1024 || !Object.isFrozen(record)) {
+      return;
+    }
+
+    const kind = declarationsOf(manifest).spans.get('source_view.sync')?.attributes.get('plugin.resource.kind');
+    if (kind?.type !== 'enum') {
+      return;
+    }
+
+    const aliases = new Map<string, string>();
+    for (const key of keys) {
+      if (typeof key !== 'string' || !key || key.length > 1024) {
+        return;
+      }
+
+      const alias = dataProperty(record, key);
+      if (typeof alias !== 'string' || !kind.values.includes(alias)) {
+        return;
+      }
+
+      aliases.set(key, alias);
+    }
+
+    if (!signal.aborted) {
+      sourceKinds.set(pluginId, { aliases, signal, fallback: kind.values.includes('other') ? 'other' : undefined });
+    }
+  } catch {
+    // Reflecting on a plugin-provided proxy can throw.
+  }
+}
 
 const loaded = new Set<string>();
 const leased = new Map<string, string>(); // dev lease origin → plugin id
@@ -28,6 +86,7 @@ export function registerPluginScripts(pluginId: string, devOrigin?: string): voi
 /** The plugin's page is unloaded: its scripts are no longer a plugin's. */
 export function unregisterPluginScripts(pluginId: string): void {
   loaded.delete(pluginId);
+  sourceKinds.delete(pluginId);
   for (const [origin, id] of leased) {
     if (id === pluginId) {
       leased.delete(origin);

@@ -212,6 +212,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       publish();
       await stopped;
       for (let attempt = 0; !closed && !denied; attempt++) {
+        if (visibility.deferWhileHidden(explicit)) return;
         try {
           const replacement = await ViewData.Open(request);
           if (closed) {

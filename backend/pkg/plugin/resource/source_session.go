@@ -365,7 +365,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	attemptNumber := len(s.attempts) + 1
 	s.mu.Unlock()
 	attempt := ctx
-	ctx, snapshot := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+	ctx, snapshot := tracer.Start(ctx, telemetrykeys.SpanResourceSourceSnapshot)
 	snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	// End at the snapshot boundary, not when a long-lived watch closes.
 	// A later terminal failure gets a separate, short span on the same trace.
@@ -375,7 +375,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			if failure == "" {
 				return
 			}
-			_, snapshot = startSourceSpan(attempt, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+			_, snapshot = tracer.Start(attempt, telemetrykeys.SpanResourceSourceSnapshot)
 			snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 		} else if failure == "" {
 			failure = sourceCanceledCode
@@ -418,7 +418,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		return
 	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
-	openCtx, openSpan := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
+	openCtx, openSpan := tracer.Start(ctx, telemetrykeys.SpanResourceSourceOpen)
 	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	stream, err := opener.OpenSourceStream(openCtx, request)
 	if err != nil {
