@@ -98,8 +98,8 @@ type Options struct {
 	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
 	// clipboard and for the window of a call. nil: none, the relay runs headless (notifier.go).
 	Notifier Notifier
-	// Instructions supplies plugin text for composition; until AC1 PR 9 adds server generations, the relay keeps
-	// the composed text but serves sessions only the host text.
+	// Instructions supplies plugin text for composition. A change of the composed text makes a new server generation:
+	// new sessions are served the newest text, and a session keeps the text it started with (generations.go).
 	Instructions InstructionSource
 }
 
@@ -109,8 +109,9 @@ type Relay struct {
 	store                ConfigStore
 	tools                tools.Controller
 	connections          resource.Service
-	server               *mcp.Server
-	listing              toolListing // the tools that the server lists; the server itself, which a test may look at
+	version              string
+	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
+	listing              toolListing  // the tools that the live generations list: one change is made to each, which a test may look at
 	notifier             Notifier
 	authority            *Authority
 	broker               *actions.Broker
@@ -168,7 +169,6 @@ type Relay struct {
 	registered            map[string]bool // true: listed; false: withdrawn; absent: never offered
 	published             map[string]ToolInfo
 	lists                 providerLists // the providers' lists as last asked (provider_projection.go)
-	surface               *surface      // what the server holds of them
 	// hostCalls runs each host tool of the catalog, by MCP name.
 	hostCalls map[string]hostCall
 	listener  net.Listener
@@ -188,6 +188,8 @@ func New(o Options) *Relay {
 		store:            o.Store,
 		tools:            o.Tools,
 		connections:      o.Connections,
+		version:          o.Version,
+		gens:             newGenerations(),
 		registered:       map[string]bool{},
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
@@ -240,21 +242,9 @@ func New(o Options) *Relay {
 		// Start with the host text. The first discovery pass reads the source under its own deadline.
 		r.instructionsDirty.Store(true)
 	}
-	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
-	serverOptions := &mcp.ServerOptions{
-		Instructions:       r.currentInstructions(),
-		KeepAlive:          keepAliveInterval,
-		InitializedHandler: r.onInitialized,
-	}
-	r.advertise(serverOptions)
-	r.server = mcp.NewServer(
-		&mcp.Implementation{Name: "omniview", Version: o.Version},
-		serverOptions,
-	)
-	r.listing = r.server
-	r.surface = newSurface(r.server)
-	r.server.AddReceivingMiddleware(r.observeMiddleware())
-	r.server.AddReceivingMiddleware(r.askWhenAged())
+	r.listing = generationListing{gens: r.gens}
+	// The first generation has the text that the relay starts with; the first discovery pass makes another if the source says more.
+	r.gens.install(r.newGeneration(r.currentInstructions()))
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
 	}
@@ -270,7 +260,6 @@ func New(o Options) *Relay {
 		r.unsubscribeBorrowed = o.BorrowedChanged(r.requestDiscovery)
 	}
 	r.wireProviders()
-	r.wireSubscriptions()
 	return r
 }
 
@@ -386,10 +375,10 @@ func (r *Relay) startListenerLocked() {
 		return
 	}
 	mux := http.NewServeMux()
-	mux.Handle(mcpPath, r.auth(boundErrors(mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return r.server },
+	mux.Handle(mcpPath, r.auth(boundErrors(r.gens.serving(mcp.NewStreamableHTTPHandler(
+		r.gens.serverFor,
 		&mcp.StreamableHTTPOptions{Stateless: false},
-	))))
+	)))))
 	listenerCtx, listenerCancel := context.WithCancel(context.Background())
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext: func(net.Listener) context.Context { return listenerCtx }}
@@ -460,7 +449,7 @@ func (r *Relay) stopListenerOwned() {
 	}
 	if err := r.drain(ctx, server, func() {
 		var sessions sync.WaitGroup
-		for session := range r.server.Sessions() {
+		for _, session := range r.gens.allSessions() {
 			sessions.Add(1)
 			go func() { defer sessions.Done(); _ = session.Close() }()
 		}
@@ -537,7 +526,7 @@ func (r *Relay) auth(next http.Handler) http.Handler {
 			// Bearer verification and the authority epoch still authorize closure.
 			selected := req.Header.Get("Mcp-Session-Id")
 			if selected != "" {
-				for session := range r.server.Sessions() {
+				for _, session := range r.gens.allSessions() {
 					if session.ID() == selected {
 						if err := r.authority.CloseSession(req.Context(), session); err != nil {
 							r.logAuthRejected(req.Context(), "session_close")
@@ -724,6 +713,7 @@ func (r *Relay) discover(revision uint64) {
 	if catalogChanged {
 		r.authority.UpdateCatalog(catalog)
 	}
+	r.advanceGenerationLocked()
 	r.projectPolicyLocked(revision, catalogChanged)
 }
 

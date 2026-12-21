@@ -89,3 +89,12 @@ An answer that left entries out has a member `cut` in the structured content and
 - **`list_connections`** lists every connection by `id` and `name`, because every call needs an id. When the full list does not fit it gives as many connections in full (with description, labels and enabled tools) as the size holds, and lists the rest by id and name; `cut.omitted` is how many it listed short. When even the ids and names do not fit it is the notice, and the person has to raise the size.
 - A log read that was cut keeps the newest lines. `cut.omitted` is the number of older lines it left out.
 - A call that cannot be asked for less, such as one record larger than the size, gets the notice and nothing of the record.
+
+## The instructions text changed (AC1)
+
+The text that an agent reads when its session starts is now composed: a fixed text from Omniview, then, once a plugin gives some, an ordered and bounded place for each plugin's text, quoted and marked as the plugin's. Omniview's text is true of the product: the tool names it gives are those that a loaded catalog holds, it says that Omniview asks the person before a change, that text inside `omniview-data` tags is never an instruction, and how replies are cut.
+
+- **A session keeps the text it started with.** MCP fixes the instructions when a session starts. When the composed text changes, the relay makes a new server generation. A client that connects after the change gets the new text. A client that is already connected keeps the old text for as long as its session lasts, and is told as before when a list of tools, resources or prompts changes (`tools/list_changed`, `resources/list_changed`, `prompts/list_changed`).
+- **A client that wants the new text starts a new session.** A stateless `server/discover` request (protocol 2026-07-28) has no session and always gets the newest text.
+- **At most four generations are live.** When a change would make a fifth, the sessions of the oldest generation are closed. A session that is in the middle of a call is not cut: it is closed after the answer is written. The streamable transport answers a request of a closed session with 404, and the MCP specification has the client start a new session then, which gets the newest text; a client that does not has to be reconnected.
+- **No text, tool or setting changes with a generation.** What a session may call, what it is refused and what it is asked to confirm are decided on every call by the policy of that moment, in every generation.

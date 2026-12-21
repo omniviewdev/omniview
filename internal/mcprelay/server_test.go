@@ -1096,7 +1096,7 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	require.Equal(t, string(sdkaction.EffectRead), pending.request.Effect)
 	require.True(t, pending.request.ProviderDeclared, "a custom read claim is not a host classification")
 	sessionID := ""
-	for native := range h.relay.server.Sessions() {
+	for native := range h.relay.gens.newestServer().Sessions() {
 		sessionID = native.ID()
 	}
 	require.NotEmpty(t, sessionID, "stateful HTTP must expose the host-issued SDK selector")

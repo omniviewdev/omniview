@@ -892,11 +892,12 @@ func (s *surface) serving(uri string) (listedResource, bool) {
 
 // servedBy is the entry that the server holds for uri, and the plugins of every entry of the lists that can match it, which a
 // read of it is held to (see [Authority.BindRead]). It labels the audit of a request: what decides a subscription is decided
-// again, in one step with its record ([Relay.holdSubscription]).
+// again, in one step with its record ([Relay.holdSubscription]). Every live generation holds the same entries, so the newest
+// answers for all of them.
 func (r *Relay) servedBy(uri string) (listedResource, []string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	item, ok := r.surface.serving(uri)
+	item, ok := r.gens.newestSurface().serving(uri)
 	if !ok {
 		return item, nil, false
 	}
@@ -905,7 +906,7 @@ func (r *Relay) servedBy(uri string) (listedResource, []string, bool) {
 
 // servedSource says which entry serves uri now. The caller holds the relay's lock.
 func (r *Relay) servedSource(uri string) (source, bool) {
-	item, ok := r.surface.serving(uri)
+	item, ok := r.gens.newestSurface().serving(uri)
 	if !ok {
 		var none source
 		return none, false
@@ -951,15 +952,6 @@ func (r *Relay) watching() bool {
 		}
 	}
 	return false
-}
-
-// wireSubscriptions makes the server bound the requests for subscriptions and hold back what is not for a session. It runs once,
-// while New builds the relay.
-func (r *Relay) wireSubscriptions() {
-	if r.watching() {
-		r.server.AddReceivingMiddleware(r.subscriptionRequests())
-		r.server.AddSendingMiddleware(r.gateResourceUpdates())
-	}
 }
 
 // subscriptionRequests bounds a request to listen before the server dispatches it, says that the server holds a subscription once
@@ -1077,12 +1069,15 @@ func (r *Relay) deliverable(session *mcp.ServerSession, key string) (string, boo
 	return uri, ok && r.lists.admits(uri, &r.cfg)
 }
 
-// sendResourceUpdated asks the server to tell the sessions that it holds under key that their resource changed. The key is that of
-// one subscription, so that is one session; the notification names a URI and holds nothing else.
+// sendResourceUpdated asks the servers to tell the sessions that they hold under key that their resource changed. The key is that
+// of one subscription, so that is one session, of one server: the others hold nothing under it. The notification names a URI and
+// holds nothing else.
 func (r *Relay) sendResourceUpdated(key string) {
 	params := new(mcp.ResourceUpdatedNotificationParams)
 	params.URI = key
-	_ = r.server.ResourceUpdated(r.lifecycleCtx, params)
+	for _, server := range r.gens.servers() {
+		_ = server.ResourceUpdated(r.lifecycleCtx, params)
+	}
 }
 
 // subscriptionTarget is what the audit of a request to subscribe or to give up a subscription says of the URI: the registered area
@@ -1109,7 +1104,7 @@ func (r *Relay) holdSubscription(ctx context.Context, call BoundRead, session *m
 		return nil, false, invalidParams(subscribeURITooLongSentence)
 	}
 	r.mu.Lock()
-	item, routed := r.surface.serving(uri)
+	item, routed := r.gens.newestSurface().serving(uri)
 	if !routed || !r.lists.admits(uri, &r.cfg) {
 		r.mu.Unlock()
 		return nil, false, ErrNotFound
@@ -1161,7 +1156,7 @@ func (r *Relay) readmitSubscription(sub *subscription) {
 func (r *Relay) watcherOf(sub *subscription) (ResourceWatcher, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	item, routed := r.surface.serving(sub.uri)
+	item, routed := r.gens.newestSurface().serving(sub.uri)
 	if !routed || sourceOf(item) != sub.source || !r.lists.admits(sub.uri, &r.cfg) {
 		return nil, false
 	}

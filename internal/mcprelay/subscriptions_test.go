@@ -1988,13 +1988,13 @@ func TestSubscriptionsTheServerHoldsOnlyKeysOfTheRelaysChoosing(t *testing.T) {
 	}
 	waitUntil(t, "the server forgot its sessions", func() bool {
 		sessions := 0
-		for range f.relay.server.Sessions() {
+		for range f.relay.gens.newestServer().Sessions() {
 			sessions++
 		}
 		return sessions == 0
 	})
 	// The server keeps a key for each URI that a client subscribed to, and keeps it when the session ends: here are what it holds.
-	held := reflect.ValueOf(f.relay.server).Elem().FieldByName("resourceSubscriptions")
+	held := reflect.ValueOf(f.relay.gens.newestServer()).Elem().FieldByName("resourceSubscriptions")
 	require.LessOrEqual(t, held.Len(), maxSubscriptions, "20 clients subscribed to 1,280 URIs that they made up, and the server holds no more keys than the relay allows subscriptions")
 	for _, key := range held.MapKeys() {
 		require.True(t, strings.HasPrefix(key.String(), subscriptionKeyPrefix), "the server holds a key that a client chose: %s", key.String())
@@ -2040,7 +2040,7 @@ func TestSubscriptionsOnTheStatelessProtocol(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	server, err := f.relay.server.Connect(f.relay.authority.Authenticate(ctx), serverTransport, nil)
+	server, err := f.relay.gens.newestServer().Connect(f.relay.authority.Authenticate(ctx), serverTransport, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	updated := make(chan *mcp.ResourceUpdatedNotificationParams, 16)
