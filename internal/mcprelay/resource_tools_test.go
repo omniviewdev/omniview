@@ -22,6 +22,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -358,7 +359,7 @@ func TestResourceTupleNamesBoundedAndUnambiguous(t *testing.T) {
 	second := resourceToolName("a", "b_c", "d", "get")
 	require.NotEqual(t, first, second)
 	require.LessOrEqual(t, len(first), 128)
-	require.True(t, mcpToolNamePattern.MatchString(first))
+	require.True(t, ident.ValidMCPName(first))
 }
 
 func TestCanonicalResourceScalarsThroughRealMCPClient(t *testing.T) {

@@ -138,6 +138,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.archiveProvenance?.registryURL === b.archiveProvenance?.registryURL &&
     a.archiveProvenance?.verifiedSHA256 === b.archiveProvenance?.verifiedSHA256 &&
     a.declarationsKnown === b.declarationsKnown &&
+    a.idRefusal === b.idRefusal &&
     a.iconUrl === b.iconUrl &&
     a.brand === b.brand &&
     a.description === b.description &&

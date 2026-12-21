@@ -1,7 +1,6 @@
 package mcprelay
 
 import (
-	"regexp"
 	"sort"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -24,9 +23,6 @@ const (
 	listConnectionsTool = "list_connections"
 	connectionIDArg     = actions.MCPConnectionID
 )
-
-// mcpToolNamePattern is the go-sdk tool name charset.
-var mcpToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 // toolKind says whose id rule names a tool. A descriptor is held to the rule of its own kind and never to the other: a host id is not a tool id, and a tool id is not a host id.
 type toolKind int
@@ -130,14 +126,16 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 }
 
 // nameTool keeps a refused ID as <plugin>_<id> so a person can see which declaration is wrong. The host's native delete is a host id, and no tool is made of it: the
-// hub runs it, and a family that declared it would put a handler of its own under the delete's name.
+// hub runs it, and a family that declared it would put a handler of its own under the delete's name. A plugin's tool is named when its tool id follows the rule
+// ([ident.ValidToolID]). The host loads a plugin only when its id follows [ident.CheckPluginID], so <plugin>_<id> names one plugin and one tool; finalizeCatalog still
+// refuses two tools of one name.
 func nameTool(pluginID, localID string, kind toolKind) (string, bool) {
 	if kind == hostTool && localID != actions.DeleteActionID {
 		if id, err := ident.ParseHostActionID(localID); err == nil {
 			return id.MCPName(), true
 		}
 	}
-	return pluginID + "_" + localID, kind == pluginTool && ident.ValidToolID(localID)
+	return ident.MCPName(pluginID, localID), kind == pluginTool && ident.ValidToolID(localID)
 }
 
 func validToolDescriptor(d sdkaction.Descriptor, kind toolKind, mcpName string) bool {
@@ -168,7 +166,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		Status:          StatusOK,
 	}
 	info.applyHints(actions.MCPHintsForDescriptor(&d))
-	if !named || !mcpToolNamePattern.MatchString(info.MCPName) {
+	if !named || !ident.ValidMCPName(info.MCPName) {
 		info.Status = StatusInvalidName
 		return info
 	}
@@ -237,7 +235,7 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 	properties[connectionIDArg] = map[string]any{
 		actions.SchemaKeyType: actions.SchemaTypeString,
 		actions.SchemaKeyDescription: "ID of the " + pluginName + " connection to target. Call " +
-			pluginID + "_" + listConnectionsTool + " to list IDs.",
+			ident.MCPName(pluginID, listConnectionsTool) + " to list IDs.",
 	}
 	schema[actions.SchemaKeyProperties] = properties
 
@@ -245,13 +243,10 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 	return true
 }
 
+// listConnectionsInfo is the tool that lists a plugin's connections. A plugin has one only when a tool of its own was named, so its id follows the rule.
 func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
-	status := StatusOK
-	if !mcpToolNamePattern.MatchString(pluginID + "_" + listConnectionsTool) {
-		status = StatusInvalidName
-	}
 	return ToolInfo{
-		MCPName:    pluginID + "_" + listConnectionsTool,
+		MCPName:    ident.MCPName(pluginID, listConnectionsTool),
 		PluginID:   pluginID,
 		PluginName: pluginName,
 		Name:       listConnectionsTool,
@@ -266,6 +261,6 @@ func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
 			actions.SchemaKeyAdditionalProperties: false,
 		},
 		BuiltIn: true,
-		Status:  status,
+		Status:  StatusOK,
 	}
 }

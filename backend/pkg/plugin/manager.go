@@ -127,6 +127,10 @@ type Manager interface {
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
+	// RefusedPluginIDs are the ids of the installed plugins that the ID rule refuses, for the MCP relay's quarantine of saved grants; never a Wails method.
+	RefusedPluginIDs() ([]string, error)
+	// SettleRefusedIDs is the MCP relay saying that the grants these refused IDs could have owned are quarantined in its saved document; never a Wails method.
+	SettleRefusedIDs(ids []string)
 	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus
 	// PluginProfilingURL returns the base URL of one running plugin's profiler, or an error that
@@ -314,6 +318,12 @@ type pluginManager struct {
 	managers             map[string]plugintypes.PluginManager
 	devServerCheck       DevServerChecker
 	devServerMgr         managedDevServers
+	refusedIDs           map[string]struct{} // ids the ID rule refuses: installed, found before any plugin loads, and pending in the ledger; guarded by recordsMu
+	refusedPending       map[string]struct{} // the ledger: ids of uninstalled refused plugins the relay has not settled; guarded by recordsMu
+	refusedScanned       bool                // the ledger was read and the plugin directories listed; until then the refused ids are unknown; guarded by recordsMu
+	refusedLedgerRead    bool                // the ledger was read, so writing it loses no id; guarded by recordsMu
+	refusedLedgerErr     error               // non-nil while the ledger of refused ids cannot be read: the ids are unknown and the ledger is not written; guarded by recordsMu
+	syncLedgerDir        func() error        // syncs the directory that holds the ledger after it is renamed into place; nil: the state root
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
 	pluginLogMgr         *pluginlog.Manager
@@ -801,6 +811,8 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(builtinErr, fmt.Errorf("error re-reading plugin directory after migration: %w", err))
 	}
+	// Every directory counts, also one that a pending recovery blocks below: its plugin is still installed.
+	pm.discoverRefusedIDs(files)
 
 	// A recovery marker owns the original inode, not whatever now occupies its
 	// canonical name. Do not migrate, load or start those incomplete transactions.
@@ -893,6 +905,15 @@ func (pm *pluginManager) planPluginLoads(
 		if selectionErr != nil {
 			reason = selectionErr.Error()
 		}
+		idErr := checkPluginID(state.ID)
+		if refusal, refused := idRefusalOf(idErr); refused {
+			// A plugin whose ID the rule refuses keeps its inventory as a failed record that says so, and gets no dev server: nothing of it is built or run.
+			record := plugintypes.NewPluginRecord(state.ID, state.Metadata, lifecycle.PhaseFailed)
+			record.Enabled, record.DevMode, record.DevPath = state.Enabled, true, state.DevPath
+			record.InstalledAt, record.ReleaseChannel = state.InstalledAt, state.ReleaseChannel
+			pm.storeRefusedRecord(state.ID, record, refusal, &state)
+			continue
+		}
 		pm.retainStoppedDevInventory(state, reason)
 		// A supervised host restores inventory only. Its supervisor links each
 		// selected source after host readiness through the canonical transaction.
@@ -923,7 +944,7 @@ func (pm *pluginManager) planPluginLoads(
 				DevModePath:   "",
 				ExistingState: &state,
 			}
-			if state.Enabled && state.DevMode && state.DevPath != "" {
+			if state.Enabled && state.DevMode && state.DevPath != "" && checkPluginID(file.Name()) == nil {
 				devPlugins = append(devPlugins, devPluginEntry{
 					pluginID: state.ID,
 					devPath:  state.DevPath,

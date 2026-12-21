@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -101,17 +102,8 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 // Only the name the agent called identifies the tool. A plugin's local ID
 // can itself look like a host tool name. Never use it or consent text here.
 func agentOperationTitle(mcpName string) string {
-	const fallback = "Agent operation"
-	if mcpName == "" || len(mcpName) > 512 {
-		return fallback
-	}
-	for i := range len(mcpName) {
-		switch c := mcpName[i]; {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
-			continue
-		default:
-			return fallback
-		}
+	if !ident.ValidMCPName(mcpName) {
+		return "Agent operation"
 	}
 	return mcpName
 }

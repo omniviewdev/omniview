@@ -25,6 +25,14 @@ describe('theme role owners', () => {
   });
 });
 
+describe('a plugin the host refused for its id', () => {
+  it('has no interface to load: the window holds no entry for it, so the rail offers no Retry for it', () => {
+    const refused = plugin({ id: 'acme_widgets', phase: 'Failed', idRefused: { rule: 'plugin id must not contain an underscore' } });
+
+    expect(describePlugins([refused, plugin({ id: 'acme' })])).toEqual([{ id: 'acme', name: 'Name of acme' }]);
+  });
+});
+
 describe('describePlugins', () => {
   it('names each plugin by its manifest, else by its id', () => {
     expect(describePlugins([plugin({ id: 'acme' }), plugin({ id: 'bare', metadata: { name: '' } })])).toEqual([

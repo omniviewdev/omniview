@@ -137,6 +137,9 @@ const (
 	// UnloadIncompatible: the plugin's process speaks a plugin protocol this host does not run. Decided from the NUMBER the handshake negotiated (admitProtocol), never from go-plugin's text, before the host dispenses anything
 	// from the plugin. Retrying cannot help: the window offers no Retry for it, and the crash recovery does not try again. The two numbers ride the event and the plugin's inventory entry (types.Incompatibility).
 	UnloadIncompatible UnloadCause = "incompatible"
+	// UnloadIDRefused: the plugin's ID breaks the plugin ID rule (ident.CheckPluginID). Decided by the loader from the ID alone, before anything of the plugin is read or started. Retrying cannot help. The event carries the code
+	// and nothing else: a window that does not word this cause holds no failed entry for the plugin (so it offers no Retry), and learns the rule from the plugin's inventory entry (types.PluginInfo.IDRefused).
+	UnloadIDRefused UnloadCause = "refused"
 )
 
 // UnloadedPayload is sent with EventUnloaded: the plugin and why it stopped. Its only other member is the facts of a refusal by protocol number (Incompatibility, set for the cause `incompatible` and for no other): two public-safe

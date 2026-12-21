@@ -243,7 +243,7 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	raw, err := json.Marshal(UnloadedPayload{PluginID: "acme", Cause: UnloadCrashed})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"pluginID":"acme","cause":"crashed"}`, string(raw), "a cause that is not a refusal carries no facts: the member is left out")
-	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible} {
+	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible, UnloadIDRefused} {
 		assert.Regexp(t, `^[a-z]+$`, string(cause), "a cause is one lower-case word")
 	}
 	// The one member beside them is numbers all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.

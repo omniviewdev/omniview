@@ -19,6 +19,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // waitUntil waits for something that another goroutine does and that nothing signals. It spins on the condition; only a hang
@@ -1190,7 +1192,7 @@ func TestSubscriptionsAKeyThatIsGivenAgainDoesNotEstablishTheSubscriptionThatTak
 
 func TestSubscriptionsAreAdvertisedOnlyWhenAProviderCanWatch(t *testing.T) {
 	plain := func() ResourceProvider {
-		return newFakeResources(ResourceSpec{Area: AreaChecks, URI: "omniview://checks/summary", Name: "summary", MIMEType: "text/plain"})
+		return newFakeResources(ResourceSpec{Area: AreaChecks, Plugin: ident.HostPlugin, URI: "omniview://checks/summary", Name: "summary", MIMEType: "text/plain"})
 	}
 	cases := []struct {
 		name      string
@@ -1234,7 +1236,7 @@ func TestSubscriptionsAreAdvertisedOnlyWhenAProviderCanWatch(t *testing.T) {
 func TestSubscriptionsAResourceThatCannotBeWatchedIsRefusedWithAFixedSentence(t *testing.T) {
 	const summary, hiddenDoc = "omniview://checks/summary", "omniview://checks/other-plugin-doc"
 	plain := newFakeResources(
-		ResourceSpec{Area: AreaChecks, URI: summary, Name: "summary"},
+		ResourceSpec{Area: AreaChecks, Plugin: ident.HostPlugin, URI: summary, Name: "summary"},
 		ResourceSpec{Area: AreaChecks, Plugin: otherPlugin, URI: hiddenDoc, Name: "doc"})
 	f := newSubscriptionsFixture(t, func(o *Options) { o.Resources = append(o.Resources, plain) })
 	c := f.connectWatching(t, "")
@@ -2208,7 +2210,7 @@ func TestSubscriptionsAuditEachOperationWithoutWhatWasAsked(t *testing.T) {
 
 	f.watched.watchHook = func(string, func()) { panic("failed") }
 	require.Error(t, c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext}))
-	take(ResourcesSubscribe, string(AreaContext), "", auditAdmitted, auditFailed)
+	take(ResourcesSubscribe, string(AreaContext), ident.HostPlugin, auditAdmitted, auditFailed)
 
 	entered, gate := make(chan struct{}), make(chan struct{})
 	var once sync.Once

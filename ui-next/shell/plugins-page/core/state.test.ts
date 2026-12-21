@@ -134,6 +134,44 @@ describe('what the window says of the plugin\'s interface is the rail\'s word', 
     });
   });
 
+  it('a plugin the host refused for its id says why in the host\'s sentence and the rule, with the id quoted, and is of its own cause so that no Retry is drawn for it', () => {
+    const rule = 'plugin id must not contain an underscore';
+    const state = stateOf({ installed: plugin({ id: 'acme_widgets', phase: 'Failed', idRefusal: rule }), entry: undefined, removing: false });
+
+    expect(state).toEqual({
+      kind: 'failed',
+      word: 'Not valid',
+      tone: 'error',
+      busy: false,
+      cause: 'id-refused',
+      title: 'Alpha Metrics cannot run on this version of Omniview',
+      sentence: `This plugin's id "acme_widgets" is not valid for this version of Omniview: ${rule}.`,
+      faulted: true,
+    });
+  });
+
+  it('quotes the id as inert text, whatever it holds, and cuts it', () => {
+    const sentence = stateOf({ installed: plugin({ id: `a"\n<b>${'x'.repeat(100)}`, phase: 'Failed', idRefusal: 'plugin id must be lower case letters' }), entry: undefined, removing: false }).sentence;
+
+    expect(sentence).not.toContain('\n');
+    expect(sentence).toContain('\\n');
+    expect(sentence.length).toBeLessThan(260);
+  });
+
+  it('cuts the id at 64 code points, never inside a character', () => {
+    const quoted = (id: string) => stateOf({ installed: plugin({ id, phase: 'Failed', idRefusal: 'plugin id must be lower case letters' }), entry: undefined, removing: false }).sentence;
+    const point = '\u{1F600}';
+
+    expect(quoted(point.repeat(64))).toContain(`"${point.repeat(64)}"`);
+    const cut = quoted(point.repeat(70));
+    expect(cut).toContain(`"${point.repeat(63)}…"`);
+    expect(cut).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+  });
+
+  it('a refused plugin that the person turned off says it is disabled', () => {
+    expect(stateOf({ installed: plugin({ phase: 'Failed', enabled: false, idRefusal: 'plugin id must not contain an underscore' }), entry: undefined, removing: false })).toMatchObject({ kind: 'disabled' });
+  });
+
   it('whose interface did not load says it did not load, with the sentence the window gave it', () => {
     expect(stateOf({ installed: plugin(), entry: broken, removing: false })).toMatchObject({ kind: 'failed', word: 'Did not load', tone: 'error', cause: 'interface', faulted: true, sentence: classify(new Error('boom')).message });
   });

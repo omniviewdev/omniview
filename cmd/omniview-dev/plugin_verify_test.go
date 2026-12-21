@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
@@ -116,6 +117,31 @@ func TestPluginVerifyRejectsIncompleteOrInvalidChecks(t *testing.T) {
 			}
 			if tc.code == "invalid_graph_hint" && !strings.Contains(failure.Error.Message, "visuals.packs[1]") {
 				t.Fatalf("missing graph error location: %s", &out)
+			}
+		})
+	}
+}
+
+// verify holds the plugin id to the rule that an install holds it to, and says the same sentence: the rule the id breaks, never the id.
+func TestPluginVerifyRefusesAPluginIDThatBreaksTheRule(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: development tooling")
+	}
+	for _, id := range []string{"acme_widgets", "-acme", "acme-", "acme..widgets", "Acme", "omniview", strings.Repeat("a", 64)} {
+		t.Run(id, func(t *testing.T) {
+			dir := t.TempDir()
+			writeVerifyFixture(t, dir, "plugin.yaml", strings.Replace(verifyManifest, "id: sample", "id: "+id, 1))
+			writeVerifyFixture(t, dir, "visuals/one.json", verifyPlain)
+			var out, diagnostics bytes.Buffer
+			code := run([]string{"plugin", "verify", "--path", dir, "--json"}, &out, &diagnostics)
+			var failure struct {
+				Error devcontract.Error `json:"error"`
+			}
+			if code == 0 || json.Unmarshal(out.Bytes(), &failure) != nil || failure.Error.Code != "invalid_plugin_id" {
+				t.Fatalf("exit %d: %s", code, &out)
+			}
+			if want := ident.CheckPluginID(id).Error(); failure.Error.Message != want || strings.Contains(out.String(), "\""+id+"\"") {
+				t.Fatalf("want the rule's sentence %q, got %s", want, &out)
 			}
 		})
 	}

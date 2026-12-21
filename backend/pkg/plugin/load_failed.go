@@ -51,6 +51,9 @@ func (pm *pluginManager) loaderStartTimeout() time.Duration {
 // ran out of time (the plugin's process within the start timeout, a call of the host to the plugin within its deadline), else UnloadFailed. Nothing of err's text is read or sent: the plugin's own words, and
 // go-plugin's, may say anything, so a cause is always read from a type or from what timed out.
 func loadFailureCause(err error) UnloadCause {
+	if _, refused := idRefusalOf(err); refused {
+		return UnloadIDRefused
+	}
 	if _, refused := plugintypes.IncompatibilityOf(err); refused {
 		return UnloadIncompatible
 	}
@@ -69,6 +72,11 @@ func loadFailureCause(err error) UnloadCause {
 // A load that failed before there was a record is named by that metadata, else by the state the caller held of the plugin (a reload and the start of the host hold it); with neither there is nothing to name,
 // and a load of what is not a plugin there leaves no record and tells no one.
 func (pm *pluginManager) failedLoad(id string, opts *LoadPluginOptions, metadata config.PluginMeta, record *plugintypes.PluginRecord, err error) {
+	if refusal, refused := idRefusalOf(err); refused {
+		pm.failRefused(id, opts, metadata, record, refusal)
+		emitLoadFailed(pm.emitter, id, err)
+		return
+	}
 	if record == nil {
 		named, ok := namedBy(id, metadata, opts)
 		if !ok {
@@ -85,6 +93,34 @@ func (pm *pluginManager) failedLoad(id string, opts *LoadPluginOptions, metadata
 	}
 
 	emitLoadFailed(pm.emitter, id, err)
+}
+
+// failRefused settles the load of a plugin that the ID rule refuses: a failed record that says so, and the durable record kept as the state file has it (the options carry it for a start of the host and a reload; else the
+// record the manager held).
+func (pm *pluginManager) failRefused(id string, opts *LoadPluginOptions, metadata config.PluginMeta, record *plugintypes.PluginRecord, refusal *plugintypes.IDRefusal) {
+	var durable *plugintypes.PluginStateRecord
+	pm.recordsMu.RLock()
+	held := pm.records[id]
+	pm.recordsMu.RUnlock()
+	switch {
+	case opts != nil && opts.ExistingState != nil:
+		state := *opts.ExistingState
+		durable = &state
+	case held != nil:
+		state := held.ToStateRecord()
+		durable = &state
+	}
+	if record == nil {
+		named, ok := namedBy(id, metadata, opts)
+		if !ok {
+			// Refused before the manifest was read: name the plugin by what its files say, when they say anything.
+			if read, readErr := pm.installedMetadata(id); readErr == nil && read.ID == id {
+				named = read
+			}
+		}
+		record = newLoadRecord(id, named, opts)
+	}
+	pm.storeRefusedRecord(id, record, refusal, durable)
 }
 
 // namedBy is the metadata a failed load names its plugin by: what the plugin's files said of it, else what the caller held.

@@ -398,6 +398,36 @@ const AiToolsSettingsPage: React.FC = () => {
             )}
           </Card>
 
+          {isGlobal && config?.refusedIdsUnknown && (
+            <Card className={styles.Card}>
+              <Text size='sm'>
+                Tool choices saved before this version of Omniview are not applied: it cannot read its list of plugin ids that are no longer allowed.
+              </Text>
+            </Card>
+          )}
+
+          {isGlobal && config && config.quarantined.length > 0 && (
+            <Card className={styles.Card}>
+              <div className={styles.Row}>
+                <Text size='sm'>
+                  {config.quarantined.length === 1
+                    ? '1 saved tool choice belongs to a plugin id that is no longer allowed and is not applied.'
+                    : `${config.quarantined.length} saved tool choices belong to a plugin id that is no longer allowed and are not applied.`}
+                </Text>
+                <Button
+                  size='sm'
+                  variant='ghost'
+                  disabled={relay.clearQuarantine.isPending || relay.config.isFetching}
+                  onClick={() => {
+                    relay.clearQuarantine.mutate();
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>
+            </Card>
+          )}
+
           {isGlobal && (
             <Card className={styles.Card}>
               <Text size='md' weight='semibold'>Presets</Text>

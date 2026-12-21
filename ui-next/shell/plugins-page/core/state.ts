@@ -76,6 +76,28 @@ function goneState(failure: LoadFailure, name: string): State {
   };
 }
 
+/** How much of a refused id the sentence repeats: the id is the name of a directory on disk, not text the host wrote. */
+const MAX_REFUSED_ID = 64;
+
+/**
+ * The state of a plugin the host refused because its id breaks the plugin id rule: the host's sentence and the rule it breaks (`idRefusal`, the host's own sentence of the rule), with the id quoted as inert text and cut. No Retry is drawn for
+ * it (`actionsOf`): the same id would be refused again.
+ */
+function refusedState(installed: Installed, rule: string): State {
+  const points = Array.from(installed.id);
+  const shown = points.length > MAX_REFUSED_ID ? `${points.slice(0, MAX_REFUSED_ID - 1).join('')}…` : installed.id;
+  return {
+    kind: 'failed',
+    word: 'Not valid',
+    tone: 'error',
+    busy: false,
+    cause: 'id-refused',
+    title: `${installed.name} cannot run on this version of Omniview`,
+    sentence: `This plugin's id ${JSON.stringify(shown)} is not valid for this version of Omniview: ${rule.endsWith('.') ? rule : `${rule}.`}`,
+    faulted: true,
+  };
+}
+
 /** The state of a plugin whose interface did not load: the window's own sentence for why (a kind and a sentence, never the text behind it). */
 function interfaceState(sentence: string, name: string): State {
   return { kind: 'failed', word: 'Did not load', tone: 'error', busy: false, cause: 'interface', title: `${name} didn't load`, sentence, faulted: true };
@@ -120,6 +142,10 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
 
   if (!installed.enabled && installed.phase !== 'Uninstalling') {
     return done(FACTS.disabled, name);
+  }
+
+  if (installed.idRefusal !== undefined) {
+    return refusedState(installed, installed.idRefusal);
   }
 
   if (entry?.phase === 'failed') {

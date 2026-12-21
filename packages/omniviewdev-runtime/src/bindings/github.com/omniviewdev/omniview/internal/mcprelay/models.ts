@@ -36,6 +36,16 @@ export class ConfigView {
      */
     "agentContentOff": string[];
 
+    /**
+     * Quarantined are the saved grants that are kept and applied to nothing, because they could have belonged to a plugin that can no longer be loaded. They wait for the person to review them.
+     */
+    "quarantined": QuarantinedGrantView[];
+
+    /**
+     * RefusedIDsUnknown says that the application cannot read its list of refused plugin ids, so that no saved grant without an owner is applied until it can.
+     */
+    "refusedIdsUnknown": boolean;
+
     /** Creates a new ConfigView instance. */
     constructor($$source: Partial<ConfigView> = {}) {
         if (!("enabled" in $$source)) {
@@ -71,6 +81,12 @@ export class ConfigView {
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
         }
+        if (!("quarantined" in $$source)) {
+            this["quarantined"] = [];
+        }
+        if (!("refusedIdsUnknown" in $$source)) {
+            this["refusedIdsUnknown"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -81,12 +97,16 @@ export class ConfigView {
     static createFrom($$source: any = {}): ConfigView {
         const $$createField6_0 = $$createType0;
         const $$createField10_0 = $$createType0;
+        const $$createField11_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
             $$parsedSource["agentContentOff"] = $$createField10_0($$parsedSource["agentContentOff"]);
+        }
+        if ("quarantined" in $$parsedSource) {
+            $$parsedSource["quarantined"] = $$createField11_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
@@ -195,6 +215,42 @@ export class PresetView {
 }
 
 /**
+ * QuarantinedGrantView is one quarantined grant as the settings page lists it.
+ */
+export class QuarantinedGrantView {
+    "kind": string;
+    "tool": string;
+    "preset": string;
+    "sentence": string;
+
+    /** Creates a new QuarantinedGrantView instance. */
+    constructor($$source: Partial<QuarantinedGrantView> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("tool" in $$source)) {
+            this["tool"] = "";
+        }
+        if (!("preset" in $$source)) {
+            this["preset"] = "";
+        }
+        if (!("sentence" in $$source)) {
+            this["sentence"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new QuarantinedGrantView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): QuarantinedGrantView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new QuarantinedGrantView($$parsedSource as Partial<QuarantinedGrantView>);
+    }
+}
+
+/**
  * Scope selects the global policy (zero value) or one connection policy.
  */
 export class Scope {
@@ -265,6 +321,12 @@ export class Status {
 export class ToolOverride {
     "enabled"?: boolean | null;
     "confirm"?: boolean | null;
+
+    /**
+     * Owner is the plugin that owned the tool when the override was saved. A global override is keyed by a tool name, <plugin>_<tool>, and an override saved before plugin ids were held to
+     * ident.CheckPluginID has no owner: if its name could have been a plugin's that the rule now refuses, it is quarantined (see Config.quarantine).
+     */
+    "owner"?: string;
 
     /** Creates a new ToolOverride instance. */
     constructor($$source: Partial<ToolOverride> = {}) {
@@ -391,3 +453,5 @@ export class ToolView {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = QuarantinedGrantView.createFrom;
+const $$createType2 = $Create.Array($$createType1);

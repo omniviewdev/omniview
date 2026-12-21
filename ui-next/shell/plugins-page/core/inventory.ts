@@ -67,6 +67,7 @@ export function installedOf(entry: InventoryEntry): Installed {
   const { metadata } = entry;
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
+  const idRefusal = typeof entry.idRefused?.rule === 'string' ? bounded(entry.idRefused.rule, BOUNDS.description) : '';
   return {
     id: entry.id,
     name: name === '' ? entry.id : name,
@@ -86,6 +87,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),
+    ...(idRefusal === '' ? {} : { idRefusal }),
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',
     ...(brand === undefined ? {} : { brand }),
     hasSettings: entry.capabilities?.includes('settings') === true,

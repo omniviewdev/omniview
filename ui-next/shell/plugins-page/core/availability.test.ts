@@ -97,6 +97,22 @@ describe('a plugin the host refused for the protocol it speaks (S4)', () => {
   });
 });
 
+describe('a plugin the host refused for its id', () => {
+  const refused = (): Actions => {
+    const installed = plugin({ phase: 'Failed', idRefusal: 'plugin id must not contain an underscore' });
+    return actionsOf(installed, stateOf({ installed, entry: undefined, removing: false }), null);
+  };
+
+  it('is not retried, and says why: the same id would be refused again', () => {
+    expect(refused().retry).toEqual({ available: false, reason: 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.' });
+    expect(refused().reload).toMatchObject({ available: false });
+  });
+
+  it('can still be turned off and uninstalled', () => {
+    expect(refused()).toMatchObject({ disable: can, uninstall: can });
+  });
+});
+
 describe('a plugin that is stopped', () => {
   it('can be started again, which is a reload', () => {
     expect(actions(plugin({ phase: 'Stopped' }))).toMatchObject({ reload: can });

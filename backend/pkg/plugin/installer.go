@@ -78,7 +78,7 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			err = incompatibleManifestError(err)
 			return
 		}
-		if err != nil && !errors.Is(err, reservedPluginIDError{}) {
+		if err != nil && !errors.As(err, new(pluginIDError)) {
 			var appErr *apperror.AppError
 			if !errors.As(err, &appErr) {
 				appErr = apperror.Wrap(err, apperror.TypePluginInstallFailed,
@@ -770,6 +770,9 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		return record.ToInfo(), apperror.Internal(err, "Invalid installed plugin identity")
 	}
 	if err := pm.guardArchiveRecovery(id); err != nil {
+		return record.ToInfo(), err
+	}
+	if err := pm.recordRefusedID(id); err != nil {
 		return record.ToInfo(), err
 	}
 	recovery, err := pm.prepareUninstallRecovery(id, record)

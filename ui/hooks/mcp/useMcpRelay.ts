@@ -106,6 +106,11 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     ...mutationOptions('Failed to rotate the token'),
   });
 
+  const clearQuarantine = useMutation({
+    mutationFn: async () => McpRelayClient.ClearQuarantine(),
+    ...mutationOptions('Failed to remove the saved tool choices'),
+  });
+
   const setBlockConnectionsByDefault = useMutation({
     mutationFn: async (block: boolean) => McpRelayClient.SetBlockConnectionsByDefault(block),
     ...mutationOptions('Failed to change the connection default'),
@@ -157,6 +162,7 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
     setGraphReads,
     setPort,
     rotateToken,
+    clearQuarantine,
     setBlockConnectionsByDefault,
     setPluginEnabled,
     setToolOverride,

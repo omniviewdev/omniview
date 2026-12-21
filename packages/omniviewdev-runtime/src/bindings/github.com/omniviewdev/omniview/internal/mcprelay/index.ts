@@ -11,6 +11,7 @@ export {
     ConnectionPolicyView,
     ContextSharing,
     PresetView,
+    QuarantinedGrantView,
     Scope,
     Status,
     ToolOverride,

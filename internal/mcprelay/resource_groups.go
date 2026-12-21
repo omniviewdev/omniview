@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -98,17 +99,13 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 				actions.SchemaKeyRequired:   required,
 			})
 		}
-		status := StatusOK
-		if !mcpToolNamePattern.MatchString(pluginID + "_resource_" + group) {
-			status = StatusInvalidName
-		}
 		out = append(out, ToolInfo{
-			MCPName: pluginID + "_resource_" + group, PluginID: pluginID, PluginName: pluginName, Name: "resource_" + group,
+			MCPName: ident.MCPName(pluginID, "resource_"+group), PluginID: pluginID, PluginName: pluginName, Name: "resource_" + group,
 			Title: pluginName + " resource " + group,
-			Description: "Call " + pluginID + "_resource_discover with operation catalog to discover live types, operations and argument schemas. " +
+			Description: "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
 				"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
 			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
-			Idempotent: readOnly, OpenWorld: true, Status: status, Group: group,
+			Idempotent: readOnly, OpenWorld: true, Status: StatusOK, Group: group,
 			InputSchema: map[string]any{
 				actions.SchemaKeyType:                 actions.SchemaTypeObject,
 				actions.SchemaKeyProperties:           properties,
@@ -312,7 +309,7 @@ func resourceGroupCatalogDescriptors(pluginID string, catalog []ToolInfo) []reso
 				continue
 			}
 			descriptor := resourceGroupDescriptor{
-				Name: pluginID + "_resource_" + op.group, Title: item.Title, Description: item.Description,
+				Name: ident.MCPName(pluginID, "resource_"+op.group), Title: item.Title, Description: item.Description,
 				ReadOnly: item.ReadOnly, Destructive: item.Destructive, Idempotent: item.Idempotent, OpenWorld: item.OpenWorld, ResourceType: b.Type,
 				Operation: op.name, Language: b.Language, Action: b.Action, InputSchema: item.InputSchema,
 			}

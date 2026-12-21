@@ -129,6 +129,17 @@ describe('installedOf', () => {
   });
 });
 
+describe('a plugin the host refused for its id', () => {
+  it('keeps the rule the host says, bounded, and nothing of the last error', () => {
+    const rule = 'plugin id must not contain an underscore';
+
+    expect(installedOf(entry({ id: 'acme_widgets', phase: 'Failed', idRefused: { rule }, lastError: 'PRIVATE text' } as Partial<InventoryEntry>))).toMatchObject({ idRefusal: rule, phase: 'Failed' });
+    expect(installedOf(entry({ idRefused: { rule: 'r'.repeat(1000) } })).idRefusal).toHaveLength(BOUNDS.description);
+    expect(installedOf(entry())).not.toHaveProperty('idRefusal');
+    expect(installedOf(entry({ idRefused: { rule: 7 } as unknown as { rule: string } }))).not.toHaveProperty('idRefusal');
+  });
+});
+
 describe('listOf', () => {
   const named = (id: string, name: string) => entry({ id, metadata: { name } });
 

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,6 +115,14 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 		respondUnauthorized()
 		return
 	}
+	// plugins/<id>/…: the host runs no plugin whose id the rule refuses, so it serves none of its code. And it serves a plugin's code only from the directory that is named the id byte for byte: on a file
+	// system that ignores case, plugins/acme would otherwise open the directory of a refused plugin Acme.
+	if rest, found := strings.CutPrefix(requestedFilename, "plugins/"); found {
+		if id, _, _ := strings.Cut(rest, "/"); plugin.IDRefused(id) || !h.pluginDirectoryNamed(id) {
+			http.NotFound(res, req)
+			return
+		}
+	}
 
 	// ScopedRoot enforces containment — no manual checks needed.
 	fileData, err := h.stateRoot.ReadFile(requestedFilename)
@@ -125,6 +135,15 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 	}
 
 	h.writeAsset(res, req, requestedFilename, fileData)
+}
+
+// pluginDirectoryNamed says whether the plugins directory holds an entry whose name is id exactly, as the directory lists it, not as a file system that ignores case would match it.
+func (h *PluginAssetHandler) pluginDirectoryNamed(id string) bool {
+	entries, err := h.stateRoot.ReadDir("plugins")
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(entry fs.DirEntry) bool { return entry.Name() == id })
 }
 
 // serveIcon answers the icon of a plugin. The plugin manager reads the one file the plugin's manifest names, so no other file of a package is

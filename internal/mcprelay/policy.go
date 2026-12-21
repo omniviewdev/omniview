@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,9 @@ var userPresetNamePattern = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,64}$`)
 type ToolOverride struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	Confirm *bool `json:"confirm,omitempty"`
+	// Owner is the plugin that owned the tool when the override was saved. A global override is keyed by a tool name, <plugin>_<tool>, and an override saved before plugin ids were held to
+	// ident.CheckPluginID has no owner: if its name could have been a plugin's that the rule now refuses, it is quarantined (see Config.quarantine).
+	Owner string `json:"owner,omitempty"`
 }
 
 func (o ToolOverride) empty() bool { return o.Enabled == nil && o.Confirm == nil }
@@ -55,6 +59,36 @@ type ConnectionPolicy struct {
 // UserPreset is a user-saved set of enabled MCP tool names.
 type UserPreset struct {
 	Tools []string `json:"tools"`
+	// Owners is the plugin that owned each tool of Tools when the preset was saved. A tool without an entry was saved before ids were held to the rule; see ToolOverride.Owner.
+	Owners map[string]string `json:"owners,omitempty"`
+}
+
+// The kinds of saved grant that a refused plugin can leave behind.
+const (
+	// GrantOverride is a global override of one tool.
+	GrantOverride = "override"
+	// GrantPresetTool is one tool of a saved preset.
+	GrantPresetTool = "preset-tool"
+)
+
+// quarantineSentence is what the settings page is told of a grant that is kept and not applied.
+const quarantineSentence = "Saved for a plugin that can no longer be loaded."
+
+// QuarantinedGrant is a saved grant that is kept in the document and applies to nothing: it names a tool, <plugin>_<tool>, that a plugin whose id the host now refuses could have owned, so it must not
+// pass to the tool of another plugin that has the name today. It waits for the person to review it.
+type QuarantinedGrant struct {
+	Kind     string       `json:"kind"`
+	Tool     string       `json:"tool"`
+	Preset   string       `json:"preset,omitempty"`
+	Override ToolOverride `json:"override,omitzero"`
+}
+
+// QuarantinedGrantView is one quarantined grant as the settings page lists it.
+type QuarantinedGrantView struct {
+	Kind     string `json:"kind"`
+	Tool     string `json:"tool"`
+	Preset   string `json:"preset"`
+	Sentence string `json:"sentence"`
 }
 
 // Config is the persisted relay document.
@@ -71,6 +105,12 @@ type Config struct {
 	Context                   ContextPolicy                          `json:"context"`
 	Response                  ResponsePolicy                         `json:"response"`
 	AgentContent              map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
+	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
+	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
+	// refused are the ids of the installed plugins that the host refuses for their id, as the relay last heard them. Never saved. A grant with no owner that one of them could have owned applies to nothing.
+	refused []string
+	// refusedUnknown says that the application could not say which ids it refuses. Never saved. No grant without an owner applies then: any of them could have been a refused id's.
+	refusedUnknown bool
 }
 
 // DefaultConfig returns the initial document: server off, read-only preset.
@@ -194,7 +234,15 @@ func (c Config) clone() Config {
 	out.AgentContent = maps.Clone(c.AgentContent)
 	out.UserPresets = make(map[string]UserPreset, len(c.UserPresets))
 	for name, preset := range c.UserPresets {
-		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools)}
+		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools), Owners: maps.Clone(preset.Owners)}
+	}
+	out.Quarantine = make([]QuarantinedGrant, len(c.Quarantine))
+	for i, grant := range c.Quarantine {
+		out.Quarantine[i] = grant
+		out.Quarantine[i].Override = cloneOverrides(map[string]ToolOverride{"": grant.Override})[""]
+	}
+	if len(out.Quarantine) == 0 {
+		out.Quarantine = nil
 	}
 	out.Connections = make(map[string]map[string]ConnectionPolicy, len(c.Connections))
 	for pluginID, policies := range c.Connections {
@@ -221,6 +269,156 @@ func cloneOverrides(source map[string]ToolOverride) map[string]ToolOverride {
 		result[name] = override
 	}
 	return result
+}
+
+// quarantine moves the saved grants that could have belonged to a plugin the host now refuses out of the active document, and answers whether it moved any. A grant is keyed by the tool's name, <plugin>_<tool>, and
+// a grant saved before ids were held to the rule has no owner. Before, <plugin>_<tool> could be read as the tool of a plugin whose id had an underscore; once that plugin is refused, the same name is the tool of
+// another plugin, and the grant would apply to it. So a grant without an owner whose name starts with a refused id and an underscore is kept in Quarantine and applies to nothing. A grant with an owner was saved
+// under the rule, where a name has one owner, and is not touched. Connection grants are keyed by their plugin and are not touched.
+func (c *Config) quarantine(refused []string) bool {
+	if len(refused) == 0 {
+		return false
+	}
+	moved := c.quarantineOverrides(refused)
+	if c.quarantinePresets(refused) {
+		moved = true
+	}
+	slices.SortFunc(c.Quarantine, func(a, b QuarantinedGrant) int {
+		return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Preset, b.Preset), strings.Compare(a.Tool, b.Tool))
+	})
+	return moved
+}
+
+// splitGrant separates what an override allows (an allow, a skipped confirmation) from what it holds back (a denial, a required confirmation): only the first is ever taken out of use, so that the quarantine can only narrow.
+func splitGrant(override ToolOverride) (ToolOverride, ToolOverride) {
+	var grant, kept ToolOverride
+	if override.Enabled != nil && *override.Enabled {
+		grant.Enabled = override.Enabled
+	} else {
+		kept.Enabled = override.Enabled
+	}
+	if override.Confirm != nil && !*override.Confirm {
+		grant.Confirm = override.Confirm
+	} else {
+		kept.Confirm = override.Confirm
+	}
+	return grant, kept
+}
+
+func (c *Config) quarantineOverrides(refused []string) bool {
+	moved := false
+	for name, override := range c.Global.ToolOverrides {
+		if override.Owner != "" || !couldBelongToRefused(name, refused) {
+			continue
+		}
+		grant, kept := splitGrant(override)
+		if grant.empty() {
+			continue
+		}
+		c.Quarantine = append(c.Quarantine, QuarantinedGrant{Kind: GrantOverride, Tool: name, Preset: "", Override: grant})
+		if kept.empty() {
+			delete(c.Global.ToolOverrides, name)
+		} else {
+			c.Global.ToolOverrides[name] = kept
+		}
+		moved = true
+	}
+	return moved
+}
+
+func (c *Config) quarantinePresets(refused []string) bool {
+	moved := false
+	for presetName, preset := range c.UserPresets {
+		kept := make([]string, 0, len(preset.Tools))
+		for _, tool := range preset.Tools {
+			if preset.Owners[tool] == "" && couldBelongToRefused(tool, refused) {
+				c.Quarantine = append(c.Quarantine, QuarantinedGrant{Kind: GrantPresetTool, Tool: tool, Preset: presetName, Override: ToolOverride{Enabled: nil, Confirm: nil, Owner: ""}})
+				moved = true
+				continue
+			}
+			kept = append(kept, tool)
+		}
+		if len(kept) != len(preset.Tools) {
+			preset.Tools = kept
+			c.UserPresets[presetName] = preset
+		}
+	}
+	return moved
+}
+
+// grantApplies says whether a grant (an allow, a skipped confirmation, a preset's membership) saved under name applies to the tool that owns the name now. A grant with an owner applies to that owner's tool only. A
+// grant with none was saved before ids were held to the rule, and applies by name unless a refused id could have owned the name, or the refused ids are unknown, when any of them could have.
+func (c *Config) grantApplies(name, owner, toolOwner string) bool {
+	if owner != "" {
+		return owner == toolOwner
+	}
+	return !c.refusedUnknown && !couldBelongToRefused(name, c.refused)
+}
+
+// globalScope is the global preset and enabled override for the tool. A denial applies to any tool of the name; an allow only where grantApplies.
+func (c *Config) globalScope(t ToolInfo) actions.AgentPolicyScope {
+	override := c.Global.ToolOverrides[t.MCPName]
+	scope := actions.AgentPolicyScope{Preset: c.Global.Preset, EnabledOverride: nil}
+	if override.Enabled != nil && (!*override.Enabled || c.grantApplies(t.MCPName, override.Owner, t.PluginID)) {
+		scope.EnabledOverride = override.Enabled
+	}
+	return scope
+}
+
+// presetToolsOf answers the tools of a saved preset for t: its own name only where the membership was recorded for its owner.
+func (c *Config) presetToolsOf(t ToolInfo) func(string) []string {
+	return func(preset string) []string {
+		saved := c.UserPresets[preset]
+		if !slices.Contains(saved.Tools, t.MCPName) || c.grantApplies(t.MCPName, saved.Owners[t.MCPName], t.PluginID) {
+			return saved.Tools
+		}
+		return slices.DeleteFunc(slices.Clone(saved.Tools), func(name string) bool { return name == t.MCPName })
+	}
+}
+
+// grantsInForce is c without the grants that apply to nothing: an allow, a skipped confirmation or a preset's membership that has no owner and that a refused id could have owned, or any of them while the
+// refused ids are unknown. Whether an edit asks the person compares what is in force before and after it, so that a grant that applied to nothing and is made to apply (saved again, now with its owner) is asked
+// for as a new grant.
+func (c *Config) grantsInForce() *Config {
+	if !c.refusedUnknown && len(c.refused) == 0 {
+		return c
+	}
+	out := c.clone()
+	for name, override := range out.Global.ToolOverrides {
+		if override.Owner != "" || out.grantApplies(name, "", "") {
+			continue
+		}
+		if _, kept := splitGrant(override); kept.empty() {
+			delete(out.Global.ToolOverrides, name)
+		} else {
+			out.Global.ToolOverrides[name] = kept
+		}
+	}
+	for name, preset := range out.UserPresets {
+		preset.Tools = slices.DeleteFunc(preset.Tools, func(tool string) bool { return preset.Owners[tool] == "" && !out.grantApplies(tool, "", "") })
+		out.UserPresets[name] = preset
+	}
+	return &out
+}
+
+func couldBelongToRefused(name string, refused []string) bool {
+	return slices.ContainsFunc(refused, func(id string) bool { return strings.HasPrefix(name, id+"_") })
+}
+
+// quarantinedViews are the quarantined grants as the settings page lists them.
+func (c *Config) quarantinedViews() []QuarantinedGrantView {
+	views := make([]QuarantinedGrantView, len(c.Quarantine))
+	for i, grant := range c.Quarantine {
+		views[i] = QuarantinedGrantView{Kind: grant.Kind, Tool: grant.Tool, Preset: grant.Preset, Sentence: quarantineSentence}
+	}
+	return views
+}
+
+// SetPresetOwners records which plugin owned each tool of a saved preset.
+func (c *Config) SetPresetOwners(name string, owners map[string]string) {
+	preset := c.UserPresets[name]
+	preset.Owners = maps.Clone(owners)
+	c.UserPresets[name] = preset
 }
 
 func isBuiltInPreset(name string) bool {
@@ -330,7 +528,7 @@ func (c *Config) toolAllowed(t ToolInfo) bool {
 // GlobalEnabled is the effective global state of a tool.
 func (c *Config) GlobalEnabled(t ToolInfo) bool {
 	var connection actions.AgentPolicyScope
-	return c.toolAllowed(t) && t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection, c.presetTools)
+	return c.toolAllowed(t) && t.agentPolicy().Enabled(c.globalScope(t), connection, c.presetToolsOf(t))
 }
 
 func (c *Config) effectivePreset(scope Scope) string {
@@ -359,7 +557,7 @@ func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bo
 	}
 	connection := c.connectionPolicy(pluginID, connectionID)
 	return actions.AgentConnectionAllowed(connection.Access, c.BlockConnectionsByDefault) &&
-		t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection.toolScope(t.MCPName), c.presetTools)
+		t.agentPolicy().Enabled(c.globalScope(t), connection.toolScope(t.MCPName), c.presetToolsOf(t))
 }
 
 // Confirm reports whether a call must be confirmed by the user. connectionID
@@ -373,7 +571,10 @@ func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, ope
 	if connectionID != "" {
 		connectionOverride = c.connectionPolicy(pluginID, connectionID).ToolOverrides[policyTool.MCPName].Confirm
 	}
-	globalOverride := c.Global.ToolOverrides[policyTool.MCPName].Confirm
+	var globalOverride *bool
+	if override := c.Global.ToolOverrides[policyTool.MCPName]; override.Confirm != nil && (*override.Confirm || c.grantApplies(policyTool.MCPName, override.Owner, policyTool.PluginID)) {
+		globalOverride = override.Confirm
+	}
 	return policyTool.agentPolicy().Confirm(operation.operationPolicy(), globalOverride, connectionOverride)
 }
 

@@ -4,19 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/mod/semver"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
@@ -37,10 +39,7 @@ func NewCatalog(entries []CatalogEntry) (*Catalog, error) {
 	catalog := &Catalog{entries: make(map[string]CatalogEntry, len(entries))}
 	for _, entry := range entries {
 		id := entry.Metadata.ID
-		if err := guardHostPluginID(id); err != nil {
-			return nil, err
-		}
-		if err := sdkstate.ValidateComponent(id); err != nil {
+		if err := checkPluginID(id); err != nil {
 			return nil, fmt.Errorf("invalid built-in ID %q: %w", id, err)
 		}
 		if _, exists := catalog.entries[id]; exists {
@@ -123,30 +122,119 @@ func (pm *pluginManager) builtin(id string) (CatalogEntry, bool) {
 	return entry, ok
 }
 
-// A reserved ID is a host refusal, not a build failure. Even a development
-// link reports the same sentence without source paths or plugin output.
+// pluginIDError is the refusal of a plugin ID. It says which rule the ID broke and never holds the ID: a caller that names the plugin does so in its own words (see
+// [refusePluginID]). Even a development link reports the same sentence without source paths or plugin output.
+type pluginIDError struct{ cause error }
+
+func (e pluginIDError) Error() string { return e.cause.Error() }
+func (e pluginIDError) Unwrap() error { return e.cause }
+
+// A reserved ID is a host refusal, not a build failure. Its sentence is the product's own.
 type reservedPluginIDError struct{}
 
 func (reservedPluginIDError) Error() string { return "This plugin ID is reserved for the host." }
 
-// Plugin tools are named <plugin>_<tool>. Both the host ID and any ID
-// starting with the host's MCP prefix would put every tool in that namespace.
-func guardHostPluginID(id string) error {
-	if id == ident.HostPlugin || strings.HasPrefix(id, ident.HostPlugin+"_") {
-		return reservedPluginIDError{}
+// checkPluginID is the one rule for the ID of a plugin, from [ident.CheckPluginID]: an archive, a development link, a built-in and an installation all meet it.
+// Plugin tools and prompts are named <plugin>_<name>, so an ID with an underscore, one over 63 bytes and the host's own ID would each make a name that is not one plugin's.
+func checkPluginID(id string) error {
+	if ident.ReservedPluginID(id) {
+		return pluginIDError{cause: reservedPluginIDError{}}
+	}
+	if err := ident.CheckPluginID(id); err != nil {
+		return pluginIDError{cause: err}
 	}
 	return nil
 }
 
+// maxNamedPluginIDBytes bounds how much of an ID a message repeats: the name of a plugin directory is whatever is on disk.
+const maxNamedPluginIDBytes = 64
+
+// refusePluginID is the load of a plugin that the ID rule refuses, in words for a person: it names the ID and the rule and says the plugin's files are kept. The
+// ID is quoted and cut, because it is the name of a directory, not text that the host wrote.
+func refusePluginID(id string, refusal error) error {
+	shown := id
+	if len(shown) > maxNamedPluginIDBytes {
+		shown = shown[:maxNamedPluginIDBytes] + "…"
+	}
+	return apperror.Wrap(refusal, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity,
+		fmt.Sprintf("Plugin %s cannot be loaded", strconv.Quote(shown))).
+		WithInstance(id).
+		WithSuggestions("The plugin's files and data are left as they are. Uninstall it, or install a release of it whose ID follows the rule.")
+}
+
+// IDRefused says whether the plugin ID rule refuses id. It reads nothing but the id, so a caller on a hot path (the asset handler) can ask it for every request.
+func IDRefused(id string) bool { return checkPluginID(id) != nil }
+
+// idRefusedSentence is what the host says first of a plugin it refuses for its ID; the rule's own sentence follows. It is the plugin's last error, and the window words the same refusal from the rule alone.
+const idRefusedSentence = "This plugin's id is not valid for this version of Omniview: "
+
+// idRefusalOf finds the refusal of a plugin ID in err, by type, and answers the rule it broke.
+func idRefusalOf(err error) (*plugintypes.IDRefusal, bool) {
+	var refusal pluginIDError
+	if !errors.As(err, &refusal) {
+		return nil, false
+	}
+	return &plugintypes.IDRefusal{Rule: refusal.cause.Error()}, true
+}
+
+// storeRefusedRecord keeps a plugin that the ID rule refuses listed as failed, with the rule's sentence, in every mode (installed, development link, workspace link). What the state file holds
+// of the plugin (durable) is kept as it is: startup never rewrites it, and it is not marked failed there. A plugin with no durable record has none written beyond what the load makes.
+func (pm *pluginManager) storeRefusedRecord(id string, record *plugintypes.PluginRecord, refusal *plugintypes.IDRefusal, durable *plugintypes.PluginStateRecord) {
+	pm.recordsMu.Lock()
+	record.Phase = lifecycle.PhaseFailed
+	record.LastError = idRefusedSentence + refusal.Rule
+	record.Incompatible = nil
+	record.IDRefused = refusal
+	record.Durable = durable
+	if durable != nil {
+		record.ErrorCount = durable.ErrorCount
+	}
+	pm.records[id] = record
+	pm.noteRefusedIDLocked(id)
+	machine := record.StateMachine
+	pm.recordsMu.Unlock()
+	if machine != nil {
+		machine.ForcePhase(lifecycle.PhaseFailed, record.LastError)
+	}
+}
+
 func (pm *pluginManager) guardProductOwned(id string) error {
-	if err := guardHostPluginID(id); err != nil {
+	if err := checkPluginID(id); err != nil {
+		return err
+	}
+	if err := pm.guardCaseAlias(id); err != nil {
 		return err
 	}
 	return pm.guardBuiltin(id)
 }
 
+// guardCaseAlias refuses an ID that differs from another installed plugin's only in letter case, before any file is touched. On a file system that ignores case the two would share one directory: installing or linking
+// the valid ID would overwrite the manifest and remove the binary of the refused one. A new ID is otherwise a separate installation: the data of an installation under another ID is not migrated.
+func (pm *pluginManager) guardCaseAlias(id string) error {
+	alias := false
+	pm.recordsMu.RLock()
+	for other := range pm.records {
+		alias = alias || (other != id && strings.EqualFold(other, id))
+	}
+	pm.recordsMu.RUnlock()
+	if !alias {
+		entries, err := os.ReadDir(pm.pluginsRoot.ResolvePath(""))
+		if err != nil {
+			return nil //nolint:nilerr // No plugin directory yet: no other installation to alias.
+		}
+		for _, entry := range entries {
+			alias = alias || (entry.Name() != id && strings.EqualFold(entry.Name(), id))
+		}
+	}
+	if alias {
+		return apperror.New(apperror.TypeValidation, http.StatusConflict,
+			"Plugin folder name is taken", "Another installed plugin uses this folder name. Uninstall it first.")
+	}
+	return nil
+}
+
 // Only built-ins are protected against removal. An older installation
-// with a now-reserved ID can still be uninstalled or unlinked.
+// with a now-refused ID can still be uninstalled or unlinked.
 func (pm *pluginManager) guardBuiltin(id string) error {
 	if _, ok := pm.builtin(id); ok {
 		return fmt.Errorf("plugin %q is built into this product and cannot be installed, replaced, dev-linked, or uninstalled", id)
@@ -323,6 +411,11 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 		}
 	}
 	record.Enabled = enabled
+	if record.Durable != nil {
+		durable := *record.Durable
+		durable.Enabled = enabled
+		record.Durable = &durable
+	}
 	visible := *record
 	var themesChanged themeCatalogChange
 	pm.recordsMu.Lock()
@@ -353,7 +446,7 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	if cleanupErr != nil {
 		record.Phase = lifecycle.PhaseFailed
 		record.LastError = cleanupErr.Error()
-	} else if record.Backend == nil && (!enabled || record.Phase != lifecycle.PhaseRunning) {
+	} else if record.IDRefused == nil && record.Backend == nil && (!enabled || record.Phase != lifecycle.PhaseRunning) {
 		record.Phase = lifecycle.PhaseInstalled
 		record.LastError = ""
 	}

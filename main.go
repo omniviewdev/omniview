@@ -1283,6 +1283,8 @@ func main() {
 		HostTools:           hostFamilies,
 		Access:              graphAccess,
 		Notifier:            mcprelay.NewWailsNotifier(),
+		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
+		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
 			if meta, metaErr := pluginManager.GetPluginMeta(pluginID); metaErr == nil {

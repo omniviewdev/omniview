@@ -70,6 +70,31 @@ export class ExtensionSource {
 }
 
 /**
+ * IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
+ * (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
+ */
+export class IDRefusal {
+    "rule": string;
+
+    /** Creates a new IDRefusal instance. */
+    constructor($$source: Partial<IDRefusal> = {}) {
+        if (!("rule" in $$source)) {
+            this["rule"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IDRefusal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IDRefusal {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IDRefusal($$parsedSource as Partial<IDRefusal>);
+    }
+}
+
+/**
  * Incompatibility is why the host refused a plugin by protocol number, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
  * entry, where the window words them. Nothing of go-plugin's, the plugin's or an error's text is in it.
  */
@@ -156,6 +181,11 @@ export class PluginInfo {
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
+     * IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
+     */
+    "idRefused"?: IDRefusal | null;
+
+    /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
      * extension source for any plugin, whatever the settings say. The Extensions page says so; it is the only way a window can know.
      */
@@ -210,6 +240,7 @@ export class PluginInfo {
         const $$createField17_0 = $$createType5;
         const $$createField18_0 = $$createType7;
         const $$createField19_0 = $$createType2;
+        const $$createField20_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -228,6 +259,9 @@ export class PluginInfo {
         }
         if ("undeclaredCapabilities" in $$parsedSource) {
             $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
+        }
+        if ("idRefused" in $$parsedSource) {
+            $$parsedSource["idRefused"] = $$createField20_0($$parsedSource["idRefused"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -270,3 +304,5 @@ const $$createType4 = ExtensionSource.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = Incompatibility.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = IDRefusal.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);

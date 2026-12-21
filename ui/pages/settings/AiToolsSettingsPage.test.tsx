@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   setPort: vi.fn(),
   saveUserPreset: vi.fn(),
   copyClientSetup: vi.fn(),
+  clearQuarantine: vi.fn(),
   writeText: vi.fn(),
   listeners: new Map<string, (event: { data: unknown }) => void>(),
 }));
@@ -43,6 +44,7 @@ vi.mock('@/hooks/mcp/hostRelayClient', () => ({
     SetGraphReads: mocks.setGraphReads,
     SetPort: mocks.setPort,
     RotateToken: vi.fn(),
+    ClearQuarantine: mocks.clearQuarantine,
     SetBlockConnectionsByDefault: vi.fn(),
     SetPluginEnabled: vi.fn(),
     SaveUserPreset: mocks.saveUserPreset,
@@ -114,6 +116,9 @@ function renderPage(registerForm: (form: SettingsNavigationForm | null) => void 
   );
 }
 
+const unknownRefusalsLine =
+  'Tool choices saved before this version of Omniview are not applied: it cannot read its list of plugin ids that are no longer allowed.';
+
 describe('AiToolsSettingsPage', () => {
   beforeEach(() => {
     mocks.listeners.clear();
@@ -126,7 +131,10 @@ describe('AiToolsSettingsPage', () => {
       graphReads: false,
       globalPreset: 'read-only',
       userPresets: [],
+      quarantined: [],
+      refusedIdsUnknown: false,
     });
+    mocks.clearQuarantine.mockReset().mockResolvedValue(undefined);
     mocks.listTools.mockReset().mockResolvedValue([
       tool({}),
       tool({ mcpName: 'kubernetes_delete_resource', name: 'delete_resource', description: 'Delete', readOnly: false, destructive: true, enabled: false, confirm: true, confirmSource: 'required' }),
@@ -177,6 +185,57 @@ describe('AiToolsSettingsPage', () => {
     expect(screen.getByText('Pods get')).toBeInTheDocument();
     expect(screen.getByText('alpha_ping')).toBeInTheDocument();
     expect(mocks.setToolOverride).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of saved tool choices when none are quarantined', async () => {
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    expect(screen.queryByText(/no longer allowed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+
+  it('counts the quarantined saved tool choices as inert text and removes them on request', async () => {
+    const quarantined = [
+      { kind: 'override', tool: 'acme_widgets_list', preset: '', sentence: '<img src=x onerror=alert(1)>' },
+      { kind: 'preset-tool', tool: 'acme_widgets_list', preset: 'read-only', sentence: 'Saved for a plugin that can no longer be loaded.' },
+    ];
+    mocks.getConfig.mockResolvedValue({ ...(await mocks.getConfig()), quarantined });
+    mocks.clearQuarantine.mockImplementation(async () => {
+      mocks.getConfig.mockResolvedValue({ ...(await mocks.getConfig()), quarantined: [] });
+    });
+    const { container } = renderPage();
+
+    expect(await screen.findByText('2 saved tool choices belong to a plugin id that is no longer allowed and are not applied.')).toBeVisible();
+    expect(container.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => {
+      expect(mocks.clearQuarantine).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(/no longer allowed/)).not.toBeInTheDocument();
+    });
+    expect(mocks.setToolOverride).not.toHaveBeenCalled();
+    expect(mocks.applyPreset).not.toHaveBeenCalled();
+  });
+
+  it('says that older saved tool choices are not applied while the list of refused plugin ids cannot be read', async () => {
+    mocks.getConfig.mockResolvedValue({ ...(await mocks.getConfig()), refusedIdsUnknown: true });
+    renderPage();
+    expect(await screen.findByText(unknownRefusalsLine)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing of the list of refused plugin ids while it can be read', async () => {
+    renderPage();
+    await screen.findByRole('group', { name: 'Kubernetes' });
+    expect(screen.queryByText(unknownRefusalsLine)).not.toBeInTheDocument();
+  });
+
+  it('words a single quarantined saved tool choice in the singular', async () => {
+    mocks.getConfig.mockResolvedValue({ ...(await mocks.getConfig()), quarantined: [{ kind: 'override', tool: 'acme_widgets_list', preset: '', sentence: '' }] });
+    renderPage();
+    expect(await screen.findByText('1 saved tool choice belongs to a plugin id that is no longer allowed and is not applied.')).toBeVisible();
   });
 
   it('saves drafts from the footer and discards later edits without writing them', async () => {

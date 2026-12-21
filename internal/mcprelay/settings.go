@@ -234,13 +234,7 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 	if err = r.save(next); err != nil {
 		return false, err
 	}
-	r.cfg = next
-	r.configRevision++
-	if r.settingsCancel != nil {
-		r.settingsCancel()
-		r.settingsCtx, r.settingsCancel = nil, nil
-	}
-	r.authority.UpdatePolicy(next)
+	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)
 	return r.inventoryReady, nil
 }
