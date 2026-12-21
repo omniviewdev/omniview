@@ -91,7 +91,7 @@ func TestDeleteActionIDIsTheHostIDForm(t *testing.T) {
 // The history digest of a delete run is the hash of the native action namespace and the delete id, and of nothing a catalog pins.
 func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	sum := sha256.Sum256([]byte("omniview/native/action/v1:" + DeleteActionID))
-	require.Equal(t, hex.EncodeToString(sum[:]), deleteRunDigest)
+	require.Equal(t, deleteRunDigest, hex.EncodeToString(sum[:]))
 
 	request := resourcev2.ActionRequest{Action: DeleteActionID}
 	digest, _ := (&keyedRunHistory{params: sync.OnceValue(newRunParamsHasher)}).digests(&request, nil)
@@ -100,7 +100,7 @@ func TestDeleteRunDigestIsTheHashOfTheDeleteID(t *testing.T) {
 	// A run recorded before the id changed carries the hash of the old string. Nothing matches it to a run of the delete now.
 	old := sha256.Sum256([]byte("omniview/native/action/v1:" + "@" + "host/delete"))
 	require.Equal(t, "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a", hex.EncodeToString(old[:]), "the digest a run of the old id carried")
-	require.NotEqual(t, hex.EncodeToString(old[:]), deleteRunDigest)
+	require.NotEqual(t, deleteRunDigest, hex.EncodeToString(old[:]))
 }
 
 // The old delete string is no longer the host's. It is an id no provider advertises, so a request with it is refused as an action that does not exist, and not as a reserved one.
