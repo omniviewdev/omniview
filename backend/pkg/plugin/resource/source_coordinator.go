@@ -596,7 +596,7 @@ func (sc *sourceCoordinator) registerInterest(interest *sourceInterest) error {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.delivery.Retired(interest.owner) {
-		return sourceAdmissionError{"retired", resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
+		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
 	}
 	if len(sc.interests) >= maxSourceViews {
 		return sourceAdmissionError{"global_interests", resourcev2.NewError(scopeCodeResourceLimit, "Source interest limit reached.")}
@@ -613,7 +613,7 @@ func (sc *sourceCoordinator) checkOpeningLocked(opctx context.Context, interest 
 		return err
 	}
 	if sc.delivery.Retired(interest.owner) || interest.closed {
-		return sourceAdmissionError{"retired", resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
+		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
 	}
 	return sc.ctrl.currentGeneration(opctx, pluginID, generation)
 }
@@ -1059,7 +1059,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
 	if !ok {
 		sc.releaseInterest(interest)
-		return viewdata.Opened{}, sourceAdmissionError{"retired", resourcev2.NewError("NOT_FOUND", "Source retired.")}
+		return viewdata.Opened{}, sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source retired.")}
 	}
 	if !ticket.admits(owner) {
 		s.mu.Unlock()
@@ -1102,14 +1102,14 @@ func (sc *sourceCoordinator) takeViewLocked(ctx context.Context, interest *sourc
 	if retired || len(sc.views) >= maxSourceViews {
 		reason := "global_views"
 		if retired {
-			reason = "retired"
+			reason = sourceAdmissionRetired
 		}
 		return sourceAdmissionError{reason, resourcev2.NewError(scopeCodeResourceLimit, "Source view limit reached or source retired.")}
 	}
 	if err := sc.delivery.TakeView(interest.owner); err != nil {
 		reason := "window_views"
 		if resourcev2.ErrorCode(err) == errorCodeNotFound {
-			reason = "retired"
+			reason = sourceAdmissionRetired
 		}
 		return sourceAdmissionError{reason, err}
 	}

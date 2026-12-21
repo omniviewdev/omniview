@@ -59,6 +59,8 @@ type sourceAdmissionError struct {
 
 func (e sourceAdmissionError) Unwrap() error { return e.error }
 
+const sourceAdmissionRetired = "retired"
+
 func endSourceOpen(span trace.Span, err error) {
 	var code string
 	if err != nil && span.IsRecording() {
