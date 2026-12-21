@@ -127,7 +127,7 @@ export type PluginGraphRead = 'neighbourhood' | 'find' | 'coverage' | 'info';
  * the upstream of it apart from the window's own and from any other plugin's.
  *
  * The plugin of the binding is an attribution, not a proof: a page shares the JavaScript realm of its window and so has the reach of the window until the permissions phase gives pages an identity the host can prove. The narrowing is hygiene and a
- * stable contract, and becomes enforcement then. A read is followed (`freshness: 'live'`) only when the history records everything it depends on for the scope it asks; any other read is a snapshot (`stale`) that takes no live interest, so call `refresh` to read it again.
+ * stable contract, and becomes enforcement then. The binding is a snapshot and is never followed: its state is not `live`, nothing wakes it, and it is read again when you call `refresh`.
  */
 export type PluginGraphBinding = { readonly [Read in PluginGraphRead]: { readonly source: 'graph'; readonly read: Read; readonly request: GraphRequests[Read] } }[PluginGraphRead];
 
