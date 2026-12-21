@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The rule for an answer that the host changed (a credential removed, a control character cleaned) so that it no longer matches the output schema its tool declares. Only the tools of the host's
@@ -154,7 +155,14 @@ func TestTheAnswerOfAnActionIsNotCheckedAgainstTheSchemaItsDescriptorDeclares(t 
 	require.Equal(t, StatusOK, tool.Status)
 	require.Nil(t, tool.OutputSchema)
 	require.Nil(t, tool.outputValidator)
-	reply := mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), tool, "", answerOf(`{"name":"db","password":"correct-horse"}`)))
+	// The answer is the tagged value that dispatchHubAction encodes, as text and as structured content.
+	encoded, err := json.Marshal(resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"name": {Kind: "string", String: "db"}, "password": {Kind: "string", String: "correct-horse"},
+	}})
+	require.NoError(t, err)
+	reply := mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), tool, "", &actions.MCPReply{
+		Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
+	}))
 	require.False(t, reply.IsError)
 	require.NotNil(t, reply.StructuredContent)
 	require.NotContains(t, wireTextOf(t, reply), "correct-horse")

@@ -54,7 +54,7 @@ In the current shell, Settings → AI Tools controls the loopback MCP relay. The
 supports private approval but does not have an AI Tools settings page. Resource tools expose
 provider action labels, descriptions and danger notices. Policy controls which tools an agent
 can use and when Omniview asks for approval. Destructive operations, actions that explicitly require
-confirmation, and custom plugin tools still require approval with confirmation turned off
+confirmation, and the connection and plugin actions that a plugin opted in to agents still require approval with confirmation turned off
 in a tool override.
 The global tool list shows each tool once and edits its global policy.
 Select a plugin connection to see and edit its connection policy.

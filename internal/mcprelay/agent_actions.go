@@ -54,9 +54,8 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 			continue
 		}
 		projected := declared.Clone()
-		projected.Follows, projected.MinIntervalMs, projected.Preview = nil, 0, ""
+		projected.Follows, projected.MinIntervalMs, projected.Preview, projected.OutputSchema = nil, 0, "", nil
 		info := toolInfo(pluginID, pluginName, projected, pluginTool)
-		info.OutputSchema, info.outputValidator = nil, nil
 		if info.Status == StatusOK {
 			digest, err := sdkaction.DescriptorDigest(*declared)
 			if err != nil {

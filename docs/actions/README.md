@@ -6,7 +6,7 @@ These contracts target [Plugin SDK v0.57.0](https://github.com/omniviewdev/plugi
 
 ## Declare the action
 
-Declare an ID unique to the catalog, a label, a scope, and an effect in `pkg/action.Descriptor`. Use `pkg/resource/v2` for resource routing and `ActionRequest`. Choose instance scope for one resource, type scope for a resource type, connection scope for a particular connection, or plugin scope when no connection is needed. Keep custom agent tools in `pkg/v1/tools`.
+Declare an ID unique to the catalog, a label, a scope, and an effect in `pkg/action.Descriptor`. Use `pkg/resource/v2` for resource routing and `ActionRequest`. Choose instance scope for one resource, type scope for a resource type, connection scope for a particular connection, or plugin scope when no connection is needed. To offer a connection or plugin action to agents, set `Presentation.Agent` to `new(true)` on a finite action; the relay lists it as `<plugin id>_<action id>` and the hub runs it, delegation included.
 
 | Effect | Meaning |
 | --- | --- |
@@ -19,7 +19,7 @@ Give reads and writes different IDs, even when they share a form. `Bulk` applies
 
 ### Parameter and result schemas
 
-Action, custom tool, and native-query declarations use a bounded Draft 2020-12 subset. Each declaration has an explicit `object` root. Nested nodes declare one type: `string`, `integer`, `number`, `boolean`, `object`, or `array`. The subset supports descriptions, nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive `minimum` and `maximum`, and a single `items` schema for arrays. Bounds and tagged numeric values retain their exact representations. Validation rejects duplicate keys, references, formats, defaults, and unsupported assertions. It never coerces input.
+Action and native-query declarations use a bounded Draft 2020-12 subset. Each declaration has an explicit `object` root. Nested nodes declare one type: `string`, `integer`, `number`, `boolean`, `object`, or `array`. The subset supports descriptions, nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive `minimum` and `maximum`, and a single `items` schema for arrays. Bounds and tagged numeric values retain their exact representations. Validation rejects duplicate keys, references, formats, defaults, and unsupported assertions. It never coerces input.
 
 The SDK and host validate declarations at admission and check inputs, outputs, and progress against their respective declared schemas. An absent schema leaves that data undeclared and unvalidated by the schema validator. For a no-argument tool, declare `{"type":"object","additionalProperties":false}` to accept only `{}`. Schema validation does not make data safe to publish or retain.
 
@@ -55,7 +55,7 @@ For MCP, the current shell's **Settings → AI Tools** controls access, presets,
 
 An MCP `write` or `destructive` action on one resource requires the exact observed reference, including a nonempty `incarnation` (the UID for Kubernetes). Read the resource first and use the reference from that observation, not just its name. The host checks for valid incarnation evidence in both direct and grouped calls before approving the resolved operation. It does not substitute a replacement with the same name. Reads and type-scoped actions do not have this requirement.
 
-Custom plugin tools always ask for approval. Once admitted, a tool uses its declared execution deadline (600 seconds by default) or the earlier caller deadline, including any MCP relay limit. A local rejection before the tool call is sent is not an unknown execution outcome. After dispatch, losing the reply can mean the tool ran. A timeout does not prove that the tool stopped or that its changes were undone.
+A connection or plugin action that a plugin opted in to agents always asks for approval. Once admitted, an action uses its declared execution deadline (600 seconds by default) or the earlier caller deadline, including any MCP relay limit. A local rejection before the tool call is sent is not an unknown execution outcome. After dispatch, losing the reply can mean the tool ran. A timeout does not prove that the tool stopped or that its changes were undone.
 
 Enabling the MCP relay, increasing MCP access, or copying a relay credential or setup containing it requires native approval. Restricting access, turning off the relay, and rotating the credential do not. Revocation invalidates pending approvals and outstanding authority; it does not undo native work already performed. MCP keeps a separate redacted security audit, including for reads.
 

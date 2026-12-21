@@ -338,6 +338,23 @@ func TestASessionListsTheActionsThatOptedInAndNoOther(t *testing.T) {
 	require.NotContains(t, string(tidy), "connection_id", "a plugin action takes no connection")
 }
 
+// Discovery names each plugin's tools by what a person calls the plugin: the host's name when it has one, else the plugin's id.
+func TestDiscoveryNamesAPluginByTheHostsNameElseItsID(t *testing.T) {
+	h, _ := newHubHarness(t, map[string][]sdkaction.Descriptor{
+		"widgets": {pluginAction("inspect", sdkaction.ScopeConnection, "")},
+	})
+	h.relay.mu.Lock()
+	defer h.relay.mu.Unlock()
+	names := map[string]string{}
+	for _, tool := range h.relay.catalog {
+		if tool.actionPin != nil || tool.BuiltIn {
+			names[tool.PluginID] = tool.PluginName
+		}
+	}
+	require.Equal(t, "Kubernetes", names["kubernetes"], "a plugin the host names")
+	require.Equal(t, "widgets", names["widgets"], "a plugin the host has no name for")
+}
+
 // A name that two sources claim is a conflict for both: no plugin's action takes a host family's name.
 func TestAnActionToolNeverTakesAnotherSourcesName(t *testing.T) {
 	// The plugin named omniview is the host's own name space.

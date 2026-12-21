@@ -30,13 +30,10 @@ func excludedAgentFixtures(base sdkaction.Descriptor) []sdkaction.Descriptor {
 // discoveredActionTools is the tools of the opted-in actions of each plugin, with the list_connections tool of every plugin that has a connection action, as discovery makes them.
 func discoveredActionTools(plugins ...string) func(map[string][]sdkaction.Descriptor, map[string]string) []ToolInfo {
 	return func(declared map[string][]sdkaction.Descriptor, names map[string]string) []ToolInfo {
+		relay := &Relay{names: func(id string) string { return names[id] }}
 		var catalog []ToolInfo
 		for _, id := range plugins {
-			name := names[id]
-			if name == "" {
-				name = id
-			}
-			catalog = append(catalog, agentActionTools(id, name, declared[id])...)
+			catalog = append(catalog, agentActionTools(id, relay.pluginName(id), declared[id])...)
 		}
 		return withListConnections(catalog)
 	}
@@ -198,9 +195,11 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 	}
 	h.relay.mu.Unlock()
 	require.Equal(t, []string{StatusInvalidName}, statuses["bad/name_read"])
-	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
+	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_overflow_input"} {
 		require.Equal(t, []string{StatusInvalidSchema}, statuses[name], name)
 	}
+	// The output schema of an action is not projected for an agent, so one that MCP cannot carry does not keep the action out; the digest still binds the declaration.
+	require.Equal(t, []string{StatusOK}, statuses["kubernetes_overflow_output"])
 	require.ElementsMatch(t, []string{StatusConflict, StatusOK}, statuses["kubernetes_list_connections"], "the action gives way to the built-in")
 
 	result, err := session.ListTools(context.Background(), nil)
@@ -210,7 +209,6 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 		require.NotEqual(t, "kubernetes_unsafe_output", tool.Name)
 		require.NotEqual(t, "kubernetes_reserved", tool.Name)
 		require.NotEqual(t, "kubernetes_overflow_input", tool.Name)
-		require.NotEqual(t, "kubernetes_overflow_output", tool.Name)
 		require.NotEqual(t, "bad/name_read", tool.Name)
 		if tool.Name == "kubernetes_list_connections" {
 			count++
