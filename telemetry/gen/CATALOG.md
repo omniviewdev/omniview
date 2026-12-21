@@ -408,7 +408,7 @@ messages; never uploaded).
 | `resource.save_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.source_open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id` | - | core | never |
+| `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id`, `stage` | - | core | never |
 | `resource.start_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.stop_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.stream_action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |

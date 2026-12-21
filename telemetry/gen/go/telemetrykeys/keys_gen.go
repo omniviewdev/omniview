@@ -1855,7 +1855,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceSaveConnectionProfile:                                {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceScopeValues:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceSourceOpen:                                           {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrConnectionPresent, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},
-	SpanResourceSourceSnapshot:                                       {AttrAttempt, AttrErrorType, AttrHTTPResponseStatusCode, AttrErrorCode, AttrResourceKindSafe, AttrOutcome, AttrPluginIDSnake},
+	SpanResourceSourceSnapshot:                                       {AttrAttempt, AttrErrorType, AttrHTTPResponseStatusCode, AttrErrorCode, AttrResourceKindSafe, AttrOutcome, AttrPluginIDSnake, AttrStage},
 	SpanResourceStartConnection:                                      {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake},
 	SpanResourceStopConnection:                                       {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake},
 	SpanResourceStreamAction:                                         {AttrAction, AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrResourceTypeSnake},

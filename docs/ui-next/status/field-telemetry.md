@@ -11,6 +11,8 @@ Goal: deliver consented performance signals from packaged feature-ui-next instal
 
 When a list or detail view fails, copy its trace ID into Tempo. Look for `frontend.source_view.sync` even when `binding.call` succeeded: the source can report a failure after the call returns. Check `resource.source_snapshot` and `kubernetes.resource.request` for the failing attempt. A cache hit or local refusal need not make an HTTP request. Trace availability depends on consent, delivery and retention. Provider messages, object names and request URLs are not diagnostic fields.
 
+ A canceled read that fails a live page is an error, unlike closing a page. In `resource.source_snapshot`, check `stage`: `admission` and `catalog` precede stream setup, `open` is setup, `receive` is a stream read, `provider_failure` is an explicit failure frame, and `frame_budget`, `validate` and `apply` are host checks. The stage identifies where the failure surfaced, not who canceled it.
+
 ## Dev tools
 
 - Build the UI Next assets as described in `AGENTS.md`. On macOS, `GOWORK=off GOTOOLCHAIN=local go test -tags fieldproof -count=1 -timeout=5m -v ./scripts/ui-next-telemetry/native` builds the production-tagged desktop with an isolated receiver and test profile. The overlay isolates Wails activation and lets the first opted-in window complete a page batch before quitting. The receiver must see a binding duration histogram with a positive observation count and the feature channel, not just host metrics.

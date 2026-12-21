@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/status"
 
@@ -380,7 +381,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	// End at the snapshot boundary, not when a long-lived watch closes.
 	// A later terminal failure gets a separate, short span on the same trace.
-	var failure string
+	var failure, stage string
+	// A failed handover retires its own attempt. Capture liveness before
+	// handling the failure, not when the deferred span ends.
+	var liveFailure bool
+	recordFailure := func(code, at string) {
+		failure, stage, liveFailure = code, at, attempt.Err() == nil
+	}
 	defer func() {
 		if snapshot == nil {
 			if failure == "" {
@@ -390,6 +397,14 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 		} else if failure == "" {
 			failure = sourceCanceledCode
+		}
+		if stage != "" {
+			snapshot.SetAttributes(telemetrykeys.AttrStage.String(stage))
+			// A canceled upstream read can fail a live page. Keep that trace,
+			// unlike a normal close or a superseded attempt.
+			if _, kind := sourceTraceFailure(failure); kind == telemetrykeys.ErrorTypeCanceled && liveFailure {
+				snapshot.SetStatus(codes.Error, kind)
+			}
 		}
 		endSourceSpan(snapshot, failure)
 	}()
@@ -401,7 +416,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	admission := catalogAdmission{generation: expected, epoch: epoch}
 	_, _, operationCtx, cleanup, err := c.operationGenerationExpected(ctx, s.pluginID, request.Target.Route, &admission)
 	if err != nil {
-		failure = sourceTraceError(err)
+		recordFailure(sourceTraceError(err), "admission")
 		if c.currentGeneration(ctx, s.pluginID, expected) == nil {
 			s.receiveError(request.Generation, nil, err)
 		}
@@ -420,7 +435,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	searchResnapshot := s.searchResnapshot
 	s.mu.Unlock()
 	if err != nil {
-		failure = sourceTraceError(err)
+		recordFailure(sourceTraceError(err), "catalog")
 		switch {
 		case errors.Is(err, errObjectReadChanged):
 			s.retireObjectRead(request.Generation)
@@ -444,7 +459,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	stream, err := opener.OpenSourceStream(openCtx, request)
 	if err != nil {
-		failure = sourceTraceError(err)
+		recordFailure(sourceTraceError(err), "open")
 	}
 	endSourceSpan(openSpan, failure)
 	if err != nil {
@@ -498,10 +513,10 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			case errors.Is(err, io.EOF):
 				closeReason = "peer"
 				if snapshot != nil {
-					failure = sourceReadUnavailableCode
+					recordFailure(sourceReadUnavailableCode, "receive")
 				}
 			default:
-				failure = sourceTraceError(err)
+				recordFailure(sourceTraceError(err), "receive")
 				closeReason = resourceOutcomeError
 				telemetry.RecordPluginStreamEvent(ctx, s.pluginID, "source", "closed_error")
 			}
@@ -558,7 +573,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 					request.Target.Type,
 				)
 			}
-			failure = sourceSyncFailedCode
+			recordFailure(sourceSyncFailedCode, "frame_budget")
 			s.statusLocked("failed", resourcev2.NewError("RESOURCE_LIMIT", "Source frame transient exceeds host limits."))
 			s.unlockAdmitted()
 			return
@@ -571,7 +586,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		terminal, rebind := func() (bool, bool) {
 			defer s.transientLedger.release(frameBytes)
 			if err := tracker.Admit(frame); err != nil {
-				failure = sourceTraceError(err)
+				recordFailure(sourceTraceError(err), "validate")
 				var operationErr *resourcev2.ResourceOperationError
 				if errors.As(err, &operationErr) && operationErr.Code == "RESET_REQUIRED" && operationErr.Message == "source binding changed" {
 					return true, true
@@ -588,9 +603,12 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			if tap != nil {
 				frameContext.tapped, frameContext.facts, frameContext.omitted = true, tap.facts, tap.omitted
 			}
+			if frame.Failed != nil {
+				recordFailure(frame.Failed.Code, "provider_failure")
+			}
 			terminal, applyErr := s.applyLocked(frame, frameContext)
 			if applyErr != nil {
-				failure = sourceTraceError(applyErr)
+				recordFailure(sourceTraceError(applyErr), "apply")
 				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
 				}
@@ -611,9 +629,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
 		s.unlockAdmitted()
-		if frame.Failed != nil && failure == "" {
-			failure = frame.Failed.Code
-		}
 		if snapshot != nil && frame.SnapshotEnd != nil && failure == "" && !rebind {
 			endSourceSpan(snapshot, "")
 			snapshot = nil
