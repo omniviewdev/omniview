@@ -195,7 +195,7 @@ A page that read a collection through `useResources` derived its own flags from 
 | `resources.isPending` or `isLoading` before the first answer | `phase: 'loading'` (an early page of a `first: 'page'` binding is `loading` and `stale` with `coverage: 'partial'`) |
 | `resources.isError` and `resources.error` | `phase` and `error` of `state`, as for `sourceError`. A denial never has a retry. |
 | `view.coverage` and `sourcePage.coverage`, which a page compared with `'complete'` | `coverage`. Only `complete` says that the rows are all of the list: `partial` and `unknown` never read as healthy. |
-| `sourcePage.count` | not in `state`: the count is the data's (`data.length`), and a partial enumeration says so in `coverage` and `truncated` |
+| `sourcePage.count` | not in `state`: the count is the data's (`data.length`). A partial enumeration says so in `coverage: 'partial'`. `truncated` is set only where a bound cut the data: `limit` for the early first page of a binding that asked for one (`first: 'page'`) when the source offered more rows than the page holds. A source session says no other truncation. |
 | A page that tells a missing object from a failure by the error's code | `phase: 'not-found'` (the object is gone), `'replaced'` (another object has its address) or `'denied'`, which `detailStateOf` maps to `DetailState` |
 
 What a plugin changes: a page that moves from `useResources` to `useBinding` reads `state` where it read these flags, and passes it to `listSourceStateOf` or `detailStateOf` for the page contract. A page that has not moved is unchanged. The main-entry `useResources` keeps its signature and its flags for the old app, and reads through the binding store.

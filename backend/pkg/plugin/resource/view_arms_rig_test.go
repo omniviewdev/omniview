@@ -59,10 +59,12 @@ func (w *armsWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	}
 }
 
-// armsView is one open view and the arm that holds it.
+// armsView is one open view, the arm that holds it, and the phase its state settles in.
 type armsView struct {
-	arm viewdata.Arm
-	id  string
+	name string
+	arm  viewdata.Arm
+	id   string
+	want string
 }
 
 // armsReader is one window that reads through the arms.
@@ -124,9 +126,8 @@ func newArmsRig(tb testing.TB) *armsRig {
 		told: make(map[string]struct{}), phases: make(map[string]string), targets: make(map[string]ResolvedTarget),
 	}
 	ctrl := r.ctrl
-	// As the host's delivery is, except that it tells at once, holds nothing back for a budget, and counts the timers that it sets.
-	ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner, viewdata.WithInterval(0), viewdata.WithBudget(1<<32, 1<<32),
-		viewdata.WithClock(time.Now, r.after))
+	// The host's delivery with its own interval and budget, over a clock that counts the timers it sets: it tells through its batch timer, as it does in the host.
+	ctrl.sources.delivery = viewdata.NewDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner, viewdata.WithClock(time.Now, r.after))
 	ctrl.sources.delivery.SetWindows(r.windows)
 	ctrl.sources.after = func(wait time.Duration) <-chan time.Time {
 		r.armed.Add(1)
@@ -195,10 +196,10 @@ func (r *armsRig) bindings(mix armsMix) []armsBinding {
 	r.tb.Helper()
 	var out []armsBinding
 	for i := range mix.resources {
-		out = append(out, armsBinding{r.resources, resourcesBindingOf(r.target("res-" + strconv.Itoa(i)))})
+		out = append(out, armsBinding{"resources", r.resources, resourcesBindingOf(r.target("res-" + strconv.Itoa(i))), "ready"})
 	}
 	for i := range mix.objects {
-		out = append(out, armsBinding{r.resources, objectBindingOf(r.target("obj-"+strconv.Itoa(i)), "object", "")})
+		out = append(out, armsBinding{"object", r.resources, objectBindingOf(r.target("obj-"+strconv.Itoa(i)), "object", ""), "ready"})
 	}
 	for i := range mix.graphs {
 		request := map[string]any{"target": map[string]any{"pluginID": "p1", "route": map[string]any{"connection": "conn-1"}}, "type": "pods", "limit": i + 1}
@@ -206,23 +207,26 @@ func (r *armsRig) bindings(mix armsMix) []armsBinding {
 		if err != nil {
 			r.tb.Fatal(err)
 		}
-		out = append(out, armsBinding{r.graphs, binding})
+		// The hub of the rig has no history, so a graph binding settles in `unavailable`.
+		out = append(out, armsBinding{"graph", r.graphs, binding, "unavailable"})
 	}
 	for i := range mix.schemas {
-		out = append(out, armsBinding{r.schemas, viewdata.SchemaBinding{Plugin: "p1", Connection: "sch-" + strconv.Itoa(i), Type: "native::Pod", Path: ""}})
+		out = append(out, armsBinding{"schema", r.schemas, viewdata.SchemaBinding{Plugin: "p1", Connection: "sch-" + strconv.Itoa(i), Type: "native::Pod", Path: ""}, "ready"})
 	}
 	for i := range mix.reads {
-		out = append(out, armsBinding{r.reads, viewdata.ReadBinding{
+		out = append(out, armsBinding{"read", r.reads, viewdata.ReadBinding{
 			Plugin: "p1", Action: armsReadAction, Target: viewdata.ActionTarget{Route: resourcev2.AccessRoute{Connection: "conn-1"}, Reference: nil, TypeTarget: nil},
 			Params: resourcev2.Value{Kind: "string", String: strconv.Itoa(i)},
-		}})
+		}, "ready"})
 	}
 	return out
 }
 
 type armsBinding struct {
+	name    string
 	arm     viewdata.Arm
 	binding viewdata.Binding
+	want    string
 }
 
 // open opens a view of each binding for the reader and asks it to sync, as a page does.
@@ -236,7 +240,7 @@ func (r *armsRig) open(reader *armsReader, bindings []armsBinding) {
 		if err = b.arm.Sync(reader.ctx, opened.ViewID); err != nil {
 			r.tb.Fatal(err)
 		}
-		reader.views = append(reader.views, armsView{arm: b.arm, id: opened.ViewID})
+		reader.views = append(reader.views, armsView{name: b.name, arm: b.arm, id: opened.ViewID, want: b.want})
 	}
 }
 
@@ -245,6 +249,21 @@ func (r *armsRig) toldViews() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.told)
+}
+
+// allSettled says whether every view of the readers has been told the phase that it settles in. The first event of a view can come before its snapshot is complete, so being told
+// something is not being settled.
+func (r *armsRig) allSettled(readers []*armsReader) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, reader := range readers {
+		for _, view := range reader.views {
+			if r.phases[view.id] != view.want {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // phasesOf counts the views by the phase of the last state that a window was told for them.

@@ -15,7 +15,8 @@ import (
 // The leaf reports the memory that they keep (retained-B, retained-B/binding and retained-stack-B, as the leaf of BenchmarkViewDataDelivery does) and times one sampling of the counters
 // of the sessions and the deliveries.
 //
-// idle/bindings=1000: 1,000 views of every arm, 250 in each of 4 windows, which read 250 upstreams. Nothing changes while the leaf watches the host for the benchQuiet that the other idle
+// idle/bindings=1000: 1,000 views of every arm, 250 in each of 4 windows. They read 427 upstreams: the resources, object, schema and read upstreams are shared by the person's windows (60,
+// 59, 60 and 12), and a graph upstream is one for each window and key (4 windows of 59). Nothing changes while the leaf watches the host for the benchQuiet that the other idle
 // leaf watches it. It reports the timers that the delivery, the coordinator and every arm set in that time (idle-timers-armed) and the timers the delivery holds (idle-timers-held): both
 // are 0 in a host that wakes for nothing. Its loop times one sampling of the counters, which is what an idle host does on a collection of the metrics.
 func BenchmarkViewDataArms(b *testing.B) {
@@ -23,16 +24,25 @@ func BenchmarkViewDataArms(b *testing.B) {
 	b.Run("idle/bindings=1000", benchArmsIdle)
 }
 
-// settle waits until every view that the readers opened was told something, and the host has no more to tell.
-func (r *armsRig) settle(views int) {
+// settle waits until every view of the readers has been told the phase that it settles in. The first event of a view can come before its snapshot is complete, so memory is sampled
+// only once each view is where it ends.
+func (r *armsRig) settle(readers ...*armsReader) {
 	r.tb.Helper()
 	deadline := time.Now().Add(benchWait)
-	for r.toldViews() < views {
+	for !r.allSettled(readers) {
 		if time.Now().After(deadline) {
-			r.tb.Fatalf("the windows were told something of %d of %d views", r.toldViews(), views)
+			r.tb.Fatalf("the windows were told the settled phase of %d of %d views", r.toldViews(), r.viewCount(readers))
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+func (r *armsRig) viewCount(readers []*armsReader) int {
+	views := 0
+	for _, reader := range readers {
+		views += len(reader.views)
+	}
+	return views
 }
 
 func benchArmsState(b *testing.B) {
@@ -48,7 +58,7 @@ func benchArmsState(b *testing.B) {
 	}
 	heapBefore, stackBefore := usage()
 	r.open(reader, bindings)
-	r.settle(len(bindings))
+	r.settle(reader)
 	heapAfter, stackAfter := usage()
 	stack := stackAfter - stackBefore
 	retained := heapAfter - heapBefore + stack
@@ -65,13 +75,14 @@ func benchArmsState(b *testing.B) {
 func benchArmsIdle(b *testing.B) {
 	r := newArmsRig(b)
 	bindings := r.bindings(idleWindowMix())
-	views := 0
+	var readers []*armsReader
 	for range armsRealmWindows {
 		reader := r.window()
 		r.open(reader, bindings)
-		views += len(reader.views)
+		readers = append(readers, reader)
 	}
-	r.settle(views)
+	r.settle(readers...)
+	views := r.viewCount(readers)
 	// The upstreams are open and the windows are told: nothing is owed to anyone. Watch for timers.
 	time.Sleep(50 * time.Millisecond)
 	armed := r.armed.Load()
