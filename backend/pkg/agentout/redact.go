@@ -29,10 +29,11 @@ func Redact(text string) string {
 func Canonical(text string) string { return clean(text) }
 
 // RedactShown is [Redact] for text that [Quote] or [Plain] will write after it, or that goes in the structured content of
-// a reply: the text is made canonical (see [Canonical]) and then redacted, so that a key that a control splits, or that a
-// control sets apart from the word before it, is found as the agent will read it. What it returns is canonical, and a
-// caller that quotes it changes nothing more. A caller that checks for itself that a spelling is safe (the graph tools
-// do) uses Redact.
+// a reply. It is the one rule of every reply: redact(canonical(redact(text))). The first pass reads the text as it was
+// given, which finds a credential that a control delimits (the control is a word boundary, and the marker that replaces the
+// credential survives the cleaning). The cleaning is [Canonical]. The second pass reads the text as the agent will read it,
+// which finds a credential that a control split. What it returns is canonical, and a caller that quotes it changes nothing
+// more. A caller that checks for itself that a spelling is safe (the graph tools do) uses Redact.
 func RedactShown(text string) string {
-	return devdiag.RedactLines(clean(text))
+	return devdiag.RedactLines(clean(devdiag.RedactLines(text)))
 }

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-
-	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
 // redactedText is what replaces a string that is under a key that names a credential.
@@ -38,14 +36,12 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 		}
 		end, text := readString(doc, i)
 		if start, isKey := valueStart(doc, end); isKey {
-			// A key is read as it will be shown, and written so.
+			// A key is read as it will be shown, for the test of a credential key only: its bytes are kept, since two keys can
+			// become one when they are cleaned, and the envelope cleans what is displayed.
 			shown := clean(text)
 			lastKey, lastValue = shown, start
 			if !declarations && i >= spanEnd && SecretKey(shown) && start < len(doc) {
 				spanEnd = valueEnd(doc, start)
-			}
-			if shown != text {
-				edit.replace(i, end, appendString(nil, shown))
 			}
 			i = end
 			continue
@@ -63,17 +59,17 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 	return edit.bytes()
 }
 
-// redactString is a string of a document, made canonical and redacted. A string that is a JSON object or array is a document of its own,
-// when nested says that it may be read as one: the document is redacted, and is written back as JSON, with no pattern run over its
-// text, which would change its structure.
+// redactString is a string of a document, redacted as [RedactShown] says. A string that is a JSON object or array is a document of its own,
+// when nested says that it may be read as one: it is parsed as it was given, before anything is cleaned (a line separator inside one of its
+// strings is valid there), and each string of it is redacted in turn. It is written back as JSON, with no pattern run over its text, which
+// would change its structure.
 func redactString(text string, nested bool) string {
-	text = clean(text)
 	if nested {
 		if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
 			return string(redactDocument([]byte(text), false, false))
 		}
 	}
-	return devdiag.RedactLines(text)
+	return RedactShown(text)
 }
 
 // RedactText redacts the text of a block of a tool: as JSON, with its indentation kept, when it is a document (the SDK writes
