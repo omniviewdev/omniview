@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -275,53 +277,123 @@ const sessionHeader = "Mcp-Session-Id"
 // listenAloneSentence answers a request to listen that is batched with other messages or names no session.
 const listenAloneSentence = "a request to listen must be sent alone, by a session that is initialized"
 
-// rpcHead is what the relay reads of a message of a POST: whether it asks for something.
+// unreadableSentence answers a POST whose body is not one JSON-RPC message or one batch of them, each naming its method and its
+// id at most once.
+const unreadableSentence = "the body must be one JSON-RPC message or one batch of them, each with at most one method and one id"
+
+// rpcHead is what the relay reads of one message of a POST, as the SDK reads it: a member "method" makes the message a
+// request, and an "id" that is not null makes that request a call. Member names are matched in their exact case, as the SDK
+// matches them.
 type rpcHead struct {
-	Method string          `json:"method"`
-	ID     json.RawMessage `json:"id"`
+	method    string
+	hasMethod bool
+	hasID     bool // an id that is not null
 }
 
-func (h rpcHead) isRequest() bool { return h.Method != "" && len(h.ID) > 0 }
+func (h rpcHead) isCall() bool { return h.hasMethod && h.hasID }
 
-// postKind reads the messages of a POST, puts the body back for the SDK, and decides what the POST is. The body is the bytes
-// that the authentication already read, within the size that the relay allows. A body that cannot be read as messages is a
-// call until it returns (the SDK refuses it). It answers false for a batch that asks to listen: a batch is answered on one
-// response, which the listen would hold open for as long as the client wants, and with it what the other messages hold.
-func postKind(req *http.Request) (requestKind, bool) {
-	if req.Body == nil {
-		return requestPassive, true
+func (h rpcHead) isListen() bool { return h.hasMethod && h.method == listenMethod }
+
+// readHead reads one message: an object in which "method" and "id" are each at most once, the method a string and the id a
+// string, a number or null. It answers false for anything else.
+func readHead(dec *json.Decoder) (rpcHead, bool) {
+	var head rpcHead
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return head, false
 	}
-	body, err := io.ReadAll(req.Body)
+	seenID := false
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return head, false
+		}
+		var value json.RawMessage
+		if dec.Decode(&value) != nil {
+			return head, false
+		}
+		switch key {
+		case "method":
+			if head.hasMethod || json.Unmarshal(value, &head.method) != nil {
+				return head, false
+			}
+			head.hasMethod = true
+		case "id":
+			if seenID || !validID(value) {
+				return head, false
+			}
+			seenID = true
+			head.hasID = value[0] != 'n'
+		}
+	}
+	_, err := dec.Token() // the end of the object
+	return head, err == nil
+}
+
+// validID says that value is an id that the SDK takes: a string, a number or null.
+func validID(value json.RawMessage) bool {
+	c := value[0]
+	return c == '"' || c == '-' || (c >= '0' && c <= '9') || c == 'n'
+}
+
+// postKind reads the messages of a POST as the SDK will dispatch them, puts the body back for the SDK, and decides what the
+// POST is, or answers the sentence that refuses it. The body is read within the size that the relay allows. A body that is
+// not one message or one batch of them, with nothing after it, is refused: the relay would otherwise decide on what the SDK
+// does not dispatch. A batch that asks to listen is refused: a batch is answered on one response, which the listen would
+// hold open for as long as the client wants, and with it what the other messages hold.
+func postKind(w http.ResponseWriter, req *http.Request) (requestKind, string) {
+	if req.Body == nil {
+		return requestPassive, unreadableSentence
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxRequestBytes))
 	_ = req.Body.Close()
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	if err != nil {
-		return requestCall, true
+		return requestPassive, unreadableSentence
 	}
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) > 0 && trimmed[0] == '[' {
-		var heads []rpcHead
-		if json.Unmarshal(trimmed, &heads) != nil {
-			return requestCall, true
+	dec := json.NewDecoder(bytes.NewReader(body))
+	kind, refusal := requestPassive, ""
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		kind, refusal = readBatch(dec)
+	} else {
+		head, ok := readHead(dec)
+		switch {
+		case !ok:
+			refusal = unreadableSentence
+		case head.isCall() && head.isListen():
+			kind = requestListen
+		case head.isCall():
+			kind = requestCall
 		}
-		if slices.ContainsFunc(heads, func(h rpcHead) bool { return h.Method == listenMethod }) {
-			return requestCall, false
-		}
-		if slices.ContainsFunc(heads, rpcHead.isRequest) {
-			return requestCall, true
-		}
-		return requestPassive, true
 	}
-	var head rpcHead
-	switch {
-	case json.Unmarshal(trimmed, &head) != nil:
-		return requestCall, true
-	case head.isRequest() && head.Method == listenMethod:
-		return requestListen, true
-	case head.isRequest():
-		return requestCall, true
-	default:
-		return requestPassive, true
+	if _, err = dec.Token(); refusal == "" && !errors.Is(err, io.EOF) {
+		refusal = unreadableSentence // something follows the message
 	}
+	return kind, refusal
+}
+
+// readBatch reads a batch: a call among its messages makes it a call, and a message that asks to listen refuses it.
+func readBatch(dec *json.Decoder) (requestKind, string) {
+	if _, err := dec.Token(); err != nil {
+		return requestPassive, unreadableSentence
+	}
+	kind, listen := requestPassive, false
+	for dec.More() {
+		head, ok := readHead(dec)
+		if !ok {
+			return requestPassive, unreadableSentence
+		}
+		listen = listen || head.isListen()
+		if head.isCall() {
+			kind = requestCall
+		}
+	}
+	if _, err := dec.Token(); err != nil { // the end of the batch
+		return requestPassive, unreadableSentence
+	}
+	if listen {
+		return requestCall, listenAloneSentence
+	}
+	return kind, ""
 }
 
 // serving wraps the SDK's HTTP handler with what a generation needs to know of a request.
@@ -346,9 +418,9 @@ func (gs *generations) serving(gate *listenerGate, next http.Handler) http.Handl
 		bounded := boundWriteStalls(w, writeStallTimeout)
 		defer bounded.arm() // the end of the response is written by the server after the handler returns
 		id := req.Header.Get(sessionHeader)
-		kind, admissible := kindOf(req, id)
-		if !admissible {
-			http.Error(bounded, listenAloneSentence, http.StatusBadRequest)
+		kind, refusal := kindOf(bounded, req, id)
+		if refusal != "" {
+			http.Error(bounded, refusal, http.StatusBadRequest)
 			return
 		}
 		switch {
@@ -374,14 +446,18 @@ func (gs *generations) serving(gate *listenerGate, next http.Handler) http.Handl
 	})
 }
 
-// kindOf decides what a request that names the session id is. It answers false for a request to listen that is batched or
-// names no session. A GET is a stream; another method is not admitted here, so its kind is never read.
-func kindOf(req *http.Request, id string) (requestKind, bool) {
+// kindOf decides what a request that names the session id is, or answers the sentence that refuses it: a POST that the relay
+// cannot read as the SDK does, and a request to listen that is batched or names no session. A GET is a stream; another
+// method is not admitted here, so its kind is never read.
+func kindOf(w http.ResponseWriter, req *http.Request, id string) (requestKind, string) {
 	if req.Method != http.MethodPost {
-		return requestListen, true
+		return requestListen, ""
 	}
-	kind, alone := postKind(req)
-	return kind, alone && (id != "" || kind != requestListen)
+	kind, refusal := postKind(w, req)
+	if refusal == "" && id == "" && kind == requestListen {
+		refusal = listenAloneSentence
+	}
+	return kind, refusal
 }
 
 func refuse(w http.ResponseWriter, status int) {
@@ -489,23 +565,33 @@ func (gs *generations) serverFor(req *http.Request) *mcp.Server {
 
 // tracking is the receiving middleware of g that registers its sessions. What a session is doing is decided by its HTTP
 // requests ([generations.serving]), not here.
+//
+// A listen that the HTTP handler admitted can reach the server after the relay decided to close its session, or after its
+// listener was fenced, and so after the SDK's close listed the listens that it ends: it would then wait for ever, and the
+// close with it. It is refused here, as new work on a closing session is. The relay records that it closes a session before
+// it closes it, and the SDK lists a listen before this middleware runs, so a listen that passes here is one that the close
+// ends.
 func (gs *generations) tracking(g *generation) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if session, ok := req.GetSession().(*mcp.ServerSession); ok {
-				gs.register(ctx, g, session)
+				if closing := gs.register(ctx, g, session); closing && method == listenMethod {
+					return nil, wire(jsonrpc.CodeInvalidRequest, "session not found")
+				}
 			}
 			return next(ctx, method, req)
 		}
 	}
 }
 
-// register records session the first time it is seen, with the listener of the request that created it, which ctx holds.
-func (gs *generations) register(ctx context.Context, g *generation, session *mcp.ServerSession) {
+// register records session the first time it is seen, with the listener of the request that created it, which ctx holds. It
+// says whether the session takes no new work: the relay decided to close it, or its listener is fenced.
+func (gs *generations) register(ctx context.Context, g *generation, session *mcp.ServerSession) bool {
 	gs.mu.Lock()
-	if _, known := g.sessions[session]; known {
+	if held, known := g.sessions[session]; known {
+		closing := held.refusing() || (held.gate != nil && held.gate.fenced)
 		gs.mu.Unlock()
-		return
+		return closing
 	}
 	held := &genSession{gen: g, session: session, gate: nil, calls: 0, closeWhenIdle: false, closing: false}
 	if created, ok := ctx.Value(leaseKey{}).(lease); ok {
@@ -526,6 +612,7 @@ func (gs *generations) register(ctx context.Context, g *generation, session *mcp
 	}
 	gs.mu.Unlock()
 	go gs.await(g, session)
+	return false // its first request: the request that creates it, which a lease holds
 }
 
 // sessionsOf is the sessions that requests through gate created, and that have not ended.

@@ -929,6 +929,71 @@ func TestNotificationsDoNotKeepARetiringSession(t *testing.T) {
 	}
 }
 
+// The relay decides what a POST is from the members that the SDK dispatches on: "method" and "id", in that exact case, each
+// once. A POST that the relay cannot read as the SDK does is refused before it is dispatched. On a session that takes no new
+// work, a call is answered 404 and a notification or an answer passes, so the kind is what the status shows.
+func TestAPostIsClassifiedAsTheSDKDispatchesIt(t *testing.T) {
+	gs := newGenerations()
+	g := newBareGeneration()
+	session := new(mcp.ServerSession)
+	held := &genSession{gen: g, session: session, closeWhenIdle: true}
+	g.sessions[session] = held
+	gs.byID["retiring"] = held
+	gs.install(g)
+	handler := gs.serving(newListenerGate(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	const note = `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`
+	for name, c := range map[string]struct {
+		body   string
+		status int
+	}{
+		"a call with a member Method beside method": {`{"jsonrpc":"2.0","id":1,"method":"tools/list","Method":""}`, http.StatusNotFound},
+		"a batch of a notification and a call":      {`[` + note + `,{"jsonrpc":"2.0","id":2,"method":"tools/list","Method":""}]`, http.StatusNotFound},
+		"a notification with id null":               {`{"jsonrpc":"2.0","id":null,"method":"notifications/cancelled","params":{"requestId":1}}`, http.StatusAccepted},
+		"an answer to the server":                   {`{"jsonrpc":"2.0","id":5,"result":{}}`, http.StatusAccepted},
+		"method twice":                              {`{"jsonrpc":"2.0","id":1,"method":"notifications/initialized","method":"tools/list"}`, http.StatusBadRequest},
+		"id twice":                                  {`{"jsonrpc":"2.0","id":null,"method":"tools/list","id":1}`, http.StatusBadRequest},
+		"trailing data":                             {note + ` {"jsonrpc":"2.0","id":1,"method":"tools/list"}`, http.StatusBadRequest},
+		"malformed":                                 {`{"jsonrpc":"2.0","id":1,"method":`, http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(c.body))
+		req.Header.Set(sessionHeader, "retiring")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, c.status, rec.Code, name)
+		if c.status == http.StatusBadRequest {
+			require.Contains(t, rec.Body.String(), unreadableSentence, name)
+		}
+	}
+}
+
+// A listen that the HTTP layer admitted can reach the server after the relay decided to close its session, or after its
+// listener was fenced, and after the SDK's close listed the listens that it ends: it would then wait for ever, and the close
+// with it. The middleware refuses it before it reaches the server.
+func TestAListenThatReachesASessionThatIsClosingIsRefused(t *testing.T) {
+	for name, closing := range map[string]func(*generations, *genSession){
+		"closing": func(_ *generations, held *genSession) { held.closing = true },
+		"fenced":  func(gs *generations, held *genSession) { gs.fence(held.gate) },
+	} {
+		gs := newGenerations()
+		g := newBareGeneration()
+		gs.install(g)
+		session := new(mcp.ServerSession)
+		held := &genSession{gen: g, session: session, gate: newListenerGate()}
+		g.sessions[session] = held
+		closing(gs, held)
+		reached := false
+		handler := gs.tracking(g)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+			reached = true
+			return nil, nil
+		})
+		_, err := handler(t.Context(), listenMethod, &mcp.ServerRequest[*mcp.SubscriptionsListenParams]{Session: session})
+		require.Error(t, err, name)
+		require.False(t, reached, "%s: the listen does not reach the server", name)
+	}
+}
+
 // A request that names a session that the relay does not hold is answered 404, as the SDK answers a closed session, and is not
 // dispatched: the SDK may still be removing it, and would answer nothing.
 func TestARequestOfAnUnknownSessionIsAnswered404(t *testing.T) {
