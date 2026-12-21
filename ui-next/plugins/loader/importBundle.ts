@@ -127,11 +127,29 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     }
   };
 
+  // A page's run is for its own plugin too. Another plugin's id is a denial, answered as the host answers a refusal before dispatch, and a page that was withdrawn starts nothing: its run is cancelled.
+  const runAction: typeof Runtime.runAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
+    if (signal.aborted) {
+      return { status: 'cancelled' };
+    }
+
+    if (requested !== pluginID) {
+      return { status: 'denied' };
+    }
+
+    const bound = underLoad(signal, requestSignal);
+    try {
+      return await runtime.runAction({ pluginID, request, signal: bound.signal });
+    } finally {
+      bound.release();
+    }
+  };
+
   const handle = pageTelemetry(pluginID, declared, signal);
   const telemetry: typeof Runtime.telemetry = () => handle;
   // The plugin of a graph binding is the one this bundle was loaded for, wherever in the window its code runs. Every other source reads as the shared hook reads it.
   const useBinding: typeof Runtime.useBinding = (binding, projection) => useBindingAs(pluginID, binding, projection);
-  return Object.freeze({ ...runtime, callAction, telemetry, useBinding });
+  return Object.freeze({ ...runtime, callAction, runAction, telemetry, useBinding });
 }
 
 /**

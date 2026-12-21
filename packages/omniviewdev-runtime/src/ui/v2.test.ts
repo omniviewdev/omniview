@@ -43,6 +43,7 @@ const VALUES = [
   'recordedOfVersion',
   'resourceVisualKey',
   'roleOf',
+  'runAction',
   'sameNeighbourhood',
   'sceneOf',
   'scopeKeyOf',
@@ -79,7 +80,9 @@ const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost',
   'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'pluginData', 'populationOf',
-  'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'resourceVisualKey',
+  'runAction',
+  'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v2', () => {

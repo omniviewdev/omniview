@@ -1,6 +1,6 @@
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { HostActionRequest } from '../action/hostTypes';
-import { Action } from '../action/native';
+import { Action, type ActionLane } from '../action/native';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
@@ -34,12 +34,13 @@ const changed: AppError = {
 
 const staleTarget: AppError = {
   type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Action target changed',
-  detail: 'The action target changed before the action was sent.', recovery: 'restartQuery',
+  detail: 'The action target changed before the action was sent.', recovery: 'restartQuery', notDispatched: true,
 };
 
+/** Every refusal that this file raises itself comes before the call is sent: it says so, as the host's own refusal before dispatch does. */
 const forbidden: AppError = {
   type: ErrorTypes.RESOURCE_FORBIDDEN, code: 'FORBIDDEN', status: 403, title: 'Access denied',
-  detail: 'The operation is not permitted.', recovery: 'none',
+  detail: 'The operation is not permitted.', recovery: 'none', notDispatched: true,
 };
 
 /** The one shape a rejection has: an `Error` that holds the host's public problem and nothing else. `parseAppError` reads it back, as it reads a rejection of any other call. */
@@ -66,15 +67,24 @@ function rejection(problem: AppError): Error {
  * `CancelError` as a cancellation; any other reason is read as the error it is), though a readiness check that is running goes on until it settles, and nothing is sent after it. A call that names no plugin rejects with a plain
  * `Error`: that is a mistake of the caller, not a failure of a call. A page's own copy of this function, given another plugin's id, rejects with FORBIDDEN and the generic detail: the sentence of the refusal is not kept.
  *
- * Use this caller-only lane for quiet finite reads. The host obtains any required confirmation before dispatch.
+ * Use this caller-only lane for quiet finite reads. It runs an action that reads and no other: the host refuses an action that changes its target on this lane, before
+ * anything is asked (`runAction` is the lane for those). The host obtains any confirmation that a read declares before dispatch.
  */
 export function callAction(input: CallActionOptions): Promise<Value> {
-  return callOnce(input, true);
+  return callOnce(input, 'read');
+}
+
+/**
+ * The page's run lane, as `runAction` (`./runAction.ts`) uses it. The host runs the action as a window's run: it asks the person in the native window, records the run, and bounds the runs a
+ * window has in flight. Not exported from `ui/v2`: a page gets `runAction`, which answers an outcome and not a rejection.
+ */
+export function callPageRun(input: CallActionOptions): Promise<Value> {
+  return callOnce(input, 'run');
 }
 
 /** Run a unary action from the host, including connection and plugin actions. */
 export function callHostAction(options: CallHostActionOptions): Promise<Value> {
-  return callOnce(options, false);
+  return callOnce(options, 'unary');
 }
 
 /**
@@ -105,7 +115,8 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, resourceOnly: boolean): Promise<Value> {
+async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane): Promise<Value> {
+  const resourceOnly = lane !== 'unary';
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -126,7 +137,7 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   const dispatch = async (): Promise<Value> => {
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send a non-resource target.
-    running = Action(pluginID, sent, resourceOnly, beforeSend);
+    running = Action(pluginID, sent, resourceOnly, beforeSend, lane);
     const value = await running;
     answered = true;
     return value;

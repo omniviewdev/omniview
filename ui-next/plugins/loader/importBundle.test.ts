@@ -20,8 +20,11 @@ const actionOptions: Runtime.CallActionOptions = {
   pluginID: 'action-owner',
   request: { route: { connection: 'dev' }, action: 'items.touch.v1', input: { kind: 'null' }, typeTarget: { provider: 'native', authority: 'test', type: 'items', scope: [] } },
 };
+const RUN = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("run",m.runAction)}],execute:function(){}}});';
 type ActionPage = { act: typeof Runtime.callAction };
+type RunPage = { run: typeof Runtime.runAction };
 const touched: Runtime.Value = { kind: 'string', value: 'touched' };
+const ran: Runtime.ActionOutcome = { status: 'ok', value: touched };
 
 type Served = { readonly status?: number; readonly body: string } | 'hang';
 
@@ -96,6 +99,66 @@ describe('importBundle', () => {
       await expect(page.act(actionOptions)).resolves.toBe(touched);
       expect(run).toHaveBeenCalledOnce();
       expect(run.mock.lastCall?.[0]).toMatchObject({ pluginID, request: actionOptions.request });
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('binds runAction to the plugin the page belongs to: another plugin\'s id is a denial, and nothing is asked', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      await expect(page.run({ ...actionOptions, pluginID: 'other' })).resolves.toEqual({ status: 'denied' });
+      await expect(page.run({ ...actionOptions, pluginID: `${pluginID}/other` })).resolves.toEqual({ status: 'denied' });
+      expect(run).not.toHaveBeenCalled();
+      await expect(page.run(actionOptions)).resolves.toBe(ran);
+      expect(run).toHaveBeenCalledOnce();
+      // The plugin is the one the loader loaded, and the request is the page's own: no member of the call names a flag, an approval or another plugin.
+      expect(run.mock.lastCall?.[0]).toEqual({ pluginID, request: actionOptions.request, signal: expect.any(AbortSignal) });
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('answers a run from a page whose load was withdrawn as cancelled, and asks nothing', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+    files[entryUrl(pluginID)] = { body: RUN };
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      clearBundle(pluginID);
+      await expect(page.run(actionOptions)).resolves.toEqual({ status: 'cancelled' });
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('cancels a run in flight when the page is withdrawn', async () => {
+    const { pluginID } = actionOptions;
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({
+      runAction: async ({ signal }: Runtime.RunActionOptions) => {
+        started.resolve(signal);
+        const stopped = Promise.withResolvers<void>();
+        signal?.addEventListener('abort', () => { stopped.resolve(); }, { once: true });
+        await stopped.promise;
+        return { status: 'cancelled' } as const;
+      },
+    });
+    files[entryUrl(pluginID)] = { body: RUN };
+    try {
+      const page = await importBundle(pluginID) as RunPage;
+      const pending = page.run(actionOptions);
+      const signal = await started.promise;
+      expect(signal?.aborted).toBe(false);
+      clearBundle(pluginID);
+      expect(signal?.aborted).toBe(true);
+      await expect(pending).resolves.toEqual({ status: 'cancelled' });
     } finally {
       clearBundle(pluginID);
     }

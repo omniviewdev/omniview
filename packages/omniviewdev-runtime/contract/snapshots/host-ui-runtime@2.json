@@ -44,6 +44,10 @@
       "since": 0
     },
     {
+      "key": "export:ActionOutcome",
+      "since": 9
+    },
+    {
       "key": "export:ActionPresentation",
       "since": 0
     },
@@ -936,6 +940,10 @@
       "since": 0
     },
     {
+      "key": "export:RunActionOptions",
+      "since": 9
+    },
+    {
       "key": "export:Scene",
       "since": 0
     },
@@ -1272,6 +1280,10 @@
       "since": 1
     },
     {
+      "key": "export:runAction",
+      "since": 9
+    },
+    {
       "key": "export:sameNeighbourhood",
       "since": 0
     },
@@ -1554,6 +1566,22 @@
     {
       "key": "member:ActionOrigin.ofRun",
       "since": 0
+    },
+    {
+      "key": "member:ActionOutcome.code",
+      "since": 9
+    },
+    {
+      "key": "member:ActionOutcome.message",
+      "since": 9
+    },
+    {
+      "key": "member:ActionOutcome.status",
+      "since": 9
+    },
+    {
+      "key": "member:ActionOutcome.value",
+      "since": 9
     },
     {
       "key": "member:ActionPresentation.agent",
@@ -5122,6 +5150,18 @@
     {
       "key": "member:ResourcesBinding.updates",
       "since": 0
+    },
+    {
+      "key": "member:RunActionOptions.pluginID",
+      "since": 9
+    },
+    {
+      "key": "member:RunActionOptions.request",
+      "since": 9
+    },
+    {
+      "key": "member:RunActionOptions.signal",
+      "since": 9
     },
     {
       "key": "member:Scene.boundaries",

@@ -152,6 +152,20 @@ export interface ActionOrigin {
     readonly ofRun?: string;
 }
 
+// @public
+export type ActionOutcome = {
+    readonly status: 'ok';
+    readonly value: Value;
+} | {
+    readonly status: 'error';
+    readonly code: string;
+    readonly message: string;
+} | {
+    readonly status: 'cancelled';
+} | {
+    readonly status: 'denied';
+};
+
 // @public (undocumented)
 export interface ActionPresentation {
     // (undocumented)
@@ -2455,6 +2469,12 @@ export function roleOf(type: string): {
     readonly role: GraphEdgeRole;
     readonly reverse: boolean;
 };
+
+// @public
+export function runAction(input: RunActionOptions): Promise<ActionOutcome>;
+
+// @public
+export type RunActionOptions = CallActionOptions;
 
 // @public
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;

@@ -153,6 +153,12 @@ export type {
 export { callAction } from './callAction';
 export type { CallActionOptions } from './callAction';
 
+// One action of a plugin's own catalog that a page starts (`runAction({ pluginID, request, signal? })`), answered as an outcome: its value, the host's class and sentence of a failure, a cancellation, or a denial. The host runs it as a run that the window started from a row menu: it
+// asks the person in the native window as it asks for a press, so the page requests and never approves. `callAction` stays the quiet lane for reads and refuses an action that changes anything. It is a narrowed call that the host sanctions, not a security boundary: the page shares its window's JavaScript
+// realm. A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`). A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+export { runAction } from './runAction';
+export type { ActionOutcome, RunActionOptions } from './runAction';
+
 // The page that shows a resource, opened from code that has no link to put it behind (a press on a menu item, a canvas node): `openResource(resource, activation?)` asks the window to open the page of the plugin that serves the resource, in the connection it is in, as a `Link` to
 // the same resource (the kit's `LinkTarget` with a `resource`) does, and answers at once whether it did. It navigates and reads nothing: the page it opens reads under the same reach as any page. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without
 // the name, so a plugin tests for it. A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`): what it draws links through the kit, and its Body opens nothing.
