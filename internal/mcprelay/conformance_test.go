@@ -332,7 +332,7 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	})
 	enabled := []string{"alpha_ping", "fixture_list_things", "fixture_say", "omniview_fixture_ping", "omniview_fixture_things", "omniview_fixture_vault"}
 	if writes {
-		enabled = append(enabled, "alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild")
+		enabled = append(enabled, "alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "fixture_resource_write", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild")
 	}
 	for _, name := range enabled {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
@@ -411,7 +411,7 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 			get = tool
 		}
 	}
-	var logsTool, action ToolInfo
+	var logsTool, action, mutation ToolInfo
 	for _, tool := range w.route {
 		if tool.Resource == nil || tool.Resource.Route.Connection != "route-a" {
 			continue
@@ -421,6 +421,8 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 			logsTool = tool
 		case opResourceAction:
 			action = tool
+		case opResourceMutate:
+			mutation = tool
 		}
 	}
 	calls := []conformanceCall{
@@ -460,6 +462,10 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 		calls = append(calls,
 			conformanceCall{name: "a resource action", tool: "fixture_resource_action", args: map[string]any{
 				"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action, "arguments": map[string]any{"input": input},
+			}},
+			conformanceCall{name: "a mutation", tool: "fixture_resource_write", args: map[string]any{
+				"connection_id": "route-a", "operation": "delete", "resource_type": mutation.Resource.Type,
+				"arguments": map[string]any{"reference": laneReference(mutation, mutation.Resource.Type), "input": resourcev2.Value{Kind: "null"}},
 			}},
 			conformanceCall{name: "a host tool that changes something and whose answer redaction makes invalid", tool: "omniview_fixture_scale", args: map[string]any{}, refused: true},
 			conformanceCall{name: "a plugin action that changes something", tool: "alpha_scale", args: map[string]any{},
@@ -574,7 +580,7 @@ func TestEveryToolOfTheSessionHasARowAndEveryRowHasATool(t *testing.T) {
 			require.Equal(t, 12, graph, "the session lists the twelve tools of the graph family")
 			require.NotNil(t, listed["omniview_fixture_ping"].OutputSchema, "the suite holds a tool that declares an output schema")
 			require.Nil(t, listed["alpha_ping"].OutputSchema, "the answer of a plugin's action is a tagged value: the tool advertises no output schema")
-			for _, change := range []string{"alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild"} {
+			for _, change := range []string{"alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "fixture_resource_write", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild"} {
 				if writes {
 					require.Contains(t, listed, change, "the session with the changes on lists them")
 				} else {

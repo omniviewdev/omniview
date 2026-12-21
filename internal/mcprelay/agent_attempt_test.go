@@ -457,26 +457,36 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	require.NotContains(t, outcomes, "succeeded")
 }
 
+// An action that was dispatched and answered a timeout is of unknown outcome, in the record and in the audit, whether or not the error says so itself: an error that does not
+// is classified by its code (the surviving path), one that does is unknown before the code is read.
 func TestActionTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
-	h := newHarness(t)
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
-	h.hub.mu.Lock()
-	h.hub.callErr = unobservedMutationError{resourcev2.NewError("TIMEOUT", "tool timed out")}
-	h.hub.mu.Unlock()
-	session := h.connect(t, nil)
-	events := captureRelayAudit(h.relay)
-	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
-	shown := h.presenter.next(t)
-	shown.decide <- true
+	for name, failure := range map[string]error{
+		"an error that carries only the code TIMEOUT": resourcev2.NewError("TIMEOUT", "tool timed out"),
+		"an error that says the observation was lost": unobservedMutationError{resourcev2.NewError("TIMEOUT", "tool timed out")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+			h.hub.mu.Lock()
+			h.hub.callErr = failure
+			h.hub.mu.Unlock()
+			session := h.connect(t, nil)
+			events := captureRelayAudit(h.relay)
+			done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
+			shown := h.presenter.next(t)
+			shown.decide <- true
 
-	reply := receiveRelay(t, done)
-	require.NoError(t, reply.err)
-	require.True(t, reply.result.IsError)
-	record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
-	require.Equal(t, "observation-lost", record.Task.UnknownReason)
-	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
-	require.Contains(t, outcomes, "unknown")
-	require.NotContains(t, outcomes, "failed")
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.True(t, reply.result.IsError)
+			require.Equal(t, 1, h.hub.callCount(), "the action was dispatched")
+			record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
+			require.Equal(t, "observation-lost", record.Task.UnknownReason)
+			outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+			require.Contains(t, outcomes, "unknown")
+			require.NotContains(t, outcomes, "failed")
+		})
+	}
 }
 
 type unobservedMutationError struct{ error }

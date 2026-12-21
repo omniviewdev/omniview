@@ -178,13 +178,26 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 		optedIn(sdkaction.Descriptor{ID: "overflow_input", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: overflow}),
 		optedIn(sdkaction.Descriptor{ID: "overflow_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: overflow}),
 	)
-	// A plugin whose id breaks the rule has no connection that the host runs an action on (the host loads a plugin only under a good id): its action is the one that is named and refused.
+	// A plugin whose id breaks the rule has its action named and refused. (The host loads a plugin only under a good id, so it has no connection here.)
 	h.hub.declared["bad/name"] = []sdkaction.Descriptor{pluginAction("read", sdkaction.ScopePlugin, "")}
 	h.hub.mu.Unlock()
-	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_list_connections", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
-		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
+	// The person allows every tool, so that what keeps the tools below off the wire is what the relay made of them and not the default preset.
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	rediscover(h.relay)
+
+	// What the relay made of each: a refused name and refused schemas keep their statuses, the action that takes the built-in's name is the one in conflict.
+	h.relay.mu.Lock()
+	statuses := map[string][]string{}
+	for _, tool := range h.relay.catalog {
+		statuses[tool.MCPName] = append(statuses[tool.MCPName], tool.Status)
 	}
-	h.relay.resync()
+	h.relay.mu.Unlock()
+	require.Equal(t, []string{StatusInvalidName}, statuses["bad/name_read"])
+	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
+		require.Equal(t, []string{StatusInvalidSchema}, statuses[name], name)
+	}
+	require.ElementsMatch(t, []string{StatusConflict, StatusOK}, statuses["kubernetes_list_connections"], "the action gives way to the built-in")
+
 	result, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
 	count := 0
@@ -193,7 +206,6 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 		require.NotEqual(t, "kubernetes_reserved", tool.Name)
 		require.NotEqual(t, "kubernetes_overflow_input", tool.Name)
 		require.NotEqual(t, "kubernetes_overflow_output", tool.Name)
-		require.NotEqual(t, "bad/name_list_connections", tool.Name)
 		require.NotEqual(t, "bad/name_read", tool.Name)
 		if tool.Name == "kubernetes_list_connections" {
 			count++

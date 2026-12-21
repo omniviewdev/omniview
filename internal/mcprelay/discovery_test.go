@@ -603,6 +603,43 @@ func TestAPluginThatReloadsWithTheSameToolsTellsNoSession(t *testing.T) {
 	require.Empty(t, gone)
 }
 
+// What only the host uses of a tool changes, and what a client lists of it does not: no session is told, and the next call is asked with the new text.
+func TestAChangeOfWhatOnlyTheHostUsesTellsNoSessionAndTheNextCallUsesIt(t *testing.T) {
+	f := newDiscoveryFixture(t)
+	require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetAll))
+	settle(f.relay)
+	session := f.connect(t, nil)
+	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
+	spy := f.spy()
+
+	const replaced = "This deletes the selected resource and everything that depends on it."
+	f.edit("kubernetes", func(list []sdkaction.Descriptor) {
+		for i := range list {
+			if list[i].ID == "delete_resource" {
+				confirmation := *list[i].Confirmation
+				confirmation.Message = replaced
+				list[i].Confirmation = &confirmation
+			}
+		}
+	})
+	settle(f.relay)
+	added, gone := spy.told()
+	require.Empty(t, added, "the listing of the tool is what it was: no session is told")
+	require.Empty(t, gone)
+
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{
+		Name: "kubernetes_delete_resource", Arguments: map[string]any{"connection_id": "prod", "name": "cm"},
+	})
+	question := f.presenter.next(t)
+	require.Equal(t, replaced, question.request.Message, "the person is asked with the confirmation the plugin declares now")
+	question.decide <- false
+	reply := receiveRelay(t, done)
+	_, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed)
+	require.Zero(t, f.actions.callCount())
+}
+
 func TestARequestAfterTheTrustEndedReadsTheHostAgainOnce(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	session := f.connect(t, nil)

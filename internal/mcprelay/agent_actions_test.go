@@ -62,6 +62,8 @@ type hubFake struct {
 	callErr   error
 	callHook  func(context.Context) error
 	listeners []func()
+	// copied runs in each list of the actions of a route, after the descriptors are copied and before they are answered: the relay then holds a snapshot of what was declared at that moment.
+	copied func(plugin string, route resourcev2.AccessRoute)
 }
 
 // OnInventoryChange is how the host tells the relay that a plugin loaded, unloaded or changed what it declares.
@@ -104,7 +106,11 @@ type hubFakeCall struct {
 	request resourcev2.ActionRequest
 }
 
-func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
+// ListPlugins, like the hub's, answers the error of a context that has ended.
+func (f *hubFake) ListPlugins(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	ids := make([]string, 0, len(f.declared))
@@ -116,7 +122,10 @@ func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
 }
 
 // ObserveAgentActions answers the declared descriptors of the scope of the route and does NOT filter them: the relay holds the opt-in itself, whatever the hub answers.
-func (f *hubFake) ObserveAgentActions(_ context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+func (f *hubFake) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, actions.ActionObservation{}, err
+	}
 	f.mu.Lock()
 	f.routes = append(f.routes, plugin+"/"+route.Connection)
 	declared := slices.Clone(f.declared[plugin])
@@ -126,6 +135,12 @@ func (f *hubFake) ObserveAgentActions(_ context.Context, plugin string, route re
 		if (route.Connection == "") == (d.Scope == sdkaction.ScopePlugin) {
 			out = append(out, d.Clone())
 		}
+	}
+	f.mu.Lock()
+	copied := f.copied
+	f.mu.Unlock()
+	if copied != nil {
+		copied(plugin, route)
 	}
 	return out, actions.ActionObservation{}, nil
 }

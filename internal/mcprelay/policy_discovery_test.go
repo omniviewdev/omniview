@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
@@ -123,10 +125,11 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 	t.Fatal("re-enabled relay did not publish refreshed inventory")
 }
 
+// A discovery pass that holds a copy of the descriptors is overtaken by a change: the copy is never published, whatever the pass does after it, and the next pass reads the current ones.
 func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	firstStarted, secondStarted := make(chan struct{}), make(chan struct{})
+	copied, secondStarted := make(chan struct{}), make(chan struct{})
 	firstRelease, secondRelease := make(chan struct{}), make(chan struct{})
 	defer func() {
 		for _, release := range []chan struct{}{firstRelease, secondRelease} {
@@ -137,13 +140,20 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 			}
 		}
 	}()
+	var once sync.Once
+	h.hub.mu.Lock()
+	h.hub.copied = func(plugin string, route resourcev2.AccessRoute) {
+		if plugin == "alpha" && route.Connection == "" {
+			once.Do(func() {
+				close(copied)
+				<-firstRelease
+			})
+		}
+	}
+	h.hub.mu.Unlock()
 	var calls atomic.Int32
 	h.hub.stateHook = func() {
-		switch calls.Add(1) {
-		case 1:
-			close(firstStarted)
-			<-firstRelease
-		case 2:
+		if calls.Add(1) == 2 {
 			close(secondStarted)
 			<-secondRelease
 		}
@@ -168,11 +178,11 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 	}
 	replace("intermediate inventory")
 	h.relay.requestDiscovery()
-	<-firstStarted
+	<-copied // the first pass holds the descriptors as they are declared now
 	replace("current inventory")
 	h.relay.requestDiscovery()
 	close(firstRelease)
-	<-secondStarted
+	<-secondStarted // the first pass ended with its copy, which is not published; the second has begun
 	require.Equal(t, "pings", description(), "dirty discovery must not publish intermediate descriptors")
 	close(secondRelease)
 	require.Eventually(t, func() bool {
