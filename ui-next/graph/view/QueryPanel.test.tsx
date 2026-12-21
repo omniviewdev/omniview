@@ -1609,7 +1609,30 @@ describe('the statement tabs', () => {
     select(text.indexOf('b.name'), text.indexOf('b.name') + 6);
     await click(screen.getByRole('button', { name: 'Run' }));
 
-    expect(made.history.calls.statement.map((call) => call.request.text)).toEqual(['MATCH (b) RETURN b.name', 'MATCH (a) RETURN a.name', 'b.name']);
+    expect(made.history.calls.statement.map((call) => call.request.text)).toEqual(['\nMATCH (b) RETURN b.name', 'MATCH (a) RETURN a.name', 'b.name']);
+  });
+
+  it('reads the time to choose and the LIMIT of the footer from the statement that would run, and finds them in the text where they stand', async () => {
+    const made = await inQuery({ plugin: PLUGIN, connection: 'north', view: 'query', at: '1500000' });
+    const text = 'AS OF now() MATCH (a) RETURN a.name LIMIT 1;\nMATCH (b) RETURN b.name LIMIT 7;';
+    write(text);
+    select(text.indexOf('(b)') + 1);
+    // The second statement names no time of its own: the choice is there, though the first names one.
+    expect(screen.getByRole('combobox', { name: 'Time to read' })).toBeDefined();
+    select(3);
+    expect(screen.queryByRole('combobox', { name: 'Time to read' })).toBeNull();
+    expect(screen.getByText('Now').getAttribute('data-ov-tip')).toBe('Set by statement');
+
+    select(text.indexOf('(b)') + 1);
+    await click(screen.getByRole('button', { name: 'Run' }));
+    await act(async () => {
+      made.history.calls.statement.at(-1)?.resolve(answerRows([['b.name', 'string']], [[{ string: 'w1' }]], { meta: { truncated: ['rows'], limitReached: true } }));
+      await settle();
+    });
+    await click(screen.getByText('LIMIT 7'));
+
+    expect(editor().selectionStart).toBe(text.indexOf('LIMIT 7'));
+    expect(editor().selectionEnd).toBe(text.indexOf('LIMIT 7') + 'LIMIT 7'.length);
   });
 
   it('lists what was run in a menu, newest first, and opens one in a new tab with nothing run', async () => {

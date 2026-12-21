@@ -28,6 +28,22 @@ export function inWhole(diagnostic: GraphDiagnostic, within: Within): GraphDiagn
   };
 }
 
+/** Where the character that is at `offset` in the text with every line break a line feed (`normalised`) is in `text` as it is written: a line break of two characters is one in the first and two in the second. */
+export function rawOffset(text: string, offset: number): number {
+  let seen = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (seen === offset) {
+      return index;
+    }
+
+    if (!(text.charAt(index) === '\r' && text.charAt(index + 1) === '\n')) {
+      seen += 1;
+    }
+  }
+
+  return text.length;
+}
+
 /** The column, in UTF-16 code units, of a column counted in code points (both from one). A column past the end of the line is the column after its last unit. */
 export function utf16Column(line: string, column: number): number {
   let before = column - 1;

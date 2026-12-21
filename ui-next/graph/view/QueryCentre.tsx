@@ -2,6 +2,7 @@ import { Button, Chip, CodeEditor, ConfirmDialog, Disclosure, EmptyState, IconBu
 import { useEffect, useId, useMemo, useState } from 'react';
 import { failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, titleOf, type StatementNote } from '../core/query';
 import { asOfOf, completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
+import { rawOffset } from '../core/diagnostic';
 import { createCheck } from '../core/language/check';
 import { partOf } from '../core/language/split';
 import { ownTimeOf, statementFooterOf, type StatementFooter } from '../core/language/display';
@@ -98,12 +99,32 @@ function StatementTabs({ id, model, state }: Pick<PanelProps, 'model' | 'state'>
   );
 }
 
+/** The statement that a run would send now, as the text of it and where it starts in the editor's text: the part at the caret or the selection, else all of it. Its time and its limit are its own, not those of the others in the text. */
+function runningOf({ text, part }: GraphSnapshot['query']): { readonly text: string; readonly offset: number } {
+  return part === undefined || part.start === part.end ? { text, offset: 0 } : { text: text.slice(part.start, part.end), offset: part.start };
+}
+
+/** The statement that ran, found in the text as it is now while the text is the one that ran; the one that would run now when it was edited since. */
+function ranOf(query: GraphSnapshot['query']): { readonly text: string; readonly offset: number } {
+  const { sent, text, changed } = query;
+  if (sent === undefined || changed) {
+    return runningOf(query);
+  }
+
+  if (sent.within === undefined) {
+    return { text, offset: 0 };
+  }
+
+  const start = rawOffset(text, sent.within.start);
+  return { text: text.slice(start, rawOffset(text, sent.within.start + sent.text.length)), offset: start };
+}
+
 function Toolbar({ model, state, say }: PanelProps) {
   const { query, request, ui } = state;
   const running = query.view.kind === 'running';
   const empty = query.text.trim() === '';
   // A statement that names its own time (AS OF) reads that one: the time shown does not apply, so the toolbar says which time it is, and there is nothing to choose.
-  const own = ownTimeOf(query.text, say);
+  const own = ownTimeOf(runningOf(query).text, say);
   // The chord that runs it, written by the editor's own rule (the one that decides the key it answers to): the one second line of the tip of Run.
   const [chord] = useState(() => runChord());
   return (
@@ -373,7 +394,9 @@ export function QueryPanel({ model, state, say }: PanelProps) {
   const ignored = ignoredBanners(state);
   // What the editor is asked to select: each press of the LIMIT is a new request, and the same one is never asked twice. The range is read from the text as it is now, so a statement that was edited since it ran still finds its clause, and one that has none now selects nothing.
   const [selected, setSelected] = useState<CodeEditorSelection | undefined>();
-  const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
+  const ran = ranOf(query);
+  const found = footer?.limit === undefined ? undefined : limitOf(ran.text);
+  const limit = found === undefined ? undefined : { start: found.start + ran.offset, end: found.end + ran.offset };
   // Keep column choices through another run of the same statement.
   const grid = useResultLayout(query.sent, query.resultId);
   const strip = `${id}-statements`;
@@ -424,6 +447,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
             select={selected}
             onRun={model.runStatement}
             onSelectionChange={model.setStatementSelection}
+            openAt={query.caret}
             wrap
           />
         </div>

@@ -3,6 +3,7 @@ import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, r
 import type { GraphCatalogResult } from '@omniviewdev/runtime/models';
 import { catalogueOf, examplesOf, failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, titleOf, type StatementNote } from './query';
 import { ownTimeOf, statementFooterOf } from './language/display';
+import { partOf } from './language/split';
 import { instantOfWire } from '@omniviewdev/runtime/api';
 import type { Carrier } from './carriers';
 import type { Join } from './joins';
@@ -368,6 +369,25 @@ describe('a statement that was edited since it ran', () => {
     expect(replacesUnrun(ran.model.getSnapshot().query)).toBe(true);
     ran.model.setStatement('MATCH (n) RETURN n.name LIMIT 5');
     expect(replacesUnrun(ran.model.getSnapshot().query)).toBe(false);
+  });
+
+  it('asks too when the last run covered only a part of the text, for the rest of it has not run; not for a run of all of it', async () => {
+    const made = await answered(answerRows(ROWS, ONE));
+    made.model.attachParts(partOf);
+    made.model.setStatement('MATCH (n) RETURN n.name LIMIT 5; MATCH (m) RETURN m.name LIMIT 6');
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.runStatement();
+    made.host.calls.statement.at(-1)?.resolve(answerRows(ROWS, ONE));
+    await settle();
+
+    expect(made.model.getSnapshot().query).toMatchObject({ ran: true, changed: false });
+    expect(replacesUnrun(made.model.getSnapshot().query)).toBe(true);
+
+    made.model.setStatement('MATCH (n) RETURN n.name LIMIT 5;');
+    made.model.runStatement();
+    made.host.calls.statement.at(-1)?.resolve(answerRows(ROWS, ONE));
+    await settle();
+    expect(replacesUnrun(made.model.getSnapshot().query)).toBe(false);
   });
 });
 

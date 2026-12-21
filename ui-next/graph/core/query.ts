@@ -245,7 +245,9 @@ export function runIsPrimary(query: QueryState): boolean {
 
 /** Whether an example that is chosen would take the place of text that has not run: it holds something, and it was edited since it ran or has never run. The page asks before it does; text that ran is in the result beside it, and is not asked about. */
 export function replacesUnrun(query: QueryState): boolean {
-  return query.text.trim() !== '' && (!query.ran || query.changed);
+  // A run of one statement, or of a selection, ran that part: the rest of the text has not run.
+  const partOnly = query.sent?.within !== undefined && query.sent.within.text !== query.sent.text;
+  return query.text.trim() !== '' && (!query.ran || query.changed || partOnly);
 }
 
 /** What the person who reports a failed statement needs: what failed, why in the host's words, which connection, which request. */

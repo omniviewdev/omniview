@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, info, opened, PLUGIN, refusal, REQUEST, settle, type World } from '../testing';
+import { answerRows, catalogOf, CONNECTION, info, opened, PLUGIN, recording, refusal, REQUEST, settle, type World } from '../testing';
 import { LIVE_STATE } from '../../testing/graphDouble';
+import { createCheck } from './language/check';
 import { partOf } from './language/split';
 import { MOST_TABS } from './queryMemory';
 import { createWindowMemory } from './windowMemory';
@@ -13,6 +14,8 @@ const QUERY = { plugin: PLUGIN, connection: CONNECTION, view: 'query' };
 const NAMES = answerRows([['n.name', 'string']], [[{ string: 'w1' }]]);
 const OTHERS = answerRows([['n.name', 'string']], [[{ string: 'sprocket-secret' }]]);
 const DENIED = { ...LIVE_STATE, phase: 'denied' } as const;
+const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation could not be completed.', code: 'FORBIDDEN' };
+const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history was found for this request.', code: 'NOT_FOUND' };
 
 async function inQuery(options: Parameters<typeof opened>[0] = {}): Promise<World & { readonly detach: () => void }> {
   const made = await opened({ params: QUERY, ...options });
@@ -144,6 +147,207 @@ describe('the statement tabs', () => {
   });
 });
 
+describe('what a statement that the host will not answer leaves behind', () => {
+  it.each([['a denial', FORBIDDEN, 'denied'], ['a history that is not found', NOT_FOUND, 'failed']] as const)('lets go of every tab’s answers, and of the table behind a plan that failed, for %s: only the failure is left', async (_name, error, kind) => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    await ran(made, 'MATCH (s) RETURN s.name AS name LIMIT 2', OTHERS);
+    made.model.explainStatement();
+    made.host.calls.statement.at(-1)?.reject(error);
+    await settle();
+
+    expect(snapshot(made).view.kind).toBe(kind);
+    expect(snapshot(made).paired, 'the table the plan was of').toBeUndefined();
+    made.model.selectStatementTab('1');
+    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', view: { kind: 'idle' }, sent: undefined, paired: undefined });
+  });
+
+  it('keeps the answers of the tabs for a failure that says nothing of access, and for a time before the history starts', async () => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+    made.model.runStatement();
+    made.host.calls.statement.at(-1)?.reject({ type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.', code: 'INTERNAL' });
+    await settle();
+    made.model.selectStatementTab('1');
+
+    expect(snapshot(made).view.kind).toBe('ready');
+  });
+});
+
+describe('what a connection that was lost leaves behind', () => {
+  const lost = async (made: World): Promise<void> => {
+    made.model.retry('access');
+    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ connected: false }) }));
+    await settle();
+  };
+
+  const back = async (made: World): Promise<void> => {
+    made.model.retry('access');
+    made.host.calls.info.at(-1)?.resolve(info());
+    await settle();
+  };
+
+  it('lets go of the answers of every tab when access is lost, though the connection comes back under the same key and the history was not cleared', async () => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    await ran(made, 'MATCH (s) RETURN s.name AS name LIMIT 2', OTHERS);
+
+    await lost(made);
+    expect(made.model.getSnapshot().access.kind).toBe('not-connected');
+    await back(made);
+
+    expect(made.model.getSnapshot().access.kind).toBe('ready');
+    expect(snapshot(made)).toMatchObject({ text: 'MATCH (s) RETURN s.name AS name LIMIT 2', view: { kind: 'idle' }, sent: undefined, paired: undefined });
+    made.model.selectStatementTab('1');
+    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', view: { kind: 'idle' }, sent: undefined });
+  });
+
+  it('drops the answer of a run that was in flight when access was lost, whenever it comes', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.runStatement();
+
+    await lost(made);
+    expect(made.host.calls.statement[0]?.cancelled()).toBe(true);
+    await back(made);
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+
+    expect(snapshot(made).view.kind).toBe('idle');
+  });
+
+  it('keeps the answers while access holds, as a read of what is recorded again does not end them', async () => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    await back(made);
+
+    expect(snapshot(made).view.kind).toBe('ready');
+  });
+});
+
+describe('what a run sends of the text', () => {
+  it('is the part exactly as written: a comment after its last word, and a line separator, are the host’s to see', async () => {
+    const made = await inQuery();
+    made.model.setStatement('MATCH (n) RETURN n /* note */; RETURN 2');
+    made.model.setStatementSelection({ start: 3, end: 3 });
+    made.model.runStatement();
+    made.model.setStatement('RETURN 1\u2028; RETURN 2');
+    made.model.setStatementSelection({ start: 3, end: 3 });
+    made.model.runStatement();
+
+    expect(sentTexts(made)).toEqual(['MATCH (n) RETURN n /* note */', 'RETURN 1\u2028']);
+  });
+
+  it('is the selection as it is highlighted, and nothing for a selection of space, never the text around it', async () => {
+    const made = await inQuery();
+    const text = 'RETURN 1;  RETURN 2';
+    made.model.setStatement(text);
+    made.model.setStatementSelection({ start: 9, end: 11 });
+    made.model.runStatement();
+    expect(made.host.calls.statement).toHaveLength(0);
+
+    made.model.setStatementSelection({ start: 8, end: 12 });
+    made.model.runStatement();
+    expect(sentTexts(made)).toEqual([';  R']);
+  });
+});
+
+describe('the caret of a tab', () => {
+  it('is kept when the person goes to another tab and comes back, so that Run sends the statement it sent before', async () => {
+    const made = await inQuery();
+    const two = 'RETURN 1;\nRETURN 2';
+    made.model.setStatement(two);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.model.runStatement();
+    made.model.openStatementTab();
+    made.model.selectStatementTab('1');
+    expect(snapshot(made).view.kind).toBe('cancelled');
+    made.model.runStatement();
+
+    expect(sentTexts(made)).toEqual(['\nRETURN 2', '\nRETURN 2']);
+  });
+
+  it('is its own for each tab', async () => {
+    const made = await inQuery();
+    const two = 'RETURN 1;\nRETURN 2';
+    made.model.setStatement(two);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.model.openStatementTab();
+    made.model.setStatement(two);
+    made.model.setStatementSelection({ start: 2, end: 2 });
+    made.model.selectStatementTab('1');
+    made.model.runStatement();
+    made.model.selectStatementTab('2');
+    made.model.runStatement();
+
+    expect(sentTexts(made)).toEqual(['\nRETURN 2', 'RETURN 1']);
+  });
+
+  it('says the part it would run, and tells whoever follows when the caret moves to another part and not within one', async () => {
+    const made = await inQuery();
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    expect(snapshot(made).part).toEqual({ start: 0, end: 8 });
+    let told = 0;
+    made.model.subscribe(() => {
+      told += 1;
+    });
+    made.model.setStatementSelection({ start: 3, end: 3 });
+    expect(told).toBe(0);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+
+    expect(told).toBe(1);
+    expect(snapshot(made).part).toEqual({ start: 9, end: 18 });
+  });
+});
+
+describe('the check of the part at the caret', () => {
+  const checked = (made: World): Array<[string, boolean | undefined]> => made.host.calls.statement.map((call) => [call.request.text, call.request.explain]);
+
+  it('is of the statement at the caret, asked again when the caret moves to another statement and not when it moves within one', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    made.advance(500);
+    expect(checked(made)).toEqual([['RETURN 1', true]]);
+    made.host.calls.statement[0]?.resolve(answerRows([], []));
+    await settle();
+
+    made.model.setStatementSelection({ start: 3, end: 3 });
+    made.advance(500);
+    expect(made.host.calls.statement, 'the same part is not checked again').toHaveLength(1);
+
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.advance(500);
+    expect(checked(made)).toEqual([['RETURN 1', true], ['\nRETURN 2', true]]);
+  });
+
+  it('ends the check of the part that was left, and says nothing of the part it was of', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    made.advance(500);
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    expect(made.host.calls.statement[0]?.cancelled()).toBe(true);
+  });
+
+  it('is made for a part that no answer shown is of, although the text is the one that ran', async () => {
+    const made = await inQuery();
+    made.model.attachChecks(createCheck);
+    made.model.setStatement('RETURN 1;\nRETURN 2');
+    made.model.runStatement();
+    made.host.calls.statement[0]?.resolve(NAMES);
+    await settle();
+    made.model.setStatementSelection({ start: 14, end: 14 });
+    made.advance(500);
+
+    expect(checked(made).at(-1)).toEqual(['\nRETURN 2', true]);
+  });
+});
+
 describe('running the statement at the caret', () => {
   const TWO = 'MATCH (a) RETURN a.name AS name;\nMATCH (b) RETURN b.name AS name';
   const SECOND = TWO.indexOf('MATCH (b)');
@@ -156,7 +360,7 @@ describe('running the statement at the caret', () => {
     made.model.setStatementSelection({ start: 5, end: 5 });
     made.model.runStatement();
 
-    expect(sentTexts(made)).toEqual(['MATCH (b) RETURN b.name AS name', 'MATCH (a) RETURN a.name AS name']);
+    expect(sentTexts(made)).toEqual(['\nMATCH (b) RETURN b.name AS name', 'MATCH (a) RETURN a.name AS name']);
   });
 
   it('sends the first of two statements for a caret between them', async () => {
@@ -196,7 +400,7 @@ describe('running the statement at the caret', () => {
     made.model.setStatementSelection({ start: SECOND + 2, end: SECOND + 2 });
     made.model.explainStatement();
 
-    expect(made.host.calls.statement[1]?.request).toMatchObject({ text: 'MATCH (b) RETURN b.name AS name', explain: true });
+    expect(made.host.calls.statement[1]?.request).toMatchObject({ text: '\nMATCH (b) RETURN b.name AS name', explain: true });
     expect(snapshot(made).paired).toBeUndefined();
   });
 
@@ -229,13 +433,13 @@ describe('running the statement at the caret', () => {
     made.model.setStatement('MATCH (a) RETURN a;\n  MATCH (b) RETURN b oops');
     made.model.setStatementSelection({ start: 30, end: 30 });
     made.model.runStatement();
-    // The host counts from the statement it was sent: line 1, column 28 of `MATCH (b) RETURN b oops` is the `oops`.
-    made.host.calls.statement[0]?.resolve(refusal('unexpected oops', 1, 19));
+    // The host counts from the part it was sent, which begins at the line break after the terminator: `oops` is on its line 2, at column 22.
+    made.host.calls.statement[0]?.resolve(refusal('unexpected oops', 2, 22));
     await settle();
 
     const { view } = snapshot(made);
-    expect(view).toMatchObject({ kind: 'refused', line: 2, column: 21 });
-    expect(view.kind === 'refused' ? view.markers : []).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 21 })]);
+    expect(view).toMatchObject({ kind: 'refused', line: 2, column: 22 });
+    expect(view.kind === 'refused' ? view.markers : []).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 22 })]);
   });
 
   it('keeps the caret of its own for each tab: a tab that is opened starts at its first statement', async () => {

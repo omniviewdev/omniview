@@ -545,6 +545,7 @@ export type CodeEditorProps = {
     readonly markers?: readonly CodeEditorMarker[] | undefined;
     readonly onRun?: (() => void) | undefined;
     readonly onSelectionChange?: ((selection: CodeEditorSelection) => void) | undefined;
+    readonly openAt?: CodeEditorSelection | undefined;
     readonly select?: CodeEditorSelection | undefined;
     readonly completion?: EditorCompletion | undefined;
     readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & {

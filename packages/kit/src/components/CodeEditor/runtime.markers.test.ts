@@ -307,6 +307,40 @@ describe('the wrapping of long lines in the source editor', () => {
   });
 });
 
+describe('where a document is opened', () => {
+  const TEXT = 'RETURN 1;\nRETURN 2';
+
+  it('has its caret where the caller says, and the focus stays where it was', () => {
+    surface(props({ value: TEXT, openAt: { start: 12, end: 14 } }));
+
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 2, startColumn: 3, endLineNumber: 2, endColumn: 5 });
+    expect(vendor.widget.focus).not.toHaveBeenCalled();
+  });
+
+  it('is put there once for a document, and not again when the caller says another place for the one that is open', () => {
+    const { made } = surface(props({ value: TEXT, openAt: { start: 12, end: 12 } }));
+    made.update(props({ value: TEXT, openAt: { start: 2, end: 2 } }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+
+    const next = fakeLease(TEXT);
+    vendor.leases.push(next);
+    made.update(props({ uri: 'other', value: TEXT, openAt: { start: 2, end: 2 } }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told to the caller as the caret of the document, after it is put there', () => {
+    vendor.widget.setSelection.mockImplementation(() => {
+      vendor.widget.getSelection.mockReturnValue({ getStartPosition: () => ({ lineNumber: 2, column: 3 }), getEndPosition: () => ({ lineNumber: 2, column: 3 }) });
+    });
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, openAt: { start: 12, end: 12 }, onSelectionChange }));
+
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 12, end: 12 });
+    vendor.widget.setSelection.mockReset();
+  });
+});
+
 describe('the selection the source editor tells the caller of', () => {
   const TEXT = 'RETURN 1;\nRETURN 2';
   const select = (from: { lineNumber: number; column: number }, to: { lineNumber: number; column: number }) => {

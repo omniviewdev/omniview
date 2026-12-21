@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inWhole, markersOf, normalised, utf16Column } from './diagnostic';
+import { inWhole, markersOf, normalised, rawOffset, utf16Column } from './diagnostic';
 
 // Where a refusal points, in the editor's columns: the history counts code points from one and the editor counts UTF-16 units from one. Each test names a text the two count differently, or the same.
 
@@ -110,6 +110,18 @@ describe('the markers of a refusal', () => {
 
     expect(marker).toMatchObject({ startLineNumber: 2, startColumn: 9 });
     expect(covered(text, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('.');
+  });
+});
+
+describe('an offset of the text as it is sent, in the text as it is written', () => {
+  it('counts a line break of two characters as one, and any other character as itself', () => {
+    const text = 'a\r\nb\rc\nd😀e';
+    for (let offset = 0; offset <= normalised(text).length; offset += 1) {
+      const at = rawOffset(text, offset);
+      expect(normalised(text.slice(0, at)).length, `offset ${offset}`).toBe(offset);
+    }
+
+    expect(rawOffset(text, 99)).toBe(text.length);
   });
 });
 

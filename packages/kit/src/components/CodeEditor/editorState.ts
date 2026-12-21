@@ -186,6 +186,8 @@ export type CodeEditorProps = {
   readonly onRun?: (() => void) | undefined;
   /** Where the caret or the selection is, as offsets of the text the editor holds (`start` is the earlier end), told each time it moves and for each document that is opened. A caller that runs part of the text (the statement at the caret, a selection) keeps the latest. Only while the editor is the one that is shown. */
   readonly onSelectionChange?: ((selection: CodeEditorSelection) => void) | undefined;
+  /** Where the caret is when a document is opened (a new `uri`): it is put there, and the focus is not taken. Ignored for the document that is open. A caller whose documents keep a place of their own gives it here. */
+  readonly openAt?: CodeEditorSelection | undefined;
   /** Selects a place in the text and gives the editor the focus, so that the caller can point at a clause it names (a control that stands for it). A new object asks again, even for the same place; the same object never does. A range past the end of the text ends at the end of it. */
   readonly select?: CodeEditorSelection | undefined;
   /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */

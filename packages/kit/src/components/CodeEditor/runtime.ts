@@ -118,17 +118,21 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     onControls({ run, wrapping, hasChanges: false, composing, problems, hasAnnotations });
   }
 
+  /** A range of offsets of the text the editor holds, as the editor's own: one past either end of the text is that end. */
+  function placeOf(range: CodeEditorSelection) {
+    const end = lease?.model.getValueLength() ?? 0;
+    const from = lease?.model.getPositionAt(Math.min(Math.max(range.start, 0), end)) ?? { lineNumber: 1, column: 1 };
+    const to = lease?.model.getPositionAt(Math.min(Math.max(range.end, 0), end)) ?? from;
+    return { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+  }
+
   /** Selects what the caller points at, in the text the editor holds, shows it, and takes the focus. */
   function select(range: CodeEditorSelection) {
     if (disposed || !active || !lease) {
       return;
     }
 
-    const { model } = lease;
-    const end = model.getValueLength();
-    const from = model.getPositionAt(Math.min(Math.max(range.start, 0), end));
-    const to = model.getPositionAt(Math.min(Math.max(range.end, 0), end));
-    const selection = { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+    const selection = placeOf(range);
     widget.setSelection(selection);
     widget.revealRangeInCenterIfOutsideViewport(selection);
     widget.focus();
@@ -352,8 +356,12 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         lease.sync(next.value, !next.readOnly);
       }
 
-      // A document that is opened has a place of its own: the caller is told it, as it is told each move after it.
+      // A document that is opened has a place of its own, the one the caller says when it does (the focus is not taken): the caller is told it, as it is told each move after it.
       if (fresh) {
+        if (next.openAt !== undefined) {
+          widget.setSelection(placeOf(next.openAt));
+        }
+
         reportSelection();
       }
 

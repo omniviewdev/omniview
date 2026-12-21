@@ -358,7 +358,7 @@ type Parked = {
 };
 
 /** A statement tab: its id, what is in its editor and the drafts of its parameters (those of the open tab are kept up to date apart from the record, and the record is written when it is left), and what its last run came to while it is not open. */
-type StatementTab = { readonly id: string; text: string; params: Drafts; parked: Parked | undefined };
+type StatementTab = { readonly id: string; text: string; params: Drafts; caret: Range; parked: Parked | undefined };
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
 function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly tabs: readonly Draft[]; readonly active: string; readonly projection: SavedProjection; readonly queryProjection: QueryProjection } {
@@ -628,7 +628,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * The statement tabs of the Graph tab, and the one that is open. What the open tab holds is the page's own while the person types (`statementText`, `drafts`, and everything of the last run below), and is written into its record when the person leaves it: the
    * others keep their text, their drafts and what their last run came to (`parked`), in the page and nowhere else.
    */
-  const tabs: StatementTab[] = remembered.tabs.map(({ id, statement, params }) => ({ id, text: statement, params, parked: undefined }));
+  const tabs: StatementTab[] = remembered.tabs.map(({ id, statement, params }) => ({ id, text: statement, params, caret: { start: 0, end: 0 }, parked: undefined }));
   let activeTab = remembered.active;
   const opening = tabs.find(({ id }) => id === activeTab);
   /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
@@ -639,6 +639,21 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Where the caret or the selection is in the editor, which decides what a run sends, and what reads it (the editor's). */
   let caret: Range = { start: 0, end: 0 };
   let cutter: typeof partOf | undefined;
+  /** The part of the text that a run would send now (none: all of it), made again only when the text or the caret is another. */
+  let partHeld: { readonly text: string; readonly caret: Range; readonly cutter: typeof partOf | undefined; readonly part: Range | undefined } | undefined;
+  const partNow = (): Range | undefined => {
+    if (partHeld === undefined || partHeld.text !== statementText || partHeld.caret !== caret || partHeld.cutter !== cutter) {
+      partHeld = { text: statementText, caret, cutter, part: cutter?.(statementText, caret) };
+    }
+
+    return partHeld.part;
+  };
+
+  const partKey = (): string => {
+    const part = partNow();
+    return part === undefined ? '' : `${part.start}:${part.end}`;
+  };
+
   /** At most the other result of the same request. Switching views must never start a run. */
   let paired: StatementAnswer | undefined;
   let statementRan = false;
@@ -1107,6 +1122,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const fault = statementView.kind === 'refused' && !changed && statementSent?.at === statementAt() ? statementView : checked;
     return {
       text: statementText,
+      part: partNow(),
+      caret,
       tabs: tabsNow(),
       activeTab,
       tabsFull: tabs.length >= MOST_TABS,
@@ -2348,6 +2365,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   let attached = 0;
+  /** The access the last sync found could read the history. */
+  let readable = false;
 
   function sync(): void {
     if (attached === 0) {
@@ -2358,6 +2377,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const view = setupFor();
     syncInfo(view);
     const access = accessOf(view);
+    // An access that is lost takes what was read with it, though what comes back is the same connection and the history was not cleared.
+    if (readable && access.kind !== 'ready') {
+      lostAccess();
+    }
+
+    readable = access.kind === 'ready';
     syncKinds(access);
     syncGraph(access);
     if (graph.kind !== 'ready' && graph.kind !== 'loading') {
@@ -2448,7 +2473,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     statementRan = false;
     statementView = { kind: 'idle' };
     statementAgain = false;
-    forgetParked();
+    forgetAnswers();
     catalog = { kind: 'idle' };
     joins = [];
     carriers = [];
@@ -2564,8 +2589,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareDetailBase = '';
     statementView = { kind: 'idle' };
     statementSent = undefined;
-    paired = undefined;
-    forgetParked();
+    forgetAnswers();
     if (ofConnection) {
       // What the host withholds of the connection includes the names of what it holds: the finder's list is of them.
       findLane.stop();
@@ -2856,6 +2880,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       } else {
         const now = accessOf(setupFor());
         statementView = failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+        // A refusal of access, or a history that is closed, is said of everything the page drew of it: only the failure is left. A time before the history starts is no such thing.
+        if (invalidatesHistoryAccess(outcome.error) && statementView.kind !== 'before-start') {
+          forgetAnswers();
+        }
       }
 
       emit();
@@ -2879,8 +2907,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return undefined;
     }
 
-    // What is run is the selection, or the statement at the caret when the text holds more than one, and else all of it.
-    const part = cutter?.(statementText, caret);
+    // What is run is the selection, or the statement at the caret when the text holds more than one, and else all of it. A selection of space is nothing to run.
+    const part = partNow();
+    if (part !== undefined && part.start === part.end) {
+      return undefined;
+    }
+
     const text = part === undefined ? whole : normalised(statementText.slice(part.start, part.end));
     const within: Within | undefined = part === undefined ? undefined : { text: whole, start: normalised(statementText.slice(0, part.start)).length };
     const bytes = new TextEncoder().encode(text).length;
@@ -2892,8 +2924,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   /** The part of the text that the check in flight is of, which is where what it finds is drawn. */
   let checkedWithin: Within | undefined;
+  /** The part of the text that the check was last asked for: the caret moving into another statement asks for it again. */
+  let checkedPart = '';
   function scheduleCheck(): void {
     checked = undefined;
+    checkedPart = partKey();
     checkingAt = statementAt();
     check?.schedule(() => {
       const draft = prepare(true);
@@ -2901,7 +2936,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         return undefined;
       }
 
-      const current = statementSent?.at === draft.sent.at && !edited(draft.whole);
+      // An answer that is shown is of one part of the text: another part is not checked for it.
+      const current = statementSent?.at === draft.sent.at && !edited(draft.whole) && statementSent.text === draft.sent.text && statementSent.within?.start === draft.sent.within?.start;
       if (current && (statementView.kind === 'ready' || statementView.kind === 'refused' || statementView.kind === 'running')) {
         return undefined;
       }
@@ -2964,7 +3000,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       serial += 1;
     }
 
-    return { id: String(serial), text: '', params: {}, parked: undefined };
+    return { id: String(serial), text: '', params: {}, caret: { start: 0, end: 0 }, parked: undefined };
   };
 
   /** The open tab is left: what is in the editor goes into its record, with its answer, and a run that is in flight is ended. */
@@ -2980,6 +3016,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (tab !== undefined) {
       tab.text = statementText;
       tab.params = drafts;
+      tab.caret = caret;
       tab.parked = statementSent === undefined && statementView.kind === 'idle' ? undefined : { sent: statementSent, view: statementView, paired, ran: statementRan, tableId, planId, sentDrafts };
     }
   };
@@ -2999,7 +3036,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     planId = held?.planId ?? 0;
     sentDrafts = held?.sentDrafts ?? drafts;
     tab.parked = undefined;
-    caret = { start: 0, end: 0 };
+    caret = tab.caret;
     checked = undefined;
     scheduleCheck();
     rememberNow();
@@ -3013,6 +3050,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       tab.parked = undefined;
     }
   }
+
+  /** Every answer the page holds of a statement, apart from the one that is shown: the other tabs', and the table that a plan is of. What is shown says what happened to it. */
+  function forgetAnswers(): void {
+    paired = undefined;
+    forgetParked();
+  }
+
+  /** What the page held of its statements was read with an access that is gone: nothing of it is drawn again, and no read that is in flight says anything when it answers. */
+  const lostAccess = (): void => {
+    statementLane.stop();
+    stopChecking();
+    statementAgain = false;
+    statementSent = undefined;
+    statementRan = false;
+    statementView = { kind: 'idle' };
+    forgetAnswers();
+  };
 
   /** The text in the editor is another. What a refusal pointed at no longer describes it, and the drafts of names that are not in it any more go. */
   const setText = (text: string): void => {
@@ -3340,6 +3394,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     setStatement: setText,
     setStatementSelection: (selection) => {
       caret = selection;
+      // A caret that goes to another statement is at another part: what is checked and what the toolbar says of the time are of that one.
+      if (partKey() !== checkedPart) {
+        scheduleCheck();
+        emit();
+      }
     },
     openStatementTab: () => {
       openTab();
