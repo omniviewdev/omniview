@@ -5,10 +5,10 @@ import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
+import type { PageContextSource } from '../context';
 import type { PluginSource } from '../contributions';
 import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAuthority';
 import { sameLoad, type PluginEntry } from '../pluginStore';
-import { sidebarScope } from '../sidebarMount';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
 import { createActionStore, type ActionStore } from './store';
@@ -82,7 +82,10 @@ export type WindowActionHost = {
 
 type HostDeps = {
   readonly plugins: PluginSource;
-  readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
+  /** Listened to for a change of the page on screen. What the page is, is read from `facts`. */
+  readonly tabs: Pick<TabsStore, 'subscribe'>;
+  /** The window's one answer for the page on screen (`../context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
+  readonly facts: PageContextSource['facts'];
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
@@ -166,7 +169,7 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint.
     // No page entry is normal for a backend-only contributor.
@@ -283,25 +286,23 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       return undefined;
     }
 
-    const { active, activeVisit, tabs: allTabs } = tabs.getSnapshot();
-    if (active === null) {
+    // The page on screen and the connection it is read in are the window's, worked out once for each state of its stores: the plugin's entry is the one the lease holds (`sameCatalogOwner`: the same load of the same contribution), so the key it proves is
+    // the one the lease's owner would. The leases, and whether they may be used, are this host's.
+    const page = facts();
+    if (page === undefined) {
       return undefined;
     }
 
-    const location = allTabs[active]?.location;
-    if (location === undefined) {
-      return undefined;
-    }
-
+    const { tabId, visit, location } = page.active;
     const plugin = pluginLeases.get(location.route.plugin);
     if (!plugin || !sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
       return undefined;
     }
 
-    const key = waitingForConnections ? undefined : sidebarScope(plugin.owner, location.route, connections?.getSnapshot());
+    const key = waitingForConnections ? undefined : page.connection.verified;
     const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
-    return foreground?.tabId === active && foreground.visit === activeVisit && foreground.location === location &&
-      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId: active, visit: activeVisit, location, plugin, connection };
+    return foreground?.tabId === tabId && foreground.visit === visit && foreground.location === location &&
+      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
   }
 
   function syncForeground() {

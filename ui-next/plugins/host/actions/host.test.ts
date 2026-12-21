@@ -6,7 +6,7 @@ import { createTabsStore, type Route } from '../../../shell';
 import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
 import { acme } from '../../testing';
-import { createPageContext } from '../context';
+import { createPageContext, type PageContextDeps } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createScopeSelection } from '../scopes';
 import { createActionHost, type ActionPagePlace } from './host';
@@ -67,6 +67,10 @@ afterEach(() => {
   }
 });
 
+/** The window's facts of the page on screen, as `createHost` gives them to the action host. */
+const factsOf = (deps: Pick<PageContextDeps, 'tabs' | 'plugins' | 'connections'>) =>
+  createPageContext({ ...deps, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => undefined }).facts;
+
 function descriptor(id: string, scope: ActionDescriptor['scope']): ActionDescriptor {
   return { id, scope, label: id, description: '', icon: '', streaming: false, effect: 'write' };
 }
@@ -80,7 +84,7 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
-  const actions = createActionHost({ plugins, connections, tabs, contributors, load: async (pluginID, route, type) => {
+  const actions = createActionHost({ plugins, connections, tabs, facts: factsOf({ tabs, plugins, connections }), contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ pluginID, connection: route.connection, type, resolve, reject });
     return promise;
@@ -113,7 +117,8 @@ function hostHarness(answers: Array<{ revision: number; actions: ActionDescripto
   });
   const plugins = pluginSource([owner]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
-  const actions = createActionHost({ plugins, connections: connectionStore([north]), tabs, load: async () => [], loadHost });
+  const connections = connectionStore([north]);
+  const actions = createActionHost({ plugins, connections, tabs, facts: factsOf({ tabs, plugins, connections }), load: async () => [], loadHost });
   stops.push(actions.attach());
   return { actions, loadHost, tabs };
 }
@@ -214,8 +219,9 @@ it('suppresses native discovery for explicit UI-only owners, not legacy or route
   const plugins = pluginSource([uiOnly, legacy]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   const peer = { pluginID: 'route-less', generation: 'one', signal: new AbortController().signal };
+  const connections = connectionStore([north]);
   const actions = createActionHost({
-    plugins, tabs, connections: connectionStore([north]),
+    plugins, tabs, connections, facts: factsOf({ tabs, plugins, connections }),
     contributors: { actionProviders: () => [peer], subscribeCatalogue: () => () => undefined },
   });
   stops.push(actions.attach());
@@ -250,7 +256,8 @@ it.each([true, false])('offers Preview only with the negotiated trait (%s) witho
   nativeList.mockResolvedValue([pinned]);
   features.mockResolvedValue({ traits: supported ? ['actionCatalog', 'actionPreview'] : ['actionCatalog'] });
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
-  const actions = createActionHost({ plugins: pluginSource([owner]), tabs });
+  const plugins = pluginSource([owner]);
+  const actions = createActionHost({ plugins, tabs, facts: factsOf({ tabs, plugins, connections: undefined }) });
   stops.push(actions.attach());
   const target = { pluginID: owner.id, route: { connection: 'north' }, reference: { address: { ...widget, scope: [], id: 'sample' } } };
   stops.push(actions.store.retain(target));
@@ -718,12 +725,12 @@ it('gives the page context no row of the scope the person left, before the list 
   const connections = connectionStore([north]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
   const scopes = createScopeSelection();
-  const actions = createActionHost({ plugins, connections, tabs, load: async () => [] });
-  stops.push(actions.attach());
-  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
   const parts = createTabContextStore();
   stops.push(parts.attach(tabs));
   const source = createPageContext({ tabs, plugins, connections, scopes, parts, panel: boot().store, actions: () => actions });
+  const actions = createActionHost({ plugins, connections, tabs, facts: source.facts, load: async () => [] });
+  stops.push(actions.attach());
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
   const { active, tabs: byId } = tabs.getSnapshot();
   const place = { entry: scoped, location: byId[active ?? ''].location, tabId: active ?? '', connection: 'north' };
   // As a list page publishes: its evidence is current while the choice of scope is the one it was bound to.

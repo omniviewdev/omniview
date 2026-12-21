@@ -92,8 +92,9 @@ function kindOf(route: TabRoute, page: PageV1 | undefined): PageKindV1 {
 }
 
 /**
- * The scope a page is read in. A detail page's identity may name one dimension of the object (`identity.facets`, with a value in the route): that is the object's own scope, and what ranking decides by. Otherwise the choice the person made for the page's
- * connection. A page read in no connection, and a plugin with no scope dimension, have none. An extension view is read in the connection its route names, and in none when it names none: it never takes the plugin's only connection.
+ * The scope a page is read in. A detail page's identity may name one dimension of the object (`identity.facets`, with a value in the route): that is the object's own scope, and what ranking decides by. An identity that names two or more is read in
+ * none: the object's scope is not one dimension, and the window's choice is not the object's (the search's ranking has it so). Otherwise the choice the person made for the page's connection. A page read in no connection, and a plugin with no scope
+ * dimension, have none. An extension view is read in the connection its route names, and in none when it names none: it never takes the plugin's only connection.
  */
 function scopeOf(entry: PluginEntry | undefined, route: TabRoute, page: PageV1 | undefined, connection: PageConnection, scopes: PageContextDeps['scopes']): readonly ScopeSelectionV1[] | undefined {
   const readIn = route.kind === 'extension-view' ? connection.named : connection.readIn;
@@ -111,8 +112,8 @@ function scopeOf(entry: PluginEntry | undefined, route: TabRoute, page: PageV1 |
       const value = route.params[dimension];
       return page.definition.identity.facets?.includes(dimension) === true && typeof value === 'string' && value.trim() !== '' ? [{ dimension, match: 'oneOf', values: [value] } as const] : [];
     });
-    if (named.length === 1) {
-      return named;
+    if (named.length > 0) {
+      return named.length === 1 ? named : undefined;
     }
   }
 

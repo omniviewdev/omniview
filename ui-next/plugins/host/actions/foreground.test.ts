@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomPageV1, PageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createTabsStore } from '../../../shell';
+import { createTabContextStore } from '../../../shell/core/context';
+import { boot } from '../../../shell/core/panel/testing';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
-import type { HostConnection } from '../connections/store';
+import type { HostConnection } from '../connections';
+import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import type { PluginEntry } from '../pluginStore';
 import type * as SidebarMount from '../sidebarMount';
@@ -44,7 +47,9 @@ function windowOf(entries: readonly PluginEntry[], known: Known) {
   const plugins = pluginSource(entries);
   const connections = connectionStore(known.connections, { ...(known.loaded === undefined ? {} : { loaded: known.loaded }), ...(known.failed === undefined ? {} : { failed: known.failed }) });
   const tabs = createTabsStore({ contributions: { describe: () => undefined, describeView: (route) => ({ title: 'View', path: [route.plugin] }), availability: () => ({ state: 'available' }) } });
-  const actions = createActionHost({ plugins, connections, tabs, load: async () => [] });
+  // The window's facts of the page on screen come first: the action host reads them, as `createHost` makes them.
+  const { facts } = createPageContext({ tabs, plugins, connections, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => undefined });
+  const actions = createActionHost({ plugins, connections, tabs, facts, load: async () => [] });
   stops.push(actions.attach());
   const open = (route: TabRoute): string => {
     tabs.open({ route }, { how: 'new' });

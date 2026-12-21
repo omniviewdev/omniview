@@ -3,8 +3,11 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import { createTabsStore } from '../../../shell';
+import { createTabContextStore } from '../../../shell/core/context';
+import { boot } from '../../../shell/core/panel/testing';
 import type { DetailPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
+import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost } from './host';
 import { useDetailActionPage, useListActionPage } from './pages';
@@ -62,7 +65,9 @@ function windowHost(connectionAction?: ActionDescriptor) {
 
     return key === '' && route.connection === connectionID && connectionAction !== undefined ? [connectionAction] : [];
   });
-  const actions = createActionHost({ plugins: pluginSource([owner]), connections, tabs, load });
+  const plugins = pluginSource([owner]);
+  const { facts } = createPageContext({ tabs, plugins, connections, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => undefined });
+  const actions = createActionHost({ plugins, connections, tabs, facts, load });
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: connectionID } } });
   const tabId = tabs.getSnapshot().active;
   if (tabId === null) {
