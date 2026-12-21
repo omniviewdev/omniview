@@ -39,7 +39,7 @@ func serveInMemory(b *testing.B, relay *Relay) *mcp.ClientSession {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.Cleanup(cancel)
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	server, err := relay.server.Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
+	server, err := relay.gens.newestServer().Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
 	require.NoError(b, err)
 	b.Cleanup(func() { _ = server.Close() })
 	client, err := mcp.NewClient(&mcp.Implementation{Name: "bench", Version: "0"}, nil).Connect(ctx, clientTransport, nil)
@@ -194,7 +194,7 @@ func BenchmarkProjectProviders(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			relay.mu.Lock()
-			relay.projectProviders(relay.surface, &relay.lists, &on)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &on)
 			relay.mu.Unlock()
 		}
 	})
@@ -202,8 +202,8 @@ func BenchmarkProjectProviders(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			relay.mu.Lock()
-			relay.projectProviders(relay.surface, &relay.lists, &off)
-			relay.projectProviders(relay.surface, &relay.lists, &on)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &off)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &on)
 			relay.mu.Unlock()
 		}
 	})

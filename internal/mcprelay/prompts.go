@@ -42,7 +42,7 @@ func mcpPrompt(item listedPrompt) *mcp.Prompt {
 func (r *Relay) promptNamed(name string) (listedPrompt, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	held, ok := r.surface.prompts[name]
+	held, ok := r.gens.newestSurface().prompts[name]
 	if !ok {
 		var none listedPrompt
 		return none, false

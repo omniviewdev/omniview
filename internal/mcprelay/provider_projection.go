@@ -242,8 +242,8 @@ type heldEntry[E any] struct {
 	pass  uint64
 }
 
-// surface is what one MCP server holds of the providers' lists. Only the relay's lock reaches it. The relay has one
-// server; a relay with several calls [Relay.projectProviders] for the surface of each.
+// surface is what one MCP server holds of the providers' lists. Only the relay's lock reaches it. The relay has a server
+// for each live generation (generations.go) and calls [Relay.projectProviders] for the surface of each.
 type surface struct {
 	server    *mcp.Server
 	pass      uint64
@@ -298,11 +298,18 @@ func (r *Relay) projectProviders(s *surface, lists *providerLists, cfg *Config) 
 	r.projectPrompts(s, lists.prompts, cfg)
 }
 
-// projectProvidersLocked projects the lists and the policy of the relay on its server, and ends the subscriptions that a read of
-// their URI would no longer be admitted for.
+// hasProviders says whether the host registered a provider of resources or of prompts.
+func (r *Relay) hasProviders() bool {
+	return len(r.resourceProviders) > 0 || len(r.promptProviders) > 0
+}
+
+// projectProvidersLocked projects the lists and the policy of the relay on the server of every live generation, and ends the
+// subscriptions that a read of their URI would no longer be admitted for.
 func (r *Relay) projectProvidersLocked() {
-	if len(r.resourceProviders) > 0 || len(r.promptProviders) > 0 {
-		r.projectProviders(r.surface, &r.lists, &r.cfg)
+	if r.hasProviders() {
+		for _, g := range r.gens.liveGenerations() {
+			r.projectProviders(g.surface, &r.lists, &r.cfg)
+		}
 		r.subs.revalidate(r.servedSource, &r.lists, &r.cfg, r.authority.policyRevision())
 	}
 }
@@ -312,7 +319,7 @@ func (r *Relay) projectProvidersLocked() {
 // capability whose first entry does not exist yet. The handlers of a subscription are set together, as the SDK requires, and
 // only when a provider can watch its resources. With no provider the options are not changed.
 func (r *Relay) advertise(options *mcp.ServerOptions) {
-	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
+	if !r.hasProviders() {
 		return
 	}
 	capabilities := new(mcp.ServerCapabilities)
@@ -394,10 +401,9 @@ func (p *listRefresh) close() {
 // wireProviders reads the lists of the providers for the first time and subscribes to their changes. It is the pass that
 // runs while New returns: a change that arrives meanwhile is owed one more.
 func (r *Relay) wireProviders() {
-	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
+	if !r.hasProviders() {
 		return
 	}
-	r.server.AddReceivingMiddleware(r.auditUnservedReads())
 	r.refresh.begin()
 	for _, provider := range r.resourceProviders {
 		r.unsubscribeProviders = append(r.unsubscribeProviders, provider.Changed(r.providersChanged))

@@ -82,7 +82,7 @@ func (c *spikeClient) waitChanged(t *testing.T, who string) {
 
 // discoverInstructions sends a stateless server/discover request (SEP-2575,
 // protocol 2026-07-28) with no session and returns its instructions.
-func discoverInstructions(t *testing.T, url string) string {
+func discoverInstructions(t *testing.T, client *http.Client, url string) string {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -107,7 +107,7 @@ func discoverInstructions(t *testing.T, url string) string {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
 	req.Header.Set("Mcp-Method", "server/discover")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestGenerationsSpike(t *testing.T) {
 	b.waitChanged(t, "session B")
 
 	// A new stateless discover request gets the newest text.
-	if got := discoverInstructions(t, httpServer.URL); got != text2 {
+	if got := discoverInstructions(t, http.DefaultClient, httpServer.URL); got != text2 {
 		t.Errorf("discover instructions = %q, want %q", got, text2)
 	}
 
