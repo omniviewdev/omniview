@@ -184,49 +184,68 @@ func (w *World) Runner() devsdk.Runner {
 	}
 }
 
-// Capture both caches before tests move HOME and GOMODCACHE into scratch worlds.
-var ambient = func() (paths struct{ GOMODCACHE, GOCACHE string }) {
-	output, err := exec.Command("go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
+type fixtureCache struct {
+	modules string
+	build   string
+	mu      sync.Mutex
+	pins    map[string]pin
+	zips    map[module.Version]proxyRelease
+}
+
+// Capture Go paths before tests replace HOME and GOMODCACHE. Never cache a
+// world's files, mutated SDKs or the outcome of verification.
+var fixtures = newFixtureCache() //nolint:gochecknoglobals // Immutable release inputs shared across worlds in one test binary.
+
+func newFixtureCache() *fixtureCache {
+	var paths struct {
+		Modules string `json:"GOMODCACHE"`
+		Build   string `json:"GOCACHE"`
+	}
+	output, err := exec.CommandContext(context.Background(), "go", "env", "-json", "GOMODCACHE", "GOCACHE").Output()
 	if err == nil {
 		_ = json.Unmarshal(output, &paths)
 	}
-	return paths
-}()
+	return &fixtureCache{
+		modules: paths.Modules, build: paths.Build, mu: sync.Mutex{},
+		pins: make(map[string]pin), zips: make(map[module.Version]proxyRelease),
+	}
+}
 
 // BuildCache returns the content-addressed Go build cache shared by child
 // compilers. Module downloads and extracted sources stay private to each world.
-func BuildCache() string { return ambient.GOCACHE }
+func BuildCache() string { return fixtures.build }
 
-type pin struct{ Dir, Version string }
-
-var pins = make(map[string]pin)
-var pinsMu sync.Mutex
+type pin struct {
+	Dir     string `json:"Dir"`
+	Version string `json:"Version"`
+}
 
 // PinnedSDK returns the extracted directory of the plugin SDK release this
 // repository is pinned to, from the ambient module cache.
 func PinnedSDK(t testing.TB) string { return pinnedModule(t, devsdk.Module).Dir }
 
 // pinnedModule resolves a module of this repository's build list.
-func pinnedModule(t testing.TB, path string) (listed pin) {
+func pinnedModule(t testing.TB, path string) pin {
 	t.Helper()
-	pinsMu.Lock()
-	defer pinsMu.Unlock()
-	if cached, ok := pins[path]; ok {
+	fixtures.mu.Lock()
+	defer fixtures.mu.Unlock()
+	if cached, ok := fixtures.pins[path]; ok {
 		return cached
 	}
 	_, source, _, _ := runtime.Caller(0)
 	repository := filepath.Join(filepath.Dir(source), "..", "..", "..")
 	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", path)
 	cmd.Dir = repository
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+ambient.GOMODCACHE)
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOMODCACHE="+fixtures.modules)
 	output, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("cannot resolve %s in the controller's module graph: %v", path, err)
 	}
+	var listed pin
 	if err = json.Unmarshal(output, &listed); err != nil || listed.Dir == "" {
 		t.Fatalf("the controller's module cache has no extracted %s: %v", path, err)
 	}
-	pins[path] = listed
+	fixtures.pins[path] = listed
 	return listed
 }
 
@@ -280,17 +299,14 @@ type proxyRelease struct {
 	goMod   []byte
 }
 
-var archives = make(map[module.Version]proxyRelease)
-var archivesMu sync.Mutex
-
 func (w *World) publishPin(path, version, tree string) Release {
 	w.t.Helper()
 	key := module.Version{Path: path, Version: version}
-	archivesMu.Lock()
-	defer archivesMu.Unlock()
+	fixtures.mu.Lock()
+	defer fixtures.mu.Unlock()
 	directory := w.proxyDirectory(path)
 	archive := filepath.Join(directory, version+".zip")
-	if cached, ok := archives[key]; ok {
+	if cached, ok := fixtures.zips[key]; ok {
 		if err := os.WriteFile(archive, cached.archive, 0o600); err != nil {
 			w.t.Fatal(err)
 		}
@@ -306,7 +322,7 @@ func (w *World) publishPin(path, version, tree string) Release {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	archives[key] = proxyRelease{release: release, archive: data, goMod: goMod}
+	fixtures.zips[key] = proxyRelease{release: release, archive: data, goMod: goMod}
 	return release
 }
 
@@ -345,16 +361,25 @@ func (w *World) publishTree(path, version, tree string) Release {
 
 func (w *World) writeMetadata(directory, version string, goMod []byte) {
 	w.t.Helper()
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer root.Close()
+	const privateFile = 0o600
 	for name, data := range map[string][]byte{
 		version + ".mod":  goMod,
 		version + ".info": []byte(fmt.Sprintf("{\"Version\":%q,\"Time\":\"2026-11-08T00:00:00Z\"}\n", version)),
 	} {
-		if err := os.WriteFile(filepath.Join(directory, name), data, 0o600); err != nil {
+		if err = root.WriteFile(name, data, privateFile); err != nil {
 			w.t.Fatal(err)
 		}
 	}
-	versions, _ := os.ReadFile(filepath.Join(directory, "list"))
-	if err := os.WriteFile(filepath.Join(directory, "list"), append(versions, []byte(version+"\n")...), 0o600); err != nil {
+	versions, err := root.ReadFile("list")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		w.t.Fatal(err)
+	}
+	if err = root.WriteFile("list", append(versions, version+"\n"...), privateFile); err != nil {
 		w.t.Fatal(err)
 	}
 }

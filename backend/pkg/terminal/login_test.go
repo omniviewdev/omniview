@@ -645,13 +645,15 @@ func TestAMultibyteCharacterSplitAtAnyByteBoundaryPassesThroughUntouched(t *test
 	} {
 		for cut := 1; cut < len(seq); cut++ {
 			t.Run(fmt.Sprintf("%s cut after byte %d", name, cut), func(t *testing.T) {
-				// Release the tail only after the host delivered the head, without echoing the release into the stream.
-				script := fmt.Sprintf("stty -echo && printf 'x%s' && read -r release && printf '%sy'", octal(seq[:cut]), octal(seq[cut:]))
+				// Gate the tail outside the PTY: the child may exit before the
+				// terminal acknowledges a write that releases it.
+				hold := newGate(t)
+				script := fmt.Sprintf("printf 'x%s'; %sprintf '%sy'", octal(seq[:cut]), hold.wait(), octal(seq[cut:]))
 				info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)
 				require.NoError(t, err)
 				head := append([]byte("x"), seq[:cut]...)
 				sink.waitFor(t, info.ID, string(head))
-				send(t, m, info.ID, "")
+				hold.release(t)
 				require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 
 				want := append(append([]byte("x"), seq...), 'y')

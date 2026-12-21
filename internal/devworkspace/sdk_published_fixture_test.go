@@ -23,11 +23,6 @@ import (
 // scratch world: a file:// module proxy and module cache serving real plugin SDK
 // releases. Every identifier here carries the pub prefix.
 
-// pubAmbientGoCache is the Go build cache this test binary started with. Build
-// outputs are content addressed, so sharing it keeps compiles fast without
-// touching the scratch module cache.
-var pubAmbientGoCache = sdktest.BuildCache()
-
 // pubGoBinary is the real go executable resolved before any test moves PATH.
 var pubGoBinary = func() string {
 	path, err := exec.LookPath("go")
@@ -242,7 +237,7 @@ func (e *pubEnv) graph(w Workspace, hostBuild func(context.Context, HostBuildReq
 	t := e.t
 	t.Helper()
 	g := &BuildGraph{workspace: w, plan: linkPlan{SDK: devsdk.PublishedSelection()}, options: BuildOptions{
-		Generation: uuid.NewString(), GoBuildCacheDirectory: pubAmbientGoCache,
+		Generation: uuid.NewString(), GoBuildCacheDirectory: sdktest.BuildCache(),
 		VerifySDK: devsdk.NewVerifier(e.policy), HostBuild: hostBuild,
 	}}
 	g.run, g.runProducer = g.command, g.commandWithEnvironment

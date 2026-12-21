@@ -108,8 +108,8 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			staged := installedMetadata + ".tmp"
 			require.NoError(t, os.MkdirAll(filepath.Dir(staged), 0700))
 			require.NoError(t, syscall.Mkfifo(staged, 0600))
-			fd, err := syscall.Open(staged, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-			require.NoError(t, err)
+			fd, openErr := syscall.Open(staged, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+			require.NoError(t, openErr)
 			reader = os.NewFile(uintptr(fd), staged)
 			require.NoError(t, os.WriteFile(metadataPath, []byte(after), 0600))
 			startDone := make(chan error, 1)
@@ -155,15 +155,15 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			written := 1
 			deadline := time.Now().Add(10 * time.Second)
 			for {
-				n, err := syscall.Read(fd, buf[:])
-				if err == syscall.EAGAIN {
+				n, readErr := syscall.Read(fd, buf[:])
+				if readErr == syscall.EAGAIN {
 					if time.Now().After(deadline) {
 						t.Fatal("publisher did not finish writing staged metadata")
 					}
 					time.Sleep(time.Millisecond)
 					continue
 				}
-				require.NoError(t, err)
+				require.NoError(t, readErr)
 				if n == 0 {
 					break
 				}

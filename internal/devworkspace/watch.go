@@ -108,47 +108,16 @@ func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]Bu
 		if sourceManifest(path) {
 			return nil, fmt.Errorf("dependency graph invalidated by %s; stop and explicitly reconcile/link/bootstrap the selected graph", path)
 		}
-		if g.sdkContains(path) {
-			selected["bindings"] = true
-			selected["host-backend"] = true
-			continue
-		}
-		matched := false
-		// Pick the most-specific package first, not the encompassing host root.
-		for _, n := range g.Nodes {
-			if n.Kind != "javascript" || n.ID == "host-frontend" {
-				continue
-			}
-			if inside(n.Directory, path) || path == n.Directory {
-				selected[n.ID] = true
-				matched = true
-			}
-		}
-		if matched {
-			continue
-		}
-		if inside(host, path) {
-			switch filepath.Ext(path) {
-			case ".go":
-				selected["bindings"] = true
-				selected["host-backend"] = true
-			case ".c", ".h", ".m", ".mm", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
-				".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso":
-				selected["host-backend"] = true
-			default:
-				selected["host-frontend"] = true
-			}
-		}
+		g.selectSourceOwners(selected, host, path)
 	}
 	for _, n := range g.Nodes {
 		if n.Kind != "javascript" {
 			continue
 		}
-		for _, dep := range n.Dependencies {
-			if selected[dep] && (propagateBindings || dep != bindingsNode) {
-				selected[n.ID] = true
-				break
-			}
+		if slices.ContainsFunc(n.Dependencies, func(dep string) bool {
+			return selected[dep] && (propagateBindings || dep != bindingsNode)
+		}) {
+			selected[n.ID] = true
 		}
 	}
 	if g.rebuildEmbeddedFrontend && selected["host-frontend"] {
@@ -161,6 +130,33 @@ func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]Bu
 		}
 	}
 	return nodes, nil
+}
+
+func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path string) {
+	if g.sdkContains(path) {
+		selected[bindingsNode], selected["host-backend"] = true, true
+		return
+	}
+	// Prefer package roots to the enclosing host checkout.
+	matched := false
+	for _, n := range g.Nodes {
+		if n.Kind == "javascript" && n.ID != "host-frontend" && (path == n.Directory || inside(n.Directory, path)) {
+			selected[n.ID] = true
+			matched = true
+		}
+	}
+	if matched || !inside(host, path) {
+		return
+	}
+	switch filepath.Ext(path) {
+	case ".go":
+		selected[bindingsNode], selected["host-backend"] = true, true
+	case ".c", ".h", ".m", ".mm", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
+		".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso":
+		selected["host-backend"] = true
+	default:
+		selected["host-frontend"] = true
+	}
 }
 
 // sdkContains reports whether path is the selected SDK checkout or inside it. A
@@ -400,25 +396,9 @@ func (g *BuildGraph) executeWatchProducers(ctx context.Context, paths []string, 
 		}
 	}()
 
-	// Bindings lead the compiled graph. Without a prior successful batch,
-	// run the entire closure as usual, including parallel independent work.
-	previous, known := g.outputOf(bindingsNode)
-	if known && len(nodes) > 1 && nodes[0].ID == bindingsNode {
-		if err := g.execute(ctx, nodes[:1], nil); err != nil {
-			return err
-		}
-		current, err := g.outputDigest(ctx, nodes[0])
-		if err != nil {
-			return err
-		}
-		nodes = nodes[1:]
-		if current == previous {
-			nodes, err = g.watchIndependentJS(ctx, paths, nodes)
-			if err != nil || len(nodes) == 0 {
-				return err
-			}
-		}
-		g.recordOutput(bindingsNode, current)
+	nodes, resultErr = g.afterBindingRefresh(ctx, paths, nodes)
+	if resultErr != nil || len(nodes) == 0 {
+		return resultErr
 	}
 	if err := g.execute(ctx, nodes, nil); err != nil {
 		return err
@@ -431,6 +411,35 @@ func (g *BuildGraph) executeWatchProducers(ctx context.Context, paths []string, 
 		g.recordOutput(n.ID, digest)
 	}
 	return nil
+}
+
+// Only split the batch when a previous publication can avoid downstream work.
+func (g *BuildGraph) afterBindingRefresh(ctx context.Context, paths []string, nodes []BuildNode) ([]BuildNode, error) {
+	previous, known := g.outputOf(bindingsNode)
+	if !known || len(nodes) < 2 || nodes[0].ID != bindingsNode {
+		return nodes, nil
+	}
+	if err := g.execute(ctx, nodes[:1], nil); err != nil {
+		return nil, err
+	}
+	current, err := g.outputDigest(ctx, nodes[0])
+	if err != nil {
+		return nil, err
+	}
+	if current == previous {
+		return g.watchIndependentJS(ctx, paths, nodes[1:])
+	}
+	g.recordOutput(bindingsNode, current)
+	return nodes[1:], nil
+}
+
+func (g *BuildGraph) matchesPublication(ctx context.Context, node BuildNode) bool {
+	want, known := g.outputOf(node.ID)
+	if !known {
+		return false
+	}
+	actual, err := g.outputDigest(ctx, node)
+	return err == nil && actual == want
 }
 
 // A coalesced edit can independently select any descendant. Recompute the
@@ -446,15 +455,7 @@ func (g *BuildGraph) watchIndependentJS(ctx context.Context, paths []string, nod
 		dirty[n.ID] = true
 	}
 	for _, n := range nodes {
-		if dirty[n.ID] {
-			continue
-		}
-		want, ok := g.outputOf(n.ID)
-		if !ok {
-			return nodes, nil
-		}
-		actual, err := g.outputDigest(ctx, n)
-		if err != nil || actual != want {
+		if !dirty[n.ID] && !g.matchesPublication(ctx, n) {
 			return nodes, nil
 		}
 	}

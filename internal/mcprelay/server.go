@@ -50,6 +50,7 @@ const (
 	keepAliveInterval = 30 * time.Second
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
+	discoveryTimeout  = 10 * time.Second
 
 	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
 		"Omniview's own are `omniview_<area>_<verb>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
@@ -185,7 +186,7 @@ func New(o Options) *Relay {
 		registered:       map[string]bool{},
 		drain:            drainHTTPServer,
 		readTimeout:      defaultReadTimeout,
-		discoveryTimeout: 10 * time.Second,
+		discoveryTimeout: discoveryTimeout,
 	}
 	r.authority = o.Authority
 	if r.authority == nil {

@@ -45,7 +45,8 @@ func (w *cappedOutput) Write(p []byte) (int, error) {
 }
 
 func validateGoExecutable(value any) settings.ValidationResult {
-	return validateGoExecutableWithTimeout(value, 5*time.Second)
+	const probeTimeout = 5 * time.Second
+	return validateGoExecutableWithTimeout(value, probeTimeout)
 }
 
 func validateGoExecutableWithTimeout(value any, timeout time.Duration) settings.ValidationResult {
