@@ -8,7 +8,7 @@ import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } fr
 import { useActiveId, useLocation, useMountedIds } from './hooks';
 import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
-import { SettleContext } from './settle';
+import { SettleContext, StagedPageContext } from './settle';
 import { tabDomId } from './words';
 
 /** What a host is asked to draw: the tab, and where it is. The page is drawn again when its key changes (`PageHostProps.pageKey`: by default the tab's place, so a new route is a new page) or the tab is reloaded, never for a title. */
@@ -210,7 +210,9 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
   return (
     <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={staged} aria-hidden={staged ? true : undefined}>
       <DrawnPageContext value={drawn}>
-        <SettleContext value={report}>{renderPage({ id, location })}</SettleContext>
+        <SettleContext value={report}>
+          <StagedPageContext value={staged}>{renderPage({ id, location })}</StagedPageContext>
+        </SettleContext>
       </DrawnPageContext>
     </div>
   );

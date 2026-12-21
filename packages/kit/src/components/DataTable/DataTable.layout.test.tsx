@@ -57,6 +57,15 @@ const table = (layout: DataTableLayout | undefined, more: Partial<DataTableProps
   <DataTable label="Items" rows={items(20)} getRowKey={getRowKey} columns={list} layout={layout} {...more} />
 );
 
+it('corrects an obsolete slot width and leading pins before paint', () => {
+  const view = render(table(undefined, { rows: items(2) }));
+  const expected = widths();
+  view.unmount();
+  render(table(undefined, { rows: items(2), initialFit: { width: 120, fontFamily: 'sans-serif', fontSize: 13 } }));
+  expect(widths()).toEqual(expected);
+  expect(screen.getAllByRole('columnheader')[0]?.getAttribute('data-ov-pin')).toBe('0');
+});
+
 describe('which columns are drawn', () => {
   it('are the declared ones when there is no layout, a column that is hidden by default excepted', () => {
     render(table(undefined));

@@ -10,6 +10,9 @@ export const PAGE_HOLD_MS = PENDING_DELAY_MS;
 /** A page reports meaningful content to its layer. Only the staged layer releases the hold. Null outside the page host. */
 export const SettleContext = createContext<(() => void) | null>(null);
 
+/** The page is loading beside its predecessor, not yet in its final layout. */
+export const StagedPageContext = createContext(false);
+
 /**
  * What the window gives every page that settles, whether or not a tab waits for it: told each time a page, or the window's state with no tab, has drawn something meaningful. The window's startup marks take
  * the first (`ui_interactive`, ui-next/telemetry/startup.ts). Null where nothing listens.

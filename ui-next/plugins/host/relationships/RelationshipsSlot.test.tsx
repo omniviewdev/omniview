@@ -46,6 +46,37 @@ describe('the slot a detail page is given', () => {
     });
   });
 
+  it('does not start graph reads for a replacement abandoned before its first paint, even with the section loaded', async () => {
+    const { source, double, asked } = createSourceDouble(ANSWER);
+    hub.use = double.use as (binding: unknown) => unknown;
+    const refreshes = createRefreshes();
+    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    });
+
+    const resolve = vi.spyOn(source.authority, 'resolve');
+    const catalog = vi.spyOn(source, 'catalog');
+    const next = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'next' } };
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      view.rerender(<RelationshipsSlot source={source} request={next} refreshes={refreshes} />);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      view.unmount();
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      resolve.mockRestore();
+      catalog.mockRestore();
+    }
+  });
+
   it('opens only the page’s centre through its history handle and loses that action without rebinding when recording is withdrawn', async () => {
     const centre = incarnate(node('widgets', 'alpha', 0, 'live', [['bay', 'east']]), 'one');
     const reference = { ...centre.resource.reference, address: { ...centre.resource.reference.address, authority: 'saved' } };

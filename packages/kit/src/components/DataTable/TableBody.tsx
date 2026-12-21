@@ -14,8 +14,8 @@ const barWidth = (row: number, column: number) => 40 + ((row * 37 + column * 53)
 
 type BodyProps<TRow> = {
   readonly rows: ReadonlyArray<SortedRow<TRow>>;
-  /** The mounted window: indexes into `rows` and their offsets. */
-  readonly items: readonly VirtualRow[];
+  /** The mounted window, or undefined when every row is in flow without spacers. */
+  readonly items: readonly VirtualRow[] | undefined;
   readonly totalSize: number;
   readonly rowHeight: number;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
@@ -42,8 +42,8 @@ type BodyProps<TRow> = {
  * layout the measurement chose, `docs/ui-next/baseline/`). The body has one click handler for all rows.
  */
 export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, groupStart, span, placeholder, onClick }: BodyProps<TRow>) {
-  const first = items[0];
-  const last = items.at(-1);
+  const first = items?.[0];
+  const last = items?.at(-1);
   const above = first === undefined ? 0 : first.start;
   const below = last === undefined ? 0 : Math.max(0, totalSize - last.start - rowHeight);
   if (placeholder) {
@@ -66,8 +66,9 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
   return (
     <tbody onClick={onClick}>
       {above > 0 ? <Spacer height={above} span={span} /> : null}
-      {items.map((item) => {
-        const row = rows[item.index];
+      {(items ?? rows).map((_, position) => {
+        const index = items?.[position]?.index ?? position;
+        const row = rows[index];
         if (row === undefined) {
           return null;
         }
@@ -76,7 +77,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
           <Row
             key={row.id}
             row={row.original}
-            index={item.index}
+            index={index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}
             selectLabel={selection === undefined ? '' : selection.label(row.original)}
             selectReason={reason}
@@ -86,7 +87,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
             menu={menu}
             rowKey={row.id}
             // The first row of the table has the header above it: the rule is for the rows that follow a row of another group.
-            start={item.index > 0 && groupStart?.(row.original) === true}
+            start={index > 0 && groupStart?.(row.original) === true}
           />
         );
       })}

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { DataTableProps } from '../DataTable/types';
 import { fitInputs, type FitColumnDeclaration } from './fitColumns';
 import { planFit, type FitInput, type FitPlan } from './planFit';
 import {
@@ -28,6 +29,7 @@ export type FitColumn<TRow> = FitColumnDeclaration &
   };
 
 export type TableFitOptions<TRow> = {
+  readonly initialFit?: DataTableProps<TRow>['initialFit'];
   readonly columns: ReadonlyArray<FitColumn<TRow>>;
   readonly rows: readonly TRow[];
   /** The rows mounted now. They join the sample, so a column is measured on what the person sees. */
@@ -45,23 +47,20 @@ export type TableFitOptions<TRow> = {
 const estimator = (): TextMeasurer => (text) => text.length * 7;
 
 /** The font of each face, as a canvas wants it, read from what the scope element is drawn in. */
-function fontsOf(scope: Element): Record<FitFont, string> {
-  const style = getComputedStyle(scope);
-  const size = Number.parseFloat(style.fontSize) || 13;
-  const family = style.fontFamily || 'sans-serif';
+function faces(size: number, family: string, weight: string): Record<FitFont, string> {
   return {
-    text: `${style.fontWeight} ${size}px ${family}`,
+    text: `${weight} ${size}px ${family}`,
     // The second line of a cell is 12 px beside a 13 px text: the same ratio at any text size.
-    small: `${style.fontWeight} ${(size * 12) / 13}px ${family}`,
-    mono: `${style.fontWeight} ${size}px monospace`,
+    small: `${weight} ${(size * 12) / 13}px ${family}`,
+    mono: `${weight} ${size}px monospace`,
   };
 }
 
 // The pages whose engine has been made to set its text up (`warmTextMeasurer`): the first `measureText` of a page costs 3 to 4.5 ms, once.
 const warmed = new WeakSet<Document>();
 
-function canvasContext(scope: Element) {
-  const canvas = scope.ownerDocument.createElement('canvas');
+function canvasContext(doc: Document) {
+  const canvas = doc.createElement('canvas');
   try {
     return canvas.getContext('2d');
   } catch {
@@ -166,33 +165,43 @@ export type TableFit = { readonly plan: FitPlan; readonly inputs: FitInput[] };
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
  * change of container width. A column that has a width of the person's (`user`) is not measured at all.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): TableFit {
-  const [measure, setMeasure] = useState<TextMeasurer>(estimator);
+export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch, initialFit }: TableFitOptions<TRow>): TableFit {
+  const hint = useRef(initialFit);
+  const [measure, setMeasure] = useState<TextMeasurer>(() => {
+    if (!initialFit || typeof document === 'undefined') return estimator();
+    const context = canvasContext(document);
+    return context ? createTextMeasurer(faces(initialFit.fontSize, initialFit.fontFamily, '400'), context) : estimator();
+  });
 
   useLayoutEffect(() => {
     const element = scope.current;
-    const first = element === null ? null : canvasContext(element);
-    // A page without a canvas (a test) keeps the estimate and has no faces to wait for.
-    if (element === null || first === null) {
-      return undefined;
-    }
+    if (element === null) return undefined;
+    const doc = element.ownerDocument;
+    const style = getComputedStyle(element);
 
     // A canvas keeps the face it resolved when its font was set, so a face that arrived since is only seen by a canvas that sets its font
     // again: every later reading makes a new one (a canvas is cheap beside the sample it measures).
     let live = true;
-    const read = (context: CanvasRenderingContext2D | null) => {
-      if (context !== null) {
-        setMeasure(() => createTextMeasurer(fontsOf(element), context));
+    const read = () => {
+      const context = canvasContext(doc);
+      if (!context) return;
+      const current = faces(Number.parseFloat(style.fontSize) || 13, style.fontFamily || 'sans-serif', style.fontWeight);
+      if (!warmed.has(doc)) {
+        warmed.add(doc);
+        warmTextMeasurer(current, context);
       }
+
+      setMeasure(() => createTextMeasurer(current, context));
     };
 
-    // The engine's setup for text is paid here, once for the page, and not inside the first sample.
-    if (!warmed.has(element.ownerDocument)) {
-      warmed.add(element.ownerDocument);
-      warmTextMeasurer(fontsOf(element), first);
+    // Trust the hint only for the first commit. A later density change or
+    // Activity reconnect must measure afresh even if the font changes back.
+    const initial = hint.current;
+    hint.current = undefined;
+    if (!initial || doc !== document || initial.fontSize !== Number.parseFloat(style.fontSize) || initial.fontFamily !== style.fontFamily || style.fontWeight !== '400') {
+      read();
     }
 
-    read(first);
     // A face that was not loaded measured as its fallback, and layout asks for a face only after the first paint, so the measure is made
     // again when the faces are in. `ready` is what says so in every engine: a face that layout asks for starts a load (`loading`), and
     // WebKit never sends `loadingdone` for it, so a table that waited for that event stayed in the fallback's widths for good.
@@ -200,7 +209,7 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     const whenLoaded = () => {
       void fonts?.ready.then(() => {
         if (live) {
-          read(canvasContext(element));
+          read();
         }
       });
     };
@@ -218,7 +227,8 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
 
   // Only the flexible columns are measured: a fixed column has the width it declares, and a column the person sized the width they gave.
   const flexible = useMemo(() => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined), [columns]);
-  const longest = useMemo(() => longestRows(rows, flexible), [rows, flexible]);
+  // When head and tail meet, ranking strings can only select rows already in the sample.
+  const longest = useMemo(() => rows.length <= SAMPLE_HEAD + SAMPLE_TAIL ? undefined : longestRows(rows, flexible), [rows, flexible]);
   // grow keeps the maximum, so the fixed sample and overlapping rows cannot add anything
   // on a scroll. Reset the interval whenever the data, column readers or font changes.
   const sampleWindow = useMemo(() => {

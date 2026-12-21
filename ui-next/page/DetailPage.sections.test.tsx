@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { StagedPageContext } from '../shell/tabs/settle';
 import { DetailPage } from './DetailPage';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
@@ -84,6 +85,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('mounts the latest overview table only when its page enters the final layout', () => {
+  plugin.broken = false;
+  const draw = (staged: boolean, rows: readonly Bay[]) => (
+    <StagedPageContext value={staged}>{page([{ ...bays, rows }])}</StagedPageContext>
+  );
+  const view = render(draw(true, BAYS));
+  const header = screen.getByRole('heading', { level: 1, name: 'lathe-4' });
+  expect(document.querySelector('table')).toBeNull();
+
+  view.rerender(draw(false, BAYS.slice(1)));
+  expect(header).toBeInTheDocument();
+  expect(within(section('bays')).getByText('south bay')).toBeInTheDocument();
+  expect(screen.queryByText('north bay')).toBeNull();
 });
 
 describe('the count of a section', () => {

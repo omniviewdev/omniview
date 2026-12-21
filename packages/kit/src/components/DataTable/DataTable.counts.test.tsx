@@ -83,6 +83,30 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
 
 const getRowKey = (row: Job) => row.key;
 
+it('commits all short-table cells once before measurement and keeps the window bounded when the list grows', () => {
+  const calls = vi.fn((row: Job) => row.name);
+  const list: DataTableColumn<Job>[] = [
+    { id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: calls },
+    { id: 'group', header: 'Group', fit: 'flex', text: row => row.group, cell: row => row.group },
+  ];
+  const draw = (rows: Job[]) => <DataTable label="Jobs" columns={list} rows={rows} getRowKey={getRowKey} />;
+  const first = jobs(9);
+  const atMount: number[] = [];
+  const view = render(<Profiler id="jobs" onRender={(_, phase) => {
+    if (phase === 'mount') atMount.push(calls.mock.calls.length);
+  }}>{draw(first)}</Profiler>);
+  expect(atMount).toEqual([first.length]);
+  expect(calls).toHaveBeenCalledTimes(first.length);
+  const update = (rows: Job[]) => view.rerender(<Profiler id="jobs" onRender={() => undefined}>{draw(rows)}</Profiler>);
+  update(jobs(500));
+  expect(view.getByText(first[0]!.name)).toBeTruthy();
+  expect(view.queryByText('render-499-x7q2z')).toBeNull();
+  update(first.slice(-2));
+  expect(view.queryByText(first[0]!.name)).toBeNull();
+  expect(view.getByText(first[8]!.name)).toBeTruthy();
+  expect(view.container.querySelector('tbody tr[aria-hidden]')).toBeNull();
+});
+
 it('reads only replaced immutable keys and keeps the current sorted record as the activation target', () => {
   const rows = jobs(1500);
   const key = vi.fn(getRowKey);
