@@ -676,7 +676,7 @@ func TestReplyRemovesCredentials(t *testing.T) {
 func TestRedactJSON(t *testing.T) {
 	t.Run("nothing to remove is the same bytes", func(t *testing.T) {
 		doc := []byte(`{"a":"plain","n":3,"list":["x","y"]}`)
-		require.Same(t, &doc[0], &redactJSON(doc)[0])
+		require.Same(t, &doc[0], &agentout.RedactJSON(doc)[0])
 	})
 	for name, c := range map[string]struct{ in, want string }{
 		"a value with spaces":                    {`{"password":"correct horse battery","name":"x"}`, `{"password":"[REDACTED]","name":"x"}`},
@@ -697,7 +697,7 @@ func TestRedactJSON(t *testing.T) {
 		"a value that is not a credential's key": {`{"session":"abc","sessionId":"abc"}`, `{"session":"abc","sessionId":"abc"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := redactJSON([]byte(c.in))
+			got := agentout.RedactJSON([]byte(c.in))
 			require.True(t, json.Valid(got), string(got))
 			require.Equal(t, c.want, string(got))
 		})

@@ -137,7 +137,7 @@ a list, regardless of order. The answer says if some were left out, not why. If 
 readable, the call is refused. Blocked, unknown and disconnected connections look alike.
 Answers are trimmed for agents: no relationship that is made by a
 key, no facts recorded with a relationship, and only action runs with proven readable targets, without who ran them or with what.
-An answer fits one reply of 32 KiB and says when entries were withheld. The audit records the
+An answer fits one reply of the size the person set (8 KiB to 256 KiB, 32 KiB by default), with the text and the structured content both counted, so it holds about half of what one copy would, and says when entries were withheld. The audit records the
 session, tool and admitted connections, never arguments or answers. A resource whose
 name looks like a credential is left out of an answer with its relationships. The tools declare no
 output schema, because the schema check of the relay cannot hold a graph answer to one: the text

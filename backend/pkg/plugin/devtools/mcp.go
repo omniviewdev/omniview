@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -71,8 +72,21 @@ func (t *Tools) reachable(pluginID string) bool {
 // switchedOff is the answer of a tool asked about a plugin the user keeps from agents.
 func switchedOff(pluginID string) actions.MCPHostResult {
 	return actions.MCPHostResult{
-		Result:  sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", pluginID),
+		Result:  sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", echoed(pluginID)),
 		Outcome: sdkaction.OutcomeDenied,
+	}
+}
+
+// pluginFailure is the answer to a tool that asked for a plugin that cannot be read: the id that the agent gave is in the host's words only as the caller's, cut and in the envelope.
+func pluginFailure(err error, pluginID string) actions.MCPHostResult {
+	var app *apperror.AppError
+	switch {
+	case !errors.As(err, &app):
+		return toolFailure("Cannot read that plugin: %s", echoed(pluginID))
+	case app.Type == apperror.TypePluginNotFound:
+		return toolFailure("Plugin not found: No plugin with id %s was found.", echoed(pluginID))
+	default:
+		return toolFailure("Not linked for development: Plugin %s is not linked for development.", echoed(pluginID))
 	}
 }
 
@@ -263,7 +277,7 @@ func (t *Tools) action(action Action) actions.MCPHostHandler {
 		}
 		current, err := t.service.Get(request.PluginID)
 		if err != nil {
-			return toolFailure("%s", summary(err.Error())), nil
+			return pluginFailure(err, request.PluginID), nil
 		}
 		if reason := unavailable(current, action); reason != "" {
 			return toolFailure("Cannot %s %s: %s", action, current.ID, reason), nil
@@ -272,11 +286,11 @@ func (t *Tools) action(action Action) actions.MCPHostHandler {
 			return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeCancelled}, err
 		}
 		plugin, err := t.service.Do(ctx, action, request.PluginID)
-		return toolActionAnswer(plugin, err)
+		return toolActionAnswer(ctx, plugin, err)
 	}
 }
 
-func toolActionAnswer(plugin Plugin, err error) (actions.MCPHostResult, error) {
+func toolActionAnswer(ctx context.Context, plugin Plugin, err error) (actions.MCPHostResult, error) {
 	result := actionResult{OK: err == nil, Error: "", Plugin: plugin}
 	outcome := sdkaction.OutcomeSucceeded
 	if err != nil {
@@ -288,7 +302,12 @@ func toolActionAnswer(plugin Plugin, err error) (actions.MCPHostResult, error) {
 			outcome = sdkaction.OutcomeUnknown
 		}
 	}
-	return toolAnswer(result, outcome)
+	// The action ran. Its answer says so whatever the size of what the plugin found (see [actionAnswer]).
+	answer, answerErr := actionAnswer(ctx, plugin, err, result)
+	if answerErr != nil {
+		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, answerErr
+	}
+	return toolAnswer(answer, outcome)
 }
 
 func toolAnswer(answer any, outcome sdkaction.Outcome) (actions.MCPHostResult, error) {
@@ -319,7 +338,7 @@ func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MC
 		page, err = t.service.Logs(request.PluginID, *request.After, limit)
 	}
 	if err != nil {
-		return toolFailure("%s", summary(err.Error())), nil
+		return pluginFailure(err, request.PluginID), nil
 	}
 	answer, err := logsAnswer(ctx, page, request.After == nil)
 	if err != nil {
@@ -347,7 +366,7 @@ func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (action
 	}
 	plugin, err := t.service.Get(request.PluginID)
 	if err != nil {
-		return toolFailure("%s", summary(err.Error())), nil
+		return pluginFailure(err, request.PluginID), nil
 	}
 	answer, err := problemsAnswer(ctx, problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems, Omitted: 0})
 	if err != nil {

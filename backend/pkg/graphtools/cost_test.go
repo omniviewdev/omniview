@@ -1,7 +1,9 @@
 package graphtools
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -83,6 +85,39 @@ func TestACallWithoutASizeIsAnsweredAtTheLeast(t *testing.T) {
 	usual := w.callAs(agent(), "neighbourhood", arguments)
 	require.LessOrEqual(t, agentout.BodyCost([]byte(quoted(bare))), agentout.MinPersonBytes)
 	require.Less(t, len(asList(t, answer(t, bare)["nodes"])), len(asList(t, answer(t, usual)["nodes"])))
+}
+
+// The cost of a row of a statement is what the row adds to the result, whatever the kind of its cells: the brackets, the commas, and each cell as the standard library writes it, in both
+// copies. A tagged cell is an object whose key is quoted, and the text copy escapes both quotes.
+func TestTheCostOfARowIsWhatItAddsToTheResult(t *testing.T) {
+	cells := []graphquery.Cell{
+		{}, {Tag: graphquery.CellInt, Value: json.RawMessage(`1`)}, {Tag: graphquery.CellFloat, Value: json.RawMessage(`1.5`)}, {Tag: graphquery.CellBool, Value: json.RawMessage(`true`)},
+		{Tag: graphquery.CellString, Value: json.RawMessage(`"a \"quoted\" <b>&amp; word"`)}, {Tag: graphquery.CellTime, Value: json.RawMessage(`"2026-11-17T02:14:00.000000Z"`)},
+		{Tag: graphquery.CellJSON, Value: json.RawMessage(`{"k":["v",1]}`)}, {Tag: graphquery.CellList, Value: json.RawMessage(`[1,2]`)}, {Tag: graphquery.CellMap, Value: json.RawMessage(`{"a":1}`)},
+		{Tag: graphquery.CellNode, Value: json.RawMessage(`3`)}, {Tag: graphquery.CellEdge, Value: json.RawMessage(`4`)}, {Tag: graphquery.CellPath, Value: json.RawMessage(`[0,1]`)},
+		{Tag: graphquery.CellWithheld, Value: json.RawMessage(`true`)},
+	}
+	for _, cell := range cells {
+		for _, row := range [][]graphquery.Cell{{cell}, {cell, cell}} {
+			var written bytes.Buffer
+			enc := json.NewEncoder(&written)
+			enc.SetEscapeHTML(false) // as the family writes an answer
+			require.NoError(t, enc.Encode(row))
+			encoded := bytes.TrimSuffix(written.Bytes(), []byte("\n"))
+			require.Equal(t, agentout.BodyCost(encoded)+copies*len(","), statementRowBytes(t.Context(), row, 1<<30), "%s", encoded)
+		}
+	}
+}
+
+// A first row that is larger than the room is not an answer with no rows: it is the refusal of the family, as any answer that cannot be cut to the room is.
+func TestAStatementWhoseFirstRowDoesNotFitIsRefused(t *testing.T) {
+	complete := true
+	row := []graphquery.Cell{{Tag: graphquery.CellString, Value: json.RawMessage(`"` + strings.Repeat("x", 2*agentout.MinPersonBytes) + `"`)}}
+	answer := &statementResult{Rows: [][]graphquery.Cell{row}, Complete: &complete, ends: make([]statementPrefix, 1)}
+	_, _, err := fitted(sized(agentout.MinPersonBytes), answer)
+	var refusal refusalError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, "RESOURCE_LIMIT", refusal.code)
 }
 
 // An answer that is still larger than the room when it is cut as far as it goes is the refusal of the family, in its words, and nothing of the answer. A frame that leaves no room

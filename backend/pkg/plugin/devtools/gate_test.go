@@ -59,7 +59,7 @@ func TestAPluginTheUserKeepsFromAgentsIsNeitherListedNorActedOn(t *testing.T) {
 	for _, name := range []string{toolLoad, toolUnload, toolReload, toolRebuild, toolLogs, toolProblems} {
 		result := call(t, tools, name, `{"plugin_id":"b"}`)
 		assert.True(t, result.IsError, name)
-		assert.Equal(t, "Cannot reach b: the user has switched this plugin off for agents.", text(result), name)
+		assert.Equal(t, "Cannot reach "+echoed("b")+": the user has switched this plugin off for agents.", text(result), name)
 	}
 	assert.Empty(t, host.madeCalls(), "nothing was asked of the plugin kept from agents")
 

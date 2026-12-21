@@ -296,9 +296,9 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	tools := service.MCPTools()
 
 	for name, want := range map[string]string{
-		toolProblems: "Plugin not found: No plugin with id 'missing' was found.",
-		toolLogs:     "Plugin not found: No plugin with id 'missing' was found.",
-		toolReload:   "Plugin not found: No plugin with id 'missing' was found.",
+		toolProblems: "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolLogs:     "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolReload:   "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
 	} {
 		result := call(t, tools, name, `{"plugin_id":"missing"}`)
 		assert.True(t, result.IsError, name)
@@ -306,7 +306,7 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	}
 	result := call(t, tools, toolRebuild, `{"plugin_id":"installed"}`)
 	assert.True(t, result.IsError)
-	assert.Equal(t, "Not linked for development: Plugin 'installed' is not linked for development.", text(result))
+	assert.Equal(t, "Not linked for development: Plugin "+echoed("installed")+" is not linked for development.", text(result))
 }
 
 // The relay asks for the tools again whenever the plugins' tools change, and

@@ -62,6 +62,10 @@ var (
 	// A secret-looking key, optionally quoted (JSON), with its value. The key may
 	// carry a prefix (access_token, GITHUB_TOKEN, x-api-key). The words are keyWords.
 	keyValue = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?[^\s,;"']+`)
+	// The same key with a value that a quote opens: all of the value, up to the quote that ends it, whatever it holds. A value of
+	// several words is one secret. A value that is not closed ends with the line.
+	keyQuotedDouble = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*")(?:[^"\\\n]|\\.)*`)
+	keyQuotedSingle = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + keyWords + `)["']?\s*[:=]\s*')(?:[^'\\\n]|\\.)*`)
 	// Credentials with a recognizable shape wherever they appear, including URL
 	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs.
 	tokenShape = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`)
@@ -129,6 +133,8 @@ func redactPatterns(text string) string {
 	text = urlUserinfo.ReplaceAllString(text, "${1}"+redacted+"@")
 	text = urlQuery.ReplaceAllString(text, "${1}"+redacted)
 	text = bearer.ReplaceAllString(text, "${1}"+redacted)
+	text = keyQuotedDouble.ReplaceAllString(text, "${1}"+redacted)
+	text = keyQuotedSingle.ReplaceAllString(text, "${1}"+redacted)
 	text = keyValue.ReplaceAllString(text, "${1}"+redacted)
 	return tokenShape.ReplaceAllString(text, redacted)
 }

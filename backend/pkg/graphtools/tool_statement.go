@@ -303,7 +303,8 @@ func statementRowBytes(ctx context.Context, row []graphquery.Cell, budget int) i
 		if cell.Tag == "" {
 			used += copies * len("null")
 		} else {
-			used += copies*(len(`{"":}`)+len(cell.Tag)) + agentout.BodyCost(cell.Value)
+			// The key is quoted in the structured copy, and its quotes are escaped in the text copy.
+			used += copies*(len(`{"":}`)+len(cell.Tag)) + len(`""`) + agentout.BodyCost(cell.Value)
 		}
 	}
 	return used

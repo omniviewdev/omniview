@@ -841,6 +841,42 @@ func TestAFollowTellsARunThatIsLargerThanAReplyWithTheLinksThatFit(t *testing.T)
 	require.Equal(t, false, asObject(t, next["truncation"])["truncated"])
 }
 
+// When the run that was trimmed is the only change there is, nothing is left for another call: the follow says no more and goes on from the cursor that the history gave, and not from one
+// that was cut into the run.
+func TestAFollowThatTrimsTheOnlyRunHasNothingMore(t *testing.T) {
+	w := newWorld(t, false)
+	scope := connectionScope()
+	names := make([]string, graphquery.MaxWatchRunLinks)
+	upserts := make([]graphhistory.Upsert, len(names))
+	for i := range names {
+		names[i] = fmt.Sprintf("workload-%02d-%s", i, strings.Repeat("name-", 90))
+		upserts[i] = upsertOf(defaultScope(), names[i], "1", "uid-"+names[i])
+	}
+	require.NoError(t, w.ref.Update(population(w.env, "pods"), upserts, nil))
+	require.True(t, w.ref.Drain(time.Minute))
+	follow := followOf(t, w.window(with(scope, map[string]any{"limit": 5})))
+
+	links := make([]graphhistory.ActionLink, len(names))
+	for i, name := range names {
+		links[i] = graphhistory.ActionLink{Node: podRef(w.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted}
+	}
+	links[0].Role, links[0].Disposition = graphhistory.ActionRoleTarget, ""
+	w.ref.Advance(time.Second)
+	digest := strings.Repeat("d", 64)
+	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
+	}))
+
+	read := answer(t, w.call("changes", with(scope, map[string]any{"follow": follow, "wait_seconds": 0})))
+	require.Len(t, asList(t, read["runs"]), 1, "the run is told")
+	require.Equal(t, true, asObject(t, read["truncation"])["truncated"], "with the links that fit, and it says so")
+	require.NotContains(t, read, "more", "nothing is left for another call")
+	next := answer(t, w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
+	require.Empty(t, changedOf(t, next))
+	require.NotContains(t, next, "runs")
+}
+
 // What no read would accept is refused in the host's words, before the history is asked.
 func TestChangesRefusesWhatNoReadWouldAccept(t *testing.T) {
 	w := newWorld(t, false)

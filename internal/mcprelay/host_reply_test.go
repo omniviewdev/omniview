@@ -126,6 +126,53 @@ func TestAHostFamilysCredentialsAreRemovedFromBothCopies(t *testing.T) {
 	require.Contains(t, string(raw), `"count":2`, "a number under any key is kept")
 }
 
+// What Quote removes after the redaction cannot join the pieces of a credential: a key that a bidirectional control splits is redacted in the text and in the structured content,
+// of a plugin's reply and of a host family's.
+func TestACredentialThatAControlSplitsDoesNotSurviveTheQuote(t *testing.T) {
+	const split = "AKIAIOS\u202eFODNN7EXAMPLE"
+	body, err := json.Marshal(map[string]string{"line": "built with " + split})
+	require.NoError(t, err)
+	answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
+	for name, reply := range map[string]*mcp.CallToolResult{
+		"plugin": mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", answer)),
+		"host":   mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, answer)),
+	} {
+		require.NotNil(t, reply.StructuredContent, name)
+		raw, marshalErr := json.Marshal(reply.StructuredContent)
+		require.NoError(t, marshalErr)
+		for _, written := range []string{blockText(t, reply.Content[0]), string(raw)} {
+			require.NotContains(t, written, "FODNN7EXAMPLE", name)
+			require.NotContains(t, written, "AKIAIOS", name)
+		}
+	}
+	plain := &sdktools.Result{Content: []sdktools.Content{{Text: "built with " + split}}}
+	require.NotContains(t, blockText(t, mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", plain)).Content[0]), "FODNN7EXAMPLE")
+	require.NotContains(t, blockText(t, mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, plain)).Content[0]), "FODNN7EXAMPLE")
+}
+
+// A line of a build log that is JSON is read as JSON: a key that names a credential hides its value whatever the key is, and a value of several words is one value.
+func TestAJSONLogLineHasItsCredentialsRemoved(t *testing.T) {
+	lines := []string{`{"privateKey":"opaque","step":"build"}`, `{"password":"two words","step":"build"}`}
+	for _, line := range lines {
+		body, err := json.Marshal(map[string]any{"entries": []map[string]string{{"message": line}}})
+		require.NoError(t, err)
+		answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
+		for name, reply := range map[string]*mcp.CallToolResult{
+			"plugin": mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", answer)),
+			"host":   mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, answer)),
+		} {
+			raw, marshalErr := json.Marshal(reply.StructuredContent)
+			require.NoError(t, marshalErr)
+			for _, written := range []string{blockText(t, reply.Content[0]), string(raw)} {
+				for _, secret := range []string{"opaque", "words", "two"} {
+					require.NotContains(t, written, secret, "%s: %s", name, line)
+				}
+				require.Contains(t, written, "build", name)
+			}
+		}
+	}
+}
+
 // A host family that reads the size of the call learns the room the relay left it: the size less the frame. A body that fills that room exactly is shown, whole,
 // and the result is the size; a body of one more entry is refused with the notice, with no structured content. At each size, whatever the family wrote.
 func TestAHostFamilysBodyThatFillsTheRoomFitsAndOneMoreIsRefused(t *testing.T) {
