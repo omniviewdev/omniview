@@ -106,8 +106,29 @@ describe('a schema binding', () => {
     expect(renders).toBe(rendered);
     expect(view.result.current.data).toBe(held.data);
     expect(view.result.current.state).toBe(held.state);
+    expect(view.result.current.generation).toBe(held.generation);
     await tell({ viewGeneration: 'one', sequence: '3', kind: 'schema', schema: answer('b'), state: ready });
     expect(view.result.current.data?.observation).toBe('b');
+  });
+
+  it('counts a fresh answer of the host as its generation: one that differs, or an equal one told after a state that was not ready; no state told alone, no answer that the host withholds', async () => {
+    const view = renderHook(() => useBinding(schemaBinding), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(view.result.current.generation).toBe(0);
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'schema', schema: answer('a'), state: ready });
+    expect(view.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '2', kind: 'schema', state: { ...ready, freshness: 'stale' } });
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'schema', schema: answer('a'), state: { ...ready, phase: 'not-found' } });
+    expect(view.result.current.generation, 'a state alone, and an answer that the host withholds, are none').toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'schema', schema: answer('a'), state: ready });
+    expect(view.result.current.generation, 'an equal answer after a state that was not ready is fresh').toBe(2);
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'schema', schema: answer('a'), state: ready });
+    expect(view.result.current.generation, 'an equal answer while steadily ready changes nothing').toBe(2);
+    await tell({ viewGeneration: 'one', sequence: '6', kind: 'schema', schema: answer('b'), state: ready });
+    expect(view.result.current.generation).toBe(3);
+    const second = renderHook(() => useBinding(schemaBinding), { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.result.current.generation, 'every reader of the binding sees the same number').toBe(3);
   });
 
   it('is of the page\'s plugin: a plugin\'s own page reads the schemas of its own plugin', async () => {

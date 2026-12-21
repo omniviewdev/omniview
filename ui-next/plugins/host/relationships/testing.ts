@@ -1,7 +1,10 @@
 import type { Cancellable, GraphBinding } from '@omniviewdev/runtime/api';
 import type { GraphEdge, GraphHistoryInfo, GraphHistoryInfoRequest, GraphNeighbourhood, GraphNeighbourhoodRequest } from '@omniviewdev/runtime/models';
 import type { BindingResult, DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { freshAnswers, type FreshAnswers } from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
+import { withdraws } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { createGraphDouble } from '../../../testing/graphDouble';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
@@ -29,7 +32,19 @@ const IDLE = stateOf({ phase: 'idle', freshness: 'stale', coverage: 'unknown' })
 
 const answered = <T>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
 
-type Said<Data> = { readonly data: Data | undefined; readonly state: DataState; readonly refresh: () => Promise<void> };
+type Said<Data> = { readonly data: Data | undefined; readonly state: DataState; readonly generation: number; readonly refresh: () => Promise<void> };
+
+/**
+ * What a binding says after the host's word, as the runtime's views make it: an answer that equals the data held is that object, a state that equals the one held is that object, a denial or a subject that is gone clears the data
+ * for good, the generation moves by the runtime's own rule, and a word that changes nothing a page reads is the very object that was said before (so that nothing is told).
+ */
+function after<Data>(prior: Said<Data>, count: FreshAnswers, word: { readonly data: Data | undefined; readonly state: DataState; readonly answer: boolean }): Said<Data> {
+  const cleared = word.state.phase === 'denied' || word.state.phase === 'not-found';
+  const data = cleared ? undefined : replaceEqualDeep(prior.data, word.data);
+  const generation = count.applied({ accepted: word.answer && !withdraws(word.state), changed: data !== prior.data, phase: word.state.phase });
+  const state = replaceEqualDeep(prior.state, word.state);
+  return data === prior.data && state === prior.state && generation === prior.generation ? prior : { data, state, generation, refresh: prior.refresh };
+}
 
 export type BindingDouble = {
   /** What `useGraphBinding` is in the test: what the double says of the binding it is given, and the same `refresh` each time. */
@@ -42,8 +57,10 @@ export type BindingDouble = {
   readonly refreshed: () => number;
   /** Holds every Refresh that comes next until the function it answers is called: the host has not taken the request. */
   readonly holdRefresh: () => () => void;
-  /** Says what the neighbourhood binding is now, and draws the sections again (inside `act`). */
+  /** Says what the neighbourhood binding is now, as an answer of the host, and draws the sections again (inside `act`). Its `generation` goes up as the runtime's does: for an answer that is not withheld by `state` and that differs or comes after a state that was not ready. */
   readonly say: (answer: GraphNeighbourhood | undefined, state?: DataState) => void;
+  /** Says only the state of the neighbourhood binding, as a status event does: the data is kept, and the `generation` does not move. */
+  readonly sayState: (state: DataState) => void;
   /** Says what the info binding is now. */
   readonly sayInfo: (answer: GraphHistoryInfo | undefined) => void;
 };
@@ -62,8 +79,13 @@ export function createBindingDouble(around: GraphNeighbourhood | undefined, stat
     await held;
   };
 
-  let neighbourhood: Said<GraphNeighbourhood> = { data: around, state, refresh };
-  let info: Said<GraphHistoryInfo> = { data: undefined, state: stateOf(), refresh };
+  // Each binding counts its fresh answers with the runtime's own rule (`freshAnswers`).
+  const neighbours = freshAnswers();
+  const infoCount = freshAnswers();
+  let neighbourhood: Said<GraphNeighbourhood> = {
+    data: around, state, generation: around === undefined ? 0 : neighbours.applied({ accepted: !withdraws(state), changed: true, phase: state.phase }), refresh,
+  };
+  let info: Said<GraphHistoryInfo> = { data: undefined, state: stateOf(), generation: 0, refresh };
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {
@@ -88,18 +110,31 @@ export function createBindingDouble(around: GraphNeighbourhood | undefined, stat
       return resolve;
     },
     say: (answer, now = state) => {
-      neighbourhood = { data: answer, state: now, refresh };
-      tell();
+      const next = after(neighbourhood, neighbours, { data: answer, state: now, answer: true });
+      if (next !== neighbourhood) {
+        neighbourhood = next;
+        tell();
+      }
+    },
+    sayState: (now) => {
+      const next = after(neighbourhood, neighbours, { data: neighbourhood.data, state: now, answer: false });
+      if (next !== neighbourhood) {
+        neighbourhood = next;
+        tell();
+      }
     },
     sayInfo: (answer) => {
-      info = { data: answer, state: stateOf(), refresh };
-      tell();
+      const next = after(info, infoCount, { data: answer, state: stateOf(), answer: true });
+      if (next !== info) {
+        info = next;
+        tell();
+      }
     },
     use: (binding) => {
       // A double of a hook is a hook: what the test says draws the sections again, as what the host tells does.
       useSyncExternalStore(subscribe, () => version);
       if (binding === undefined) {
-        return { data: undefined, state: IDLE, refresh };
+        return { data: undefined, state: IDLE, generation: 0, refresh };
       }
 
       const text = JSON.stringify(binding);

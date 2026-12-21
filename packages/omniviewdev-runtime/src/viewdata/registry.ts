@@ -16,6 +16,8 @@ export interface ViewSpec {
   readonly pluginID: string;
   readonly connectionID: string;
   readonly open: () => Promise<SourceViewClient>;
+  /** What the binding is, by the key its readers share: the count of fresh answers carries on from the view of an earlier connection generation of the same binding. A reader that holds no binding (`useResources`) names none. */
+  readonly bindingKey?: string;
 }
 
 /** `view` is set once the open resolves. */
@@ -29,6 +31,9 @@ export type ViewEntry = {
   syncQueued?: boolean;
   attempt: ViewAttempt;
   listeners: Set<(attempt: ViewAttempt) => void>;
+  /** The count of fresh answers that the readers of this binding had before this view opened: its own count starts at 0, and the readers' only goes up. They all add it to the view's, so they all report the same number. */
+  base: number;
+  bindingKey?: string;
   /** Where the view was opened: it is never asked for again once the connection generation has moved on. */
   pluginID: string;
   connectionID: string;
@@ -39,7 +44,31 @@ export type ViewEntry = {
   /** Only reads ahead (`ResourcePrefetchScope`) acquired it so far: released, it lingers PREFETCH_VIEW_LINGER_MS. A page's acquisition clears this for good. */
   speculative: boolean;
 };
-export type ViewRegistry = { views: Map<string, ViewEntry>; lingering: Map<string, ViewEntry> };
+export type ViewRegistry = {
+  views: Map<string, ViewEntry>;
+  lingering: Map<string, ViewEntry>;
+  /**
+   * The count of fresh answers of a binding whose view was closed because its connection generation moved on, for the view that replaces it. It is kept only for a binding that a reader holds (`readers`), for as long as one does,
+   * and the view that replaces it takes it: no count of a reader that stays is ever let go of, and none outlives its last reader.
+   */
+  carried: Map<string, number>;
+  /** How many readers hold each binding (by its key), through every view they are given: a reader that waits for its connection holds it too. */
+  readers: Map<string, number>;
+};
+
+/** Holds a binding for a reader for as long as the reader reads it, so that the count of its fresh answers goes on when its view is replaced. Answers what lets go. */
+export function holdBinding(registry: ViewRegistry, bindingKey: string): () => void {
+  registry.readers.set(bindingKey, (registry.readers.get(bindingKey) ?? 0) + 1);
+  return () => {
+    const left = (registry.readers.get(bindingKey) ?? 1) - 1;
+    if (left > 0) {
+      registry.readers.set(bindingKey, left);
+      return;
+    }
+    registry.readers.delete(bindingKey);
+    registry.carried.delete(bindingKey);
+  };
+}
 const registries = new WeakMap<QueryClient, ViewRegistry>();
 /** The order in which lingering views close past the bounds, oldest first within each: those only reads ahead acquired (`speculative`), then those a page left. */
 const EVICTED_FIRST = [true, false] as const;
@@ -47,7 +76,7 @@ const EVICTED_FIRST = [true, false] as const;
 export function registryFor(client: QueryClient): ViewRegistry {
   let registry = registries.get(client);
   if (!registry) {
-    registry = { views: new Map(), lingering: new Map() };
+    registry = { views: new Map(), lingering: new Map(), carried: new Map(), readers: new Map() };
     registries.set(client, registry);
   }
   return registry;
@@ -104,8 +133,11 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
     entry = undefined;
   }
   if (!entry) {
+    const carried = spec.bindingKey === undefined ? undefined : registry.carried.get(spec.bindingKey);
+    if (spec.bindingKey !== undefined) registry.carried.delete(spec.bindingKey);
     entry = {
       refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
+      base: carried ?? 0, bindingKey: spec.bindingKey,
       pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
     };
     registry.views.set(key, entry);
@@ -145,6 +177,10 @@ function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   entry.syncQueued = false;
   stopLingering(registry, key, entry);
   if (registry.views.get(key) === entry) registry.views.delete(key);
+  // The view of a binding whose connection was replaced is followed by that of the new generation, and its readers' count goes on from this one's.
+  if (entry.bindingKey !== undefined && registry.readers.has(entry.bindingKey) && !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) {
+    registry.carried.set(entry.bindingKey, entry.base + (entry.attempt.view?.getSnapshot().answers ?? 0));
+  }
   if (entry.attempt.view) void entry.attempt.view.close();
   else void entry.attempt.client.then((client) => client.close(), () => {});
 }

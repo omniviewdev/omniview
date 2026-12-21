@@ -16,7 +16,7 @@ const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string },
 vi.mock('./graph', () => ({ openGraphView: graphView.open }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 
-import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
+import { invalidateConnectionReadiness, resetConnectionReadinessForTests } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useResources } from '../hooks/resource/useResources';
@@ -324,6 +324,7 @@ describe('a collection', () => {
     await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes' });
     expect(renders).toBe(before);
     expect(view.result.current).toBe(held);
+    expect(view.result.current.generation, 'an equal answer while steadily ready is no new delivery').toBe(held.generation);
   });
 
   it('renders when only the state changes, with the rows the same objects', async () => {
@@ -419,6 +420,210 @@ describe('an object', () => {
   });
 });
 
+describe('the generation of a binding', () => {
+  const quiet = { ...following };
+  const status = (sequence: number, state: Partial<DataState>, generation = 'one') => tell({ viewGeneration: generation, sequence: String(sequence), kind: 'status', status: quiet, state: { ...live, ...state } });
+
+  it('is 0 before an answer and 1 after the first, and a status alone, even one that returns to ready, leaves it, and the data it came with, as they are', async () => {
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    expect(view.result.current.generation).toBe(0);
+    await snapshot('one', [row('a')]);
+    expect(view.result.current.generation).toBe(1);
+    const rows = view.result.current.data;
+
+    await status(3, { phase: 'replaced' });
+    await status(4, { phase: 'loading' });
+    await status(5, { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await status(6, { freshness: 'stale' });
+    await status(7, { phase: 'ready' });
+    expect(view.result.current.state.phase).toBe('ready');
+    expect(view.result.current.data, 'the data is retained through the withdrawal').toBe(rows);
+    expect(view.result.current.generation, 'and no status is an answer').toBe(1);
+  });
+
+  it('is unchanged, and renders nothing, for an equal answer while the binding is steadily ready on that data', async () => {
+    let renders = 0;
+    const view = await ready(() => { renders++; return useBinding(binding); });
+    const before = renders;
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a')] });
+    expect(renders).toBe(before);
+    expect(view.result.current.generation).toBe(1);
+  });
+
+  it('goes up by one, with one render, for an equal answer told after a status that was not ready, and for a different answer', async () => {
+    let renders = 0;
+    const view = await ready(() => { renders++; return useBinding(object); }, [row('x')]);
+    await status(3, { phase: 'replaced' });
+    await status(4, { phase: 'ready' });
+    expect(view.result.current.generation).toBe(1);
+    const before = renders;
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes', upserts: [row('x')] });
+    expect(view.result.current.generation, 'ready -> replaced -> ready -> an equal answer').toBe(2);
+    expect(renders).toBe(before + 1);
+    await tell({ viewGeneration: 'one', sequence: '6', kind: 'changes', upserts: [row('x', 'renamed')] });
+    expect(view.result.current.generation, 'a different answer').toBe(3);
+
+    await status(7, { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await status(8, { phase: 'ready' });
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'changes', upserts: [row('x', 'renamed')] });
+    expect(view.result.current.generation, 'failed -> an equal answer').toBe(4);
+  });
+
+  it('goes up by one for a read again whose answer equals the one before, and for a change that the view follows', async () => {
+    const view = await ready(() => useBinding(binding));
+    expect(view.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'reset', reset: { reason: 'sourceReset', message: '' } });
+    expect(view.result.current.state.phase).toBe('loading');
+    expect(view.result.current.generation, 'a reset waits for an answer').toBe(1);
+    await snapshot('two', [row('a')]);
+    expect(view.result.current.data.map((each) => each.key)).toEqual(['a']);
+    expect(view.result.current.generation).toBe(2);
+    await tell({ viewGeneration: 'two', sequence: '3', kind: 'changes', upserts: [row('b')] });
+    expect(view.result.current.generation).toBe(3);
+  });
+
+  it('does not move for an answer that the host withholds: access that lapsed, or an object that is not found or replaced', async () => {
+    const view = await ready(() => useBinding(object), [row('x')]);
+    expect(view.result.current.generation).toBe(1);
+    await status(3, { phase: 'not-found' });
+    await status(4, { phase: 'replaced' });
+    await tell({
+      viewGeneration: 'one', sequence: '5', kind: 'status',
+      status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+    });
+    expect(view.result.current.state.phase).toBe('denied');
+    expect(view.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '6', kind: 'changes', upserts: [row('x', 'other')] });
+    expect(view.result.current.generation, 'a change that arrives while access is lost is no answer').toBe(1);
+  });
+
+  it('counts the answer of an object, an empty one too, and the one of a read when it differs', async () => {
+    const empty = await ready(() => useBinding(object), []);
+    expect(empty.result.current.data).toBeUndefined();
+    expect(empty.result.current.generation).toBe(1);
+    empty.unmount();
+
+    const read = { source: 'read', plugin: 'plugin', action: 'inspect', target: { route } } as const;
+    const view = renderHook(() => useBinding(read), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.generation).toBe(0);
+    const value = { kind: 'string', string: 'first' } as never;
+    await tell({ viewGeneration: 'r1', sequence: '1', kind: 'snapshot', read: { value } }, { viewGeneration: 'r1', sequence: '2', kind: 'snapshotEnd', status: following, state: live });
+    expect(view.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'r1', sequence: '3', kind: 'changes', read: { value: { kind: 'string', string: 'first' } as never } });
+    expect(view.result.current.generation, 'an equal answer while steadily ready').toBe(1);
+    await tell({ viewGeneration: 'r1', sequence: '4', kind: 'changes', read: { value: { kind: 'string', string: 'second' } as never } });
+    expect(view.result.current.generation).toBe(2);
+    await status(5, { phase: 'unavailable', freshness: 'stale' }, 'r1');
+    expect(view.result.current.generation).toBe(2);
+    await status(6, { phase: 'ready' }, 'r1');
+    await tell({ viewGeneration: 'r1', sequence: '7', kind: 'changes', read: { value: { kind: 'string', string: 'second' } as never } });
+    expect(view.result.current.generation, 'an equal answer after a state that was not ready').toBe(3);
+  });
+
+  it('decides from the event itself: a recovery payload told before `ready` is fresh, and a change that carries its own `not-found` is not', async () => {
+    const read = { source: 'read', plugin: 'plugin', action: 'inspect', target: { route } } as const;
+    const value = (text: string) => ({ kind: 'string', string: text }) as never;
+    const view = renderHook(() => useBinding(read), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await tell({ viewGeneration: 'r1', sequence: '1', kind: 'snapshot', read: { value: value('first') } }, { viewGeneration: 'r1', sequence: '2', kind: 'snapshotEnd', status: following, state: live });
+    expect(view.result.current.generation).toBe(1);
+    await status(3, { phase: 'unavailable', freshness: 'stale', coverage: 'unknown' }, 'r1');
+    expect(view.result.current.state.phase).toBe('unavailable');
+    await tell({ viewGeneration: 'r1', sequence: '4', kind: 'changes', read: { value: value('first') } });
+    expect(view.result.current.generation, 'the recovery payload comes before the `ready` that follows it, equal as it is').toBe(2);
+    await status(5, { phase: 'ready' }, 'r1');
+    expect(view.result.current.generation).toBe(2);
+    view.unmount();
+
+    const one = await ready(() => useBinding(object), [row('x')]);
+    const before = one.result.current.generation;
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', removes: [{ key: 'x', addressKey: 'x' }], state: { ...live, phase: 'not-found' } });
+    expect(one.result.current.state.phase).toBe('not-found');
+    expect(one.result.current.generation, 'a change that carries `not-found` is no answer').toBe(before);
+  });
+
+  it('counts each answer that changes the data, also when several are told before the readers are', async () => {
+    const view = await ready(() => useBinding(object), [row('x', 'one')]);
+    expect(view.result.current.generation).toBe(1);
+    await tell(
+      { viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('x', 'two')] },
+      { viewGeneration: 'one', sequence: '4', kind: 'changes', upserts: [row('x', 'three')] },
+    );
+    expect(view.result.current.data?.record).toEqual({ name: 'three' });
+    expect(view.result.current.generation).toBe(3);
+  });
+
+  it('never reports less to any of many readers that stay through a replacement of the connection, however many bindings are replaced', async () => {
+    const types = Array.from({ length: 65 }, (_, index) => `t${index}`);
+    mocks.open.mockImplementation(async ({ binding: text }: { binding: string }) => ({ viewId: `v-${(JSON.parse(text) as { type: string }).type}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', target }));
+    const views = types.map((type) => renderHook(() => useBinding({ ...binding, type }), { wrapper }));
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(65); });
+    const answer = (generation: string) => tell(...types.flatMap((type) => [
+      { viewId: `v-${type}`, viewGeneration: generation, sequence: '1', kind: 'snapshot' as const, records: [row(type)] },
+      { viewId: `v-${type}`, viewGeneration: generation, sequence: '2', kind: 'snapshotEnd' as const, status: following, state: live },
+    ]));
+    const generations = () => views.map((view) => view.result.current.generation);
+    await answer('one');
+    expect(generations()).toEqual(types.map(() => 1));
+
+    await act(async () => {
+      invalidateConnectionReadiness('plugin', 'c');
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(130); });
+    expect(generations(), 'the new views have answered nothing yet').toEqual(types.map(() => 1));
+    await answer('two');
+    expect(generations()).toEqual(types.map(() => 2));
+  });
+
+  it('is the same number for a reader that stayed through a replacement of the connection and one that came after it', async () => {
+    const stayed = await ready(() => useBinding(binding));
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a', 'renamed')] });
+    expect(stayed.result.current.generation).toBe(2);
+    await act(async () => {
+      invalidateConnectionReadiness('plugin', 'c');
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    const came = renderHook(() => useBinding(binding), { wrapper });
+    await advance(0);
+    expect(stayed.result.current.generation).toBe(2);
+    expect(came.result.current.generation, 'the view is the one that the reader that stayed holds').toBe(2);
+    await snapshot('again', [row('a')]);
+    expect(stayed.result.current.generation).toBe(3);
+    expect(came.result.current.generation).toBe(3);
+  });
+
+  it('is the same number for the readers of one binding, whenever they came', async () => {
+    const first = await ready(() => useBinding(binding));
+    const second = renderHook(() => useBinding(binding), { wrapper });
+    await advance(0);
+    expect(second.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a')] });
+    expect(first.result.current.generation).toBe(1);
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'changes', upserts: [row('a', 'renamed')] });
+    expect(first.result.current.generation).toBe(2);
+    expect(second.result.current.generation).toBe(2);
+  });
+
+  it('carries on when the connection is replaced, and never goes down for a reader that stays', async () => {
+    const view = await ready(() => useBinding(binding));
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a', 'renamed')] });
+    expect(view.result.current.generation).toBe(2);
+    await act(async () => {
+      invalidateConnectionReadiness('plugin', 'c');
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.generation, 'the new view has answered nothing yet').toBe(2);
+    await snapshot('again', [row('a')]);
+    expect(view.result.current.generation).toBe(3);
+  });
+});
+
 describe('the views it holds', () => {
   it('opens one view for the readers of one binding, whichever order they write its members in, and keeps it for the linger once the last has left', async () => {
     const reordered: ResourcesBinding = { updates: undefined, scope: binding.scope, type: 'items', connection: 'c', plugin: 'plugin', source: 'resources' };
@@ -503,7 +708,7 @@ describe('a graph binding', () => {
 
   beforeEach(() => {
     graphView.open.mockReset().mockResolvedValue({
-      subscribe: () => () => {}, getSnapshot: () => ({ data: answer, state: live }), visible: vi.fn().mockResolvedValue(undefined), refresh: async () => undefined, close: async () => undefined,
+      subscribe: () => () => {}, getSnapshot: () => ({ data: answer, state: live, answers: 1 }), visible: vi.fn().mockResolvedValue(undefined), refresh: async () => undefined, close: async () => undefined,
     });
   });
 

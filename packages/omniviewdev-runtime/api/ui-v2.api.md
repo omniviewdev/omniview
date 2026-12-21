@@ -335,6 +335,7 @@ export interface BindingProjection {
 export interface BindingResult<Data> {
     // (undocumented)
     readonly data: Data;
+    readonly generation: number;
     readonly refresh: () => Promise<void>;
     readonly state: DataState;
 }

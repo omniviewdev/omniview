@@ -99,7 +99,7 @@ describe('a schema view', () => {
     await view.close();
   });
 
-  it('changes nothing for an answer and a state that equal the ones it holds', async () => {
+  it('changes nothing for an answer and a state that equal the ones it holds, while it is steadily ready, and counts an equal answer after a state that is not ready', async () => {
     const view = await openSchemaView(open);
     tell('one', '1', 'schema', { schema: answer('a', { fields: [] }), state: ready });
     const held = view.getSnapshot();
@@ -108,6 +108,12 @@ describe('a schema view', () => {
     tell('one', '2', 'schema', { schema: answer('a', { fields: [] }), state: { ...ready } });
     expect(listener).not.toHaveBeenCalled();
     expect(view.getSnapshot()).toBe(held);
+    tell('one', '3', 'schema', { state: { ...ready, phase: 'replaced' } });
+    tell('one', '4', 'schema', { state: { ...ready } });
+    expect(view.getSnapshot().answers).toBe(held.answers);
+    tell('one', '5', 'schema', { schema: answer('a', { fields: [] }), state: { ...ready } });
+    expect(view.getSnapshot().answers).toBe(held.answers + 1);
+    expect(view.getSnapshot().schema).toBe(held.schema);
     void view.close();
   });
 

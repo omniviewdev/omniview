@@ -97,6 +97,38 @@ describe('a graph view', () => {
     expect(host.sync).toHaveBeenCalledTimes(1);
   });
 
+  it('counts a fresh answer: one that differs, a delta of a feed, or an equal one told after a status; not a status, an equal answer in steady state, or one the host withholds', async () => {
+    const view = await open('changes');
+    expect(view.getSnapshot().answers).toBe(0);
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    expect(view.getSnapshot().answers).toBe(1);
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    expect(view.getSnapshot().answers, 'an equal answer while steadily ready changes nothing').toBe(1);
+    told('status', 'g1', { state: { ...READY, freshness: 'stale' } });
+    told('status', 'g1', { state: READY });
+    told('status', 'g1', { state: { ...READY, phase: 'replaced' } });
+    told('status', 'g1', { state: READY });
+    expect(view.getSnapshot().answers, 'a status alone is none').toBe(1);
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    expect(view.getSnapshot().answers, 'an equal answer after a non-ready state is fresh').toBe(2);
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
+    expect(view.getSnapshot().answers).toBe(3);
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: GONE });
+    expect(view.getSnapshot().answers, 'a subject that is gone withholds its answer').toBe(3);
+    expect(view.getSnapshot().data).toBeUndefined();
+  });
+
+  it('counts a delta that the host tells before the `ready` of a recovery, judging it by its own event', async () => {
+    const view = await open('changes');
+    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
+    told('status', 'g1', { state: { ...READY, phase: 'unavailable', freshness: 'stale', coverage: 'unknown' } });
+    expect(view.getSnapshot().answers).toBe(1);
+    told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
+    expect(view.getSnapshot().answers).toBe(2);
+    told('status', 'g1', { state: READY });
+    expect(view.getSnapshot().answers).toBe(2);
+  });
+
   it('holds a feed as its first page and the deltas that came after it, in the order they were told, and starts again with the page when it is told a new one', async () => {
     const view = await open('changes');
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
@@ -177,11 +209,11 @@ describe('what the host withholds', () => {
     const view = await open('neighbourhood');
     const late = host.emit;
     told('status', 'g1', { state: DENIED, sequence: '2' });
-    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 0 });
     expect(host.sync).toHaveBeenCalledTimes(1);
     expect(host.listening.has('v1')).toBe(false);
     late?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
-    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 0 });
   });
 
   it('clears the first page and deltas across a gap and starts again only on an explicit refresh', async () => {
@@ -189,7 +221,7 @@ describe('what the host withholds', () => {
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
     told('status', 'g1', { state: DENIED, sequence: '5' });
-    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 2 });
     expect(host.sync).toHaveBeenCalledTimes(1);
 
     host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c2' });
@@ -314,7 +346,7 @@ describe('the panel\'s visibility', () => {
     host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
     host.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Denied', message: 'Not permitted.' });
     await view.visible(true);
-    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED });
+    expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 2 });
     expect(host.listening.size).toBe(0);
     hide(true);
     await vi.advanceTimersByTimeAsync(10_000);

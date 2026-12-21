@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 8,
+  "revision": 9,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1794,6 +1794,10 @@
     {
       "key": "member:BindingResult.data",
       "since": 0
+    },
+    {
+      "key": "member:BindingResult.generation",
+      "since": 9
     },
     {
       "key": "member:BindingResult.refresh",

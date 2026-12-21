@@ -24,7 +24,7 @@ type FakeClient = GraphViewClient & {
   readonly refreshed: () => number;
 };
 
-function fakeClient(initial: GraphSnapshot = { data: undefined, state: loadingState }): FakeClient {
+function fakeClient(initial: GraphSnapshot = { data: undefined, state: loadingState, answers: 0 }): FakeClient {
   const listeners = new Set<() => void>();
   let snapshot = initial;
   let closed = 0;
@@ -123,7 +123,7 @@ describe('useGraphBinding', () => {
     expect(JSON.parse(graph.open.mock.calls[0]?.[0].binding ?? '{}')).toMatchObject({ source: 'graph', read: 'info', request: { pluginID: 'acme' } });
     expect(view.result.current.state.phase).toBe('loading');
 
-    const told: GraphSnapshot = { data: { available: true }, state: READY };
+    const told: GraphSnapshot = { data: { available: true }, state: READY, answers: 1 };
     await act(async () => {
       client.say(told);
     });
@@ -154,7 +154,7 @@ describe('useGraphBinding', () => {
     });
     await settle();
 
-    const told: GraphSnapshot = { data: { available: true }, state: READY };
+    const told: GraphSnapshot = { data: { available: true }, state: READY, answers: 1 };
     await act(async () => {
       client.say(told);
     });
@@ -193,7 +193,7 @@ describe('useGraphBinding', () => {
     graph.open.mockResolvedValueOnce(first);
     const view = await read(INFO);
     await act(async () => {
-      first.say({ data: { of: 'acme' }, state: READY });
+      first.say({ data: { of: 'acme' }, state: READY, answers: 1 });
     });
     expect(view.result.current.data).toEqual({ of: 'acme' });
 
@@ -204,6 +204,60 @@ describe('useGraphBinding', () => {
     await waitFor(() => {
       expect(first.closed()).toBe(1);
     });
+  });
+
+  it('reports the answers of the view as its generation, and carries on from there when it is given the view of another binding', async () => {
+    const first = fakeClient();
+    graph.open.mockResolvedValueOnce(first);
+    const view = await read(INFO);
+    expect(view.result.current.generation).toBe(0);
+    await act(async () => {
+      first.say({ data: { of: 'acme' }, state: READY, answers: 1 });
+    });
+    expect(view.result.current.generation).toBe(1);
+    await act(async () => {
+      first.say({ data: { of: 'acme' }, state: { ...READY, freshness: 'stale' }, answers: 1 });
+    });
+    expect(view.result.current.generation, 'a state alone is no answer').toBe(1);
+    await act(async () => {
+      first.say({ data: { of: 'acme' }, state: READY, answers: 2 });
+    });
+    expect(view.result.current.generation).toBe(2);
+
+    const second = fakeClient();
+    graph.open.mockResolvedValueOnce(second);
+    view.rerender({ given: OTHER });
+    expect(view.result.current.generation, 'nothing of the new view is told yet').toBe(2);
+    await waitFor(() => { expect(graph.open).toHaveBeenCalledTimes(2); });
+    await settle();
+    await act(async () => {
+      second.say({ data: { of: 'other' }, state: READY, answers: 1 });
+    });
+    expect(view.result.current.generation).toBe(3);
+  });
+
+  it('never reports less to a reader that stays through no binding and back, and shows nothing of the view that was closed', async () => {
+    const first = fakeClient();
+    graph.open.mockResolvedValueOnce(first);
+    const view = await read(INFO);
+    await act(async () => {
+      first.say({ data: { of: 'acme' }, state: READY, answers: 2 });
+    });
+    expect(view.result.current.generation).toBe(2);
+
+    view.rerender({ given: undefined });
+    expect(view.result.current.generation).toBe(2);
+    const second = fakeClient();
+    graph.open.mockResolvedValueOnce(second);
+    view.rerender({ given: INFO });
+    expect(view.result.current.data, 'nothing of the view that was closed').toBeUndefined();
+    expect(view.result.current.generation).toBe(2);
+    await waitFor(() => { expect(graph.open).toHaveBeenCalledTimes(2); });
+    await settle();
+    await act(async () => {
+      second.say({ data: { of: 'acme' }, state: READY, answers: 1 });
+    });
+    expect(view.result.current.generation).toBe(3);
   });
 
   it('reads again by the view it holds when it is asked to refresh', async () => {
@@ -237,7 +291,7 @@ describe('a view that could not be opened', () => {
     expect(view.result.current.state.phase).toBe('loading');
 
     await act(async () => {
-      client.say({ data: { available: true }, state: READY });
+      client.say({ data: { available: true }, state: READY, answers: 1 });
     });
     expect(view.result.current.state).toBe(READY);
   });
@@ -275,7 +329,7 @@ it('keeps the mounted graph view and follows its panel from an initially hidden 
   vi.useFakeTimers();
   let visible = false;
   const wrapper = ({ children }: { children: ReactNode }) => createElement(PanelVisibility, { visible }, children);
-  const client = fakeClient({ data: { available: true }, state: READY });
+  const client = fakeClient({ data: { available: true }, state: READY, answers: 1 });
   const opening = Promise.withResolvers<void>();
   graph.open.mockImplementationOnce(async () => { opening.resolve(); return client; });
   const view = renderHook(() => useGraphBinding(INFO), { wrapper });

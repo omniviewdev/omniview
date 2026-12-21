@@ -161,6 +161,9 @@ type graphUpstream struct {
 	// resetOwed says that the hub told the feed to read again (a delta that says reset): the first page that is read for it is told as a view built again, though it says what the readers hold, since a
 	// reset says that what they follow may be stale in ways the first page does not hold, and a reader that is not told would never read again.
 	resetOwed bool
+	// redeliver says that the next answer is told though it equals the last: a read failed since. A reader that saw the state leave ready has no other way to know that what it holds is current again. While nothing of
+	// the kind happened (a refresh in steady state included) an equal answer is told to nobody.
+	redeliver bool
 	// An all-connections info carries the count of state changes told to this window, not the number of nudges issued before the last permission check.
 	heard       uint64
 	stateNudged bool
@@ -192,7 +195,7 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, redeliver: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
@@ -878,12 +881,13 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 	changed := false
 	if err != nil {
 		u.code, u.reason = graphReadFailure(err)
+		u.redeliver = true
 	} else {
 		u.code, u.reason = "", ""
 		u.answered, u.unavailable, u.readAt = true, encoded.answer.observed.Unavailable, u.arm.now()
 		marks := graphMarks{coverage: encoded.answer.observed.Coverage, truncation: encoded.answer.observed.Truncation, settled: encoded.answer.observed.Settled}
 		switch {
-		case first && u.pic.answer != nil && len(u.pic.deltas) == 0 && encoded.identity == u.pic.identity && !u.resetOwed:
+		case first && u.pic.answer != nil && len(u.pic.deltas) == 0 && encoded.identity == u.pic.identity && !u.resetOwed && !u.redeliver:
 			// The first page is read again and says what the readers hold, they hold no delta that it would take back, and the hub did not say reset: there is nothing to build again. A reset says that
 			// what the readers follow may be stale in ways the first page does not hold, so it is told as a view built again, whatever the first page says.
 			u.first, u.since = marks, noMarks()
@@ -894,7 +898,7 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.pic.answerVersion++
 			u.pic.epoch++
 			u.needFirst, u.resetOwed, changed = false, false, true
-		case u.pic.answer == nil || encoded.identity != u.pic.identity:
+		case u.pic.answer == nil || encoded.identity != u.pic.identity || u.redeliver:
 			u.pic.answer, u.pic.identity = encoded.raw, encoded.identity
 			u.first = marks
 			u.pic.answerVersion++
@@ -902,6 +906,7 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 		default:
 			u.first = marks
 		}
+		u.redeliver = false
 	}
 	if changed && (u.pic.admission.notice != encoded.answer.notice || len(u.pic.admission.badges) != 0 || len(encoded.answer.badges) != 0 || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
 		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}
@@ -922,6 +927,7 @@ func (u *graphUpstream) fail(err error) {
 		return
 	}
 	u.code, u.reason = graphReadFailure(err)
+	u.redeliver = true
 	u.setStateLocked(false)
 	views := u.viewListLocked()
 	u.mu.Unlock()

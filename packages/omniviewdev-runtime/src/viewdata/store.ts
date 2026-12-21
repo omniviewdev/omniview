@@ -10,8 +10,9 @@ import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontend
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
+import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
-import { failedState, loadingState, ownState, type DataState } from './state';
+import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
@@ -35,6 +36,13 @@ export interface SourceViewSnapshot {
   readonly state: DataState;
   /** The answer of a `schema` binding, as the host last told it, and nothing of a binding of another source. */
   readonly schema?: SchemaAnswer;
+  /**
+   * How many fresh answers the host has delivered to this view (`freshAnswers`). An answer is fresh when it changes what the view holds, or when it is told after any status-only event since the last fresh answer
+   * (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again), even if it equals the data held: it is judged by its own event, and not by the status that came before it (the host tells a
+   * recovery's changes before the `ready` that follows them, and a change can carry a `not-found` of its own). An equal answer told while the view is steadily `ready` on that data changes nothing, so it renders nothing.
+   * Each answer that is told counts, also when several are told before the readers are. An event that tells only a status, an answer that the host withholds, and the early first page are none. It is 0 before the first.
+   */
+  readonly answers: number;
 }
 
 // ReadonlyMap alone does not hide a Map's mutators at run time. Never expose the native
@@ -516,7 +524,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     pending = undefined;
     recordSync(mode, reason, start, error, { records, attempt });
   }
-  let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState };
+  let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
+  const fresh = freshAnswers();
+  /** A change edited the records in place since the last update: the map is the same object, and what the readers hold is not. */
+  let recordsEdited = false;
   /** What the host last said of the binding, with an event that carried a status. */
   let hostState: DataState | undefined;
   let published: SourceViewSnapshot | undefined;
@@ -591,7 +602,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     return Object.freeze(replaceEqualDeep(snapshot.state, state));
   }
 
-  function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false) {
+  function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
     const priorFailure = membershipFailure;
     const failure = membershipFailureFromStatus(patch.status, viewSyncFailed);
     if (failure && (failure.kind === 'access' || !priorFailure)) membershipFailure = failure;
@@ -622,7 +633,11 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       ? { readableGeneration: healthyBoundary ? generation : undefined }
       : kind === 'reset' || membershipFailure || (status && !following && !finished) ? { readableGeneration: undefined } : undefined;
     const next = { ...snapshot, ...patch, ...receipt, ...(kind ? { event: { kind, revision: ++revision } } : {}) };
-    snapshot = { ...next, state: stateNow(next.status) };
+    const state = stateNow(next.status);
+    const edited = recordsEdited;
+    recordsEdited = false;
+    const answers = fresh.applied({ accepted: answered && !membershipFailure, changed: edited || next.records !== snapshot.records || next.read !== snapshot.read, phase: state.phase });
+    snapshot = { ...next, answers, state };
     if (roots) {
       // Extension action provenance also stays retired while an explicit refresh is requested.
       if (kind === 'reset' || membershipFailure || (status && !following)) witnessedGeneration = undefined;
@@ -737,7 +752,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly ViewDataRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
     let draft = writable;
     for (const removal of removes) {
-      if ((draft ?? snapshot.records).has(removal.key)) (draft ??= new Map(snapshot.records)).delete(removal.key);
+      if ((draft ?? snapshot.records).has(removal.key)) {
+        (draft ??= new Map(snapshot.records)).delete(removal.key);
+        recordsEdited = true;
+      }
       if (holding.delete(removal.addressKey)) visualStore.release(removal.addressKey);
     }
     const receipts = revisions?.length === upserts.length ? revisions : undefined;
@@ -747,6 +765,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       const shared = shareRecord(record, held, receipts?.[i]);
       if (shared !== held) {
         (draft ??= new Map(snapshot.records)).set(record.key, shared);
+        recordsEdited = true;
         shareVisuals(shared, held);
       }
     }
@@ -886,16 +905,18 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         if (event.state) hostState = replaceEqualDeep(hostState, event.state);
         update({
           records, read, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true,
-        }, 'snapshotEnd', event.viewSyncFailed === true);
+        }, 'snapshotEnd', event.viewSyncFailed === true, !withdraws(event.state));
         endSync(undefined, recordCount);
         break;
       }
       case 'changes':
         if (staging) { resync(); return; }
+        // A change of an object tells the state it leaves the object in (`not-found`, for one that it removed): the view says so, and the change is no answer.
+        if (event.state) hostState = replaceEqualDeep(hostState, event.state);
         update(membershipFailure ? {} : {
           records: applyChanges(event.removes ?? [], event.upserts ?? [], event.memberRevisions),
           ...(event.read ? { read: replaceEqualDeep(snapshot.read, event.read.value) } : {}),
-        }, 'changes');
+        }, 'changes', false, !withdraws(event.state));
         break;
       case 'status': {
         if (staging || !event.status) { resync(); return; }

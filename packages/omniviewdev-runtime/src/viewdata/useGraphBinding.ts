@@ -33,7 +33,9 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
   const { text, read } = selection;
   // Another attempt opens the view again: the one that was made could not be, or the code of the view could not be loaded.
   const [attempt, setAttempt] = React.useState(0);
-  const [told, setTold] = React.useState<{ readonly key: string; readonly attempt: number; readonly snapshot: GraphSnapshot }>();
+  // `base` is what the reader had been told before this view's own answers: a view counts from 0, and the reader's count only goes up, so a reader that is given another view carries on from where it was. A view that is closed
+  // leaves its answers in `base` and no snapshot, so that a view of the same binding that opens after it (the binding came back) neither shows the old one nor counts from 0.
+  const [told, setTold] = React.useState<{ readonly key: string; readonly attempt: number; readonly snapshot: GraphSnapshot | undefined; readonly base: number }>();
   const opened = React.useRef<GraphViewClient | undefined>(undefined);
   const panelVisible = usePanelVisible();
   const panelShown = React.useRef(panelVisible);
@@ -47,7 +49,13 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
     let active = true;
     let unsubscribe = () => {};
     let view: GraphViewClient | undefined;
-    const tell = (snapshot: GraphSnapshot) => { setTold((held) => (held?.snapshot === snapshot && held.key === key && held.attempt === attempt ? held : { key, attempt, snapshot })); };
+    const tell = (snapshot: GraphSnapshot) => {
+      setTold((held) => {
+        if (held?.snapshot === snapshot && held.key === key && held.attempt === attempt) return held;
+        const base = held === undefined ? 0 : held.key === key && held.attempt === attempt ? held.base : held.base + (held.snapshot?.answers ?? 0);
+        return { key, attempt, snapshot, base };
+      });
+    };
     const open = () => {
       // The client of a graph view comes with the first graph binding, and not with the entry of every window: a static import would put it in the entry, which `check:ui-build` holds to a budget.
       import('./graph').then(async ({ openGraphView }) => openGraphView({ binding: text }, read)).then((client) => {
@@ -62,7 +70,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
       }, (error: unknown) => {
         if (!active) return;
         const problem = parseAppError(error);
-        tell({ data: undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail) });
+        tell({ data: undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail), answers: 0 });
       });
     };
     // A window that is hidden when its panel mounts asks the host for nothing until it is shown.
@@ -84,6 +92,7 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
       unsubscribe();
       opened.current = undefined;
       void view?.close();
+      setTold((held) => held && { key: '', attempt: -1, snapshot: undefined, base: held.base + (held.snapshot?.answers ?? 0) });
     };
   }, [key, text, read, attempt]);
 
@@ -93,5 +102,6 @@ export function useGraphBinding<B extends GraphBinding>(binding: B | undefined):
     else setAttempt((count) => count + 1);
   }, []);
   const snapshot = told?.key === key && told.attempt === attempt ? told.snapshot : undefined;
-  return { data: snapshot?.data as GraphData<B> | undefined, state: snapshot?.state ?? (text === undefined ? idleState : loadingState), refresh };
+  const generation = (told === undefined ? 0 : told.key === key && told.attempt === attempt ? told.base : told.base + (told.snapshot?.answers ?? 0)) + (snapshot?.answers ?? 0);
+  return { data: snapshot?.data as GraphData<B> | undefined, state: snapshot?.state ?? (text === undefined ? idleState : loadingState), generation, refresh };
 }
