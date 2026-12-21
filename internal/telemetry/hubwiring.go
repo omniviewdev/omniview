@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/sampling"
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -26,12 +29,18 @@ const SentDirName = "sent"
 // global tracer provider, its local store, and the upload side behind the registry's policy.
 type hubState struct {
 	dir string
+	// Integration captures can retain complete cross-process traces. Normal
+	// launches leave both controls at the hub's bounded defaults.
+	storeRate float64
+	keep      sampling.KeepOptions
 	// earlier is whether dir held anything when Init started, before the hub created its store.
 	earlier bool
 	hub     *hub.Hub
 	upload  *privacy.PolicyExporter
 	// uploadLogs is the upload policy of the hub's events, at the same level as upload.
-	uploadLogs *privacy.PolicyLogExporter
+	uploadLogs  *privacy.PolicyLogExporter
+	metrics     metricRoutes
+	storeReader *sdkmetric.PeriodicReader
 	// log receives the hub's store and janitor errors once the service's logger exists.
 	log atomic.Pointer[zap.Logger]
 }
@@ -100,11 +109,23 @@ func (s *Service) startHub(ctx context.Context) error {
 		UploadLogs:  uploadLogs,
 		OnError:     s.hubError,
 		Observer:    s.windows,
+		StoreRate:   s.hubs.storeRate,
+		Keep:        s.hubs.keep,
 	})
 	if err != nil {
 		return err
 	}
 	s.hubs.hub, s.hubs.upload, s.hubs.uploadLogs = h, upload, uploadLogs
+	local := storeMetricExporter{noopMetricExporter: noopMetricExporter{}, hub: h, resource: hostResource(s.version, s.commit, s.date, s.isDev,
+		attribute.String("omniview.build.commit", s.commit))}
+	s.hubs.metrics.local = privacy.NewPolicyMetricExporter(local, privacy.ExporterOptions{
+		Policy: policy, Level: level, Destination: privacy.DestLocal,
+		Scrubber: nil, SlowThreshold: 0, MaxValueLen: 0, OnDrop: nil,
+	})
+	s.hubs.metrics.upload = privacy.NewPolicyMetricExporter(s.switchableMetricExp, privacy.ExporterOptions{
+		Policy: policy, Level: metricUploadLevel(s.cfg), Destination: privacy.DestUpload,
+		Scrubber: nil, SlowThreshold: 0, MaxValueLen: 0, OnDrop: nil,
+	})
 	// From here on, every payload the endpoint accepts is copied to <state>/telemetry/sent (plan 01 §2.9).
 	sentTarget.Set(sent.New(filepath.Join(s.hubs.dir, SentDirName)), s.hubError)
 	return nil
@@ -142,6 +163,45 @@ func (s *Service) syncHubLevel() {
 	upload.SetLevel(level)
 	uploadLogs.SetLevel(level)
 	h.SetLevel(level, hubLevelSource(state.Source))
+}
+
+func metricUploadLevel(cfg Config) privacy.Level {
+	if cfg.Exporting() && cfg.metricsOn() && cfg.OTLPEndpoint != "" {
+		return privacy.LevelAll
+	}
+	return privacy.LevelOff
+}
+
+// configureMetrics runs under s.mu after all fallible constructors have succeeded.
+// ForceFlush serializes with periodic collection. During the drain, the old local
+// policy still applies and neither endpoint can receive the preceding interval.
+func (s *Service) configureMetrics(ctx context.Context, cfg Config, next sdkmetric.Exporter) error {
+	if s.hubs.hub == nil {
+		if next != nil {
+			s.swapMetricExporter(next)
+		}
+		return nil
+	}
+	r := &s.hubs.metrics
+	local := privacy.Level(cfg.Level().Level)
+	upload := metricUploadLevel(cfg)
+	if (r.local.Level() == privacy.LevelOff && local != privacy.LevelOff) ||
+		(upload == privacy.LevelAll && (next != nil || r.upload.Level() != privacy.LevelAll)) {
+		old := r.upload.Level()
+		r.upload.SetLevel(privacy.LevelOff)
+		if err := s.hubs.storeReader.ForceFlush(ctx); err != nil {
+			r.upload.SetLevel(old)
+			return fmt.Errorf("drain metric interval: %w", err)
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if next != nil {
+		s.swapMetricExporter(next)
+	}
+	r.local.SetLevel(local)
+	r.upload.SetLevel(upload)
+	return nil
 }
 
 // shutdownHub flushes the hub's store and hands its last upload batch to the trace exporter,

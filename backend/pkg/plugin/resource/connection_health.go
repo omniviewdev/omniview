@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -272,11 +273,14 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout)
 	defer cancel()
+	ctx, end := h3StartOperation(ctx, telemetrykeys.SpanResourceHealthProbe,
+		telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadPeriodic))
 	provider, err := c.getLifecycle(ctx, key.plugin)
 	var status types.ConnectionStatus
 	if err == nil {
 		status, err = provider.CheckConnection(ctx, key.connection)
 	}
+	end(&err)
 	c.healthObserve(key, token, nil, healthFindingOf(status, err))
 }
 

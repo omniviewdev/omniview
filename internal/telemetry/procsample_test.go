@@ -63,7 +63,6 @@ type procHarness struct {
 	state   string
 	tickers int
 	stopped int
-	ticks   chan time.Time
 }
 
 func newProcHarness(t *testing.T) *procHarness {
@@ -79,8 +78,7 @@ func newProcHarness(t *testing.T) *procHarness {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.tickers++
-			h.ticks = make(chan time.Time)
-			return h.ticks, func() { h.mu.Lock(); h.stopped++; h.mu.Unlock() }
+			return nil, func() { h.mu.Lock(); h.stopped++; h.mu.Unlock() }
 		},
 		Now: func() time.Time { h.mu.Lock(); defer h.mu.Unlock(); return h.now },
 		read: func(host int, plugins map[int]struct{}, out []procSample) []procSample {
@@ -112,20 +110,17 @@ func (h *procHarness) waitPasses(n int) {
 	require.Eventually(h.t, func() bool { return h.passCount() >= n }, 5*time.Second, time.Millisecond)
 }
 
-// tick delivers a tick, advancing the clock by d, and waits for the next pass to start.
-func (h *procHarness) tick(d time.Duration, passes int) {
-	h.t.Helper()
-	h.mu.Lock()
-	h.now = h.now.Add(d)
-	ticks := h.ticks
-	h.mu.Unlock()
-	ticks <- h.now
-	h.waitPasses(passes)
+// Drive the same sampling cadence synchronously. Observing a read does not mean
+// the sampler has taken its clock reading or recorded the resulting metrics.
+func (h *procHarness) sample(n int) {
+	if n > 0 {
+		h.now = h.now.Add(procSampleRSSInterval)
+	}
+	h.sampler.pass(h.t.Context(), n%procSampleCPUEvery == 0)
 }
 
 func (h *procHarness) collect() map[string]metricdata.Metrics {
 	h.t.Helper()
-	// A pass records after its read returns; give the loop time to finish its records.
 	var rm metricdata.ResourceMetrics
 	require.NoError(h.t, h.reader.Collect(context.Background(), &rm))
 	out := map[string]metricdata.Metrics{}
@@ -159,11 +154,7 @@ func TestProcSamplerRecordsRSSPerProcess(t *testing.T) {
 		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 200 << 20},
 		procSample{pid: 10, kind: telemetrykeys.ProcessTypeGpu, rss: 0}, // unreadable, never recorded as zero
 	)
-	h.sampler.SetLevel(privacy.LevelLocal)
-	h.waitPasses(1)
-	// The first pass records after its read; Close waits for the loop to end.
-	h.sampler.SetLevel(privacy.LevelOff)
-	h.sampler.Close()
+	h.sample(0)
 
 	m, ok := h.collect()[telemetrykeys.MetricProcessMemoryRss]
 	require.True(t, ok)
@@ -185,18 +176,16 @@ func TestProcSamplerCPUUtilizationPerTypeAndState(t *testing.T) {
 		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 100},
 		procSample{pid: 10, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 100},
 	)
-	h.sampler.SetLevel(privacy.LevelLocal)
-	h.waitPasses(1) // CPU baseline
+	h.sample(0) // CPU baseline
 	h.set(
 		procSample{pid: 1, kind: telemetrykeys.ProcessTypeHost, rss: 1, cpu: 16},      // +6 s
 		procSample{pid: 9, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 103},  // +3 s
 		procSample{pid: 10, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 109}, // +9 s
 		procSample{pid: 11, kind: telemetrykeys.ProcessTypeWebview, rss: 1, cpu: 500}, // new: no baseline
 	)
-	h.tick(30*time.Second, 2) // RSS only
-	h.tick(30*time.Second, 3) // CPU over 60 s
-	h.sampler.SetLevel(privacy.LevelOff)
-	h.sampler.Close()
+	h.sample(1) // RSS only
+	assert.NotContains(t, h.collect(), telemetrykeys.MetricProcessCPUUtilization)
+	h.sample(2) // CPU over 60 s
 
 	m, ok := h.collect()[telemetrykeys.MetricProcessCPUUtilization]
 	require.True(t, ok)

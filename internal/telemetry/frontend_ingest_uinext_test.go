@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
@@ -80,6 +81,52 @@ func TestIngestFrontendAcceptsTheUINextPageRecords(t *testing.T) {
 		points, metricsErr := h.Store().Metrics(context.Background(), store.MetricQuery{Name: name})
 		require.NoError(t, metricsErr)
 		assert.Len(t, points, 1, name)
+	}
+}
+
+func TestIngestFrontendFrameRefreshClass(t *testing.T) {
+	svc, _ := startHubService(t, Config{UserLevel: privacy.LevelLocal})
+	binding := NewTelemetryBinding(svc)
+	end := nowMs()
+	key := string(telemetrykeys.AttrDisplayRefreshClass)
+	bounds := telemetrykeys.MetricUIFrameDurationBuckets
+	buckets := make([]float64, len(bounds)+1)
+	buckets[0] = 1
+	classes := []string{"r60", "r90-120", "r144+", "unknown"}
+	for _, class := range append(classes, "144Hz") {
+		attrs := map[string]any{key: class, string(telemetrykeys.AttrUIMeasureSource): "raf"}
+		require.NoError(t, binding.IngestFrontend(envelope(t, 0, map[string]any{
+			"kind": "metric", "name": telemetrykeys.MetricUIFrameDuration, "instrument": "histogram",
+			"attrs": attrs, "startMs": end - 5000, "endMs": end, "count": 1, "sum": 7, "min": 7, "max": 7,
+			"bounds": bounds, "buckets": buckets,
+		}, map[string]any{
+			"kind": "metric", "name": telemetrykeys.MetricUILongFrameCount, "instrument": "counter",
+			"attrs": attrs, "startMs": end - 5000, "endMs": end, "count": 1, "sum": 1,
+		})))
+	}
+	h := svc.Hub()
+	require.NoError(t, h.Flush(context.Background()))
+	assert.Equal(t, map[string]uint64{rejectEnum: 2}, h.Status().Rejected)
+	for _, name := range []string{telemetrykeys.MetricUIFrameDuration, telemetrykeys.MetricUILongFrameCount} {
+		points, err := h.Store().Metrics(context.Background(), store.MetricQuery{Name: name})
+		require.NoError(t, err)
+		var got []string
+		collect := func(attrs []*commonpb.KeyValue) {
+			for _, kv := range attrs {
+				if kv.GetKey() == key {
+					got = append(got, kv.GetValue().GetStringValue())
+				}
+			}
+		}
+		for _, p := range points {
+			for _, dp := range p.Metric.GetHistogram().GetDataPoints() {
+				collect(dp.GetAttributes())
+			}
+			for _, dp := range p.Metric.GetSum().GetDataPoints() {
+				collect(dp.GetAttributes())
+			}
+		}
+		assert.ElementsMatch(t, classes, got, name)
 	}
 }
 

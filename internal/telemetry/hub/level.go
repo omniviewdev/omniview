@@ -151,6 +151,7 @@ func (h *Hub) notify() {
 func (h *Hub) applyLocked() {
 	lvl := h.level.level
 	h.tracing.Store(lvl != privacy.LevelOff && !h.closed)
+	h.links.enable(lvl == privacy.LevelLocal && !h.closed && !h.disk.StopStoreWrites)
 	switch {
 	case lvl == privacy.LevelOff:
 		h.storeBlock.Store(blockLevelOff)

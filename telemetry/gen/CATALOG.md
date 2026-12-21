@@ -114,6 +114,14 @@ messages; never uploaded).
 | `graphquery.unwatch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `graphquery.watch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `graphquery.watch_next` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `kubernetes.connection.backoff` | head | plugin | - | - | core | never |
+| `kubernetes.connection.check` | head | plugin | - | - | core | never |
+| `kubernetes.connection.decode` | head | plugin | - | - | core | never |
+| `kubernetes.connection.identity` | head | plugin | - | - | core | never |
+| `kubernetes.connection.limiter` | head | plugin | - | - | core | never |
+| `kubernetes.connection.request` | head | plugin | - | - | core | never |
+| `kubernetes.connection.response` | head | plugin | - | - | core | never |
+| `kubernetes.connection.retry` | head | plugin | - | - | core | never |
 | `logs.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `logs.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
 | `logs.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
@@ -345,7 +353,7 @@ messages; never uploaded).
 | `resource.attach_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.cancel_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.check_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `resource.check_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `omniview.probe.workload` | `omniview.error.go_type` | core | never |
 | `resource.close_scope_values_watch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.complete_predicate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.connection_sync` | head | host | `connection_count`, `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
@@ -356,7 +364,7 @@ messages; never uploaded).
 | `resource.features` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.get` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.get_actions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_all_connection_states` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
+| `resource.get_all_connection_states` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `omniview.probe.workload` | `omniview.error.go_type` | core | never |
 | `resource.get_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.get_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.get_health` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
@@ -368,6 +376,7 @@ messages; never uploaded).
 | `resource.get_schema_fields` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `resource.get_source_states` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `resource.health_probe` | head | host | `omniview.probe.workload`, `omniview.outcome`, `error.type` | - | core | never |
 | `resource.import_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.list_all_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.list_connection_profiles` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
@@ -464,10 +473,12 @@ Metrics never carry install or session IDs.
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
 | `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |
+| `omniview.process.gc_pause` | histogram | `ms` | exponential | - | core | never |
 | `omniview.process.go_heap_size` | gauge | `By` | - | - | core | never |
 | `omniview.process.goroutines` | gauge | `{goroutine}` | - | - | core | never |
 | `omniview.process.memory.rss` | histogram | `By` | exponential | `omniview.process.type` | core | never |
 | `omniview.process.memory_peak_rss` | gauge | `By` | - | - | core | never |
+| `omniview.process.scheduler_delay` | histogram | `ms` | exponential | - | core | never |
 | `omniview.resource.op_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.resource.op_errors` | counter | `{error}` | - | - | core | never |
 | `omniview.resource.records` | counter | `{record}` | - | - | core | never |
@@ -487,9 +498,9 @@ Metrics never carry install or session IDs.
 | `omniview.telemetry.propagation.miss` | counter | `{call}` | - | `omniview.telemetry.component`, `omniview.telemetry.overflow` | core | never |
 | `omniview.telemetry.self.duration` | histogram | `ms` | 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5 | `omniview.telemetry.component`, `omniview.telemetry.overflow` | core | never |
 | `omniview.ui.error.count` | counter | `{error}` | - | `omniview.ui.error.type`, `omniview.error.source`, `omniview.ui.surface`, `plugin_id`, `omniview.telemetry.overflow` | core | never |
-| `omniview.ui.frame.duration` | histogram | `ms` | 8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000 | `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.frame.duration` | histogram | `ms` | 8, 12, 17, 25, 33, 50, 75, 100, 150, 250, 500, 1000 | `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.display.refresh_class`, `omniview.telemetry.overflow` | core | never |
 | `omniview.ui.interaction.latency` | histogram | `ms` | 16, 32, 50, 75, 100, 150, 200, 300, 500, 1000, 2000 | `omniview.ui.interaction.type`, `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.telemetry.overflow` | core | never |
-| `omniview.ui.long_frame.count` | counter | `{frame}` | - | `omniview.ui.surface`, `omniview.ui.measure.source`, `plugin_id`, `omniview.telemetry.overflow` | core | never |
+| `omniview.ui.long_frame.count` | counter | `{frame}` | - | `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.display.refresh_class`, `plugin_id`, `omniview.telemetry.overflow` | core | never |
 | `omniview.ui.query.failure` | counter | `{query}` | - | `error.type`, `omniview.query.category`, `omniview.telemetry.overflow` | core | never |
 | `omniview.wails.call_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 
@@ -658,6 +669,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.crash.kind` | enum | panic, fatal, signal, unclean_exit, unknown | technical | yes, at the consented level | core | what a crash report found at the next start (plans/05 section 2.5) |
 | `omniview.credential.failure_code` | string | - | technical | yes, at the consented level | core |  |
 | `omniview.development` | bool | - | public | yes, at the consented level | core |  |
+| `omniview.display.refresh_class` | enum | r60, r90-120, r144+, unknown | technical | yes, at the consented level | core | Stable visible frame cadence in SDK refresh bands; unknown during calibration or when cadence is uncertain |
 | `omniview.error.code` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.error.component_stack` | string | - | local | no (local only) | core | React's component stack for an error a boundary caught; stays on the machine |
 | `omniview.error.fingerprint` | string (<= 16) | - | technical | yes, at the consented level | core | FNV-1a 64 (hex) of the error class and its top five function names; no file, line or message |
@@ -676,6 +688,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.op.name` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.outcome` | enum | success, error, canceled, timeout | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.plugin.id` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
+| `omniview.probe.workload` | enum | periodic, interactive, inventory | technical | yes, at the consented level | core | Initiator of a connection probe or inventory read, never a connection identifier. |
 | `omniview.process.type` | enum | host, plugin, webview, gpu | technical | yes, at the consented level | core | process a resource sample belongs to (plans/06 section 2.1) |
 | `omniview.query.category` | enum | resource, plugin, settings, connection, metric, logs, exec, networker, other | technical | yes, at the consented level | core | a closed class of a failed query's key (its first two elements); the key itself is never recorded |
 | `omniview.report.mode` | enum | retro, record | technical | yes, at the consented level | core | how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8) |

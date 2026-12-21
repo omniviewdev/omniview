@@ -127,6 +127,7 @@ type Hub struct {
 	// observer is Options.Observer.
 	observer sdktrace.SpanProcessor
 	keep     *sampling.Keep
+	links    localLinks
 	sel      *sampling.Selector
 	rate     *sampling.RateLimit
 	// sdk owns the span processors' lifecycle (flush and shutdown); light records the spans
@@ -159,9 +160,10 @@ type Hub struct {
 	disk   janitor.Mode
 	closed bool
 
-	dropMu   sync.Mutex
-	drops    map[string]uint64
-	rejected map[string]uint64
+	dropMu     sync.Mutex
+	pointDrops map[string]uint64
+	drops      map[string]uint64
+	rejected   map[string]uint64
 
 	stopLoop     context.CancelFunc
 	loopDone     chan struct{}
@@ -192,14 +194,15 @@ func New(ctx context.Context, o Options) (*Hub, error) {
 	}
 
 	h := &Hub{ //nolint:exhaustruct // The other fields start at their zero values.
-		res:      o.Resource,
-		onError:  o.OnError,
-		interval: o.Interval,
-		store:    st,
-		jan:      jan,
-		drops:    map[string]uint64{},
-		rejected: map[string]uint64{},
-		loopDone: make(chan struct{}),
+		res:        o.Resource,
+		onError:    o.OnError,
+		interval:   o.Interval,
+		store:      st,
+		pointDrops: make(map[string]uint64),
+		jan:        jan,
+		drops:      map[string]uint64{},
+		rejected:   map[string]uint64{},
+		loopDone:   make(chan struct{}),
 	}
 	h.buildProviders(o)
 	h.mu.Lock()
@@ -306,9 +309,10 @@ func (h *Hub) buildProviders(o Options) {
 		opts = append(opts, sdktrace.WithSpanProcessor(o.Observer))
 		procs = append(procs, o.Observer)
 	}
-	h.sdk = sdktrace.NewTracerProvider(append(opts, sdktrace.WithSpanProcessor(h.keep))...)
+	h.links.SpanProcessor, h.links.now, h.links.store = h.keep, o.Now, storeBSP
+	h.sdk = sdktrace.NewTracerProvider(append(opts, sdktrace.WithSpanProcessor(&h.links))...)
 	h.tracer = &tracerProvider{TracerProvider: nil, hub: h}
-	h.light = newLightProvider(h.tracer, sampling.NewSampler(h.rate), o.Resource, append(procs, h.keep)...)
+	h.light = newLightProvider(h.tracer, sampling.NewSampler(h.rate), o.Resource, append(procs, &h.links)...)
 	h.mp = sdkmetric.NewMeterProvider(sdkmetric.WithResource(o.Resource))
 	h.buildLogProviders(o)
 }
@@ -343,6 +347,8 @@ type Status struct {
 	Dropped map[string]uint64
 	// Rejected counts records and attributes that ingest from the page refused, by reason.
 	Rejected map[string]uint64
+	// DroppedPoints counts lost metric points at the gate and in the store.
+	DroppedPoints map[string]uint64
 }
 
 // Status returns the hub's current state and counters.
@@ -350,7 +356,15 @@ func (h *Hub) Status() Status {
 	h.mu.Lock()
 	lvl, src, disk := h.level.level, h.level.source, h.disk
 	h.mu.Unlock()
+	st := h.store.Stats()
+	points := make(map[string]uint64, len(st.DroppedPoints))
+	for k, v := range st.DroppedPoints {
+		points[k] = v
+	}
 	h.dropMu.Lock()
+	for k, v := range h.pointDrops {
+		points[k] += v
+	}
 	drops := make(map[string]uint64, len(h.drops))
 	for k, v := range h.drops {
 		drops[k] = v
@@ -364,7 +378,8 @@ func (h *Hub) Status() Status {
 		Level:             lvl,
 		LevelSource:       src,
 		StoreWrites:       h.storeBlocked() == "",
-		Store:             h.store.Stats(),
+		Store:             st,
+		DroppedPoints:     points,
 		Keep:              h.keep.Stats(),
 		Selector:          h.sel.Stats(),
 		AggregatorDropped: h.agg.Dropped(),

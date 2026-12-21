@@ -159,22 +159,7 @@ func (s *Service) Init(ctx context.Context) error {
 		otel.SetTracerProvider(s.globalTracerProvider())
 	}
 
-	if s.diagnostics != nil {
-		s.diagnostics.SetRemote(withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)))
-		s.updateDiagnosticsIdentity(s.cfg)
-		s.meterProvider = sdkmetric.NewMeterProvider(
-			sdkmetric.WithResource(s.resource),
-			sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
-			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(
-				s.diagnostics, sdkmetric.WithInterval(runtimeMetricsInterval), pluginDiagnosticsReaderOption(),
-			)),
-			sdkmetric.WithView(ExponentialViews()...),
-		)
-	} else {
-		s.meterProvider = NewMeterProvider(
-			s.resource, withClientIDMetrics(s.switchableMetricExp, clientIDFromResource(s.resource)),
-		)
-	}
+	s.meterProvider = s.applicationMeterProvider()
 	otel.SetMeterProvider(s.meterProvider)
 	if err = otelruntime.Start(otelruntime.WithMinimumReadMemStatsInterval(runtimeMetricsInterval)); err != nil {
 		otel.SetMeterProvider(noopmeter.NewMeterProvider())
@@ -264,17 +249,18 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 
 	var errs []error
-	// The hub hands its last upload batch to the trace exporter, so it stops first.
+	// PeriodicReader.Shutdown collects the last delta. Keep the store open until then.
+	if s.meterProvider != nil {
+		if err := s.meterProvider.Shutdown(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// The hub hands its last upload batch to the trace exporter.
 	if err := s.shutdownHub(ctx); err != nil {
 		errs = append(errs, err)
 	}
 	if s.tracerProvider != nil {
 		if err := s.tracerProvider.Shutdown(ctx); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if s.meterProvider != nil {
-		if err := s.meterProvider.Shutdown(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -350,7 +336,7 @@ func (s *Service) SetDiagnostics(service *diagnostics.Service) { s.diagnostics =
 
 func (s *Service) updateDiagnosticsIdentity(cfg Config) {
 	if s.diagnostics != nil {
-		s.diagnostics.SetRemoteEnabled(cfg.Exporting() && cfg.metricsOn() && cfg.OTLPEndpoint != "")
+		s.diagnostics.SetRemoteEnabled(s.hubs.hub == nil && metricUploadLevel(cfg) == privacy.LevelAll)
 		s.diagnostics.SetConfigID(DiagnosticsConfigID(cfg))
 	}
 }
@@ -416,6 +402,9 @@ func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { /
 
 	// Below the level the exporters need — swap all to noop.
 	if !cfg.Exporting() {
+		if err := s.configureMetrics(ctx, cfg, noopMetricExporter{}); err != nil {
+			return err
+		}
 		s.disableAll()
 		s.cfg = cfg
 		s.updateDiagnosticsIdentity(cfg)
@@ -493,11 +482,11 @@ func (s *Service) applyConfig(ctx context.Context, pick func() Config) error { /
 	}
 
 	// Stage 2: All allocations succeeded — apply atomically.
+	if err = s.configureMetrics(ctx, cfg, newMetricExp); err != nil {
+		return err
+	}
 	if needTraceSwap {
 		s.swapTraceExporter(newTraceExp)
-	}
-	if needMetricSwap {
-		s.swapMetricExporter(newMetricExp)
 	}
 	if needLogSwap {
 		s.swapLogExporter(newLogExp)
@@ -623,11 +612,10 @@ func (s *Service) logConfigChange(cfg Config, traces, metrics, logs bool) {
 	}
 }
 
-// disableAll swaps every exporter to noop and stops the profiler.
+// disableAll stops the remaining signals after configureMetrics disabled uploads.
 // Callers must hold s.mu.
 func (s *Service) disableAll() {
 	s.swapTraceExporter(noopSpanExporter{})
-	s.swapMetricExporter(noopMetricExporter{})
 	s.swapLogExporter(noopLogExporter{})
 	if s.profiler != nil {
 		if err := s.profiler.Stop(); err != nil {
