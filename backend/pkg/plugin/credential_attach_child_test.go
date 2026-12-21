@@ -672,8 +672,11 @@ func TestAPluginThatClosesItsSideOfTheBindWhileItsProcessLivesIsRecoveredAsANewP
 	oldBackend := c.record().backend
 	from := len(c.events.getEvents())
 
-	// The plugin closes its side of the bind, as a plugin that loses its callback connection does.
+	// The check closes the callback connection before it replies. Keep recovery from stopping
+	// the old process and cancelling the very RPC that triggered it until the reply arrives.
+	release := c.holdTheRecovery()
 	_, err := c.ctrl.CheckConnection(c.hostContext(), credentialPluginID, credentialCloseBindConnection)
+	release()
 	require.NoError(t, err)
 	c.awaitRecovered(from)
 	c.awaitQuiet()

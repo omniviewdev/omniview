@@ -296,6 +296,11 @@ func (ic *issuedChain) openGate() {
 	require.NoError(ic.t, os.WriteFile(ic.gate, []byte("open"), 0o600))
 }
 
+// Keep the scheduled retry from racing the operation that must wake the owed lease.
+func freezeRevokeClock(pm *pluginManager) {
+	pm.IssuedCredentials().revoker.clock = newFakeRevokeClockAt(time.Now())
+}
+
 // owedLease makes a lease of an issuer that revokes when the gate is open, serves it, and ends it by deleting its recipe: the first
 // revocation is asked, and the issuer says that it cannot reach the service, so that the lease is owed. It returns the recipe's operation.
 func (ic *issuedChain) owedLease(inputs map[string]credentialhost.CredentialID) string {
@@ -308,11 +313,21 @@ func (ic *issuedChain) owedLease(inputs map[string]credentialhost.CredentialID) 
 	ic.bindAndStart(id, "conn-1")
 	ic.awaitServed("conn-1")
 	operation := ic.leaseOperation()
-	require.NoError(ic.t, ic.pm.IssuedCredentials().Delete(ic.t.Context(), id))
-	ic.awaitRevokes(1)
-	ic.awaitEntry(operation, func(entry *journalEntry) bool {
-		return entry.state == leaseOwed && entry.reason == reasonUnreachable && entry.attempts == 1
-	})
+	issued := ic.pm.IssuedCredentials()
+	ctx := ic.t.Context()
+	require.NoError(ic.t, issued.Delete(ctx, id))
+
+	// The journal shows the verdict before the revoker finishes the attempt. A barrier
+	// that finds it still in flight joins that attempt instead of starting another.
+	issued.cache.AwaitRetired(ctx, func(credentialhost.Recipe) bool { return true })
+	issued.revoker.drain(ctx)
+	require.Len(ic.t, ic.revokes(), 1)
+	entry, err := issued.journal.read(ctx, operation)
+	require.NoError(ic.t, err)
+	defer entry.wipe()
+	require.Equal(ic.t, leaseOwed, entry.state)
+	require.Equal(ic.t, reasonUnreachable, entry.reason)
+	require.Equal(ic.t, 1, entry.attempts)
 	return operation
 }
 
@@ -375,7 +390,7 @@ func TestAQuitWithTheIssuerDownReturnsAndTheNextStartDelivers(t *testing.T) {
 
 // An uninstall, a reload or a disable asks the issuer for what it is owed before it stops the plugin.
 func TestAnUninstallAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
-	ic := newIssuedChain(t)
+	ic := newIssuedChain(t, freezeRevokeClock)
 	operation := ic.owedLease(nil)
 	ic.openGate()
 
@@ -410,7 +425,7 @@ func TestAResetRevokesTheLeaseThatIsServedBeforeItErasesTheLoginAndTheJournal(t 
 
 // A reset of the credential store asks for what is owed before it erases the store.
 func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
-	ic := newIssuedChain(t)
+	ic := newIssuedChain(t, freezeRevokeClock)
 	ic.owedLease(nil)
 	ic.openGate()
 
@@ -424,7 +439,7 @@ func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
 // A login that a revocation signs in with is not deleted before the revocation: the delete asks for it, the issuer is served the login,
 // and then the login is deleted.
 func TestADeleteOfALoginAsksForTheRevocationThatSignsInWithIt(t *testing.T) {
-	ic := newIssuedChain(t)
+	ic := newIssuedChain(t, freezeRevokeClock)
 	session := ic.session("a-session")
 	operation := ic.owedLease(map[string]credentialhost.CredentialID{credentialIssuerInput: session})
 	ic.openGate()
@@ -506,7 +521,7 @@ func TestAPluginInstalledUnderTheIDOfAnUninstalledIssuerIsNeverAskedToRevokeWhat
 
 // A disable asks the issuer for what it is owed before it stops the plugin, as an uninstall does, and keeps what is served.
 func TestADisableAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
-	ic := newIssuedChain(t)
+	ic := newIssuedChain(t, freezeRevokeClock)
 	operation := ic.owedLease(nil)
 	ic.openGate()
 
