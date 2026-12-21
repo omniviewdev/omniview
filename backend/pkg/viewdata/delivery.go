@@ -18,6 +18,8 @@ import (
 const (
 	// BatchInterval is the least time between the start of one batch of a window and the start of the next. A window that has been quiet for that long is told at once.
 	BatchInterval = 100 * time.Millisecond
+	// Bound first-snapshot coalescing and the page notice to one nominal frame.
+	firstSnapshotInterval = 16 * time.Millisecond
 	// BatchBytes bounds a batch's estimated JSON bytes. Views split snapshots before assigning sequences.
 	BatchBytes = 4 << 20
 	// ControlBytes is what an event that carries no rows is taken to weigh.
@@ -261,7 +263,7 @@ func (d *Delivery) Add(given Item) {
 			if tell && given.AwaitImmediate && !item.immediate {
 				// A snapshot row alone is not displayable. Let its completion
 				// take this timer over instead of making two trips to the page.
-				q.timer = q.d.afterFunc(min(q.interval(), 16*time.Millisecond), q.due)
+				q.timer = q.d.afterFunc(min(q.interval(), firstSnapshotInterval), q.due)
 				tell = false
 			}
 			q.mu.Unlock()
@@ -575,7 +577,7 @@ func (d *Delivery) notify(page application.Window, snapshotReady bool) {
 	d.noticePage = page
 	interval := d.interval
 	if snapshotReady {
-		interval = min(interval, 16*time.Millisecond)
+		interval = min(interval, firstSnapshotInterval)
 	}
 	if d.notice != nil {
 		if !snapshotReady || !d.notice() {

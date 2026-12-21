@@ -34,6 +34,8 @@ const (
 	estateInventoryMaxOwnerScopes  = estateInventoryMaxScopes / 2
 	estateInventoryMaxPages        = 2048
 	estateInventoryBackoff         = 100 * time.Millisecond
+	estateInventoryYield           = 100 * time.Millisecond
+	estateInventoryYieldCooldown   = 400 * time.Millisecond
 	estateInventoryMaxBackoff      = time.Minute
 	estateInventoryRefresh         = 2 * time.Minute
 	estateInventoryMinScanDuration = 2 * time.Minute
@@ -430,8 +432,8 @@ func (s *EstateInventory) yieldToWindow(pluginID, connection string) {
 		return
 	}
 	now := time.Now()
-	if now.Sub(lane.yieldUntil) >= 400*time.Millisecond {
-		lane.yieldUntil = now.Add(100 * time.Millisecond)
+	if now.Sub(lane.yieldUntil) >= estateInventoryYieldCooldown {
+		lane.yieldUntil = now.Add(estateInventoryYield)
 	}
 }
 
