@@ -494,6 +494,9 @@ func (f *fixture) answers() map[string]string {
 	put("explain", explanation, err)
 	unexplained, err := f.hub.Explain(ctx(OperationExplain), p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
 	put("explainOutOfReach", unexplained, err)
+	if p.Kind() == invocation.KindPlugin {
+		require.Equal(f.t, ExplainNotRecorded, unexplained.Reason)
+	}
 	diff, err := f.hub.Diff(ctx(OperationDiff), p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
 	put("diff", diff, err)
 	filtered, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})

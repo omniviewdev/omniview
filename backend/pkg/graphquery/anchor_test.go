@@ -986,7 +986,8 @@ func TestAnAnchoredNeighbourhoodIsNeverWalkedLive(t *testing.T) {
 
 	_, err = w.neighbourhood(w.ui("acme"), NeighbourhoodRequest{Target: w.gadget("gadget-1"), Up: 1})
 	require.Error(t, err)
-	assert.Equal(t, 1, w.live.asked(), "its own plugin's connection is walked live as it always was")
+	assert.Equal(t, "UNAVAILABLE", codeOf(err))
+	assert.Zero(t, w.live.asked(), "neither an anchor nor a plugin's own route opens a live walk for a plugin page")
 }
 
 func TestEveryReadOfAPluginAnswersForItsOwnConnectionsWithHandlesAndForAWindowWithNone(t *testing.T) {

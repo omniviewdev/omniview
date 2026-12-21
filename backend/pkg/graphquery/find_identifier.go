@@ -42,7 +42,7 @@ func (c *call) identifierTable() *link.Table {
 func (c *call) findLiveIdentifier(ctx context.Context, request *FindRequest, unit graphhistory.Unit) (Matches, error) {
 	c.beginLinks(ctx, request.Links, nil)
 	if c.link == nil {
-		return Matches{}, notRecorded(request.Target.Route.Connection)
+		return Matches{}, NotRecorded(request.Target.Route.Connection)
 	}
 	connection := c.reach.Connections()[0]
 	for _, state := range c.link.src.States(nil) {
@@ -51,7 +51,7 @@ func (c *call) findLiveIdentifier(ctx context.Context, request *FindRequest, uni
 		}
 	}
 	if !c.link.liveUnit(connection, unit) {
-		return Matches{}, notRecorded(request.Target.Route.Connection)
+		return Matches{}, NotRecorded(request.Target.Route.Connection)
 	}
 	limit := cmp.Or(request.Limit, graphhistory.DefaultFindResults)
 	live, scan, err := c.liveHolders(ctx, request, unit, c.identifierKeys(request.Identifier), limit+1)

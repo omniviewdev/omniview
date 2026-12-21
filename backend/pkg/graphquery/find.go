@@ -46,7 +46,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	}
 	if live {
 		if request.IncludeRemoved || request.Key != nil {
-			return Matches{}, notRecorded(request.Target.Route.Connection)
+			return Matches{}, NotRecorded(request.Target.Route.Connection)
 		}
 		if request.Identifier != "" {
 			return c.findLiveIdentifier(ctx, &request, unit)
@@ -59,7 +59,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	}
 	environments := c.environmentsOf(unit)
 	if len(environments) == 0 {
-		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+		return Matches{}, c.missingPopulation(ctx)
 	}
 	position := 0
 	if tag != "" {
@@ -72,6 +72,13 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 		}
 	}
 	return c.findIn(ctx, request, unit, environments, position, cursor)
+}
+
+func (c *call) missingPopulation(ctx context.Context) error {
+	if c.principal.Kind() == invocation.KindPlugin {
+		return c.noRecording()
+	}
+	return c.words(ctx, graphhistory.ErrNotFound)
 }
 
 func (r *FindRequest) bindFind(f *fields) *fields {

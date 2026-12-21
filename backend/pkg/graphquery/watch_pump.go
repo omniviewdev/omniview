@@ -197,6 +197,13 @@ func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
 		case now.Before(e.retryAt):
 			kept = append(kept, e)
 			retry = sooner(retry, e.retryAt)
+		case e.principal.Kind() == invocation.KindPlugin:
+			// Never ask the plugin for a catalog from a pump worker. Its
+			// next slotted read will refresh the index under its own deadline.
+			e.dirty, e.retryAt = false, time.Time{}
+			for _, w := range e.watches {
+				r.wakeLocked(w)
+			}
 		case e.computing || r.reaching >= MaxReachWorkers:
 			kept = append(kept, e)
 		default:
@@ -623,7 +630,9 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 		case !e.interested():
 			// The mark goes before the entry is read, so that a commit that comes after the read marks it again and is not lost.
 			e.marked = false
-		case e.changes.Root == nil:
+		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin:
+			// A node-only peek would miss runs touching a plugin's neighbourhood.
+			// Let the pooled stream read intersect both feeds with the walk.
 			e.marked, e.last = false, now
 			r.touchLocked(e)
 		case r.touchResetsLocked(e):

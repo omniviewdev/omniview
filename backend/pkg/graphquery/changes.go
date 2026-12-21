@@ -60,7 +60,7 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 // just the session or the union of populations: another connection can still
 // observe the same data after the route or authority we are naming went away.
 func (c *call) confirmChanges(ctx context.Context, watched *WatchChanges) error {
-	if c.principal.Kind() != invocation.KindAgent {
+	if c.principal.Kind() != invocation.KindAgent && c.principal.Kind() != invocation.KindPlugin {
 		return nil
 	}
 	var current access.Reach
@@ -83,6 +83,9 @@ func (c *call) confirmChanges(ctx context.Context, watched *WatchChanges) error 
 		if now, why := current.Ref(named.PluginID, named.Route, *named.Reference); why != access.Reads || now != ref {
 			return historyForbidden()
 		}
+	}
+	if c.principal.Kind() == invocation.KindPlugin && invocation.Recheck(ctx) != nil {
+		return historyForbidden()
 	}
 	return ctx.Err()
 }

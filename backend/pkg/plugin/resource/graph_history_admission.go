@@ -193,7 +193,8 @@ func (s *GraphHistoryAdmission) serveWith(
 	)
 	started := time.Now()
 	err := s.serveAdmitted(ctx, realm, operation, target, ends, timeout, slotted, caller, run)
-	if err != nil && operation == graphquery.OperationNeighbourhood {
+	// Plugin reads already have an admission slot and a rate-limited audit.
+	if err != nil && slotted && operation == graphquery.OperationNeighbourhood {
 		s.reportGraphRead(ctx, operation, started, err)
 	}
 	end(&err)
