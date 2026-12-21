@@ -420,8 +420,8 @@ func keyRunHistory(history RunHistory) *keyedRunHistory {
 	}
 }
 
-// SHA-256 of "omniview/native/action/v1:@host/delete", independent of catalog pins.
-const deleteRunDigest = "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a"
+// SHA-256 of "omniview/native/action/v1:" + DeleteActionID, independent of catalog pins.
+const deleteRunDigest = "dc4010592a668d6e3547f73d473598a32a4232f093196b5262a3914ec2749f67"
 
 func (h *keyedRunHistory) digests(request *resourcev2.ActionRequest, pin *sdkactivity.ActionPin) (string, string) {
 	descriptor := request.ExpectedDescriptor

@@ -222,7 +222,7 @@ function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, targ
   const deleting = stage === 'resource-delete';
   if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
     || !text(route.connection) || route.connection !== target.Connection
-    || !isActionInput(input) || (deleting && (target.Action !== '@host/delete' || input.kind !== 'null'))
+    || !isActionInput(input) || (deleting && (target.Action !== 'omniview/resource.delete.v1' || input.kind !== 'null'))
     || !Array.isArray(targets) || targets.length === 0 || targets.length > 50
     || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting))) {
     return undefined;

@@ -30,6 +30,9 @@ it('projects a row’s warm catalog in display order and selects its exact targe
 
     const menu = joinRowMenu([], sections);
     expect(menu.map(item => item.kind === 'action' ? item.label : item.kind)).toEqual(['Inspect', 'Compare', 'separator', 'Remove']);
+    expect(menu.map(item => item.id)).toEqual([
+      'omniview.menu:row:item:inspect', 'omniview.menu:row:item:compare', 'omniview.menu:row:danger', 'omniview.menu:row:item:remove',
+    ]);
     const inspect = menu[0];
     if (inspect.kind !== 'action') {
       throw new Error('The first entry must be the Inspect action.');

@@ -368,7 +368,7 @@ const nativeDelete = {
   ...nativeBatch,
   stage: 'resource-delete',
   providerDeclared: false,
-  target: { ...nativeBatch.target, Action: '@host/delete' },
+  target: { ...nativeBatch.target, Action: 'omniview/resource.delete.v1' },
 };
 
 function deleteArguments(targets: readonly unknown[]) {
@@ -562,6 +562,22 @@ it.each([
     request: {
       ...singleNativeDelete,
       target: { ...singleNativeDelete.target, Scope: scope },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+// The old delete id is written in two parts so that a search for the old prefix finds only the migration note.
+it.each(['@' + 'host/delete', 'delete', 'omniview/resource.apply.v1', 'omniview/resource.delete.v2', ''])('refuses a native deletion whose action is %j', async (action) => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: { ...singleNativeDelete.target, Action: action },
       argumentsJSON: deleteArguments([deleteTarget(1)]),
     },
   }));

@@ -129,9 +129,10 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 	return catalog
 }
 
-// nameTool keeps a refused ID as <plugin>_<id> so a person can see which declaration is wrong.
+// nameTool keeps a refused ID as <plugin>_<id> so a person can see which declaration is wrong. The host's native delete is a host id, and no tool is made of it: the
+// hub runs it, and a family that declared it would put a handler of its own under the delete's name.
 func nameTool(pluginID, localID string, kind toolKind) (string, bool) {
-	if kind == hostTool {
+	if kind == hostTool && localID != actions.DeleteActionID {
 		if id, err := ident.ParseHostActionID(localID); err == nil {
 			return id.MCPName(), true
 		}
