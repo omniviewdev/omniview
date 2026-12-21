@@ -26,13 +26,20 @@ func scopeOf(r *http.Request) (string, string) {
 type replay struct {
 	exact map[string]*exchange
 	loose map[string][]*exchange
+	// refuse names a service whose every request is answered as a refusal of the caller's identity, and none when it is empty.
+	refuse string
 
 	mu        sync.Mutex
 	unmatched []string
+	// answered holds the recorded response to each call that the replay answered, by "<service> <operation>", and refused counts the requests that it refused.
+	answered map[string]string
+	refused  int
 }
 
 func newReplay(all []exchange) *replay {
-	p := &replay{exact: make(map[string]*exchange), loose: make(map[string][]*exchange), mu: sync.Mutex{}, unmatched: nil}
+	p := &replay{
+		exact: make(map[string]*exchange), loose: make(map[string][]*exchange), refuse: "", mu: sync.Mutex{}, unmatched: nil, answered: make(map[string]string), refused: 0,
+	}
 	for i := range all {
 		exact, loose := all[i].keys()
 		p.exact[exact] = &all[i]
@@ -48,6 +55,16 @@ func (p *replay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	service, region := scopeOf(r)
+	if p.refuse != "" && service == p.refuse {
+		p.mu.Lock()
+		p.refused++
+		p.mu.Unlock()
+		w.Header().Set("Content-Type", "text/xml")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code>` +
+			`<Message>The security token included in the request is invalid.</Message></Error><RequestId>replay</RequestId></ErrorResponse>`))
+		return
+	}
 	exact, loose := requestKeys(service, region, r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("X-Amz-Target"), body)
 	found := p.exact[exact]
 	if found == nil {
@@ -67,9 +84,21 @@ func (p *replay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if found.Response.ContentType != "" {
 		w.Header().Set("Content-Type", found.Response.ContentType)
 	}
+	answer := joinBody(found.Response.ContentType, found.Response.Body)
+	p.mu.Lock()
+	p.answered[found.Service+" "+found.Operation] = answer
+	p.mu.Unlock()
 	w.Header().Set("X-Amzn-Requestid", "replay")
 	w.WriteHeader(found.Response.Status)
-	_, _ = w.Write([]byte(joinBody(found.Response.ContentType, found.Response.Body)))
+	_, _ = w.Write([]byte(answer))
+}
+
+// answeredWith returns what the replay answered to a call, and whether it answered it at all.
+func (p *replay) answeredWith(service, operation string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	answer, ok := p.answered[service+" "+operation]
+	return answer, ok
 }
 
 // recorder forwards every request of the plugin to the emulator and keeps the exchanges, as they are before they are scrubbed.

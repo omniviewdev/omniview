@@ -1,0 +1,21 @@
+[
+  {
+    "id": "estate",
+    "name": "estate",
+    "labels": {
+      "region": "eu-west-1",
+      "type": "credentials"
+    }
+  },
+  {
+    "id": "estate-sso",
+    "name": "estate-sso",
+    "labels": {
+      "account_id": "111122223333",
+      "region": "eu-west-1",
+      "role": "EstateReadOnly",
+      "sso_region": "eu-west-1",
+      "type": "sso"
+    }
+  }
+]

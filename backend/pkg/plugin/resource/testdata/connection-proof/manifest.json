@@ -1,0 +1,16 @@
+{
+  "note": "The files of the connection proof. cloud-* are what the AWS plugin said over the recorded exchanges of the estate fixture; cluster-connection-keys.json is the Kubernetes plugin's golden file of the keys of the fixture's kubeconfig. scripts/links/estate-eks-small -proof makes them, and never the hand.",
+  "cloud": {
+    "plugin": "aws",
+    "commit": "e41fb5160d0bca5db1589ddc30378af409cc0553",
+    "treeChanged": false,
+    "sdk": "v0.57.0",
+    "clusterType": "eks::v1::Cluster"
+  },
+  "cluster": {
+    "plugin": "kubernetes",
+    "commit": "6c2e8f3d90eface9f4abe4ab4ca2c21761c101e1",
+    "treeChanged": false,
+    "sdk": "v0.57.0"
+  }
+}
