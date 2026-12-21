@@ -90,6 +90,7 @@ describe('ListPage: the composition', () => {
       expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
       expect(screen.queryByText(invalid)).toBeNull();
     }
+
     rerender(page({ state: { kind: 'failed', traceId, message: 'Reconnect to refresh.' } }));
     expect(screen.getByText('Reconnect to refresh.')).toBeVisible();
     rerender(page());

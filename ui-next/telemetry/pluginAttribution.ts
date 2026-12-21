@@ -587,5 +587,6 @@ export function adaptRuntimeSpans(opts: {
       },
     };
   };
+
   return record;
 }

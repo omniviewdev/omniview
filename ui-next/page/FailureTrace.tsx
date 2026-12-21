@@ -23,7 +23,9 @@ export function FailureTrace({ traceId, message }: { readonly traceId: string; r
       <Stack direction="row" gap={8} align="center">
         <Text variant="caption" tone="muted">Trace ID</Text>
         <code data-ov-selectable="">{traceId}</code>
-        <Button variant="ghost" size="compact" icon="copy" onClick={() => { void copy(); }}>Copy trace ID</Button>
+        <Button variant="ghost" size="compact" icon="copy" onClick={() => {
+          void copy();
+        }}>Copy trace ID</Button>
         <span role="status">{feedback}</span>
       </Stack>
     </Stack>

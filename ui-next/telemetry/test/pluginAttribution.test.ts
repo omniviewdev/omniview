@@ -304,6 +304,7 @@ test('source dispatches retain the initiating interaction across awaits, without
     assert.equal(parseTraceparent(headers[i].traceparent)?.spanId, span.spanId);
     assert.equal(parseTraceparent(headers[i].traceparent)?.traceId, failure.traceId);
   }
+
   const stale = adapt.beginSourceView?.();
   epoch++;
   stale?.finish('frontend.source_view.sync', {}, 1, 2, true);

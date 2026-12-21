@@ -208,7 +208,9 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
   const runtimeRecorder = adaptRuntimeSpans({
     recorder, contexts, ids, enabled: on, currentPlugin: opts.currentPlugin, tracer: tracerOptions,
-    retainInteraction: (parent) => { interactions.retainOnError(parent); },
+    retainInteraction: (parent) => {
+      interactions.retainOnError(parent);
+    },
   });
 
   const recorderAttempts = { replace: 0, clear: 0 };
