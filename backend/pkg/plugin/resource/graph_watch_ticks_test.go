@@ -380,29 +380,44 @@ func TestGraphWatchTicksSlowInitialSnapshotIsNotAPumpRead(t *testing.T) {
 	})
 }
 
+// Distinct watch keys, each with two deduplicated populations, share the same two list sessions.
+// This fills the window's 64 interests without exhausting its separate watch limit.
+func (r *tickService) fillLiveWindow(t *testing.T) graphquery.Watch {
+	t.Helper()
+	var first graphquery.Watch
+	for _, types := range [][]string{{"native::Job", "native::Pod"}, {"native::Pod", "native::Job"}} {
+		for range 16 {
+			request := watchOf("conn-1", "page")
+			request.Changes.Connections[0].Types = types
+			watch, err := r.service.Watch(r.ctx, request)
+			require.NoError(t, err)
+			if first.Token == "" {
+				first = watch
+				for range 2 {
+					open := r.open(t)
+					sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+				}
+			}
+			synctest.Wait()
+			types = append(types, types[0])
+		}
+	}
+	require.Equal(t, 64, r.interests())
+	return first
+}
+
 func TestGraphWatchTicksSlotReturnReopensCappedPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newTickService(t)
-		first, err := r.service.Watch(r.ctx, r.request)
+		first := r.fillLiveWindow(t)
+		last, err := r.service.Watch(r.ctx, r.request)
 		require.NoError(t, err)
-		open := r.open(t)
-		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-		synctest.Wait()
-		// Distinct watch keys, one deduplicated population per entry and one shared session.
-		connection := &r.request.Changes.Connections[0]
-		var last graphquery.Watch
-		for range 16 {
-			connection.Types = append(connection.Types, connection.Types[0])
-			last, err = r.service.Watch(r.ctx, r.request)
-			require.NoError(t, err)
-			synctest.Wait()
-		}
-		require.Equal(t, 16, r.interests())
+		require.Equal(t, 64, r.interests())
 		for range len(r.nudges) {
 			require.NotEqual(t, last.Token, (<-r.nudges).Token, "the capped page has no interest yet")
 		}
 		require.NoError(t, r.service.Unwatch(r.ctx, first.Token))
-		require.Equal(t, 16, r.interests(), "the waiting page took the returned slot without a reach change")
+		require.Equal(t, 63, r.interests(), "the waiting page took a returned slot without a reach change")
 		r.readNudge(t, last)
 	})
 }

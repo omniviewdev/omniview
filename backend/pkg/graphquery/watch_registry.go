@@ -268,6 +268,7 @@ type registry struct {
 	liveSlots      int
 	liveWindows    map[string]int
 	liveWaiting    map[*entry]struct{}
+	liveReturned   chan struct{} // a refused follow waits for room without keeping its watch
 	stateAdmitting int
 	owners         map[string]*ownerWatches
 	agents         map[string]*agentWatches
@@ -327,7 +328,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		hub: hub, clock: clock, probes: make(chan struct{}, MaxReachWorkers), nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
-		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), liveSlots: 0, liveWindows: nil, liveWaiting: nil, stateAdmitting: 0, owners: make(map[string]*ownerWatches),
+		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), liveSlots: 0, liveWindows: nil, liveWaiting: nil, liveReturned: nil, stateAdmitting: 0, owners: make(map[string]*ownerWatches),
 		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, linking: nil,
 		linkers: atomic.Int64{}, joining: nil,

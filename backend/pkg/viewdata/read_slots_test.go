@@ -44,7 +44,11 @@ func (r *readRig) upstreamCount() int {
 	r.t.Helper()
 	r.arm.mu.Lock()
 	defer r.arm.mu.Unlock()
-	return len(r.arm.upstreams)
+	count := 0
+	for _, g := range r.arm.groups {
+		count += len(g.byWindow)
+	}
+	return count
 }
 
 // bindingOf is a binding of the one action that no other call of bindingOf shares a key with.
@@ -145,6 +149,39 @@ func TestReadTwoOpensThatRaceForTheUpstreamOfOneKeyTakeOneSlotEach(t *testing.T)
 		require.NoError(t, r.arm.Close(w.ctx, second.ViewID))
 		require.Zero(t, r.slotsHeld(w))
 		require.Zero(t, r.upstreamCount())
+	})
+}
+
+func TestReadFollowJoinerStartsWhenTheFirstOpenerCancelsBeforeSettlement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadRig(t)
+		r.host.catalog = widgetCatalog()
+		r.host.setDescriptors(inspectDescriptor(followWidgets(), 250))
+		w := r.window()
+		binding := bindingOf(0)
+		ctx, cancel := context.WithCancel(w.ctx)
+		defer cancel()
+		ctx, open, err := r.arm.admitOpen(ctx, binding, Reader{})
+		require.NoError(t, err)
+		defer r.arm.endOpen(open.upstream.key)
+		require.NoError(t, r.arm.pinOpen(ctx, &open))
+		_, err = r.arm.join(ctx, &open)
+		require.ErrorIs(t, err, errNoUpstream)
+		issued, err := r.host.Upstream(ctx, open.audience, open.binding.Plugin, open.request)
+		require.NoError(t, err)
+		candidate := r.arm.newUpstream(issued, ctx, open.upstream, open.binding, open.request, open.plan)
+		first, err := r.arm.register(ctx, candidate, &open)
+		require.NoError(t, err)
+		joined := r.open(w, binding)
+		cancel()
+		_, err = r.arm.settle(ctx, first)
+		require.Equal(t, codeNotFound, resourcev2.ErrorCode(err))
+		r.sync(w, joined.ViewID)
+		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd}, kindsOf(r.events(w, joined.ViewID)))
+		require.Equal(t, 1, r.host.runCount())
+		require.Len(t, r.host.follows, 1)
+		require.NoError(t, r.host.followOf(0).ctx.Err())
+		require.Equal(t, 1, r.slotsHeld(w))
 	})
 }
 

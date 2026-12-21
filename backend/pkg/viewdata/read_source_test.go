@@ -374,10 +374,14 @@ func (r *readRig) upstream(binding ReadBinding, c caller) *readUpstream {
 	key := keyOf(r.t, access.AudienceOf(c.scope.Principal()), binding)
 	r.arm.mu.Lock()
 	defer r.arm.mu.Unlock()
-	if own := r.arm.upstreams[upstreamKey{key: key, window: c.owner}]; own != nil {
-		return own
+	g := r.arm.groups[key]
+	if g == nil {
+		return nil
 	}
-	return r.arm.upstreams[upstreamKey{key: key, window: ""}]
+	if g.windowed {
+		return g.byWindow[c.owner]
+	}
+	return g.byWindow[""]
 }
 
 func valueText(t *testing.T, event Event) string {
@@ -1245,8 +1249,8 @@ func TestReadOwnerShareCountsDistinctBindingsIncludingJoins(t *testing.T) {
 		r.open(first, next)
 		r.arm.RetireOwner(first.owner)
 		r.arm.RetireOwner(other.owner)
-		// Five windows can fill their independent shares of the same plugin.
-		for window := range 5 {
+		// Four full shares exhaust the plugin's upstreams, but not the ability to join.
+		for window := range 4 {
 			other = r.window()
 			for i := range MaxReadUpstreamsOwner {
 				r.open(other, binding(window*MaxReadUpstreamsOwner+i))
@@ -1254,8 +1258,10 @@ func TestReadOwnerShareCountsDistinctBindingsIncludingJoins(t *testing.T) {
 			require.Equal(t, reason, refuse(other, binding(-1)))
 		}
 		outsider := r.window()
-		r.open(outsider, binding(-1))
+		require.Equal(t, reason, refuse(outsider, binding(-1)))
 		r.open(outsider, binding(0))
+		r.arm.RetireOwner(other.owner)
+		r.open(outsider, binding(-1))
 	})
 }
 

@@ -701,12 +701,28 @@ func liveTypes(prefix string, n int) []string {
 func TestWatchLiveCapsPrecedeAnyHostLookup(t *testing.T) {
 	rig, ticks := newLiveRig(t)
 	window, ctx := rig.window()
-	full, err := rig.hub.WatchFollow(ctx, window, *rolesWatch(liveTypes("window", 16)...).Changes)
+	var full []Watch
+	for _, prefix := range []string{"window", "other"} {
+		watch, err := rig.hub.WatchFollow(ctx, window, *rolesWatch(liveTypes(prefix, 32)...).Changes)
+		require.NoError(t, err)
+		full = append(full, watch)
+	}
+	_, err := rig.hub.WatchFollow(ctx, window, *rolesWatch("roles").Changes)
+	var capacity *FollowCapacityError
+	require.ErrorAs(t, err, &capacity)
+	require.Equal(t, 64, ticks.asked())
+	// A held follow can hit the same limit when recording stops.
+	recorded, err := rig.hub.WatchFollow(ctx, window, *rolesWatch("pods").Changes)
 	require.NoError(t, err)
-	_, err = rig.hub.WatchFollow(ctx, window, *rolesWatch("roles").Changes)
-	require.ErrorIs(t, err, ErrFollowNotCovered)
-	require.Equal(t, 16, ticks.asked())
-	require.NoError(t, rig.hub.Unwatch(ctx, window, full.Token))
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "nodes"))
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	rig.step()
+	_, err = rig.hub.NextFollow(ctx, window, recorded.Token, recorded.Cursor)
+	require.ErrorAs(t, err, &capacity)
+	require.NoError(t, rig.hub.Unwatch(ctx, window, recorded.Token))
+	for _, watch := range full {
+		require.NoError(t, rig.hub.Unwatch(ctx, window, watch.Token))
+	}
 	rig.step()
 	host, call := rig.principal(invocation.KindHost, "")
 	for i := range 8 {
@@ -714,13 +730,39 @@ func TestWatchLiveCapsPrecedeAnyHostLookup(t *testing.T) {
 		require.NoError(t, err)
 	}
 	_, err = rig.hub.WatchFollow(ctx, window, *rolesWatch("roles").Changes)
-	require.ErrorIs(t, err, ErrFollowNotCovered)
-	require.Equal(t, 16+256, ticks.asked())
+	require.ErrorAs(t, err, &capacity)
+	require.Equal(t, 64+256, ticks.asked())
+}
+
+func TestWatchLiveCapacityWaitNeedsRoomForTheWholeFollow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLiveRig(t)
+		window, ctx := rig.window()
+		first, err := rig.hub.WatchFollow(ctx, window, *rolesWatch(liveTypes("a", 32)...).Changes)
+		require.NoError(t, err)
+		_, err = rig.hub.WatchFollow(ctx, window, *rolesWatch(liveTypes("b", 31)...).Changes)
+		require.NoError(t, err)
+		_, err = rig.hub.WatchFollow(ctx, window, *rolesWatch("roles", "jobs").Changes)
+		var capacity *FollowCapacityError
+		require.ErrorAs(t, err, &capacity)
+		ready := make(chan bool, 1)
+		go func() { ready <- capacity.Wait(ctx) }()
+		synctest.Wait()
+		require.Empty(t, ready, "releasing the refused follow's own partial set is not enough")
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		require.False(t, capacity.Wait(cancelled))
+		require.NoError(t, rig.hub.Unwatch(ctx, window, first.Token))
+		synctest.Wait()
+		require.NotEmpty(t, ready)
+		require.True(t, <-ready)
+		require.True(t, capacity.Wait(ctx), "a slot returned before Wait must not be missed")
+	})
 }
 
 func TestWatchLiveCancellationStopsAllOpensAndKeepsSlotsThroughRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		opened := make(chan string, 32)
+		opened := make(chan string, 64)
 		releasing, finish := make(chan struct{}), make(chan struct{})
 		defer close(finish)
 		rig := newWatchRigWith(t, true, tickCall(func(ctx context.Context, p LivePopulation, _, _ func()) (func(), error) {
@@ -749,13 +791,16 @@ func TestWatchLiveCancellationStopsAllOpensAndKeepsSlotsThroughRelease(t *testin
 		default:
 			t.Fatal("cancellation did not release the earlier interest")
 		}
-		more := rolesWatch(liveTypes("more", 16)...)
+		_, err = rig.hub.Watch(ctx, window, rolesWatch(liveTypes("first", 32)...), DetailTrimmed)
+		require.NoError(t, err)
+		more := rolesWatch(liveTypes("more", 32)...)
 		_, err = rig.hub.Watch(ctx, window, more, DetailTrimmed)
 		require.NoError(t, err)
 		synctest.Wait()
-		require.Len(t, opened, 15, "only the slot still in release is charged")
+		require.Len(t, opened, 63, "only the slot still in release is charged")
 		_, err = rig.hub.WatchFollow(ctx, window, *more.Changes)
-		require.ErrorIs(t, err, ErrFollowNotCovered)
+		var capacity *FollowCapacityError
+		require.ErrorAs(t, err, &capacity)
 	})
 }
 

@@ -21,7 +21,9 @@ import (
 // lock. Independent admitted calls can wait for an opening after unlocking;
 // the invocation that initiated it cannot wait on itself.
 const (
-	maxLivePerWindow = 16
+	// Each unrecorded type costs an interest, even when it joins a list session.
+	// Leave room for graph watches alongside a read following 16 types.
+	maxLivePerWindow = 64
 	maxLivePerHub    = 256
 )
 
@@ -354,16 +356,74 @@ func (e *entry) liveCoverageLocked(want []liveWant) (bool, <-chan struct{}) {
 	return false, s.progress
 }
 
-func (r *registry) followsLive(ctx context.Context, w *watch, want []liveWant) bool {
+// FollowCapacityError means that a follow needs more live interests than are
+// currently available. No token or reservation is kept for a failed WatchFollow.
+type FollowCapacityError struct {
+	registry *registry
+	window   string
+	key      string
+	need     int
+}
+
+func (*FollowCapacityError) Error() string { return "live source limit reached" }
+
+// Wait reports when the caller can try the whole follow again, or false on
+// cancellation or hub shutdown. Check under the same lock as slot returns:
+// a return before Wait starts is not lost, and releasing the failed watch's
+// own partial set cannot cause a retry loop.
+func (e *FollowCapacityError) Wait(ctx context.Context) bool {
+	r := e.registry
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for !r.closed && ctx.Err() == nil {
+		need := e.need
+		if current := r.entries[e.key]; current != nil {
+			// A page watching the same selections can keep or acquire interests
+			// after the follow lets go. Joining them takes no further slots.
+			for _, held := range current.ticks.held {
+				if held != nil && !held.superseded && !held.ended {
+					need--
+				}
+			}
+		}
+		if r.liveSlots+need <= maxLivePerHub && (e.window == "" || r.liveWindows[e.window]+need <= maxLivePerWindow) {
+			return true
+		}
+		if r.liveReturned == nil {
+			r.liveReturned = make(chan struct{})
+		}
+		returned := r.liveReturned
+		r.mu.Unlock()
+		select {
+		case <-returned:
+		case <-ctx.Done():
+		case <-r.ctx.Done():
+		}
+		r.mu.Lock()
+	}
+	return false
+}
+
+func (r *registry) followsLive(ctx context.Context, w *watch, want []liveWant) error {
 	if len(want) == 0 {
-		return true
+		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for w.live && !r.closed && ctx.Err() == nil {
 		covered, progress := w.entry.liveCoverageLocked(want)
+		if covered {
+			return nil
+		}
 		if progress == nil {
-			return covered
+			if _, full := r.liveWaiting[w.entry]; full {
+				var window string
+				if w.principal.Kind() == invocation.KindWindow {
+					window = w.owner
+				}
+				return &FollowCapacityError{registry: r, window: window, key: w.entry.key, need: len(want)}
+			}
+			return ErrFollowNotCovered
 		}
 		wake := w.wake
 		r.mu.Unlock()
@@ -375,7 +435,7 @@ func (r *registry) followsLive(ctx context.Context, w *watch, want []liveWant) b
 		}
 		r.mu.Lock()
 	}
-	return false
+	return ErrFollowNotCovered
 }
 
 // Reserve before launching each independent open. The window and hub limits
@@ -439,6 +499,10 @@ func (r *registry) returnLiveLocked(interest *liveInterest) {
 	}
 	if r.closed {
 		return
+	}
+	if r.liveReturned != nil {
+		close(r.liveReturned)
+		r.liveReturned = nil
 	}
 	// A hub/window refusal is not a host failure. Retry only on a returned
 	// slot; a suspended entry checks for room when its reach is applied.

@@ -42,7 +42,7 @@ func podsBinding() viewdata.ReadBinding {
 }
 
 // readAuthority is the policy of the host for these tests, as the relay's is for the windows of a person: it admits every caller, which leaves the rules of the arm and of the hub to refuse
-// the ones that are not a person's own, certifies the populations that a window follows, and refuses the run of an action to the windows that a test says lost their access.
+// the ones that are not a person's own, certifies the populations that a window follows, and refuses a window either the run of an action or every operation.
 type readAuthority struct {
 	mu      sync.Mutex
 	refused map[string]bool
@@ -51,7 +51,7 @@ type readAuthority struct {
 func (a *readAuthority) Authorize(principal invocation.Principal, operation string, _ invocation.Target) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if operation == actions.RunOperation && a.refused[principal.Owner()] {
+	if all, denied := a.refused[principal.Owner()]; denied && (all || operation == actions.RunOperation) {
 		return errors.New("the policy of the host refuses this window")
 	}
 	return nil
@@ -61,11 +61,10 @@ func (*readAuthority) CoversGraphPopulation(principal invocation.Principal, _ st
 	return principal.Kind() == invocation.KindWindow || principal.Kind() == invocation.KindHost
 }
 
-// refuse makes the policy refuse the window the run of an action.
-func (a *readAuthority) refuse(owner string) {
+func (a *readAuthority) refuse(owner string, all bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.refused[owner] = true
+	a.refused[owner] = all
 }
 
 // readFollowRig is a read arm over the hub of the tick service, and the probe that counts the runs of the action. The realm saw the host create two native windows, and has the page of a
@@ -216,6 +215,68 @@ func TestReadFollowsATypeThatNothingRecordsForAPersonsOwnNativeWindow(t *testing
 	})
 }
 
+func TestReadFollowOutlivesOpeningViewInTheSameWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadFollowRig(t)
+		ctx, _ := r.native(r.first)
+		call, cancel := context.WithCancel(ctx)
+		defer cancel()
+		first, open := r.followed(call)
+		cancel()
+		second, err := r.arm.Open(ctx, podsBinding(), viewdata.Reader{})
+		require.NoError(t, err)
+		require.NoError(t, r.arm.Close(ctx, first.ViewID))
+		require.Equal(t, 1, r.interests())
+		require.Equal(t, 1, r.runs())
+		r.changeAndWait(open, "pod-1")
+		require.Equal(t, 2, r.runs())
+		require.NoError(t, r.arm.Sync(ctx, second.ViewID))
+		require.Equal(t, viewdata.FreshnessLive, r.stateOf(second.ViewID).Freshness)
+		require.NoError(t, r.arm.Close(ctx, second.ViewID))
+		require.Zero(t, r.interests())
+	})
+}
+
+func TestReadFollowRevocationReleasesTheWatchWithoutRetiringTheWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadFollowRig(t)
+		ctx, owner := r.native(r.first)
+		v, _ := r.followed(ctx)
+		require.NoError(t, r.arm.Sync(ctx, v.ViewID))
+		require.Equal(t, 1, r.interests())
+		r.refuse(owner, true)
+		// Hand-off rechecks the owner without asking the hub about a source change.
+		r.arm.ResyncOwner(owner)
+		synctest.Wait()
+		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Sync(ctx, v.ViewID)))
+		require.Zero(t, r.interests(), "ending the last view must not require permission to read the watch")
+	})
+}
+
+func TestReadFollowCapacityRetriesWhenTheWindowReturnsALiveSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadFollowRig(t)
+		ctx, _ := r.native(r.first)
+		first := r.fillLiveWindow(t)
+		v, err := r.arm.Open(ctx, podsBinding(), viewdata.Reader{})
+		require.NoError(t, err)
+		require.NoError(t, r.arm.Sync(ctx, v.ViewID))
+		state := r.stateOf(v.ViewID)
+		require.Equal(t, viewdata.FreshnessStale, state.Freshness)
+		require.NotNil(t, state.Error)
+		require.Equal(t, "This window is following too many live sources.", state.Error.Message)
+		require.Equal(t, 1, r.runs())
+		require.NoError(t, r.service.Unwatch(r.ctx, first.Token))
+		require.Equal(t, 2, r.runs(), "a slot return, not Refresh, must restart the binding under a watch")
+		state = r.stateOf(v.ViewID)
+		require.Equal(t, viewdata.FreshnessLive, state.Freshness)
+		require.Nil(t, state.Error)
+		require.Equal(t, 63, r.interests())
+		require.NoError(t, r.arm.Close(ctx, v.ViewID))
+		require.Equal(t, 62, r.interests())
+	})
+}
+
 func TestReadAFollowThatEndedIsTakenAgainByARefreshAsTheSameWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadFollowRig(t)
@@ -330,7 +391,7 @@ func TestReadAWindowThatTheHostRefusesAtHandOffLosesItsViewsItsWatchAndItsIntere
 		synctest.Wait()
 		require.Equal(t, 2, r.interests())
 
-		r.refuse(firstOwner)
+		r.refuse(firstOwner, false)
 		r.changeAndWait(open, "pod-1")
 		require.Equal(t, 1, r.interests(), "the refused window's follow ended with its last view")
 		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Sync(firstCtx, first.ViewID)))
