@@ -72,6 +72,17 @@ function canvas(selectedId?: string) {
 }
 
 describe('the view of a flow when its box changes size', () => {
+  it('keeps fit and list access in a wide panel without duplicating the full zoom controls', () => {
+    const props = { state: 'ready', layout: 'flow', label: 'Release', nodes: [loose], edges: [], kinds: FLOW_KINDS, nouns: SAMPLE_NOUNS, onSelect: vi.fn(), onViewChange: vi.fn() } as const;
+    const view = render(<GraphCanvas {...props} />);
+    expect(view.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    view.rerender(<GraphCanvas {...props} presentation="panel" />);
+    expect(view.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Fit' })).toBeTruthy();
+    fireEvent.click(view.getByRole('radio', { name: 'List' }));
+    expect(props.onViewChange).toHaveBeenCalledWith('list');
+  });
+
   it('fits a view the person has not moved to the new box, and keeps one they moved', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
     const { container } = render(canvas());
