@@ -35,7 +35,10 @@ type armsMix struct {
 	resources, objects, graphs, schemas, reads int
 }
 
-func (m armsMix) total() int { return m.resources + m.objects + m.graphs + m.schemas + m.reads }
+// idleWindowMix is a window of 250 views, which leaves room under the cap of 256 for a window: 12 reads is under the 16 distinct read bindings that a window may hold for a plugin.
+func idleWindowMix() armsMix {
+	return armsMix{resources: 60, objects: 59, graphs: 59, schemas: 60, reads: 12}
+}
 
 // armsWindow is the native window of the delivery: it notes which views it was told something of.
 type armsWindow struct {

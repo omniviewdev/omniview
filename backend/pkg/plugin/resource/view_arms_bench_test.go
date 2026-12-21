@@ -64,7 +64,7 @@ func benchArmsState(b *testing.B) {
 
 func benchArmsIdle(b *testing.B) {
 	r := newArmsRig(b)
-	bindings := r.bindings(armsMix{resources: 60, objects: 59, graphs: 59, schemas: 60, reads: 12})
+	bindings := r.bindings(idleWindowMix())
 	views := 0
 	for range armsRealmWindows {
 		reader := r.window()
