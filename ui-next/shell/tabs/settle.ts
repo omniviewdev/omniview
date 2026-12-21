@@ -7,7 +7,7 @@ import { createContext, useContext, useLayoutEffect } from 'react';
  */
 export const PAGE_HOLD_MS = PENDING_DELAY_MS;
 
-/** What the page host gives the page it is drawing for the tab: a page calls it (`useReportSettled`) when it has drawn something meaningful, so the host shows it at once instead of when the hold ends. Null where nobody waits: a page that is on screen already, or one the host is replacing. */
+/** A page reports meaningful content to its layer. Only the staged layer releases the hold. Null outside the page host. */
 export const SettleContext = createContext<(() => void) | null>(null);
 
 /**

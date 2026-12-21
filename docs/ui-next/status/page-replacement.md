@@ -1,0 +1,7 @@
+# Page replacement
+
+2026-12-20 — Goal: reduce foreground work between first meaningful data and the visible page, without speculative reads or retained stale content. Worktree `../worktrees/resource-click`, branch `wip/page-replacement`, based on host [#1459](https://github.com/omniviewdev/omniview/pull/1459). Upstream changes: [SDK #186](https://github.com/omniviewdev/plugin-sdk/pull/186), [Kubernetes #460](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/460).
+
+Preserve HSH-52 and MNR-K1: keep the old page through the first settle or original deadline, keep staged content inert, release subscriptions on hide, and retain focus and scroll behavior. Separate shell handoff from provider and delivery timing. Prior eager table mounting and absolute frame experiments were discarded.
+
+2026-12-21 — The context changed on every transition to held, invalidating a departing page even when its inputs were unchanged. Give each layer a stable callback gated before layout effects. A production Shell with an 80-row, eight-column kit table opening a four-row detail rerendered the outgoing page in 16/16 trials before and 0/16 after (Chromium 4×, alternating builds, one warmup per run). No reliable wall-time win in this small fixture. Focus, inert staging and removal passed in Chromium and WebKit. PageHost, render counts and PluginHost: 113 tests passed. Next: separate teardown from incoming layout on live views; do not defer subscription cleanup.
