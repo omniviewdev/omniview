@@ -130,11 +130,13 @@ export function createScopedSettings({ pluginId, ids, form, session, current }: 
         return { status: 'refused', message: 'The setting does not take a value now.' };
       }
 
-      if (attempt.status === 'noop') {
+      // A draft the host did not take stays in the form, so the same value asked again is a noop that still has to be committed.
+      const pending = attempt.status === 'noop' ? (form.field(id)?.dirty === true ? form.commit(id) : undefined) : attempt.commit;
+      if (attempt.status === 'noop' && pending === undefined) {
         return { status: 'unchanged' };
       }
 
-      const result = attempt.commit === undefined ? { status: 'unchanged' as const } : resultOf(await attempt.commit);
+      const result = pending === undefined ? { status: 'unchanged' as const } : resultOf(await pending);
       // A write that was answered after the epoch ended is the old plugin's: the host has applied it as the form's, and the plugin is not told it succeeded.
       if (!current()) {
         throw new ScopedSettingsStaleError();

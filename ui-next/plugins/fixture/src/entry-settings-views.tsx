@@ -44,18 +44,24 @@ function Board({ settings }: SettingsPagePropsV1) {
   // The page reads through `subscribe`/`get`; a secret would be told as presence only.
   const accent = useSyncExternalStore(settings.subscribe, () => JSON.stringify(settings.get('accent')));
   const [last, setLast] = useState('Nothing written yet.');
+  // A write that settles after the page was left is refused as stale, and a rejected write is not proof that the host kept the old value: both are told, neither is thrown.
+  const write = async (id: string, value: unknown) => {
+    try {
+      const result = await settings.set(id, value);
+      setLast(`set ${id} to ${String(value)}: ${result.status}`);
+    } catch (error) {
+      setLast(error instanceof Error && error.name === 'ScopedSettingsStaleError' ? 'The page was left before the write settled.' : `set ${id}: the write was rejected; the value may or may not have been applied.`);
+    }
+  };
+
   return (
     <section data-fixture="board" className={styles.board}>
       <Text variant="title">Board</Text>
       <Text variant="body">The page of the plugin: it reads {settings.ids().join(', ')} and nothing else.</Text>
       <Text variant="caption" tone="muted">accent = {accent}</Text>
       <div className={styles.boardActions}>
-        <Button onClick={async () => {
-          const result = await settings.set('accent', 'violet'); setLast(`set accent to violet: ${result.status}`); 
-        }}>Make it violet</Button>
-        <Button onClick={async () => {
-          const result = await settings.set('batch', 999); setLast(`set batch to 999: ${result.status}`); 
-        }}>Try batch 999</Button>
+        <Button onClick={() => write('accent', 'violet')}>Make it violet</Button>
+        <Button onClick={() => write('batch', 999)}>Try batch 999</Button>
       </div>
       <div role="status"><Text variant="caption" tone="muted">{last}</Text></div>
     </section>
