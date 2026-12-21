@@ -56,7 +56,7 @@ async function open(runner: ActionRunner, item: ActionItemV1, options?: Paramete
 
 const answer: ActionPreview = {
   changes: [{ path: '/spec/replicas', op: 'replace', before: '1', after: '3' }],
-  warnings: ['Two pods restart.'], blockers: [],
+  warnings: ['Two instances restart.'], blockers: [],
 };
 const blocked: ActionPreview = { changes: [], warnings: [], blockers: ['The target is locked.'] };
 
@@ -76,7 +76,7 @@ it('shows the changes of the exact inputs, then runs those inputs through the co
   expect(within(result).getByText('3')).toBeVisible();
   expect(result).toHaveTextContent('Preview from Fixture Tools: the plugin was asked for a dry run. Omniview cannot verify that nothing changed.');
   expect(result).toHaveTextContent('Previewed just now');
-  expect(within(result).getByText('Two pods restart.').closest('q')).not.toBeNull();
+  expect(within(result).getByText('Two instances restart.').closest('q')).not.toBeNull();
   expect(native.previewAction).toHaveBeenCalledOnce();
   expect(native.startResourceAction).not.toHaveBeenCalled();
 
