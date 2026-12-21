@@ -776,6 +776,8 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
+	counts := h.CountDependents(ctx, target.Provider, input.Route, input.Reference)
+	confirmation.DependentCounts = &counts
 	return h.askApprover(ctx, confirmation)
 }
 

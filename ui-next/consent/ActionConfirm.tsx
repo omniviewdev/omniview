@@ -1,6 +1,6 @@
 import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DependentTypes, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import type { DependentCounts } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -127,16 +127,35 @@ function Why({ context }: { readonly context: RunContext }) {
 // What depends on the one target the question is about, as the graph counted it. The sentence is the host's own and says so when the graph gave no count or did not read everything; the type names
 // are a plugin's, so they are quoted. A question about several targets carries its counts with each target, in the details.
 function Dependents({ counts }: { readonly counts: DependentCounts }) {
+  const headingId = useId();
   const hasTypes = (counts.byType?.length ?? 0) + (counts.omittedTypes ?? 0) > 0;
   const mark = counts.total === undefined ? 'Not counted' : counts.partial === true ? 'Partly counted' : undefined;
   return (
-    <section className={styles.why} aria-label="Dependents">
-      <Text as="h2" variant="title">Dependents</Text>
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Dependents</Text></div>
       <div className={styles.changesHead}>
         <Text as="p">{dependentsSummary(counts)}</Text>
         {mark !== undefined && <Status role="attention">{mark}</Status>}
       </div>
-      {hasTypes && <blockquote className={styles.quote} tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} /></blockquote>}
+      {hasTypes && <blockquote className={styles.quote} tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} labelled={false} /></blockquote>}
+      {counts.total !== undefined && <Text as="p" variant="caption" tone="muted">{DEPENDENTS_ADVISORY}</Text>}
+    </section>
+  );
+}
+
+// What the counts of several targets say together, in the host's words and ahead of the details: how many have dependents and how many were not counted in full. The count of each is in the details.
+function DependentsRollup({ counts }: { readonly counts: ReadonlyArray<DependentCounts | undefined> }) {
+  const headingId = useId();
+  const text = dependentsRollup(counts);
+  if (text === undefined) {
+    return null;
+  }
+
+  return (
+    <section className={styles.why} aria-labelledby={headingId}>
+      <div id={headingId}><Text as="h2" variant="title">Dependents</Text></div>
+      <Text as="p">{text}</Text>
+      <Text as="p" variant="caption" tone="muted">{DEPENDENTS_ADVISORY}</Text>
     </section>
   );
 }
@@ -209,6 +228,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
+  const rolled = batch !== undefined && batch.targets.length > 1 ? batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts) : undefined;
   const isExplained = subject !== undefined || origin !== undefined || context !== undefined;
   // A question the host explains is cut where it is long. One that it does not is drawn as it always was.
   const limited = (text: string, limit: number): Cut => (isExplained ? cut(text, limit) : { text, hidden: 0 });
@@ -259,8 +279,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
+        {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {context !== undefined && <Why context={context} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>

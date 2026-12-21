@@ -99,6 +99,28 @@ func NotCounted() DependentCounts {
 	return DependentCounts{Total: nil, ByType: nil, OmittedTypes: 0, Partial: false, Reason: DependentsNotCounted}
 }
 
+// Consistent says whether the counts can be true of one target. The consent window refuses a question that holds counts that cannot, so the host must never send one: a count has a total or the
+// reason there is none and not both; no type is listed twice, and none with no count; the types of an exact total never add up to more than it, and what it has over them is at least one for each type
+// that is left out; no type is bounded under a total that is exact; and nothing is left out of a list that is not there to say it.
+func (c DependentCounts) Consistent() bool {
+	if c.Total == nil {
+		return c.Reason == DependentsNotCounted && len(c.ByType) == 0 && c.OmittedTypes == 0 && !c.Partial
+	}
+	if c.Reason != "" || c.Total.N < 0 || c.OmittedTypes < 0 || len(c.ByType) > MaxDependentTypes {
+		return false
+	}
+	seen := make(map[string]struct{}, len(c.ByType))
+	sum := 0
+	for _, one := range c.ByType {
+		if _, twice := seen[one.Type]; twice || one.Type == "" || one.N <= 0 || (one.AtLeast && !c.Total.AtLeast) {
+			return false
+		}
+		seen[one.Type] = struct{}{}
+		sum += one.N
+	}
+	return c.Total.AtLeast || (sum <= c.Total.N && c.Total.N-sum >= c.OmittedTypes)
+}
+
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.

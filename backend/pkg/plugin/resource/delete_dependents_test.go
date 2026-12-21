@@ -3,6 +3,9 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -160,4 +163,101 @@ func TestGraphDependentsAnswersAlikeWhenTheReadIsRefusedAndWhenThereIsNoGraph(t 
 	assert.Equal(t, access.NotCounted(), refused)
 	assert.Equal(t, refused, noGraph)
 	assert.Equal(t, refused, invalid)
+}
+
+// The verified evidence of a review is read first, for every target, exactly as it is without the counts; the advisory counts come after all of it. A count can therefore never take the time
+// that a record read or the ownership walk of a later target needs.
+func TestDeleteReviewReadsAllItsEvidenceBeforeItCountsAnything(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	catalog := canonicalTestCatalog("native", "pods")
+	catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings}}
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
+	var mu sync.Mutex
+	var log []string
+	note := func(what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		log = append(log, what)
+	}
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		note("read")
+		record := batchDeleteRecord(req)
+		record.Derived = &resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{"delete.finalizers": resourcev2.StringsFact([]string{"example.org/cleanup"})}}
+		return record, nil
+	}
+	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	ctrl.SetDependents(dependentCounterFunc(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) access.DependentCounts {
+		note("count")
+		return access.NotCounted()
+	}))
+	input := nativeDeleteBatchRequest(t, ctrl, "a", "b", "c", "d", "e", "f", "g")
+	presented := make(chan access.Confirmation, 1)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+		presented <- confirmation
+		return true, nil
+	})))
+
+	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
+
+	require.NoError(t, err)
+	mu.Lock()
+	defer mu.Unlock()
+	firstCount := slices.Index(log, "count")
+	require.Positive(t, firstCount)
+	require.Equal(t, 7, strings.Count(strings.Join(log, ","), "count"))
+	require.NotContains(t, log[:firstCount], "count")
+	for _, what := range log[firstCount:] {
+		if what == "read" {
+			// The reads that follow the counts are the ones the approval makes (the recheck of each target), not the review's.
+			break
+		}
+		require.Equal(t, "count", what, "the counts are one run, after the review's reads")
+	}
+	var display struct {
+		Targets []struct {
+			Evidence *actions.DeleteEvidence `json:"evidence"`
+		} `json:"targets"`
+	}
+	require.NoError(t, json.Unmarshal([]byte((<-presented).ArgumentsJSON), &display))
+	require.Len(t, display.Targets, 7)
+	for i, target := range display.Targets {
+		require.NotNil(t, target.Evidence, "target %d", i)
+		require.Equal(t, []string{"example.org/cleanup"}, target.Evidence.Finalizers, "target %d keeps the evidence that was read for it", i)
+		require.Equal(t, new(access.NotCounted()), target.Evidence.DependentCounts)
+	}
+}
+
+// The authenticated Mutate of a delete asks with the count of what depends on its target, read as the window that asks.
+func TestMutateDeleteConfirmationCarriesTheCountOfItsTarget(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	registerMockPlugin(ctrl, "p1", provider)
+	var kind invocation.Kind
+	var reference resourcev2.ResourceReference
+	ctrl.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, ref resourcev2.ResourceReference) access.DependentCounts {
+		request, _ := invocation.FromContext(ctx)
+		kind, reference = request.Principal().Kind(), ref
+		return countedOf(2, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 2, AtLeast: false}})
+	}))
+	presented := make(chan access.Confirmation, 1)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
+		presented <- confirmation
+		return false, nil
+	})))
+	request := deleteConsentRequest(t, ctrl)
+
+	_, err := ctrl.Mutate(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", request)
+
+	require.Error(t, err)
+	confirmation := <-presented
+	require.Equal(t, "exact", confirmation.Stage)
+	require.Equal(t, new(countedOf(2, false, access.DependentCount{Type: "native::Pod", DependentNumber: access.DependentNumber{N: 2, AtLeast: false}})), confirmation.DependentCounts)
+	require.Equal(t, invocation.KindWindow, kind)
+	require.Equal(t, request.Reference, reference)
 }

@@ -9,12 +9,13 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// dependentsReadBound is how long a confirmation waits for the graph to count what depends on its target. A confirmation never waits on a read that is slower than this: it says that
-// the graph gave no count, and asks. The review of a deletion reads under its own, longer deadline as well, and ends at whichever is sooner.
+// dependentsReadBound is how long a confirmation waits, in all, for the graph to count what depends on its targets. A confirmation never waits on a read that is slower than this: it
+// says that the graph gave no count, and asks. The review of a deletion counts after its verified evidence is read, under what is left of its own deadline, and ends at whichever is sooner.
 const dependentsReadBound = 5 * time.Second
 
 // maxDependentTypeBytes bounds the name of a resource type that a count lists. A longer name, or one that is not plain display text, is left out of the list and counted in the total.
@@ -29,30 +30,68 @@ type DependentCounter interface {
 // SetDependents installs the counter of what depends on the target of a destructive action before the hub begins serving requests. A hub with none says that nothing was counted.
 func (h *Hub) SetDependents(counter DependentCounter) { h.dependents = counter }
 
-// CountDependents counts what depends on one resource for a confirmation, as the caller of ctx, and never for longer than the bound of a confirmation. What it returns is
-// the counter's answer cut to what a question may carry (see [access.DependentCounts]); a hub with no counter, and a counter that did not answer, give [access.NotCounted].
-func (h *Hub) CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
-	if h.dependents == nil || ctx.Err() != nil {
-		return access.NotCounted()
-	}
-	ctx, cancel := context.WithTimeout(ctx, dependentsReadBound)
-	defer cancel()
-	counts := h.dependents.CountDependents(ctx, plugin, route, reference)
-	if ctx.Err() != nil {
-		return access.NotCounted()
-	}
-	return boundDependentCounts(counts)
+// DependentTarget is a resource whose dependents a confirmation counts.
+type DependentTarget struct {
+	Route     resourcev2.AccessRoute
+	Reference resourcev2.ResourceReference
 }
 
-// countEach counts what depends on each of the resources of one batch, under one bound for the whole batch.
-func (h *Hub) countEach(ctx context.Context, plugin string, requests []resourcev2.ActionRequest) []access.DependentCounts {
-	ctx, cancel := context.WithTimeout(ctx, dependentsReadBound)
+// CountDependents counts what depends on one resource for a confirmation, as the caller of ctx. See [Hub.CountEach].
+func (h *Hub) CountDependents(ctx context.Context, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) access.DependentCounts {
+	return h.CountEach(ctx, plugin, []DependentTarget{{Route: route, Reference: reference}})[0]
+}
+
+// CountEach counts what depends on each of the targets, in order, as the caller of ctx, under one bound for all of them. A target whose count did not finish by then, and every target after
+// it, is [access.NotCounted]. What it returns is the counter's answer cut to what a question may carry (see [access.DependentCounts]); a hub with no counter gives [access.NotCounted]. The wait
+// of the caller ends at the bound whether or not the counter returns: a count that is still running is asked to stop, and keeps what it holds until it does.
+func (h *Hub) CountEach(ctx context.Context, plugin string, targets []DependentTarget) []access.DependentCounts {
+	counts := make([]access.DependentCounts, len(targets))
+	for i := range counts {
+		counts[i] = access.NotCounted()
+	}
+	if h.dependents == nil {
+		return counts
+	}
+	ctx, cancel := context.WithTimeout(ctx, h.dependentsBound)
 	defer cancel()
-	counts := make([]access.DependentCounts, len(requests))
-	for i := range requests {
-		counts[i] = h.CountDependents(ctx, plugin, requests[i].Route, requests[i].Reference)
+	for i := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		counts[i] = h.countOne(ctx, plugin, targets[i])
 	}
 	return counts
+}
+
+// countOne runs the counter and waits for it only as long as ctx lasts. The counter runs on its own goroutine, which ends when the counter returns, so that whatever it holds (a place of the
+// graph's read pool) is held until the work is over, and the caller is not held with it.
+func (h *Hub) countOne(ctx context.Context, plugin string, target DependentTarget) access.DependentCounts {
+	done := make(chan access.DependentCounts, 1)
+	counter := h.dependents
+	go func() { done <- counter.CountDependents(ctx, plugin, target.Route, target.Reference) }()
+	select {
+	case counts := <-done:
+		if ctx.Err() != nil {
+			return access.NotCounted()
+		}
+		return boundDependentCounts(counts)
+	case <-ctx.Done():
+		return access.NotCounted()
+	}
+}
+
+// countingContext ties the counts of a confirmation to the window that is asked: they stop when the window's lifetime ends. The returned function ends the tie.
+func countingContext(ctx context.Context) (context.Context, func()) {
+	counting, cancel := context.WithCancel(ctx)
+	request, ok := invocation.FromContext(ctx)
+	if !ok {
+		return counting, cancel
+	}
+	stop := watchCancellation(request.Principal().WindowLifetime(), cancel)
+	return counting, func() {
+		stop()
+		cancel()
+	}
 }
 
 // asksDependents says whether the confirmation of this run carries the count of what depends on its target: a destructive action on one resource instance that a window started. The
@@ -69,19 +108,29 @@ func boundDependentCounts(counts access.DependentCounts) access.DependentCounts 
 	}
 	total := *counts.Total
 	listed := make([]access.DependentCount, 0, min(len(counts.ByType), access.MaxDependentTypes))
+	seen := make(map[string]struct{}, len(counts.ByType))
 	omitted := counts.OmittedTypes
 	for _, one := range counts.ByType {
 		if one.N <= 0 {
 			continue
 		}
-		if len(listed) >= access.MaxDependentTypes || !plainDependentType(one.Type) {
+		if _, twice := seen[one.Type]; twice || len(listed) >= access.MaxDependentTypes || !plainDependentType(one.Type) {
 			omitted++
 			continue
 		}
+		seen[one.Type] = struct{}{}
 		listed = append(listed, one)
 	}
 	slices.SortStableFunc(listed, func(a, b access.DependentCount) int { return strings.Compare(a.Type, b.Type) })
-	return access.DependentCounts{Total: &total, ByType: listed, OmittedTypes: omitted, Partial: counts.Partial, Reason: ""}
+	if len(listed) == 0 {
+		listed = nil
+	}
+	bounded := access.DependentCounts{Total: &total, ByType: listed, OmittedTypes: omitted, Partial: counts.Partial, Reason: ""}
+	if !bounded.Consistent() {
+		// A hub that says what cannot be true is not counting: the question says so, and never carries what the window refuses.
+		return access.NotCounted()
+	}
+	return bounded
 }
 
 func plainDependentType(name string) bool {

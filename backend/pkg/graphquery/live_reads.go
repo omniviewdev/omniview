@@ -24,7 +24,7 @@ func (c *call) useLive(at Instant, err error) (bool, error) {
 	}
 	// Live demand belongs to one connection. An allow list covering another connection must
 	// neither grant this connection its scopes nor disappear from what would be a union read.
-	if at != "" || c.hub.live == nil || c.target.Route.Connection == "" || len(c.reach.Connections()) != 1 {
+	if at != "" || c.recorded || c.hub.live == nil || c.target.Route.Connection == "" || len(c.reach.Connections()) != 1 {
 		return false, none.words
 	}
 	return true, nil

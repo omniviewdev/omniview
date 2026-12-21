@@ -162,13 +162,23 @@ export function readDependentCounts(value: unknown): DependentCounts | undefined
   }
 
   const types: Array<DependentNumber & { readonly type: string }> = [];
+  const seen = new Set<string>();
+  let sum = 0;
   for (const row of (byType ?? []) as unknown[]) {
     const number = isObject(row) && onlyFields(row, ['type', 'n', 'atLeast']) ? readNumber({ n: row.n, atLeast: row.atLeast }) : undefined;
-    if (number === undefined || !isObject(row) || !text(row.type) || number.n === 0) {
+    // A type is listed once, has a count, and is not bounded under a total that is exact.
+    if (number === undefined || !isObject(row) || !text(row.type) || number.n === 0 || seen.has(row.type) || (number.atLeast === true && counted.atLeast !== true)) {
       return undefined;
     }
 
+    seen.add(row.type);
+    sum += number.n;
     types.push({ type: row.type, ...number });
+  }
+
+  // An exact total is the whole of what the types add up to and of what the list leaves out, at least one for each type left out. An exact zero has no type under it.
+  if (counted.atLeast !== true && (sum > counted.n || counted.n - sum < (omittedTypes ?? 0))) {
+    return undefined;
   }
 
   return { total: counted, byType: byType === undefined ? undefined : types, omittedTypes, partial };

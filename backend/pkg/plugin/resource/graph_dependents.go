@@ -41,7 +41,8 @@ func (g *GraphDependents) CountDependents(ctx context.Context, plugin string, ro
 	var answer graphquery.Dependents
 	err = g.reads.Run(admitted, func(ctx context.Context) error {
 		var readErr error
-		answer, readErr = g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: nil})
+		// Recorded only: a connection that records nothing is never read live here, so that it answers as one the person may not read, and never as one with nothing that depends on it.
+		answer, readErr = g.hub.Dependents(ctx, principalOf(ctx), graphquery.DependentsRequest{Target: target, At: "", Depth: 0, Relationships: nil}, graphquery.WithRecordedOnly())
 		return readErr
 	})
 	if err != nil {

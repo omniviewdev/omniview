@@ -54,7 +54,8 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
 
 /**
  * What the graph counted of what depends on a target, in the host's own words. The graph's absence of a count is never put as a count of none, and a count of none that the graph could not
- * fully read is never put as "nothing depends on this". Nothing of a plugin is in these words: the resource types it names are drawn apart, by `DependentTypes`.
+ * fully read is never put as "nothing depends on this". The number is of dependency links: the graph can reach one resource in two ways, so the words never say how many resources there are.
+ * Nothing of a plugin is in these words: the resource types it names are drawn apart, by `DependentTypes`.
  */
 export function dependentsSummary({ total, partial = false }: DependentCounts): string {
   if (total === undefined) {
@@ -63,25 +64,52 @@ export function dependentsSummary({ total, partial = false }: DependentCounts): 
 
   const incomplete = partial ? ' The graph does not cover everything that could depend on this.' : '';
   if (total.n === 0 && total.atLeast !== true) {
-    return `The graph counted nothing that depends on this.${incomplete}`;
+    return `The graph counted no dependency links to this.${incomplete}`;
   }
 
-  const number = `${total.atLeast === true ? 'At least ' : ''}${String(total.n)}`;
-  return `${number} ${total.n === 1 && total.atLeast !== true ? 'resource depends' : 'resources depend'} on this.${incomplete}`;
+  const number = `${total.atLeast === true ? 'at least ' : ''}${String(total.n)}`;
+  return `The graph counted ${number} dependency ${total.n === 1 && total.atLeast !== true ? 'link' : 'links'} to this.${incomplete}`;
 }
 
-/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. */
-export function DependentTypes({ counts: { byType = [], omittedTypes = 0 } }: { readonly counts: DependentCounts }) {
+/** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
+export const DEPENDENTS_ADVISORY = 'Counted when this review was made and not checked again. A resource may be counted more than once.';
+
+/**
+ * What the counts of several targets say together, for the part of the page that is read before the details: how many have dependents, and how many were not counted in full. A target with no
+ * count, one the graph did not count, one it counted in part and one it counted to a bound are never added up as none.
+ */
+export function dependentsRollup(all: ReadonlyArray<DependentCounts | undefined>): string | undefined {
+  if (all.every(counts => counts === undefined)) {
+    return undefined;
+  }
+
+  let withDependents = 0;
+  let notInFull = 0;
+  for (const counts of all) {
+    if (counts?.total === undefined) {
+      notInFull++;
+    } else if (counts.total.n > 0) {
+      withDependents++;
+    } else if (counts.partial === true || counts.total.atLeast === true) {
+      notInFull++;
+    }
+  }
+
+  return `${String(withDependents)} of ${String(all.length)} targets have dependents${notInFull > 0 ? `; ${String(notInFull)} not counted in full` : ''}.`;
+}
+
+/** The counts by resource type. The type names are a plugin's, so each is drawn as data and never inside a sentence. `labelled` is false where a quotation around the list already has the name. */
+export function DependentTypes({ counts: { byType = [], omittedTypes = 0 }, labelled = true }: { readonly counts: DependentCounts; readonly labelled?: boolean }) {
   if (byType.length === 0 && omittedTypes === 0) {
     return null;
   }
 
   return (
-    <ul aria-label="Dependents by type">
+    <ul aria-label={labelled ? 'Dependents by type' : undefined}>
       {byType.map(({ type, n, atLeast }) => (
         <li key={type}><bdi>{visibleText(type)}</bdi>: {atLeast === true ? 'at least ' : ''}{n}</li>
       ))}
-      {omittedTypes > 0 && <li>{`${String(omittedTypes)} more types not listed`}</li>}
+      {omittedTypes > 0 && <li>{`+${String(omittedTypes)} more not shown`}</li>}
     </ul>
   );
 }
@@ -91,6 +119,7 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
     <>
       <p>{dependentsSummary(counts)}</p>
       <DependentTypes counts={counts} />
+      {counts.total !== undefined && <p>{DEPENDENTS_ADVISORY}</p>}
     </>
   );
 }
@@ -128,41 +157,51 @@ function DeletionIdentity({ address }: Pick<BatchTarget['reference'], 'address'>
 }
 
 function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
-  if (!evidence || Object.keys(evidence).length === 0) {
-    return <p>Deletion evidence unavailable.</p>;
+  // What the graph counted is not what the plugin gave: a target whose plugin gave no evidence says so, whether or not the graph counted.
+  const { dependentCounts, ...given } = evidence ?? {};
+  if (Object.keys(given).length === 0) {
+    return (
+      <>
+        <p>Deletion evidence unavailable.</p>
+        {dependentCounts !== undefined && <dl>
+          <dt>Counted by the graph</dt>
+          <dd><Dependents counts={dependentCounts} /></dd>
+        </dl>}
+      </>
+    );
   }
 
   return (
     <dl>
-      {evidence.dependentCounts !== undefined && <>
+      {dependentCounts !== undefined && <>
         <dt>Counted by the graph</dt>
-        <dd><Dependents counts={evidence.dependentCounts} /></dd>
+        <dd><Dependents counts={dependentCounts} /></dd>
       </>}
-      {evidence.propagation !== undefined && <>
+      {given.propagation !== undefined && <>
         <dt>Propagation</dt>
-        <dd><bdi>{visibleText(evidence.propagation)}</bdi></dd>
+        <dd><bdi>{visibleText(given.propagation)}</bdi></dd>
       </>}
-      {evidence.finalizers !== undefined && <>
+      {given.finalizers !== undefined && <>
         <dt>Finalizers</dt>
-        <dd>{evidence.finalizers.length === 0 ? 'None reported' : (
-          <ul>{evidence.finalizers.map((finalizer, index) => (
+        <dd>{given.finalizers.length === 0 ? 'None reported' : (
+          <ul>{given.finalizers.map((finalizer, index) => (
             <li key={index}><bdi>{visibleText(finalizer)}</bdi></li>
           ))}</ul>
         )}</dd>
       </>}
-      {evidence.dependents !== undefined && <>
+      {given.dependents !== undefined && <>
         <dt>Dependents</dt>
-        <dd>{evidence.dependents.length === 0 ? 'None reported' : (
-          <ul>{evidence.dependents.map((reference, index) => (
+        <dd>{given.dependents.length === 0 ? 'None reported' : (
+          <ul>{given.dependents.map((reference, index) => (
             <li key={index}>
               <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference, null, 2), true)}</pre>
             </li>
           ))}</ul>
         )}</dd>
       </>}
-      {evidence.warnings !== undefined && evidence.warnings.length !== 0 && <>
+      {given.warnings !== undefined && given.warnings.length !== 0 && <>
         <dt>Warnings</dt>
-        <dd><ul>{evidence.warnings.map((warning, index) => (
+        <dd><ul>{given.warnings.map((warning, index) => (
           <li key={index}><bdi>{visibleText(warning)}</bdi></li>
         ))}</ul></dd>
       </>}

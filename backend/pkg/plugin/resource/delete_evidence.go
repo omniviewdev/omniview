@@ -127,7 +127,9 @@ type deletePreview struct {
 }
 
 // read groups the targets in first-seen scope order. Each root is checked before its scope is listed and again before using the listing; the consent stays in request order.
-// Every target carries the graph's count of what depends on it: the review always says either the count or that the graph gave none.
+// The verified evidence (the record reads and the ownership walk) is read first, exactly as it always was, under the whole of the review's deadline. Every target then carries the graph's count
+// of what depends on it, read last and all of them together under one bound of what is left of the review's time: the review always says either the count or that the graph gave none, and the
+// advisory count never takes time that the evidence needs.
 func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
 	proof, cancel := context.WithTimeout(ctx, deleteReadTimeout)
 	defer cancel()
@@ -139,6 +141,7 @@ func (r *deleteReview) read(ctx context.Context, requests []resourcev2.MutationR
 			return nil, err
 		}
 	}
+	r.countDependents(proof, previews)
 	evidence := make([]*actions.DeleteEvidence, len(previews))
 	for i := range previews {
 		p := &previews[i]
@@ -171,7 +174,6 @@ func deleteScopes(requests []resourcev2.MutationRequest, previews []deletePrevie
 func (r *deleteReview) readScope(proof, read context.Context, group []*deletePreview) error {
 	roots := group[:0]
 	for _, preview := range group {
-		preview.DependentCounts = r.countDependents(read, preview)
 		if read.Err() != nil {
 			preview.limited = true
 			continue
@@ -190,14 +192,17 @@ func (r *deleteReview) readScope(proof, read context.Context, group []*deletePre
 	return r.relationships(proof, read, roots)
 }
 
-// countDependents reads the graph's count of what depends on one root, as the window that deletes it, under the deadline of the review. A review whose time ran out says that the graph gave
-// no count: it never counts for a target it did not read.
-func (r *deleteReview) countDependents(ctx context.Context, p *deletePreview) *access.DependentCounts {
-	counts := access.NotCounted()
-	if ctx.Err() == nil {
-		counts = r.source.ctrl.CountDependents(ctx, r.source.plugin, p.request.Route, p.request.Reference)
+// countDependents reads the graph's count of what depends on each root, as the window that deletes them, in request order and under one bound that the deadline of the review also holds. A
+// count that did not finish, and one that the review had no time left for, is the answer that the graph gave none.
+func (r *deleteReview) countDependents(ctx context.Context, previews []deletePreview) {
+	targets := make([]actions.DependentTarget, len(previews))
+	for i := range previews {
+		targets[i] = actions.DependentTarget{Route: previews[i].request.Route, Reference: previews[i].request.Reference}
 	}
-	return &counts
+	counts := r.source.ctrl.CountEach(ctx, r.source.plugin, targets)
+	for i := range previews {
+		previews[i].DependentCounts = &counts[i]
+	}
 }
 
 func (r *deleteReview) record(ctx context.Context, p *deletePreview) (bool, error) {

@@ -48,7 +48,9 @@ type options struct {
 	size    bool
 	person  bool
 	stubs   bool
-	detail  Detail
+	// recorded says that the read answers from the history alone: a connection that records nothing is not read live (see [WithRecordedOnly]).
+	recorded bool
+	detail   Detail
 	// anchor is the target a read names as the root of what it reads, when the read takes an anchor (see [anchoredAt]).
 	anchor *Target
 }
@@ -85,6 +87,13 @@ func WithStubs() Option {
 // the host never sets it for a caller that is not a person's own window: nothing lists a connection on a timer, and nothing lists one for a plugin, an agent or an automation.
 func WithPerson() Option {
 	return func(o *options) { o.person = true }
+}
+
+// WithRecordedOnly says that a read answers from what the history recorded and from nothing else: where the history holds nothing of the connection, is off, is absent or may not be read, the
+// call is answered as it is for a connection with no history, and the live graph is never asked. A confirmation takes it, so that a count that it shows is a count of the record, and a
+// connection that records nothing can never read as one that has nothing to count.
+func WithRecordedOnly() Option {
+	return func(o *options) { o.recorded = true }
 }
 
 // WithSize asks [Hub.Info] to tell the size of what the history holds of the environments the connection reads. That size is the history's measure of the whole
@@ -220,6 +229,8 @@ type call struct {
 	person bool
 	// stubs says that the host asked for the links beyond the reach to be told (see [WithStubs]).
 	stubs bool
+	// recorded says that the call is answered from the history alone (see [WithRecordedOnly]).
+	recorded bool
 	// link is what a read that follows links keeps for the call, and is nil for every other read.
 	link  *linkCall
 	reach access.Reach
@@ -340,7 +351,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		anchor = chosen.anchor
 	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, recorded: chosen.recorded, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
 		handleKey: nil, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, edgeAttributes: false, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,

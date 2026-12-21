@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -227,4 +228,97 @@ func TestABulkQuestionCarriesTheCountOfEachTargetOfADestructiveAction(t *testing
 			require.Equal(t, new(access.NotCounted()), shown.Targets[1].DependentCounts)
 		})
 	}
+}
+
+// The caller's wait ends at the bound whatever the counter does. A counter that never looks at its context holds nothing of the caller: the question is asked with the word that the graph gave
+// none, the counter is told to stop, and it is still there to give back what it holds when it does.
+func TestACounterThatIgnoresItsContextDoesNotHoldTheQuestion(t *testing.T) {
+	hub := New(diagnosticHost{}, nil)
+	hub.dependentsBound = time.Millisecond
+	started, release, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var asked atomic.Int32
+	hub.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) access.DependentCounts {
+		defer close(exited)
+		asked.Add(1)
+		close(started)
+		<-release
+		require.Error(t, ctx.Err(), "the counter was told to stop")
+		return countedDependents(7, false)
+	}))
+	targets := make([]DependentTarget, 6)
+
+	counts := hub.CountEach(t.Context(), "acme", targets)
+
+	<-started
+	for i, one := range counts {
+		require.Equal(t, access.NotCounted(), one, "target %d", i)
+	}
+	require.Equal(t, int32(1), asked.Load(), "one bound is shared by every target: none after the one that ran out of it is counted")
+	select {
+	case <-exited:
+		t.Fatal("the counter is still running: what it holds is held until it returns")
+	default:
+	}
+	close(release)
+	<-exited
+}
+
+// The counts of a batch end with the window that is asked.
+func TestClosingTheWindowStopsTheCountsOfABatch(t *testing.T) {
+	f := newBulkTestFixture(t, 2, false, nil)
+	descriptor := &f.catalog.list[0]
+	descriptor.Effect = sdkaction.EffectDestructive
+	descriptor.Confirmation = &sdkaction.Confirmation{Title: "Confirm batch", Message: "Check the selected resources.", Label: "Continue"}
+	for i := range f.input.Requests {
+		f.input.Requests[i].ExpectedDescriptor = new(descriptor.Clone())
+	}
+	windows := newTestWindows(t)
+	ctx := windows.caller(1)
+	started, stopped := make(chan struct{}), make(chan struct{})
+	f.hub.SetDependents(dependentCounterFunc(func(ctx context.Context, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) access.DependentCounts {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return access.NotCounted()
+	}))
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return false, nil })))
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
+		done <- err
+	}()
+
+	<-started
+	windows.closeWindow(1)
+	<-stopped
+	require.Error(t, <-done, "the question is not asked of a window that is gone")
+}
+
+func TestCountsAreNeverInconsistent(t *testing.T) {
+	for name, counts := range map[string]access.DependentCounts{
+		"exact zero with a type":       countedDependents(0, false, dependentsOf("widgets", 1)),
+		"types over an exact total":    countedDependents(2, false, dependentsOf("widgets", 2), dependentsOf("gadgets", 1)),
+		"a bounded type under a total": countedDependents(2, false, access.DependentCount{Type: "widgets", DependentNumber: access.DependentNumber{N: 2, AtLeast: true}}),
+		"more omitted than is left":    {Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{dependentsOf("widgets", 3)}, OmittedTypes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.False(t, counts.Consistent())
+			require.Equal(t, access.NotCounted(), boundDependentCounts(counts), "the host never sends what the window refuses")
+		})
+	}
+	twice := countedDependents(4, false, dependentsOf("widgets", 2), dependentsOf("widgets", 2))
+	require.False(t, twice.Consistent())
+	require.Len(t, boundDependentCounts(twice).ByType, 1, "a type that is named twice is listed once, and the other is left out and said to be")
+	// What the host does send is always consistent, however the answer was cut.
+	require.True(t, boundDependentCounts(twice).Consistent())
+	unplain := []access.DependentCount{dependentsOf("widgets", 1), dependentsOf("bad\u202etype", 2), dependentsOf("gadgets", 3)}
+	for _, counts := range []access.DependentCounts{
+		countedDependents(6, false, unplain...),
+		countedDependents(9, true, unplain...),
+		countedDependents(0, false),
+		access.DependentCounts{Total: &access.DependentNumber{N: 5, AtLeast: true}, ByType: []access.DependentCount{{Type: "widgets", DependentNumber: access.DependentNumber{N: 5, AtLeast: true}}}},
+	} {
+		require.True(t, boundDependentCounts(counts).Consistent())
+	}
+	require.True(t, access.NotCounted().Consistent())
 }
