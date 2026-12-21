@@ -1,6 +1,6 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphChanges, GraphEdge, GraphNeighbourhood, GraphNode, GraphResource } from '@omniviewdev/runtime/models';
-import { idOfEdge, isStubId, stubNamesOf, visualOf, type Scene } from '@omniviewdev/runtime/api';
+import { idOfEdge, isStubId, membersOf, stubNamesOf, visualOf, type Scene } from '@omniviewdev/runtime/api';
 import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
 import { linksIncomplete } from './links';
@@ -45,6 +45,8 @@ export type CompareData = {
   readonly beforeStart: { readonly a: boolean; readonly b: boolean };
   /** The links of one of the two reads are not all the links there are (`linksIncomplete`: the index of keys is not complete, or a read of a past time left out what only the live index knows), so a link that is missing may only be unknown. */
   readonly linksIncomplete: boolean;
+  /** Which resources the later read holds (`membersOf`): what the changes of the axis are scoped to, since the host reads them for the resources of the neighbourhood. */
+  readonly members: string;
 };
 
 type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphEdge };
@@ -209,6 +211,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     undated,
     beforeStart: { a: read.a.coverage.beforeHistoryStart, b: read.b.coverage.beforeHistoryStart },
     linksIncomplete: linksIncomplete(read.a.coverage) || linksIncomplete(read.b.coverage),
+    members: membersOf(read.b),
   };
 }
 

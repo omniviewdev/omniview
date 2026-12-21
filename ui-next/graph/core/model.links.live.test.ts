@@ -124,9 +124,34 @@ describe('a comparison that ends now, with links', () => {
     await settle();
     const before = { changes: made.host.calls.changes.filter((call) => call.request.limit !== 0).length, coverage: made.host.calls.coverage.length };
     made.signal({ data: true });
+    // The axis waits for the read of the two times, which says which resources the changes are scoped to.
+    made.host.calls.neighbourhood.at(-2)?.resolve(settledAt(LINKED, 1_000));
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(LINKED, 2_000));
+    made.host.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve(settledAt(changePage(), 2_000));
+    await settle();
 
     expect(made.host.calls.changes.filter((call) => call.request.limit !== 0)).toHaveLength(before.changes + 1);
     expect(made.host.calls.coverage).toHaveLength(before.coverage + 1);
+  });
+
+  it('reads the whole range of the axis again, and not what came after it, when the resources of the later end change: a resource that came linked has changes from before', async () => {
+    const made = await compared();
+    const axis = () => made.host.calls.changes.filter((call) => call.request.limit !== 0);
+    axis()[0]?.resolve(settledAt(changePage(), 1_000));
+    made.host.calls.coverage.at(-1)?.resolve(settledAt({ populations: [], coverage: COMPLETE, truncation: { truncated: false, causes: [] } }, 1_000));
+    await settle();
+    made.signal({ data: true });
+    expect(axis(), 'it waits for the read that says which resources the later end holds').toHaveLength(1);
+
+    const more = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR, farNode('orbit', 'east', 'balancers', 'lb-2', 1)], [keyEdge(0, 1), keyEdge(0, 2)]);
+    made.host.calls.neighbourhood.at(-2)?.resolve(settledAt(LINKED, 1_000));
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(more, 2_000));
+    made.host.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve(settledAt(changePage(), 2_000));
+    await settle();
+
+    expect(axis()).toHaveLength(2);
+    expect(axis()[1]?.request.from, 'not the tail after the instant the changes held were complete up to').not.toBe(instant(1_000));
+    expect(axis()[1]?.request.cursor).toBe('');
   });
 
   it('follows in no mode when the person chose none: the binding names none, as the reads do', async () => {

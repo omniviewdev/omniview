@@ -554,6 +554,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let feedHeld: FeedHeld | undefined;
   /** The instant the graph that is drawn was read as of: what the feed asks the changes from, so that nothing between the read and the host's watch is lost. */
   let baseSettled = '';
+  /** The latest count of signals that a read of a comparison had seen when it began and has answered. */
+  let compareAnswered = 0;
   /** The host read the first page of the feed again, from the instant it began (it keeps so many deltas): the feed is bound again, from the instant the read that answers is complete up to, and not before. */
   let rebindFeed = false;
   /** The graph is to be read again though no signal came: what the host told cannot be applied to it, or the host did not keep the page told for a while. */
@@ -1795,6 +1797,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const depth = depthOf(access);
     const later = to === 'live' ? '' : to;
     const began = clock.tick();
+    const startedAt = rereads.compare.seen;
     // The preference reads the system as it is now: only the end that is now asks for it, while both ends keep the facts a lens or an explicit projection needs.
     const askedAt = (facts: readonly string[], at: string) => ({ ...asked, at, ...(facts.length === 0 ? {} : { attributes: facts }) });
     compareLane.start(key, { a: askedAt(earlierAttributes, from), b: askedAt(attributes, later), changes: { target: asked.target, up: depth, down: depth, relationships: [], from, to: later, limit: 0, cursor: '', ...linksAsked() } }, (outcome) => {
@@ -1805,6 +1808,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const settled = outcome.answer.b.settled ?? '';
         // A comparison that ends now is followed from the instant its later read is complete up to, as the graph is.
         baseSettled = to === 'live' ? settled : '';
+        compareAnswered = Math.max(compareAnswered, startedAt);
         compareView = { kind: 'ready', data };
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read: data.read, at: from, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
@@ -1906,7 +1910,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // before. The whole range is read too when what came after cannot be joined. A range that was cut is not read again by a signal: what came after it would not be in it.
     const rangeId = JSON.stringify([request.plugin, request.connection, subjectKey(request), depth, ui.links, preset]);
     const readId = JSON.stringify([rangeId, retries.changes, epoch]);
-    const members = graph.kind === 'ready' && request.at === undefined ? membersOf(graph.data.read) : '';
+    // The resources the changes are scoped to: those of the graph that shows now, or of the later end of a comparison that ends now (the graph of a comparison is the union of two times, which is no scope of the later one).
+    const members = graph.kind !== 'ready' ? '' : request.at === undefined ? membersOf(graph.data.read) : request.compare === 'live' && compareView.kind === 'ready' ? compareView.data.members : '';
     let held = changes.state === 'ready' && changes.read === readId ? changes : undefined;
     if (held?.members === '' && members !== '') {
       // The graph came after the changes: it is what they were read against, or near enough that a graph that differs from it later is a resource that came or went.
@@ -1918,7 +1923,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const turn = rereads.changes;
     // What came after the held changes is read once a read of the graph that began after their last read has answered, so that it is known whether a resource came or went; and the graph's reads that follow do not hold it back, however fast the signals come.
     const caughtUp = !(graph.kind === 'ready' && graphLane.busy()) || graphAnswered > turn.seen;
-    const again = follows && !changesLane.busy() && signals > turn.seen && caughtUp;
+    // The same for a comparison that ends now: its later read says which resources the changes are scoped to.
+    const compareCaughtUp = !compareLane.busy() || compareAnswered > turn.seen;
+    const again = follows && !changesLane.busy() && signals > turn.seen && caughtUp && compareCaughtUp;
     // A resource came or went since the held changes were read: the host scoped them to the resources of the neighbourhood then, and a resource that came has changes from before. The whole range is read, whether or not another signal came, and what is held stays drawn.
     const moved = follows && !changesLane.busy() && held !== undefined && !held.cut && held.members !== '' && members !== '' && held.members !== members;
     if (held !== undefined && moved) {

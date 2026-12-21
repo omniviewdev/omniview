@@ -1722,6 +1722,30 @@ describe('the Graph page: the comparison of two times', () => {
     expect(screen.getByText('Only links changed')).toBeDefined();
   });
 
+  it('says only links changed only when all of it was seen: with the links of either time incomplete, or a resource that came, the line is no such summary', async () => {
+    const holding = (rule: string, over: Record<string, unknown> = {}) => ({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)], [keyEdge(0, 1, 'strong', 'network.address', rule)]), ...over });
+    const covered = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }];
+    const incomplete = { coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
+    const seen = await comparing({ then: holding('one'), now: holding('two', incomplete), changes: changePage() });
+    await act(async () => {
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult(covered));
+      await settle();
+    });
+
+    expect(screen.queryByText('Only links changed')).toBeNull();
+    expect(screen.getByText('No change found')).toBeDefined();
+    expect(screen.getAllByRole('img', { name: 'Links incomplete' }).length).toBeGreaterThan(0);
+    cleanup();
+
+    const added = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's9', 1), stubNode('vault', 'secrets', 1)], [edge(0, 1), keyEdge(0, 2, 'strong', 'network.address', 'two')]);
+    const resource = await comparing({ then: holding('one'), now: added, changes: changePage() });
+    await act(async () => {
+      resource.history.calls.coverage.at(-1)?.resolve(coverageResult(covered));
+      await settle();
+    });
+    expect(screen.queryByText('Only links changed')).toBeNull();
+  });
+
   it('does not say that nothing changed while the links of either time are not all known, and says by the one mark that they are not', async () => {
     const incomplete = { ...THEN, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
     const seen = await comparing({ then: THEN, now: incomplete, changes: changePage() });
