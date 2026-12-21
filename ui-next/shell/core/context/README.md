@@ -27,13 +27,25 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 
 **`usePageContext` respects `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page gets its instance from the `Location` object it was drawn for (`DrawnPage.location`, taken at render), the first time it writes, and keeps it for as long as it is drawn for that object; it never asks for "the tab's current instance". The window answers only while the tab is at that very object: a tab that went to another page and came back, or was closed and reopened, is at a place with the same `key` and `generation` and another object, so the page drawn for the first is refused. A held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page. The window is `ui-next/plugins/host/context.ts`.
 
-## Where a page's connection is still worked out on its own
+## Who reads the connection of a page
 
-`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. These places still work a page's connection out themselves, from `connectionOf`, `panelConnectionOf`, `sidebarScope` or the route's `connection` parameter, and are for PR 5b to move (or to leave, with the reason said; the readers of the tab on screen moved in PR 5a):
+`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. Every reader of the connection of the page on screen reads it there:
 
-- `plugins/host/PluginHost.tsx`: the panel's connection (`usePanelConnection`, called for the page on screen and for the rail's route), the search's ranking (`observedRankingContext`), the warm-up's reach (`reachable`, `resolve`), the page's own `HostPage` and its detail, list and overview contributions, the rail and the sidebar.
-- `plugins/host/actions/host.ts`: `readForeground` (`sidebarScope`).
-- `plugins/host/palette.ts`, `plugins/host/detailScope.ts`, `plugins/host/sidebarMount.ts`, `plugins/host/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel.ts`.
+- the action host's foreground (`plugins/host/actions/host.ts`, `readForeground`): the tab, visit and place, and `connection.verified`, the key the leases are taken for. The leases, `document.hidden`, `attached` and the events link stay the action host's.
+- the search's ranking (`observedRankingContext` in `plugins/host/PluginHost.tsx`): the entry, `connection.readIn` while `connection.connected`, `connection.verified` for an extension view, and the one dimension of `PageFacts.scope`. The same object while the facts are.
+- the window's scope controls and the values they follow (`PluginHost.tsx`): `connection.readIn`, none for an extension view.
+- the window's own reads of the route of the page on screen (`PluginHost.tsx`): the connection the plugin was last used in (`recents.touch`), the name the lane says for the connection, and the key the lane's connection picker names, all `connection.named`. Read in the render that the change of the tab on screen already causes: no subscription and no commit is added.
+
+A page of the host is a page the host has registered (`hostPageOf`), as the window draws it: a route of a plugin whose id is `host` at a page the host has not registered is that plugin's page, with its connection.
+
+These places work a connection out from the helpers (`connectionOf`, `panelConnectionOf`, `sidebarScope`) because the route they read is not the page on screen:
+
+- `plugins/host/PluginHost.tsx`:
+  - `usePanelConnection` for a page drawn for its own tab (`HostPage`, which a tab kept alive in the background and the page a tab left, held on screen while the next loads, draw too: each drawn page holds one subscription to the connections store, as before), for the page a view's tab came from (`MountedLocation`) and for the route the sidebar of the plugin on the rail is called for.
+  - `sidebarScope` of the sidebar's route (`sidebarLocation`: the page on screen's route only while the rail shows the plugin on screen, else the route that plugin was last shown at): the verified tree, the check before a sidebar entry opens a view, and the check before a bar's item opens one (`useSidebarMenuNavigation`). `MountedLocation` checks the scope of its own tab's view, which stays drawn while its tab is kept alive; the binding of a view tab (`makeConnections`) is asked for any tab's route.
+  - the warm-up's reach (`reachable`, `resolve`) for the route a click would open; the list, detail, overview and custom contributions, and `HostPage`'s links, for the route they are drawn for.
+- `plugins/host/palette.ts`: the route a page opens from (the page on screen, or the route its plugin was last shown at) and the name of a route's connection.
+- `plugins/host/detailScope.ts` (a detail route's own), `plugins/host/sidebarMount.ts` and `plugins/host/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel.ts` (the routes of the panel's sessions).
 - `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.
 
 `plugins/host/connectionName.test.ts` lists every file that reads the route's connection parameter.

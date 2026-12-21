@@ -11,6 +11,7 @@ import { acme, widgetPage, WIDGETS } from '../testing';
 import type { ActionEvidence } from './actions/host';
 import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
+import { registerHostPage } from './hostPages';
 import { connection, connectionStore, pluginSource } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -20,6 +21,11 @@ import { createScopeSelection } from './scopes';
 // would project (its own tests are `actions/host.test.ts`), because what is under test here is what the window makes of it.
 
 const Body: CustomPageV1['Body'] = () => null;
+// The host's pages these tests open, as the window registers them: a page of the host is one the host has registered, never a route whose plugin is the host's id.
+for (const [id, title] of [['graph', 'Graph'], ['plugins', 'Plugins']] as const) {
+  registerHostPage({ id, title, icon: 'box', Page: () => null });
+}
+
 const stub = (kind: PageV1['kind'], extra: Record<string, unknown> = {}): PageV1 => ({ kind, ...extra }) as unknown as PageV1;
 const zone = { dimension: 'zone', label: 'Zone', icon: 'globe', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } } as const;
 
@@ -277,6 +283,17 @@ describe('the record of each kind of page', () => {
     expect(record(s).scope).toBeUndefined();
     s.scopes.set('acme', 'north', zone, ['west']);
     s.open(route('sprocket', { connection: 'north', name: 's1', zone: 'east' }));
+    expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+  });
+
+  it('says the scope of a detail page whose identity names two dimensions as both, never the window\'s choice', () => {
+    const rack = { ...zone, dimension: 'rack', label: 'Rack' } as const;
+    const pair = stub('detail', { definition: { kind: 'Pair', identity: { name: 'name', facets: ['zone', 'rack'] } } });
+    const s = scene({ entries: [{ id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: { ...contribution, scopes: [zone, rack], pages: { ...contribution.pages, pair } } }] });
+    s.scopes.set('acme', 'north', zone, ['west']);
+    s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east', rack: 'r1' }));
+    expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }, { dimension: 'rack', values: ['r1'] }]);
+    s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east' }));
     expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
   });
 

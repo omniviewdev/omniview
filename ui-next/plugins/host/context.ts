@@ -12,7 +12,7 @@ import type { ConnectionsStore } from './connections';
 import type { ConnectionsState } from './connections/store';
 import { pageConnection, samePageConnection, type PageConnection } from './context/connection';
 import { pageOf, readsNoConnection, routeKey, type PageFrame, type PluginSource } from './contributions';
-import { HOST_PLUGIN } from './hostPages';
+import { hostPageOf } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import type { ScopeSelectionStore } from './scopes';
@@ -30,13 +30,13 @@ export type PageFacts = {
   /** The tab on screen as it was when the facts last changed: `tabId`, `visit` and `location` are live, and `tab` is the tab then (a change of the tab's own page state does not make new facts). */
   readonly active: ActivePage;
   readonly route: TabRoute;
-  /** The plugin the route names, as the window holds it; `undefined` for a page of the host and for a plugin the window does not hold. */
+  /** The plugin the route names, as the window holds it; `undefined` for a page the host has registered (`hostPageOf`) and for a plugin the window does not hold. */
   readonly entry: PluginEntry | undefined;
   /** The page of the plugin's contribution the route names, when the plugin is ready. */
   readonly page: PageV1 | undefined;
   readonly kind: PageKindV1;
   readonly connection: PageConnection;
-  /** The scope the page is read in: what a detail page's identity names, else the window's choice for the page's connection. */
+  /** The scope the page is read in: every dimension a detail page's identity names, else (a page whose identity names none) the window's choice for the page's connection. */
   readonly scope: readonly ScopeSelectionV1[] | undefined;
 };
 
@@ -79,12 +79,13 @@ export type PageContextDeps = {
   readonly actions: () => Pick<ActionHost, 'evidence' | 'snapshot' | 'subscribe'> | undefined;
 };
 
+/** A page of the host is a page the host has registered, as the window draws it (`HostPage`): a route of a plugin whose id is the host's, at a page the host has not registered, is that plugin's. */
 function kindOf(route: TabRoute, page: PageV1 | undefined): PageKindV1 {
   if (route.kind === 'extension-view') {
     return 'extension-view';
   }
 
-  if (route.plugin === HOST_PLUGIN) {
+  if (hostPageOf(route) !== undefined) {
     return route.contribution === GRAPH_PAGE ? 'graph' : 'host';
   }
 
@@ -92,8 +93,9 @@ function kindOf(route: TabRoute, page: PageV1 | undefined): PageKindV1 {
 }
 
 /**
- * The scope a page is read in. A detail page's identity may name one dimension of the object (`identity.facets`, with a value in the route): that is the object's own scope, and what ranking decides by. Otherwise the choice the person made for the page's
- * connection. A page read in no connection, and a plugin with no scope dimension, have none. An extension view is read in the connection its route names, and in none when it names none: it never takes the plugin's only connection.
+ * The scope a page is read in. A detail page's identity may name dimensions of the object (`identity.facets`, with a value in the route): those are the object's own scope, every one of them, and the window's choice is not the object's. The search's
+ * ranking takes one dimension only, so it ranks a page whose identity names two by none (`rankingOf`). A page whose identity names none is read in the choice the person made for the page's connection. A page read in no connection, and a plugin with
+ * no scope dimension, have none. An extension view is read in the connection its route names, and in none when it names none: it never takes the plugin's only connection.
  */
 function scopeOf(entry: PluginEntry | undefined, route: TabRoute, page: PageV1 | undefined, connection: PageConnection, scopes: PageContextDeps['scopes']): readonly ScopeSelectionV1[] | undefined {
   const readIn = route.kind === 'extension-view' ? connection.named : connection.readIn;
@@ -111,7 +113,7 @@ function scopeOf(entry: PluginEntry | undefined, route: TabRoute, page: PageV1 |
       const value = route.params[dimension];
       return page.definition.identity.facets?.includes(dimension) === true && typeof value === 'string' && value.trim() !== '' ? [{ dimension, match: 'oneOf', values: [value] } as const] : [];
     });
-    if (named.length === 1) {
+    if (named.length > 0) {
       return named;
     }
   }
@@ -128,7 +130,7 @@ const sameScopes = (a: readonly ScopeSelectionV1[] | undefined, b: readonly Scop
 
 function gather(active: ActivePage, entries: readonly PluginEntry[], known: ConnectionsState | undefined, scopes: PageContextDeps['scopes']): PageFacts {
   const { route } = active.location;
-  const entry = route.kind !== 'extension-view' && route.plugin === HOST_PLUGIN ? undefined : entries.find((one) => one.id === route.plugin);
+  const entry = route.kind !== 'extension-view' && hostPageOf(route) !== undefined ? undefined : entries.find((one) => one.id === route.plugin);
   const page: PageV1 | undefined = entry?.phase === 'ready' && route.kind !== 'extension-view' ? entry.contribution.pages[pageOf(entry.contribution, route)] : undefined;
   const connection = pageConnection(entry, route, known);
   return { active, route, entry, page, kind: kindOf(route, page), connection, scope: scopeOf(entry, route, page, connection, scopes) };

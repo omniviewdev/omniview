@@ -100,7 +100,7 @@ import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
-import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource } from './context';
+import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
@@ -382,6 +382,9 @@ function choiceOf(connections: HostConnections | undefined, plugin: string): Plu
  * The connection a page, or the sidebar of the plugin on the rail, is read in for what it asks of the bottom panel (`panelConnectionOf`, `contributions.ts`): the route's, else the plugin's only connection. It follows the window's list of
  * connections, so a page whose only connection is replaced, removed or joined by another is given the handle of the connection it is read in now, or none. It is the one place the panel's connection is decided: every member of `ctx.panel`
  * that needs one (`ports`) takes it from the handle this makes. The answer is a string or nothing, so a change of the list that leaves it as it was draws nothing again.
+ *
+ * It is asked for a route that is not the page on screen: a page drawn for its own tab (a tab kept alive in the background, and the page a tab left, held on screen while the next one loads, read in their own routes), the page a view's tab came from,
+ * and the route the sidebar of the plugin on the rail is called for, which is a remembered route when the tab on screen is another plugin's. The page on screen itself is the window's facts' (`PageFacts.connection.readIn`), which are this rule.
  */
 function usePanelConnection(connections: HostConnections | undefined, route: Route | undefined): string | undefined {
   return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => (route === undefined ? undefined : panelConnectionOf(route, choiceOf(connections, route.plugin))));
@@ -394,72 +397,54 @@ function RecordingStatus({ plugin, connection }: { readonly plugin: string; read
   return null;
 }
 
-/** The active page's locator and scope, never the rail's remembered route or the palette's chips. */
-function observedRankingContext(tabs: TabsStore, ownerOf: (plugin: string) => PluginEntry | undefined, connections: HostConnections | undefined, selection: ScopeSelectionStore | undefined): ObservedRankingContext | undefined {
-  const state = tabs.getSnapshot();
-  const route = state.active === null ? undefined : state.tabs[state.active]?.location.route;
-  const owner = route === undefined ? undefined : ownerOf(route.plugin);
-  if (route === undefined || owner?.phase !== 'ready') {
+/**
+ * The active page's locator and scope for the search's ranking, never the rail's remembered route or the palette's chips: the window's facts of the page on screen (`PageFacts`), as the search sends them. The connection is the one the page is read in
+ * while the window's list does not say it is not connected (`connection.connected`), and for an extension view the one its route names and the list proves (`connection.verified`). The scope is the one dimension the page is read in with one value: a
+ * detail page's identity facet, else the window's choice (`PageFacts.scope`). The same object while the facts are.
+ */
+function observedRankingContext(page: Pick<PageContextSource, 'facts'>): () => ObservedRankingContext | undefined {
+  let held: { readonly facts: PageFacts | undefined; readonly context: ObservedRankingContext | undefined } | undefined;
+  return () => {
+    const facts = page.facts();
+    if (held !== undefined && held.facts === facts) {
+      return held.context;
+    }
+
+    const context = rankingOf(facts);
+    held = { facts, context };
+    return context;
+  };
+}
+
+function rankingOf(facts: PageFacts | undefined): ObservedRankingContext | undefined {
+  if (facts?.entry?.phase !== 'ready') {
     return undefined;
   }
 
-  const known = connections?.store.getSnapshot();
-  const pluginID = owner.id;
+  const { entry: { id: pluginID }, route, page, connection, scope } = facts;
   if (route.kind === 'extension-view') {
-    const connectionID = sidebarScope(owner, route, known);
-    return connectionID ? { pluginID, connectionID } : undefined;
+    return connection.verified ? { pluginID, connectionID: connection.verified } : undefined;
   }
 
-  const { contribution } = owner;
-  const page = contribution.pages[pageOf(contribution, route)];
-  if (page === undefined || readsNoConnection(page)) {
-    return undefined;
-  }
-
-  const connectionID = connectionOf(route) ?? panelConnectionOf(route, choiceOf(connections, pluginID));
-  if (!connectionID || (known?.loaded === true && !known.connections.some(row => row.plugin === pluginID && row.key === connectionID && row.state === 'connected'))) {
+  if (page === undefined || !connection.connected || !connection.readIn) {
     return undefined;
   }
 
   const activeTypeVisualKey = activeResourceTypeOf(page);
-  const context = { pluginID, connectionID, ...(activeTypeVisualKey === undefined ? {} : { activeTypeVisualKey }) };
-  const dimensions = contribution.scopes;
-  if (dimensions === undefined || dimensions.length === 0) {
-    return context;
-  }
-
-  let scopeDimension: string | undefined;
-  let scopeValue: string | undefined;
-  if (page.kind === 'detail') {
-    // A declared identity facet names the object's scope more precisely than the window's choice.
-    for (const { dimension } of dimensions) {
-      const value = route.params[dimension];
-      if (page.definition.identity.facets?.includes(dimension) && typeof value === 'string' && value.trim() !== '') {
-        if (scopeDimension !== undefined) {
-          return context;
-        }
-
-        scopeDimension = dimension;
-        scopeValue = value;
+  const context = { pluginID, connectionID: connection.readIn, ...(activeTypeVisualKey === undefined ? {} : { activeTypeVisualKey }) };
+  let chosen: { readonly scopeDimension: string; readonly scopeValue: string } | undefined;
+  for (const entry of scope ?? []) {
+    if (entry.match === 'oneOf') {
+      const value = entry.values[0];
+      if (chosen !== undefined || entry.values.length !== 1 || !value?.trim()) {
+        return context;
       }
+
+      chosen = { scopeDimension: entry.dimension, scopeValue: value };
     }
   }
 
-  if (scopeDimension === undefined && selection !== undefined) {
-    for (const chosen of selection.get(pluginID, connectionID, dimensions)) {
-      if (chosen.match === 'oneOf') {
-        const value = chosen.values[0];
-        if (scopeDimension !== undefined || chosen.values.length !== 1 || !value?.trim()) {
-          return context;
-        }
-
-        scopeDimension = chosen.dimension;
-        scopeValue = value;
-      }
-    }
-  }
-
-  return scopeDimension === undefined ? context : { ...context, scopeDimension, scopeValue };
+  return chosen === undefined ? context : { ...context, ...chosen };
 }
 
 /**
@@ -713,13 +698,13 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       ? viewLeaf(authority, owner, route, mountNodes(route))?.binding : undefined;
   }, navigation.ask);
   known.current = connections;
-  const actions = createActionHost({ plugins, tabs, connections: connections?.store, contributors: authority ?? undefined });
-  // What the page on screen is, worked out once for the window (`context.ts`): the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
+  // What the page on screen is, worked out once for the window (`context.ts`), before the action host, which reads its facts: the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
   // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
   // effect attached would lose that write. It listens to the tabs store of this window alone, so a host that is made and dropped (a replayed render) leaves nothing behind.
   const parts = createTabContextStore();
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
+  const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -734,10 +719,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
   };
 
+  const ranking = observedRankingContext(pageContext);
   const resources = resourceSearch === undefined ? undefined : {
     transport: resourceSearch,
     context: {
-      read: () => observedRankingContext(tabs, ownerOf, connections, scopes?.saved.store),
+      read: ranking,
       kindHints: createObservedKindHints(ownerOf),
       subscribe: (listener: () => void) => {
         const stops = [tabs.subscribe(listener), plugins.subscribe(listener), connections?.store.subscribe(listener), scopes?.saved.store.subscribe(listener)];
@@ -755,7 +741,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     find: history.reads.find,
     offered: history.offered,
     recorded: history.recorded,
-    active: () => observedRankingContext(tabs, ownerOf, connections, scopes?.saved.store),
+    active: ranking,
     open: openResolvedResource(resolveIdentifier, plugins, tabs, navigation.ask, resourceRefused),
   };
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is
@@ -2536,16 +2522,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const railPlugin = held || missingOwner ? undefined : currentRail(rail, chosen, route?.plugin, hidden);
   const shown = railPlugin === undefined ? undefined : entries.find((candidate) => candidate.id === railPlugin);
 
+  // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection.named`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
+  const namedOnScreen = host.pageContext.facts()?.connection.named;
   // Where each plugin was last shown, so the sidebar of a plugin the rail shows beside another plugin's tab, and what is opened from it, pick up at its connection.
   useLayoutEffect(() => {
     if (route !== undefined) {
       routes.publish(route.plugin, route);
-      const used = connectionOf(route);
-      if (used !== undefined) {
-        host.connections?.recents.touch(route.plugin, used);
+      if (namedOnScreen !== undefined) {
+        host.connections?.recents.touch(route.plugin, namedOnScreen);
       }
     }
-  }, [routes, route, host]);
+  }, [routes, route, namedOnScreen, host]);
   const remembered = useSyncExternalStore(routes.subscribe, () => (railPlugin === undefined ? undefined : routes.get(railPlugin)));
   const sidebarLocation = ((): TabRoute | undefined => {
     if (railPlugin === undefined) {
@@ -2598,14 +2585,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     : undefined;
 
   // The name the host gave the connection the page on screen is read in is the one the lane says, whatever the page published (LH3b). The window is drawn again for every change of the list (`knownConnections`).
-  const connectionKey = route === undefined ? undefined : connectionOf(route);
-  const hostName = route === undefined || connectionKey === undefined ? undefined : host.names.named(route.plugin, connectionKey);
+  const hostName = route === undefined || namedOnScreen === undefined ? undefined : host.names.named(route.plugin, namedOnScreen);
   // The face a plugin placed for a dimension it declared is the control of the connection the page on screen is read in (SC1): its text is what is chosen, its picker lists what the plugin's backend says the dimension has, and a choice is the connection's in this window. A page that is read in no
   // connection, a plugin that declares no dimension and a window that keeps no choice make none, and the face stays the text the plugin wrote.
   const onScreen = route === undefined || route.kind === 'extension-view' ? undefined : entries.find((candidate) => candidate.id === route.plugin);
-  // The connection the page on screen is read in, for what is chosen in it: the route's, else the plugin's only connection (`panelConnectionOf`), and none for a page that is read in no connection.
+  // The connection the page on screen is read in, for what is chosen in it: the window's one answer for it (`PageFacts.connection.readIn`: the route's, else the plugin's only connection), none for a view and none for a page that is read in no connection.
+  // It follows the window's list of connections, and is a string or nothing, so a change of the list that leaves it as it was draws nothing again.
   const onScreenRoute = route === undefined || route.kind === 'extension-view' ? undefined : route;
-  const readIn = usePanelConnection(hostConnections, onScreenRoute);
+  const readIn = useSyncExternalStore(hostConnections?.store.subscribe ?? ABSENT.subscribe, () => {
+    const facts = host.pageContext.facts();
+    return facts === undefined || facts.route.kind === 'extension-view' ? undefined : facts.connection.readIn;
+  });
   const readsNone = onScreen?.phase === 'ready' && onScreenRoute !== undefined && readsNoConnection(onScreen.contribution.pages[pageOf(onScreen.contribution, onScreenRoute)]);
   const controls = useScopeControls(host.scopes, onScreen?.id, readsNone ? undefined : readIn, onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined, host.notices.store);
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
@@ -2617,7 +2607,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         pickerOf({
           plugin: route.plugin,
           connections: knownConnections.connections,
-          named: connectionOf(route),
+          named: namedOnScreen,
           text: face.text.trim() === '' ? undefined : face.text,
           icon: face.icon,
           onOpen: () => {
