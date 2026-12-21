@@ -528,7 +528,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -564,9 +564,9 @@ jobs:
           path: |
             /tmp/omniview-vitest/*/modules
             ${{ runner.temp }}/node-compile
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/*/vite*.ts', 'packages/omniviewdev-vite-plugin/src/**') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/*/vite*.ts', 'packages/omniviewdev-vite-plugin/src/**') }}-
+            ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-${{ matrix.shard }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-
       # The JSON reports go to the runner's temp directory (outside tracked paths) beside the default reporter; the exit code stays vitest's.
       # The last step of the job names what failed in the job summary. The one-file run is the cheap one, so it goes first.
       - name: Age clock DST regressions
@@ -577,7 +577,8 @@ jobs:
 
       - name: Component tests
         if: ${{ !cancelled() }}
-        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json" --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        # Vitest normally reserves one core. These runners run only one shard.
+        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json" --maxWorkers=100% --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
           # Run deterministic action counts without the nightly timing probes.
