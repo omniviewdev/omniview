@@ -307,6 +307,57 @@ func TestCatalogRejectsDuplicateAndMissingComposition(t *testing.T) {
 	require.ErrorContains(t, err, "duplicate")
 }
 
+// A built-in backend serves its lifecycle service beside its capability providers. The load fails on a
+// reported capability that is not on the list, so the lifecycle service must not be reported as one.
+func TestBuiltinWithALifecycleServiceStartsWithoutAnUnknownCapability(t *testing.T) {
+	entry := CatalogEntry{
+		Metadata:       config.PluginMeta{ID: "native", Name: "Native", Version: "1.0.0", Capabilities: []string{"resource", "ui"}},
+		FrontendModule: "native",
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{
+				"resource":  "provider",
+				"lifecycle": plugintypes.NewNativeLifecycle("native", "1.0.0", []string{"resource", "ui"}, func() bool { return true }),
+			}}), nil
+		},
+	}
+	pm := catalogManager(t, []CatalogEntry{entry})
+	require.NoError(t, pm.Initialize(context.Background()))
+
+	info, err := pm.LoadPlugin("native", nil)
+
+	require.NoError(t, err)
+	require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+}
+
+// A built-in may declare any name on the one capability list, and only those.
+func TestCatalogAdmitsEveryCapabilityOnTheListAndNothingElse(t *testing.T) {
+	newBackend := func(context.Context) (plugintypes.PluginBackend, error) { return nil, errors.New("not started") }
+	for _, name := range capability.Names() {
+		t.Run(name, func(t *testing.T) {
+			entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{name}}}
+			switch c := capability.Capability(name); {
+			case c.IsBackend():
+				entry.NewBackend = newBackend
+			case c == capability.UI:
+				entry.FrontendModule = "native"
+			case c == capability.Themes:
+				entry.Metadata.Themes = &config.ThemesSpec{Families: []string{"themes/night.theme.json"}}
+			case c == capability.Checks:
+				entry.Metadata.Checks = &config.ChecksSpec{Packs: []string{"checks/rules.json"}}
+			}
+			_, err := NewCatalog([]CatalogEntry{entry})
+			require.NoError(t, err)
+		})
+	}
+
+	entry := CatalogEntry{Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"ui", "gadgets"}}, FrontendModule: "native"}
+	_, err := NewCatalog([]CatalogEntry{entry})
+	require.ErrorContains(t, err, `unknown capability "gadgets"`)
+	entry.Metadata.Capabilities = []string{"ui", "ui"}
+	_, err = NewCatalog([]CatalogEntry{entry})
+	require.ErrorContains(t, err, `duplicate capability "ui"`)
+}
+
 func TestBuiltinShutdownErrorRetainsTruthfulInventory(t *testing.T) {
 	stops := 0
 	pm := catalogManager(t, []CatalogEntry{{

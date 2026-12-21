@@ -49,20 +49,9 @@ func NewCatalog(entries []CatalogEntry) (*Catalog, error) {
 		if !semver.IsValid("v"+entry.Metadata.Version) || strings.HasPrefix(entry.Metadata.Version, "v") {
 			return nil, fmt.Errorf("built-in %q requires a semantic version", id)
 		}
+		// Validate refuses a capability that is not on the one list (pkg/types/capability) and a repeated one.
 		if err := entry.Metadata.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid built-in %q metadata: %w", id, err)
-		}
-		seen := make(map[string]bool, len(entry.Metadata.Capabilities))
-		for _, capability := range entry.Metadata.Capabilities {
-			switch capability {
-			case "ui", "resource", "exec", "networker", "settings", "log", "metric", "tools":
-			default:
-				return nil, fmt.Errorf("built-in %q declares unknown capability %q", id, capability)
-			}
-			if seen[capability] {
-				return nil, fmt.Errorf("built-in %q repeats capability %q", id, capability)
-			}
-			seen[capability] = true
 		}
 		if entry.Metadata.HasBackendCapabilities() && entry.NewBackend == nil {
 			return nil, fmt.Errorf("built-in %q requires a backend factory", id)

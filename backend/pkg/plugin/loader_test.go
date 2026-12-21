@@ -863,11 +863,6 @@ func TestCapStringsToCapabilities_TableDriven(t *testing.T) {
 			expected: []capability.Capability{capability.Resource, capability.Settings},
 		},
 		{
-			name:     "unknown ignored",
-			input:    []string{"resource", "unknown_cap"},
-			expected: []capability.Capability{capability.Resource},
-		},
-		{
 			name:     "empty input",
 			input:    []string{},
 			expected: nil,
@@ -888,8 +883,40 @@ func TestCapStringsToCapabilities_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := capStringsToCapabilities(tt.input)
+			result, err := capStringsToCapabilities(tt.input)
+			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result)
 		})
 	}
+}
+
+func TestCapStringsToCapabilitiesRefusesWhatIsNotOnTheList(t *testing.T) {
+	for _, input := range [][]string{{"unknown_cap"}, {"resource", "unknown_cap"}, {"Resource"}, {""}} {
+		result, err := capStringsToCapabilities(input)
+		require.ErrorIs(t, err, errUnknownDetectedCapability, "%q", input)
+		assert.Nil(t, result)
+	}
+}
+
+func TestStartPluginFailsOnAReportedCapabilityTheHostDoesNotKnowAndNamesNoCapability(t *testing.T) {
+	pm := newTestManager(t)
+	pm.ctx = context.Background()
+	resourceCtrl := &trackingController{}
+	pm.connlessControllers[capability.Resource] = resourceCtrl
+
+	record := &plugintypes.PluginRecord{
+		ID:       "acme",
+		Phase:    lifecycle.PhaseStarting,
+		Metadata: config.PluginMeta{ID: "acme", Name: "acme"},
+	}
+	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"resource", "gadgets"}}
+
+	err := pm.startPlugin(record, backend)
+
+	require.EqualError(t, err, "detect plugin capabilities: unknown capability reported by the plugin")
+	assert.NotContains(t, err.Error(), "gadgets", "the name is the plugin's text")
+	assert.Empty(t, record.Capabilities, "a refused start keeps no capability")
+	resourceCtrl.mu.Lock()
+	defer resourceCtrl.mu.Unlock()
+	assert.Empty(t, resourceCtrl.startCalls, "no controller starts for a plugin that is refused")
 }

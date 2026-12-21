@@ -83,7 +83,7 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 		providers["tools"] = native.Tools
 	}
 	if native.Lifecycle != nil {
-		providers["lifecycle"] = native.Lifecycle
+		providers[lifecycleProvider] = native.Lifecycle
 	}
 	return newOwnedInProcessBackend(InProcessBackendConfig{
 		Providers:   providers,

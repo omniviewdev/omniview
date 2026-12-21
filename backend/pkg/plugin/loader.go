@@ -982,8 +982,10 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 		capStrings, err := detector.DetectCapabilities()
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
-		} else {
-			detectedCaps = capStringsToCapabilities(capStrings)
+		}
+		detectedCaps, err = capStringsToCapabilities(capStrings)
+		if err != nil {
+			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
 	}
 
@@ -1038,17 +1040,23 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 	return nil
 }
 
-// capStringsToCapabilities converts raw capability strings to Capability values.
-func capStringsToCapabilities(caps []string) []capability.Capability {
+// errUnknownDetectedCapability is the failure of a plugin that reports a capability this host does not
+// know (a plugin built on a newer SDK than this host). The sentence names no capability: the name is the
+// plugin's text, and the load log carries the error's class only.
+var errUnknownDetectedCapability = errors.New("unknown capability reported by the plugin")
+
+// capStringsToCapabilities converts the capability names a plugin reports to Capability values. A name
+// that is not on the capability list fails the start; nothing drops it silently.
+func capStringsToCapabilities(caps []string) ([]capability.Capability, error) {
 	var result []capability.Capability
 	for _, capStr := range caps {
 		c, ok := capability.Parse(capStr)
 		if !ok {
-			continue
+			return nil, errUnknownDetectedCapability
 		}
 		result = append(result, c)
 	}
-	return result
+	return result, nil
 }
 
 // stopPlugin stops all plugin controllers.
