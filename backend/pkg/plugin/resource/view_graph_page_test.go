@@ -106,36 +106,8 @@ func TestPagesOfTwoPluginsInOneWindowKeepSeparateUpstreams(t *testing.T) {
 		for _, up := range rig.upstreamsOf(reader) {
 			tokens[up.token()] = true
 		}
-		assert.NotContains(t, tokens, "", "each holds a watch of its own")
-		assert.Len(t, tokens, 3)
-	})
-}
-
-// A page's watch is the window's: a nudge reads again once for the page, and a window whose watch the hub refuses is read and told that it is not followed.
-func TestAPageIsFollowedByTheWatchOfItsWindowAndToldWhenItIsNot(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newGraphArmRig(t)
-		reader := rig.reader(11)
-		opened := rig.open(reader, asPage(pageFindFor("p1", "busy"), "p1"))
-		up := rig.upstreamOf(reader)
-		assert.Equal(t, viewdata.FreshnessLive, firstTold(reader, opened).State.Freshness)
-		admitted, err := rig.queries.boundary.Admit(reader.ctx, graphquery.OperationWatch, invocation.Target{})
-		require.NoError(t, err)
-		_, err = rig.hub.Next(admitted, reader.scope.Principal(), up.token(), "", 0, graphquery.DetailTrimmed)
-		require.NoError(t, err, "the watch is taken under the window's own principal")
-
-		reads := rig.reads(graphquery.OperationFind)
-		up.nudge()
-		synctest.Wait()
-		assert.Equal(t, reads+1, rig.reads(graphquery.OperationFind), "a nudge wakes the page's binding once")
-
-		browser := rig.reader(12)
-		rig.refuseOperation(graphquery.OperationWatch, true)
-		shut := rig.open(browser, asPage(pageFindFor("p1", "busy"), "p1"))
-		told := firstTold(browser, shut)
-		assert.Contains(t, viewAnswerOf(t, told), "pod-busy", "it is read")
-		assert.Equal(t, viewdata.FreshnessStale, told.State.Freshness, "and says that nothing keeps it current")
-		assert.Empty(t, rig.upstreamOf(browser).token())
+		assert.Len(t, tokens, 2, "only the window's own binding holds a watch: a page holds none")
+		assert.Contains(t, tokens, "")
 	})
 }
 
@@ -145,10 +117,14 @@ func TestRetiringAWindowReleasesTheSlotUpstreamAndWatchOfItsPages(t *testing.T) 
 		rig := newGraphArmRig(t)
 		reader, stays := rig.reader(11), rig.reader(12)
 		rig.open(reader, asPage(pageFindFor("p1", "busy"), "p1"))
+		rig.open(reader, pageFindFor("p1", "busy"))
 		rig.open(stays, asPage(pageFindFor("p1", "busy"), "p1"))
-		token := rig.upstreamOf(reader).token()
-		require.NotEmpty(t, token)
-		require.Equal(t, 1, rig.slotsHeld(reader.owner))
+		var token string
+		for _, up := range rig.upstreamsOf(reader) {
+			token = max(token, up.token())
+		}
+		require.NotEmpty(t, token, "the window's own binding holds a watch")
+		require.Equal(t, 2, rig.slotsHeld(reader.owner))
 
 		rig.arm.RetireOwner(reader.owner)
 		synctest.Wait()
@@ -179,7 +155,7 @@ func TestPageBindingsDifferingOnlyInLinksShareOneUpstream(t *testing.T) {
 		require.Len(t, views, 4)
 		require.Len(t, rig.upstreamsOf(reader), 1, "the links are narrowed away before the key is made")
 		assert.Equal(t, 1, rig.reads(graphquery.OperationNeighbourhood), "one read")
-		assert.NotEmpty(t, rig.upstreamOf(reader).token(), "and the one upstream holds the one watch")
+		assert.Empty(t, rig.upstreamOf(reader).token(), "and the one upstream holds no watch: a page is never followed")
 		assert.Equal(t, len(views), rig.slotsHeld(reader.owner), "each view holds its own slot, as views of one upstream do")
 	})
 }

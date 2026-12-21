@@ -16,8 +16,8 @@ import (
 //	links      off, whatever the request says; and with the trimmed detail it is always told (never the full detail of the host's own window) there are no stubs, no person links and no runs
 //	upstream   its own: the binding key holds the plugin, so it never joins the upstream of the window's own binding, nor that of another plugin's page
 //
-// What the page reads and what follows it stay what the window's are: the read and the watch are made as the window that opened the view, so a person's own native window follows a population
-// the history does not record, and a browser window reads and is told that it is not followed. The plugin of a page is an attribution and no proof (a page shares its window's JS realm, and so has its
+// What the page reads is read as the window that opened the view. A page's binding is never followed: it holds no watch, takes no live interest, and is read again only when a reader asks
+// (`refresh`); its state says that it is not followed. The plugin of a page is an attribution and no proof (a page shares its window's JS realm, and so has its
 // reach until the permissions phase gives pages an identity the transport can prove): this narrowing is hygiene and a stable contract, and becomes enforcement when the read moves to the
 // plugin-ui principal.
 

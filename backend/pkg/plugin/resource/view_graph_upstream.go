@@ -516,7 +516,8 @@ func (u *graphUpstream) readAnswer(first bool) {
 // reason not to read: the read is made, and says that it is not followed.
 func (u *graphUpstream) ensureWatch() {
 	u.mu.Lock()
-	skip, extra := u.closed || u.fixed || u.unwatched || u.watch.token != "", slices.Clone(u.watch.extra)
+	// A plugin page's binding is a snapshot: it never takes a watch (so no changes watch, no live interest and no tick entry), is read again only when a reader asks (`refresh`), and says it is not followed.
+	skip, extra := u.closed || u.fixed || u.unwatched || u.binding.Plugin != "" || u.watch.token != "", slices.Clone(u.watch.extra)
 	u.mu.Unlock()
 	if skip {
 		return
