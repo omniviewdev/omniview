@@ -124,7 +124,8 @@ import { watchRecordingNotice } from './recordingNotice';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 import { createResourceShells } from './resourceShells';
-import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
+import { resolveIdentifier } from './graphIdentifierSource';
+import { activeResourceTypeOf, createObservedKindHints, openObservedResource, openResolvedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { detailAbout, listAbout } from './pageAbout';
 import { contextResolver, type PageAbout } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listDeleteTarget, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
@@ -714,6 +715,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
   const notices = createHostNotices({ tabs, plugins, contributions, platform: platformOf(navigator), saved, authority, toastDuration });
+  const resourceRefused = (message: string): void => {
+    notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
+  };
   const resources = resourceSearch === undefined ? undefined : {
     transport: resourceSearch,
     context: {
@@ -728,9 +732,13 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
         };
       },
     },
-    open: openObservedResource(resourceSearch, plugins, tabs, navigation.ask, (message) => {
-      notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
-    }),
+    open: openObservedResource(resourceSearch, plugins, tabs, navigation.ask, resourceRefused),
+  };
+  // A pasted identifier is read by the hub through the window's own reads of the history, and its rows open as a link to the resource does.
+  const identifiers = history === undefined ? undefined : {
+    find: history.reads.find,
+    offered: history.offered,
+    open: openResolvedResource(resolveIdentifier, plugins, tabs, navigation.ask, resourceRefused),
   };
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is
   // told to the window's notices (the tool's own rule); what a test gives as the options wins.
@@ -815,7 +823,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
