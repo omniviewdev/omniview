@@ -98,7 +98,7 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 			}
 			root := filepath.Join(w.Root, repository.Directory)
 			if id != hostRepositoryID {
-				only, err := workspaceSourceDataOnly(root)
+				only, _, err := pluginParticipation(root)
 				if err != nil || only {
 					return files, false, err
 				}
@@ -283,7 +283,9 @@ func refusePublishedNative(selection devsdk.Selection, options LaunchOptions) er
 
 func publishedNativeUnsupported() *devcontract.Error {
 	return devcontract.Fail(2, "sdk_published_native_unsupported",
-		"native mode is not supported with the published plugin SDK yet; launch with --mode browser, or create the workspace with --repo plugin-sdk to build natively against explicit SDK source")
+		"native mode is not supported with the published plugin SDK yet; launch with --mode browser, or create the workspace with --repo plugin-sdk to build natively against explicit SDK source. "+
+			"For an existing workspace, register trusted plugin-sdk source and ref if missing, inspect the owner, and run down only if needed and authorized. "+
+			"Before bootstrap use workspace edit --add-repo plugin-sdk without --apply, then workspace up")
 }
 
 // observeSDK records an identity that earned the "verified" label (see

@@ -42,15 +42,16 @@ type RefreshResult struct {
 }
 
 type refreshIntent struct {
-	WorkspaceID       string               `json:"workspaceID"`
-	Root              string               `json:"root"`
-	Phase             string               `json:"phase"`
-	Evidence          LinkProtocolEvidence `json:"evidence"`
-	Launch            LaunchOptions        `json:"launch"`
-	Refs              map[string]string    `json:"refs,omitempty"`
-	WasRunning        bool                 `json:"wasRunning"`
-	Plan              *UpdatePlan          `json:"plan,omitempty"`
-	LaunchGenerations []string             `json:"launchGenerations,omitempty"`
+	WorkspaceID       string                       `json:"workspaceID"`
+	Root              string                       `json:"root"`
+	Phase             string                       `json:"phase"`
+	Evidence          LinkProtocolEvidence         `json:"evidence"`
+	Launch            LaunchOptions                `json:"launch"`
+	Refs              map[string]string            `json:"refs,omitempty"`
+	WasRunning        bool                         `json:"wasRunning"`
+	StopOwner         *devcontract.ProcessIdentity `json:"stopOwner,omitempty"`
+	Plan              *UpdatePlan                  `json:"plan,omitempty"`
+	LaunchGenerations []string                     `json:"launchGenerations,omitempty"`
 }
 
 func validateRefreshLaunchGenerations(generations []string) error {
@@ -210,26 +211,36 @@ func validateRecoveryPaths(paths []string) error {
 }
 
 func readRecoveryRefresh(w Workspace, path string) (bool, error) {
-	raw, err := os.ReadFile(path)
+	intent, err := loadRefreshIntent(w, path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
-	}
-	var intent refreshIntent
-	if err = json.Unmarshal(raw, &intent); err != nil {
 		return true, err
 	}
+	return true, intent.validateLaunch()
+}
+
+// Inspection and execution must agree on the exact private schema. In
+// particular, never replay an intent after dropping an unknown launch option.
+func loadRefreshIntent(w Workspace, path string) (refreshIntent, error) {
+	var intent refreshIntent
+	if err := readLaunchJSON(path, &intent); err != nil {
+		return refreshIntent{}, err
+	}
 	if intent.WorkspaceID != w.Manifest.WorkspaceID || intent.Root != w.Root {
-		return true, sourceUpdateFailure("foreign_recovery", "refresh intent identity differs from workspace")
+		return refreshIntent{}, sourceUpdateFailure("foreign_recovery", "refresh intent identity differs from workspace")
 	}
 	switch intent.Phase {
 	case refreshStop, refreshRetire, refreshUpdate, refreshInstall, refreshStart, refreshVerify:
 	default:
-		return true, sourceUpdateFailure("invalid_refresh", "refresh intent has an unknown phase")
+		return refreshIntent{}, sourceUpdateFailure("invalid_refresh", "refresh intent has an unknown phase")
 	}
-	return true, errors.Join(intent.Evidence.validate(), intent.Launch.Validate(), validateRefreshLaunchGenerations(intent.LaunchGenerations))
+	return intent, validateRefreshLaunchGenerations(intent.LaunchGenerations)
+}
+
+func (intent *refreshIntent) validateLaunch() error {
+	return errors.Join(intent.Evidence.validate(), intent.Launch.Validate())
 }
 
 func (m *Manager) completedRecovery(
@@ -337,18 +348,8 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 		return RefreshResult{}, devcontract.Fail(4, "foreign_recovery", "refresh intent cannot be redirected")
 	}
 	result := RefreshResult{WorkspaceID: w.Manifest.WorkspaceID, BackupDirectory: base}
-	intent := refreshIntent{}
-	raw, err := os.ReadFile(path)
+	intent, err := loadRefreshIntent(w, path)
 	if err == nil {
-		if err = json.Unmarshal(raw, &intent); err != nil {
-			return result, err
-		}
-		if intent.WorkspaceID != w.Manifest.WorkspaceID || intent.Root != w.Root {
-			return result, devcontract.Fail(4, "foreign_recovery", "refresh intent identity differs from workspace")
-		}
-		if err = validateRefreshLaunchGenerations(intent.LaunchGenerations); err != nil {
-			return result, err
-		}
 		if refs != nil && !reflect.DeepEqual(refs, intent.Refs) {
 			return result, refreshIntentMismatch(w, intent, []string{"refs"})
 		}
@@ -360,6 +361,11 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 		}
 		if refreshPlanDiffers(options.plan, intent.Plan) {
 			return result, refreshIntentMismatch(w, intent, []string{"plan"})
+		}
+		// A different operation cannot replace captured work, even when
+		// the retained launch also needs a new protocol proof.
+		if err = intent.validateLaunch(); err != nil {
+			return result, err
 		}
 	} else if os.IsNotExist(err) {
 		if options.recoverOnly {
@@ -399,6 +405,11 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 		if loadErr != nil {
 			return result, loadErr
 		}
+		if options.Launch == nil || launch.UI == "" {
+			if err = ResolveLaunchUI(&launch, false); err != nil {
+				return result, err
+			}
+		}
 		if err = launch.Validate(); err != nil {
 			return result, err
 		}
@@ -410,6 +421,7 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 		if statusErr != nil {
 			return result, statusErr
 		}
+		intent.StopOwner = status.observedOwner
 		intent.WasRunning = options.Restart ||
 			(status.Phase != sourceUpdateStopped && status.Phase != refreshCrashed && status.Generation != "")
 		if err = atomicOwnedJSON(path, intent, w.Manifest.WorkspaceID); err != nil {
@@ -419,17 +431,6 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 			return result, err
 		}
 	} else {
-		return result, err
-	}
-	switch intent.Phase {
-	case refreshStop, refreshRetire, refreshUpdate, refreshInstall, refreshStart, refreshVerify:
-	default:
-		return result, devcontract.Fail(4, "invalid_refresh", "refresh intent has an unknown phase")
-	}
-	if err = intent.Evidence.validate(); err != nil {
-		return result, err
-	}
-	if err = intent.Launch.Validate(); err != nil {
 		return result, err
 	}
 	save := func(phase string) error {
@@ -448,11 +449,19 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 				return result, err
 			}
 		}
-		if _, err = m.down(ctx, name, false); err != nil {
-			return result, err
-		}
+		// A resumed refresh may find a different live supervisor. Absence of
+		// a captured owner (including legacy intents) never authorizes a stop.
 		if err = RequireStopped(ctx, w.ResolvedWorkspace); err != nil {
-			return result, err
+			var running *devcontract.Error
+			if intent.StopOwner == nil || !errors.As(err, &running) || running.Code != "workspace_running" {
+				return result, err
+			}
+			if _, err = m.downAuthorizedGeneration(ctx, name, *intent.StopOwner); err != nil {
+				return result, err
+			}
+			if err = RequireStopped(ctx, w.ResolvedWorkspace); err != nil {
+				return result, err
+			}
 		}
 		if err = save(refreshRetire); err != nil {
 			return result, err
@@ -555,6 +564,12 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 				result.Status.HistoricalError = result.Status.LastError
 				result.Status.HistoricalFailedStage = result.Status.FailedStage
 			}
+			intent.Launch.LinkEvidence = intent.Evidence
+			if err = saveLaunchJSON(launchPath(w, "launch.json"), intent.Launch); err != nil {
+				return result, err
+			}
+			result.Status.Launch = publicLaunch(intent.Launch)
+			result.Status.RecoveryGuidance = ""
 			result.Status.LastError = nil
 			result.Status.FailedStage = ""
 			result.Status.WaitStage = ""
@@ -872,7 +887,7 @@ func (m *Manager) installRefresh(ctx context.Context, name string, intent *refre
 	if _, err := m.Unlink(ctx, name); err != nil {
 		return err
 	}
-	report, err := m.Link(ctx, name, LinkOptions{Evidence: intent.Evidence})
+	report, err := m.Link(ctx, name, LinkOptions{Evidence: intent.Evidence, UI: intent.Launch.UI})
 	if err == nil {
 		return nil
 	}

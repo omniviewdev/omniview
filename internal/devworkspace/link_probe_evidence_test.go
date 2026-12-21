@@ -93,7 +93,8 @@ func TestEnsureLinkProtocolEvidenceProbesOnceAndStoresTheReport(t *testing.T) {
 	require.Equal(t, fixtureLinkEvidence(), readReport(t, collection))
 	entries, err := os.ReadDir(filepath.Dir(LinkProtocolReportPath(collection)))
 	require.NoError(t, err)
-	require.Len(t, entries, 1, "the atomic write leaves no temporary file")
+	require.Len(t, entries, 2, "only the stable probe lock and atomic report remain")
+	require.FileExists(t, filepath.Join(filepath.Dir(LinkProtocolReportPath(collection)), "link-protocol.lock"))
 	if runtime.GOOS != "windows" {
 		info, statErr := os.Stat(LinkProtocolReportPath(collection))
 		require.NoError(t, statErr)

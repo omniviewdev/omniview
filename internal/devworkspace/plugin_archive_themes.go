@@ -122,25 +122,6 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 	return meta, raw, nil
 }
 
-// Tooling in a data-only repository is not a host build input. Archive
-// membership is a separate decision made by readArchiveSource.
-func workspaceSourceDataOnly(source string) (bool, error) {
-	root, err := openArchiveRoot(source)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer root.Close()
-	meta, _, err := readArchiveManifest(root)
-	if os.IsNotExist(err) {
-		// Planning also supports source skeletons without plugin.yaml.
-		return false, nil
-	}
-	return meta.IsDataOnly(), err
-}
-
 func openArchiveRoot(source string) (*os.Root, error) {
 	parent, err := os.OpenRoot(filepath.Dir(source))
 	if err != nil {

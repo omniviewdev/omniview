@@ -151,6 +151,18 @@ func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
 			} else {
 				require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
 			}
+			// A retained refresh can resume under a different shell environment.
+			override := "next"
+			if tc.kit {
+				override = "current"
+			}
+			replayed, err := makeLinkPlanForUI(w, override)
+			require.NoError(t, err)
+			_, hasKit := replayed.Composition.Targets["@omniviewdev/kit"]
+			require.Equal(t, !tc.kit, hasKit)
+			retained := &linkJournal{Plan: plan}
+			require.ErrorContains(t, checkLinkedUI(w, retained, override), "Kit selection")
+			require.NoError(t, checkLinkedUI(w, retained, linkedUI(retained)))
 			// A leftover packages/kit with no package.json (ignored build output stays when a branch without the kit is checked out) is no kit: the plan does not
 			// fail on it, whatever the flavour.
 			require.NoError(t, os.Remove(filepath.Join(root, "host/packages/kit/package.json")))

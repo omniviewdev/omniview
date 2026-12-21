@@ -164,7 +164,10 @@ func TestReachRegistry(t *testing.T) {
 
 	reachable := httptest.NewServer(answer)
 	defer reachable.Close()
-	require.NoError(t, reachRegistry(ctx, reachable.URL), "any answer is an answer")
+	require.ErrorContains(t, reachRegistry(ctx, reachable.URL), "HTTP 404")
+	success := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer success.Close()
+	require.NoError(t, reachRegistry(ctx, success.URL))
 
 	untrusted := httptest.NewTLSServer(answer)
 	defer untrusted.Close()
@@ -175,7 +178,7 @@ func TestReachRegistry(t *testing.T) {
 	closed.Close()
 	err := reachRegistry(ctx, closedURL)
 	require.ErrorContains(t, err, "could not be reached")
-	require.ErrorContains(t, err, strings.TrimPrefix(closedURL, "https://"))
+	require.ErrorContains(t, err, closed.Listener.Addr().String())
 
 	// The proxy settings are read when the registry is asked, so a proxy that is dead is a registry that cannot be reached, at once.
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")

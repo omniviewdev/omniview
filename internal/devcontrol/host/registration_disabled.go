@@ -24,6 +24,7 @@ func Register(
 	_ *settingsservice.Service,
 	_ devcontrol.Extensions,
 	_ *plugin.CredentialService,
+	_ ConnectionController,
 ) (func(), error) {
 	return nil, nil
 }

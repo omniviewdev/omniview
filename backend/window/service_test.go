@@ -540,12 +540,12 @@ func TestCloseEmitsStatesAndRemovesWindow(t *testing.T) {
 	drawer := `{"version":1,"tabs":[],"focusedId":null}`
 	name := h.open(t, KindPanel, map[string]string{"drawer": drawer})
 
-	states, err := h.service.GetState(name)
+	states, err := h.service.GetState(t.Context(), name)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"drawer": drawer}, states, "initial state is served before the window loads")
 
 	pages := `{"version":1}`
-	require.NoError(t, h.service.SaveState(name, "pages", pages))
+	require.NoError(t, h.service.SaveState(t.Context(), name, "pages", pages))
 	h.emitter.take()
 
 	require.NoError(t, h.service.Close(name))
@@ -562,10 +562,10 @@ func TestCloseEmitsStatesAndRemovesWindow(t *testing.T) {
 	assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}},
 		changed[0].data.(WindowsChangedEvent).Windows)
 
-	_, err = h.service.GetState(name)
+	_, err = h.service.GetState(t.Context(), name)
 	require.ErrorIs(t, err, ErrUnknownWindow)
 	assert.NotContains(t, h.service.ListStates(), name)
-	assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}}, h.service.List())
+	assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}}, h.service.List(t.Context()))
 
 	// A duplicate close notification is ignored.
 	h.service.windowClosed(name)
@@ -623,8 +623,8 @@ func TestOpenValidatesAndPlacesWindowAtAnchorPointer(t *testing.T) {
 
 	require.NoError(t, h.service.Focus(name))
 	assert.Equal(t, 1, h.native(name).activations)
-	require.ErrorIs(t, h.service.SaveState(name, "pages", "{bad"), ErrInvalidState)
-	require.ErrorIs(t, h.service.SaveState("w-missing", "pages", "{}"), ErrUnknownWindow)
+	require.ErrorIs(t, h.service.SaveState(t.Context(), name, "pages", "{bad"), ErrInvalidState)
+	require.ErrorIs(t, h.service.SaveState(t.Context(), "w-missing", "pages", "{}"), ErrUnknownWindow)
 }
 
 func TestMoveToPointerUsesWindowOwnClientSpace(t *testing.T) {
@@ -681,8 +681,8 @@ func TestSessionRoundTrip(t *testing.T) {
 	panel := first.open(t, KindPanel, map[string]string{"drawer": `{"tabs":[1]}`})
 	workspace := first.open(t, KindWorkspace, nil)
 	first.service.windowBoundsChanged(panel, Bounds{X: 40, Y: 50, Width: 700, Height: 450})
-	require.NoError(t, first.service.SaveState(MainWindowName, "pages", `{"main":true}`))
-	require.NoError(t, first.service.SaveState(workspace, "pages", `{"w":true}`))
+	require.NoError(t, first.service.SaveState(t.Context(), MainWindowName, "pages", `{"main":true}`))
+	require.NoError(t, first.service.SaveState(t.Context(), workspace, "pages", `{"w":true}`))
 	require.NoError(t, first.service.ServiceShutdown())
 
 	// Windows torn down by the application after shutdown keep their state.
@@ -697,26 +697,26 @@ func TestSessionRoundTrip(t *testing.T) {
 		{Name: MainWindowName, Kind: KindWorkspace, Focused: false},
 		{Name: panel, Kind: KindPanel, Focused: false},
 		{Name: workspace, Kind: KindWorkspace, Focused: true},
-	}, second.service.List())
+	}, second.service.List(t.Context()))
 
 	// The main window's frontend loaded: the first saved window opens.
-	mainStates, err := second.service.GetState(MainWindowName)
+	mainStates, err := second.service.GetState(t.Context(), MainWindowName)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"pages": `{"main":true}`}, mainStates)
 	assert.Equal(t, []windowSpec{panelSpec}, second.host.specs)
 
 	// A repeated load of main (a reload) does not skip ahead.
-	_, err = second.service.GetState(MainWindowName)
+	_, err = second.service.GetState(t.Context(), MainWindowName)
 	require.NoError(t, err)
 	assert.Equal(t, []windowSpec{panelSpec}, second.host.specs)
 
 	// The restored panel loaded: the next saved window opens.
-	panelStates, err := second.service.GetState(panel)
+	panelStates, err := second.service.GetState(t.Context(), panel)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"drawer": `{"tabs":[1]}`}, panelStates)
 	assert.Equal(t, []windowSpec{panelSpec, workspaceSpec}, second.host.specs)
 
-	workspaceStates, err := second.service.GetState(workspace)
+	workspaceStates, err := second.service.GetState(t.Context(), workspace)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"pages": `{"w":true}`}, workspaceStates)
 	assert.Equal(t, []windowSpec{panelSpec, workspaceSpec}, second.host.specs)
@@ -730,8 +730,8 @@ func TestSessionRoundTrip(t *testing.T) {
 
 func TestSessionSavesAreDebounced(t *testing.T) {
 	h := newTestHarness(t, "", time.Second)
-	require.NoError(t, h.service.SaveState(MainWindowName, "pages", `{"v":1}`))
-	require.NoError(t, h.service.SaveState(MainWindowName, "pages", `{"v":2}`))
+	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, "pages", `{"v":1}`))
+	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, "pages", `{"v":2}`))
 
 	require.Eventually(t, func() bool {
 		session, err := loadSessionFile(h.sessionPath)
@@ -756,14 +756,14 @@ func TestCorruptSessionIsBackedUpAndStartsEmpty(t *testing.T) {
 
 			h := newTestHarness(t, sessionPath, time.Second)
 			assert.Empty(t, h.host.specs)
-			assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}}, h.service.List())
+			assert.Equal(t, []Info{{Name: MainWindowName, Kind: KindWorkspace, Focused: true}}, h.service.List(t.Context()))
 
 			backup, err := os.ReadFile(sessionPath + corruptSessionSuffix)
 			require.NoError(t, err)
 			assert.Equal(t, content, string(backup))
 
 			// The next save writes a fresh, valid session.
-			require.NoError(t, h.service.SaveState(MainWindowName, "pages", `{}`))
+			require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, "pages", `{}`))
 			require.NoError(t, h.service.ServiceShutdown())
 			written, err := os.ReadFile(sessionPath)
 			require.NoError(t, err)

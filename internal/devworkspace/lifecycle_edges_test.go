@@ -491,14 +491,24 @@ func lifecycleEdgeAccept(t *testing.T, listener *net.TCPListener, process *lifec
 func TestRegistryAndCollectionsCancelDuringSourceGitValidation(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"registry", "collections"} {
-		for _, command := range []string{"rev-parse", "config --get remote.origin.url"} {
+		commands := []string{"rev-parse", "config --get remote.origin.url"}
+		if action == "collections" {
+			// Collection discovery verifies the host checkout but no longer
+			// audits origin URLs or defaults of other registry entries.
+			commands = []string{"worktree list", "--git-common-dir --show-toplevel"}
+		}
+		for _, command := range commands {
 			t.Run(action+"/"+command, func(t *testing.T) {
 				m, root := fixtureManager(t, "omniview")
 				fixtureGit(t, filepath.Join(root, "omniview"), "remote", "add", "origin", "https://example.invalid/host.git")
 				listener := lifecycleEdgeListener(t)
+				directory := filepath.Join(root, "omniview")
+				if command == "config --get remote.origin.url" {
+					directory = filepath.Join(directory, ".git")
+				}
 				p := startLifecycleEdge(t, m, lifecycleEdgeConfig{
 					Action: action, Gate: listener.Addr().String(),
-					GitDirectory: filepath.Join(root, "omniview", ".git"),
+					GitDirectory: directory,
 					GitCommand:   command, AfterGit: true,
 				})
 				p.signal(t)

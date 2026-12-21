@@ -18,7 +18,7 @@ func TestOpenReportKeepsOneWindowAndTellsItTheLaunch(t *testing.T) {
 	require.Equal(t, ReportWindowName, again)
 
 	reports := 0
-	for _, info := range h.service.List() {
+	for _, info := range h.service.List(t.Context()) {
 		if info.Kind == KindReport {
 			reports++
 			assert.Equal(t, ReportWindowName, info.Name)
@@ -51,7 +51,7 @@ func TestReportWindowIsNotSavedAndCallsBackWhenClosed(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the report window's close was not announced")
 	}
-	for _, info := range h.service.List() {
+	for _, info := range h.service.List(t.Context()) {
 		assert.NotEqual(t, KindReport, info.Kind)
 	}
 }

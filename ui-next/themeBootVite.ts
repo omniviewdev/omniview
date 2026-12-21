@@ -6,7 +6,8 @@ import type { Plugin } from 'vite';
 // A classic head script can paint independently of Vite's deferred React graph.
 // Keep it same-origin and immutable in release builds; no executable inline data.
 export function themeBootAsset(entry: string): Plugin {
-  const devURL = '/_/boot/theme.js';
+  // The host reserves /_/ for plugin assets before requests reach the Vite proxy.
+  const devURL = '/assets/theme-boot.js';
   let url = devURL;
   let isAppBuild = false;
   const compile = async () => {

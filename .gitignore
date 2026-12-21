@@ -8,6 +8,10 @@ go.work.sum
 trace-*.json.gz
 
 ### Frontend
+/.tool-cache/
+/packages/kit/.tool-cache/
+/packages/kit-docs/.tool-cache/
+/packages/omniviewdev-runtime/.tool-cache/
 
 # Editor directories and files
 .vscode/*

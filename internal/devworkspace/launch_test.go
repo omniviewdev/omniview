@@ -122,17 +122,19 @@ func TestSupervisorStatusWritesAtomicPrivateJSON(t *testing.T) {
 func TestSupervisorPersistReportsUnderlyingError(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	var output strings.Builder
 	s := &workspaceSupervisor{
 		workspace: Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root}},
-		output:    io.Discard,
+		output:    &output,
 	}
 	s.persist()
 	status := s.snapshot()
 	if status.Phase != "error" || status.LastError == nil || status.LastError.Code != "generated_conflict" {
 		t.Fatalf("unexpected status: %+v", status)
 	}
-	if !strings.Contains(status.LastError.Message, "workspace manifest is missing") {
-		t.Fatalf("underlying error missing: %s", status.LastError.Message)
+	if !strings.Contains(output.String(), "workspace manifest is missing") ||
+		!strings.Contains(status.LastError.Message, "supervisor.log") || strings.Contains(status.LastError.Message, root) {
+		t.Fatalf("expected private cause and safe public guidance: %v, %s", s.output, status.LastError.Message)
 	}
 }
 

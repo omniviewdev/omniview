@@ -266,6 +266,8 @@ does not disable browser console output, diagnostic RPCs or failure artifacts.
 
 For a desktop window, choose `--mode native`. Native MCP additionally requires `--mcp`; it is authenticated, explicitly compiled development tooling, not a production endpoint. The private per-generation MCP token is in `<workspace>/.local/mcp-<generation>.secret`; never print/share the token. MCP is advertised only after the host confirms actual authenticated native JavaScript/binding identity. Browser/native support and required OS versions remain distinct; see [native toolchain](development-native-toolchain.md).
 
+Use `workspace up NAME --isolated-plugin-home` to give each managed backend plugin a private home under the profile's `runtime/` directory. This setting persists across restarts; pass `--isolated-plugin-home=false` to restore inheritance. The host, discovery and build tools keep your normal home. This redirects home and user configuration directories, not an OS sandbox: explicitly set provider variables, credentials and network access remain available. Do not use runtime storage for irreplaceable files.
+
 This optional Wails MCP inspector is separate from the [AI Tools relay](../README.md#mcp-resource-tools).
 It cannot open or answer private action approvals. To exercise approval, use a native
 desktop build without the inspector and answer in the **Action Confirmation** window.
@@ -505,6 +507,12 @@ Profile isolation does not isolate HOME, kubeconfig, cloud credentials, terminal
 "$DEV" workspace down feature-a --root "$COLLECTION" --json
 "$DEV" workspace remove feature-a --root "$COLLECTION" --json
 ```
+
+Removal reports each stage on stderr and repeats the active stage every five
+seconds while waiting. With `--json`, stdout contains only the result. On macOS,
+native profile cleanup has a 40-second deadline; that limit does not cover Git
+checks, worktree removal, or profile deletion. A failed native cleanup names its
+private log and stops before deleting worktrees or state.
 
 Edits require a stopped supervisor and preserve UUID/profile/unaffected assignments. The orchestrator preserves exact link evidence, unlinks the old overlay, invokes A03's validated durable intent transaction and relinks the committed selection. A validation failure with unchanged intent restores previous links. A Git failure after durable intent remains explicit/resumable (`workspace resume`), not a falsely promised inverse rollback. Ref/removal/rename operations refuse dirty or foreign worktrees. `link`, `unlink`, `list`, `resume` and `rollback` are real CLI lifecycle commands too; Task `workspace:<verb>` wrappers forward the same quoted arguments.
 

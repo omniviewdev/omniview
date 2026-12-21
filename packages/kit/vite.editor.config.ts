@@ -17,6 +17,7 @@ export default defineConfig({
   build: {
     outDir: path.join(outputDirectory(root), EDITOR_DIRECTORY),
     emptyOutDir: true,
+    reportCompressedSize: false,
     lib: {
       entry: {
         [EDITOR_CORE_FILE]: fileURLToPath(import.meta.resolve(EDITOR_CORE_MODULE)),

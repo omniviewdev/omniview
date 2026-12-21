@@ -5,7 +5,6 @@
   "apiReport": {
     "enabled": true,
     "reportFolder": "<projectFolder>/api/",
-    "reportFileName": "kit-theme.api.md",
-    "reportTempFolder": "<projectFolder>/node_modules/.cache/api-extractor/"
+    "reportFileName": "kit-theme.api.md"
   }
 }

@@ -243,10 +243,35 @@ func strictParams(data json.RawMessage, target any) error {
 func invalidParams() *devcontract.Error {
 	return devcontract.Fail(2, "invalid_params", "parameters do not match the operation schema")
 }
+
+var (
+	errNextExtensions         = errors.New("next UI does not register current-shell extension diagnostics")
+	errNoExtensionWindows     = errors.New("no registered extension diagnostics windows")
+	errUnknownExtensionWindow = errors.New("extension diagnostics window is not registered")
+)
+
 func safeError(err error) *devcontract.Error {
+	var rejected *rejectedSettings
+	if errors.As(err, &rejected) {
+		result := devcontract.Fail(settingNotFoundExit, "setting_not_found", rejected.Error())
+		result.Details = map[string]any{"rejectedCount": rejected.count, "rejectedIDs": rejected.ids}
+		return result
+	}
+	var selection *devcontract.PluginSelectionError
+	if errors.As(err, &selection) {
+		if result := selectionFailure(selection); result != nil {
+			return result
+		}
+	}
 	switch {
+	case errors.Is(err, errNextExtensions), nextShell && (errors.Is(err, errNoExtensionWindows) || errors.Is(err, extensiondiagnostics.ErrUnavailable)):
+		return devcontract.Fail(2, "extensions_unsupported", "the next UI does not support current-shell extension diagnostics; use the Extensions page and Problems panel")
+	case errors.Is(err, errNoExtensionWindows):
+		return devcontract.Fail(3, "extensions_unavailable", "no current-shell extension diagnostics windows are registered; open the current shell in this workspace")
+	case errors.Is(err, errUnknownExtensionWindow):
+		return devcontract.Fail(3, "extensions_unavailable", "requested window is not registered; choose a registered name from extensions windows")
 	case errors.Is(err, extensiondiagnostics.ErrUnavailable):
-		return devcontract.Fail(3, "extensions_unavailable", "extension diagnostics runtime is unavailable; open the target workspace and use extensions windows to discover registered runtime names")
+		return devcontract.Fail(3, "extensions_unavailable", "extension diagnostics runtime is unavailable; check that the current shell is open and registered. In the next UI use the Extensions page and Problems panel")
 	case errors.Is(err, extensiondiagnostics.ErrCapacity):
 		return devcontract.Fail(4, "operation_capacity", "too many active extension diagnostics requests")
 	case errors.Is(err, extensiondiagnostics.ErrParams):
@@ -268,6 +293,8 @@ func safeError(err error) *devcontract.Error {
 	var e *devcontract.Error
 	if errors.As(err, &e) {
 		switch e.Code {
+		case "unauthorized":
+			return devcontract.Fail(6, "unauthorized", "operation is not authorized")
 		case "invalid_request", "invalid_params", "unknown_operation", "stale_target", "setting_not_found", "operation_not_found", "operation_capacity", "shutting_down", "timeout", "conflict", "not_found", "validation_failed", "dependency_failed", "committed_cleanup_pending", "commit_uncertain":
 			result := devcontract.Fail(e.Exit, e.Code, safeMessage(e.Code))
 			if e.Code == "committed_cleanup_pending" {
@@ -322,6 +349,35 @@ func safeError(err error) *devcontract.Error {
 		return devcontract.Fail(5, "cancelled", "operation was cancelled by host shutdown")
 	}
 	return devcontract.Fail(5, "operation_failed", "operation failed; inspect the local host diagnostics")
+}
+
+func selectionFailure(selection *devcontract.PluginSelectionError) *devcontract.Error {
+	var reason, message string
+	switch selection.Reason {
+	case devcontract.PluginNotSelected:
+		reason, message = "plugin_not_selected", "plugin is not selected; select it with workspace edit --add-plugin before linking"
+	case devcontract.PluginSourceMissing:
+		reason, message = "source_missing", "development source is missing; link the source selected by this workspace"
+	case devcontract.PluginSourceMismatch:
+		reason, message = "source_mismatch", "development source differs from workspace selection; check workspace inspect before relinking"
+	case devcontract.PluginInstalledMode:
+		reason, message = "installed_mode", "plugin is installed, not linked to managed source; use a separate consumer workspace for installed versions"
+	default:
+		return nil
+	}
+	// Keep the existing install dependency and installed-mode conflict exits.
+	var result *devcontract.Error
+	if selection.Reason == devcontract.PluginInstalledMode {
+		result = devcontract.Fail(4, "conflict", message)
+	} else {
+		result = devcontract.Fail(5, "dependency_failed", message)
+	}
+	result.Details = map[string]any{"reason": reason}
+	if len(selection.ID) <= 64 && publicIdentifier.MatchString(selection.ID) {
+		result.Details["pluginID"] = selection.ID
+		result.Message = selection.ID + ": " + message
+	}
+	return result
 }
 
 // credentialFailure is what control says of a refusal of the credential service: its code and its sentence, as the service gave them, which
@@ -436,7 +492,7 @@ func (s *Server) accept(request devcontract.Request, run func(context.Context) (
 		finished := s.result(request, value, err)
 		finished.OperationID = id
 		var diagnostic string
-		if err != nil {
+		if err != nil && finished.Error.Code != "setting_not_found" && finished.Error.Details["reason"] == nil {
 			diagnostic = operationDiagnostic(err)
 			if finished.Error.Details == nil {
 				finished.Error.Details = map[string]any{}

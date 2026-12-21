@@ -2,21 +2,25 @@ package devworkspace
 
 import "testing"
 
-// Vite keeps serving the module it first read from /@fs/<package>/dist, on the same URL and with no message to the window, so a package that a Vite consumer
-// loads must be followed by a restart of the consumers or its edit never reaches the page.
 func TestFeedbackRestartsConsumersForEveryBuiltPackageTheyLoad(t *testing.T) {
 	t.Parallel()
-	for _, node := range []string{"base-ui", "ai-ui", "editors", "runtime", "vite-plugin", "kit"} {
-		if !feedbackRestartsConsumers(WatchChange{Nodes: []string{node}}) {
-			t.Errorf("a rebuilt %s does not restart the Vite consumers", node)
+	g := &BuildGraph{}
+	for _, id := range []string{"base-ui", "ai-ui", "editors", "runtime", "vite-plugin", "kit", "future-package"} {
+		change, _ := g.sourceWatchChange(nil, []BuildNode{
+			{ID: id, Kind: "javascript"},
+			{ID: "plugin-ui:dependent", Kind: "javascript", Dependencies: []string{id}},
+			{ID: "plugin-ui:other", Kind: "javascript", Dependencies: []string{"unrelated"}},
+			{ID: "host-frontend", Kind: "javascript", Dependencies: []string{id}},
+		})
+		if !feedbackRestartsConsumers(change) || !change.RestartHostVite || !change.RestartPlugins["dependent"] || change.RestartPlugins["other"] {
+			t.Errorf("incorrect restart set after %s publication: %+v", id, change)
 		}
 	}
-	for _, node := range []string{"plugin-ui:plugin", "host-frontend", "host-backend", "bindings"} {
-		if feedbackRestartsConsumers(WatchChange{Nodes: []string{node}}) {
-			t.Errorf("a rebuilt %s restarts the Vite consumers, which do not load it as a package", node)
-		}
-	}
-	if !feedbackRestartsConsumers(WatchChange{RuntimeChanged: true}) {
-		t.Error("a runtime change does not restart the Vite consumers")
+	change, _ := g.sourceWatchChange(nil, []BuildNode{
+		{ID: "plugin-ui:plugin", Kind: "javascript"},
+		{ID: "host-frontend", Kind: "javascript", Dependencies: []string{"plugin-ui:plugin", "kit"}},
+	})
+	if feedbackRestartsConsumers(change) {
+		t.Error("source-only changes must preserve Fast Refresh")
 	}
 }

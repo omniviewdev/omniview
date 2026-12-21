@@ -16,9 +16,16 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
 	"github.com/omniviewdev/omniview/internal/devsession"
-	"github.com/omniviewdev/omniview/internal/devworkspace"
 	"github.com/omniviewdev/omniview/internal/instance"
 )
+
+func controlFailure(err error) *devcontract.Error {
+	var typed *devcontract.Error
+	if errors.As(err, &typed) {
+		return typed
+	}
+	return devcontract.Fail(exitOperation, "operation_failed", "development control operation failed")
+}
 
 func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	ctx, out, diagnostics := cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -34,13 +41,9 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 		out = io.Discard
 	}
 	fail := func(err error) error {
-		var typed *devcontract.Error
-		if !errors.As(err, &typed) {
-			typed = devcontract.Fail(5, "operation_failed", "development control operation failed")
-		}
+		typed := controlFailure(err)
 		_ = json.NewEncoder(out).Encode(map[string]any{"error": typed})
-		jsonOutput, _ := cmd.Flags().GetBool("json")
-		if !jsonOutput {
+		if !jsonRequested {
 			fmt.Fprintf(diagnostics, "%s: %s\n", typed.Code, typed.Message)
 		}
 		return commandExit(devcontract.ExitCode(typed))
@@ -49,7 +52,7 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	if err != nil {
 		return fail(err)
 	}
-	client, inspection, err := connectControl(ctx, workspace)
+	client, inspection, err := connectControl(ctx, workspace, new(devcontrol.InstanceInspection))
 	if err != nil {
 		return fail(err)
 	}
@@ -81,11 +84,11 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	if command.operation == "plugin.dev.logs" && response.Error == nil && !command.unsafeOutput {
 		var page devcontrol.LogPage
 		if json.Unmarshal(response.Result, &page) != nil {
-			return fail(devcontract.Fail(5, "invalid_response", "invalid log response"))
+			return fail(devcontract.Fail(exitOperation, "invalid_response", "invalid log response"))
 		}
 		for _, entry := range page.Entries {
 			if _, writeErr := fmt.Fprintf(diagnostics, "%s [%s] [%s] %s\n", entry.Timestamp, entry.Source, entry.Level, entry.Message); writeErr != nil {
-				return fail(devcontract.Fail(5, "output_failed", "cannot write log output"))
+				return fail(devcontract.Fail(exitOperation, "output_failed", "cannot write log output"))
 			}
 		}
 		// Stdout contains only the structured pagination metadata, never diagnostics.
@@ -97,13 +100,16 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	}
 	if command.unsafeOutput {
 		if _, writeErr := fmt.Fprintln(diagnostics, "WARNING: --unsafe-output includes raw plugin/build logs in JSON stdout; arbitrary plugin output may contain secrets. Store and share this output deliberately."); writeErr != nil {
-			return fail(devcontract.Fail(5, "output_failed", "cannot write unsafe-output warning"))
+			return fail(devcontract.Fail(exitOperation, "output_failed", "cannot write unsafe-output warning"))
 		}
 	}
 	if command.includeSensitive {
 		if _, writeErr := fmt.Fprintln(diagnostics, "WARNING: --include-sensitive includes raw plugin errors and stacks in JSON stdout; plugin diagnostics may contain secrets. Store and share this output deliberately."); writeErr != nil {
-			return fail(devcontract.Fail(5, "output_failed", "cannot write sensitive-output warning"))
+			return fail(devcontract.Fail(exitOperation, "output_failed", "cannot write sensitive-output warning"))
 		}
+	}
+	if response.Error != nil && !jsonRequested {
+		fmt.Fprintf(diagnostics, "%s: %s\n", response.Error.Code, response.Error.Message)
 	}
 	if encodeErr := json.NewEncoder(out).Encode(response); encodeErr != nil {
 		return commandExit(5)
@@ -135,7 +141,7 @@ func addControlCommands(root *cobra.Command, in io.Reader) {
 
 func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute func(*cobra.Command, controlCommand) error) {
 	groups := map[string]*cobra.Command{}
-	for _, name := range []string{"instance", "plugin", "settings", "operation", "extensions"} {
+	for _, name := range []string{instanceGroup, pluginGroup, settingsGroup, operationGroup, extensionsGroup, connectionGroup} {
 		group := &cobra.Command{Use: name, Short: "Manage " + name}
 		root.AddCommand(group)
 		groups[name] = group
@@ -143,12 +149,13 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 	groups[credentialsGroup] = &cobra.Command{Use: credentialsGroup, Short: "Manage credentials in a development instance"}
 	root.AddCommand(groups[credentialsGroup])
 	dev := &cobra.Command{Use: "dev", Short: "Manage plugin development"}
-	groups["plugin"].AddCommand(dev, newPluginVerifyCommand())
+	groups[pluginGroup].AddCommand(dev, newPluginVerifyCommand())
 	for _, operation := range []string{
 		"instance.inspect", "plugin.list", "plugin.get", "plugin.uninstall", "plugin.install-archive", "plugin.install-version",
 		"plugin.dev.link", "plugin.dev.unlink", "plugin.dev.start", "plugin.dev.stop", "plugin.dev.restart", "plugin.dev.status", "plugin.dev.rebuild", "plugin.dev.logs",
 		"settings.schema", "settings.get", "settings.set", "settings.set-many", "operation.get", "operation.wait",
 		"extensions.windows", "extensions.inspect", "extensions.lookup",
+		connectionList, "connection.start", "connection.check",
 		credentialsStatus, credentialsDeclarations, credentialsList, credentialsCreate, credentialsReplace, credentialsRename, credentialsDelete,
 		credentialsBindings, credentialsBind, credentialsUnbind, credentialsReset,
 		credentialsIssuers, credentialsCandidates, credentialsCreateIssued, credentialsResetRecipe, credentialsTypes, credentialsUses, credentialsRevocations,
@@ -161,7 +168,7 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			leaf.Long = "Inspect the authenticated instance selected by a workspace name, UUID, manifest or directory. " +
 				"The positional workspace and --workspace must agree when both are supplied."
 		}
-		if parts[0] == "extensions" {
+		if parts[0] == extensionsGroup {
 			leaf.Use = parts[len(parts)-1]
 			leaf.Short = "Read live extension registry diagnostics"
 			if operation == "extensions.lookup" {
@@ -176,7 +183,8 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 				"These commands do not import release provenance; a published archive or checksum alone is insufficient. " +
 				"Use workspace edit --workspace MANIFEST --add-plugin PLUGIN --ref REPOSITORY=RELEASE --apply to build selected source against the verified SDK. " +
 				"MANIFEST is an absolute workspace manifest path or directory. " +
-				"Ordinary desktop-profile admission is a separate policy."
+				"Installing an archive or version in place of a selected managed source breaks source readiness. " +
+				"Use a separate consumer workspace for installed versions. Ordinary desktop-profile admission is a separate policy."
 		}
 		if parts[0] == credentialsGroup {
 			describeCredentialCommand(leaf, operation)
@@ -189,29 +197,31 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			jsonUsage, waitDefault = "print the JSON response envelope instead of the human answer", true
 		}
 		flags.Bool("json", false, jsonUsage)
-		if parts[0] != "extensions" {
+		if parts[0] != extensionsGroup {
 			flags.BoolVar(&command.wait, "wait", waitDefault, "wait for accepted mutation completion")
 		}
 		flags.DurationVar(&command.timeout, "timeout", 30*time.Second, "maximum wait; timeout does not cancel mutation")
-		if parts[0] == "extensions" {
+		if parts[0] == extensionsGroup {
 			flags.Lookup("timeout").Usage = "maximum request duration (up to 30s); cancellation stops waiting for this read"
 		}
 		var prepare func([]string) error
 		switch parts[0] {
-		case "plugin":
+		case connectionGroup:
+			prepare = bindConnectionControlCommand(command, leaf)
+		case pluginGroup:
 			prepare = bindPluginControlCommand(command, flags)
-		case "settings":
+		case settingsGroup:
 			prepare = bindSettingsControlCommand(command, flags, in)
-		case "extensions":
+		case extensionsGroup:
 			prepare = bindExtensionControlCommand(command, flags)
-		case "operation":
+		case operationGroup:
 			prepare = bindOperationControlCommand(command, flags)
 		case credentialsGroup:
 			prepare = bindCredentialControlCommand(command, flags, in)
 		default:
 			prepare = func(args []string) error {
 				if len(args) != 0 && command.workspace != "" && command.workspace != args[0] {
-					return devcontract.Fail(4, "conflicting_target", "positional workspace and --workspace disagree")
+					return devcontract.Fail(exitInvalid, "conflicting_target", "positional workspace and --workspace disagree")
 				}
 				target, err := controlTarget(command.workspace, args, "positional workspace and --workspace disagree")
 				if err != nil {
@@ -226,7 +236,7 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			if command.timeout <= 0 {
 				return controlUsage("timeout must be positive")
 			}
-			if parts[0] == "extensions" && command.timeout > 30*time.Second {
+			if parts[0] == extensionsGroup && command.timeout > 30*time.Second {
 				return controlUsage("extension diagnostics timeout must not exceed 30s")
 			}
 			if len(args) > 1 {
@@ -246,7 +256,7 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 }
 
 func controlUsage(message string) error {
-	return devcontract.Fail(2, "usage", message)
+	return devcontract.Fail(exitUsage, "usage", message)
 }
 
 func controlTarget(explicit string, positionals []string, disagreement string) (string, error) {
@@ -266,50 +276,34 @@ func requireControlID(id string) error {
 	return nil
 }
 
-// resolveControlWorkspace leaves manifest validation and profile isolation to
-// A01; only names are looked up through the A03 registered collection.
-func resolveControlWorkspace(ctx context.Context, root, explicit string) (devcontract.ResolvedWorkspace, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return devcontract.ResolvedWorkspace{}, err
+// Explicit path syntax never falls back to a registry lookup. With a collection
+// selected, a bare slug wins even when the caller has a same-named directory.
+func workspaceSelectorIsName(root, selector string) bool {
+	if selector == "" || selector == "." || selector == ".." || selector == "workspace.json" ||
+		filepath.IsAbs(selector) || strings.ContainsAny(selector, "/\\") {
+		return false
 	}
-	environment := os.Getenv(devcontract.WorkspaceEnvironment)
-	isName := explicit != "" && !filepath.IsAbs(explicit) && !strings.ContainsAny(explicit, "/\\") && explicit != "." && explicit != ".." && explicit != "workspace.json"
-	// Existing relative directories are paths, not ambiguous registry names.
-	if isName {
-		if _, e := os.Stat(explicit); e == nil {
-			isName = false
-		}
+	if root != "" {
+		return true
 	}
-	if isName {
-		if root == "" {
-			for dir := cwd; ; dir = filepath.Dir(dir) {
-				if _, e := os.Stat(filepath.Join(dir, ".omniview-dev", "repositories.json")); e == nil {
-					root = dir
-					break
-				}
-				if filepath.Dir(dir) == dir {
-					break
-				}
-			}
-		}
-		if root == "" {
-			return devcontract.ResolvedWorkspace{}, devcontract.Fail(3, "missing_registry", "workspace name requires --root or an enclosing registered repository collection")
-		}
-		manager, e := devworkspace.Open(root, devworkspace.Options{})
-		if e != nil {
-			return devcontract.ResolvedWorkspace{}, e
-		}
-		workspace, e := manager.Inspect(ctx, explicit)
-		if e != nil {
-			return devcontract.ResolvedWorkspace{}, e
-		}
-		explicit = workspace.ManifestPath
-	}
-	return devcontract.ResolveWorkspace(devcontract.ResolveOptions{CWD: cwd, Explicit: explicit, EnvironmentManifest: environment, StateRoot: os.Getenv("OMNIVIEW_STATE_DIR")})
+	_, err := os.Lstat(selector)
+	return os.IsNotExist(err)
 }
 
-func connectControl(ctx context.Context, workspace devcontract.ResolvedWorkspace) (*devcontrol.Client, devcontract.Response, error) {
+func resolveControlWorkspace(ctx context.Context, root, explicit string) (devcontract.ResolvedWorkspace, error) {
+	var command workspaceCommand
+	command.verb, command.root, command.target = workspaceInspect, root, explicit
+	w, _, err := resolveWorkspaceCLI(ctx, command)
+	return w.ResolvedWorkspace, err
+}
+
+func missingControlDiscovery(stateRoot string) error {
+	failure := devcontract.Fail(exitUnavailable, "instance_not_running", "no instance discovery in the selected profile; use the same HOME and state directory as launch before assuming the host stopped")
+	failure.Details = map[string]any{"selectedStateRoot": stateRoot, "authenticated": false}
+	return failure
+}
+
+func connectControl(ctx context.Context, workspace devcontract.ResolvedWorkspace, actual *devcontrol.InstanceInspection) (*devcontrol.Client, devcontract.Response, error) {
 	var empty devcontract.Response
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -319,31 +313,33 @@ func connectControl(ctx context.Context, workspace devcontract.ResolvedWorkspace
 	if err != nil {
 		return nil, empty, err
 	}
+	// Opening a store creates its directory. A lookup with a different HOME
+	// must not create a second profile just to report missing discovery.
+	if _, statErr := os.Lstat(profile.RuntimeRoot); os.IsNotExist(statErr) {
+		return nil, empty, missingControlDiscovery(workspace.StateRoot)
+	}
 	store, err := devsession.OpenDiscoveryStore(profile.RuntimeRoot)
 	if err != nil {
-		return nil, empty, devcontract.Fail(4, "invalid_discovery", "cannot open private workspace discovery")
+		return nil, empty, devcontract.Fail(exitInvalid, "invalid_discovery", "cannot open private workspace discovery")
 	}
 	discovery, err := store.Read(ctx, workspace.Manifest.WorkspaceID, "")
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, empty, devcontract.Fail(3, "instance_not_running", "no running development instance discovered")
-		}
-		return nil, empty, devcontract.Fail(4, "invalid_discovery", "workspace discovery identity or private permissions are invalid")
+		return nil, empty, controlDiscoveryError(workspace.StateRoot, err)
 	}
 	host, err := workspace.RepositoryPath("omniview")
 	if err != nil {
 		return nil, empty, err
 	}
 	if discovery.StateRoot != workspace.StateRoot || discovery.Process.Source != host || discovery.Process.Role != "host" || discovery.Endpoints.Control == nil {
-		return nil, empty, devcontract.Fail(4, "conflicting_target", "discovered instance does not match the selected workspace source/profile")
+		return nil, empty, devcontract.Fail(exitInvalid, "conflicting_target", "discovered instance does not match the selected workspace source/profile")
 	}
 	expected := devsession.ProcessOwner{WorkspaceID: discovery.WorkspaceID, Generation: discovery.Generation, Role: "host", Source: host}
 	if err = devsession.VerifyOwnedProcess(discovery.Process, expected); err != nil {
-		return nil, empty, devcontract.Fail(4, "stale_target", "discovered process identity is no longer owned by this generation")
+		return nil, empty, devcontract.Fail(exitInvalid, "stale_target", "discovered process identity is no longer owned by this generation")
 	}
 	token, err := os.ReadFile(discovery.TokenFile)
 	if err != nil {
-		return nil, empty, devcontract.Fail(6, "unauthorized", "cannot read private control token")
+		return nil, empty, devcontract.Fail(exitUnauthorized, "unauthorized", "cannot read private control token")
 	}
 	client, err := devcontrol.NewClient(*discovery.Endpoints.Control, token, discovery.WorkspaceID, discovery.Generation)
 	if err != nil {
@@ -352,16 +348,37 @@ func connectControl(ctx context.Context, workspace devcontract.ResolvedWorkspace
 	response, err := client.Call(ctx, "instance.inspect", devcontrol.EmptyParams{})
 	if err != nil {
 		client.Close()
+		var failure *devcontract.Error
+		if errors.As(err, &failure) && failure.Code == "stale_target" && response.ProtocolVersion != devcontract.ProtocolVersion &&
+			response.WorkspaceID == discovery.WorkspaceID && response.Generation == discovery.Generation {
+			return nil, empty, devcontract.Fail(exitInvalid, "stale_target", fmt.Sprintf("instance.inspect returned protocol %d; controller expects %d; %s", response.ProtocolVersion, devcontract.ProtocolVersion, controllerBuildHint))
+		}
 		return nil, empty, err
 	}
-	var actual devcontract.InstanceDescriptor
-	if json.Unmarshal(response.Result, &actual) != nil {
+	if json.Unmarshal(response.Result, actual) != nil {
 		client.Close()
-		return nil, empty, devcontract.Fail(5, "invalid_response", "control endpoint returned an invalid instance descriptor")
+		return nil, empty, devcontract.Fail(exitOperation, "invalid_response", "control endpoint returned an invalid instance descriptor")
 	}
-	if actual.SchemaVersion != devcontract.SchemaVersion || actual.Kind != "development" || actual.WorkspaceID != workspace.Manifest.WorkspaceID || actual.InstanceID != discovery.InstanceID || actual.Generation != discovery.Generation || actual.StateRoot != workspace.StateRoot || actual.Process != discovery.Process || actual.Endpoints.Control == nil || *actual.Endpoints.Control != *discovery.Endpoints.Control {
+	if actual.SchemaVersion != devcontract.SchemaVersion {
 		client.Close()
-		return nil, empty, devcontract.Fail(4, "stale_target", "authenticated endpoint identity differs from the selected discovery generation")
+		return nil, empty, devcontract.Fail(exitInvalid, "stale_target", fmt.Sprintf("instance.inspect returned schema %d; controller expects %d; %s", actual.SchemaVersion, devcontract.SchemaVersion, controllerBuildHint))
+	}
+	if actual.Kind != "development" || actual.WorkspaceID != workspace.Manifest.WorkspaceID || actual.InstanceID != discovery.InstanceID || actual.Generation != discovery.Generation || actual.StateRoot != workspace.StateRoot || actual.Process != discovery.Process || actual.Endpoints.Control == nil || *actual.Endpoints.Control != *discovery.Endpoints.Control {
+		client.Close()
+		return nil, empty, devcontract.Fail(exitInvalid, "stale_target", "authenticated endpoint identity differs from the selected discovery generation")
 	}
 	return client, response, nil
+}
+
+func controlDiscoveryError(stateRoot string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return missingControlDiscovery(stateRoot)
+	}
+	var record *devsession.RecordError
+	if errors.As(err, &record) {
+		failure := devcontract.Fail(exitInvalid, "invalid_discovery", record.Error()+"; "+controllerBuildHint)
+		failure.Details = map[string]any{"record": record.Kind, "reason": record.Reason, "supportedSchemaVersion": devcontract.SchemaVersion}
+		return failure
+	}
+	return devcontract.Fail(exitInvalid, "invalid_discovery", fmt.Sprintf("cannot validate discovery (expected schema %d); preserve state, check ownership and private permissions; %s", devcontract.SchemaVersion, controllerBuildHint))
 }

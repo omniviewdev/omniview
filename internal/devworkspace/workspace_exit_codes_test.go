@@ -70,7 +70,7 @@ var dynamicTypedConstructors = map[string]map[string][]int{
 // the table from drifting when a code is added; constructors whose code or exit
 // is computed must be listed by hand so they cannot be skipped silently.
 func TestWorkspaceExitCodesCoverEveryTypedConstructor(t *testing.T) {
-	directories := []string{".", "../devsdk", "../devsession", "../devcontract", "../devcontrol", "../devcontrol/host", "../../backend/pkg/plugin/devserver"}
+	directories := []string{".", "../devcompose", "../devsdk", "../devsession", "../devcontract", "../devcontrol", "../devcontrol/host", "../../backend/pkg/plugin/devserver"}
 	fset := token.NewFileSet()
 	observed := map[string]map[int][]string{} // code -> exit -> constructing sites
 	note := func(code string, exit int, site string) {

@@ -1,5 +1,7 @@
 // The data directory guard of `task dev:native-next` (scripts/native-next.mjs): what is the real application data must be refused, what is not must pass.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +9,20 @@ import { after, test } from 'node:test';
 
 import { channelFor, guard, refusal } from './native-next.mjs';
 import { prepareKit } from './native-kit.mjs';
+
+test('launch reports the exact occupied channel instead of silently succeeding', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'native-next-channel-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'Omniview.app/Contents/MacOS');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'Omniview'), '#!/bin/sh\n[ "$NATIVE_NEXT_LAUNCH_CHANNEL" = "$OMNIVIEW_CHANNEL" ] || exit 1\nexit 73\n', { mode: 0o700 });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./native-next.mjs', import.meta.url)), 'launch'], {
+    env: { ...process.env, NATIVE_NEXT_DATA_DIR: root, NATIVE_NEXT_NAME: 'test', NATIVE_NEXT_CHANNEL: 'feature-occupied' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 73);
+  assert.match(result.stderr, /channel feature-occupied is already running/);
+});
 
 test('native Kit reuse requires a successful build, unchanged inputs and complete outputs', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'native-kit-'));

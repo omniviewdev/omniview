@@ -13,8 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
@@ -347,7 +349,53 @@ func (s *Service) Open(req OpenRequest) (string, error) {
 }
 
 // List returns the live windows in creation order.
-func (s *Service) List() []Info {
+func (s *Service) List(ctx context.Context) []Info {
+	return s.listWindows(ctx, browserWindow)
+}
+
+func browserWindow(client string) application.Window {
+	return application.GetBrowserWindow(client)
+}
+
+// A browser name belongs to one live events socket, not a persisted native
+// window. Wails can select a fallback native window before registration.
+func callerWindow(ctx context.Context, lookup func(string) application.Window) (string, bool) {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	if !ok {
+		return "", true
+	}
+	caller := invocation.CallerOf(ctx, window)
+	if page, isPage := window.(interface{ ClientID() string }); isPage {
+		client := page.ClientID()
+		if client == "" || caller != invocation.CallerOf(invocation.WithPage(ctx, client), window) || lookup(client) != window {
+			return "", false
+		}
+		return window.Name(), true
+	}
+	return "", caller == invocation.IdentityOf(window)
+}
+
+// Browser tabs share the instance's persisted workspace slots, not the
+// main window's role. Only a live document may use its own socket name.
+func stateWindow(ctx context.Context, name string, lookup func(string) application.Window) (string, error) {
+	browser, valid := callerWindow(ctx, lookup)
+	if !valid || (browser != "" && name != browser) {
+		return "", fmt.Errorf("%w %q", ErrUnknownWindow, name)
+	}
+	if browser != "" {
+		return MainWindowName, nil
+	}
+	return name, nil
+}
+
+func (s *Service) listWindows(ctx context.Context, lookup func(string) application.Window) []Info {
+	browser, valid := callerWindow(ctx, lookup)
+	if !valid {
+		return []Info{}
+	}
+	if browser != "" {
+		return []Info{{Name: browser, Kind: KindWorkspace, Focused: false}}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.registry.infos()
@@ -413,9 +461,13 @@ func (s *Service) MoveToPointer(name string, clientX, clientY float64) error {
 
 // GetState returns the named window's slots (slot -> JSON). A window calls it
 // once its frontend has loaded, which also releases the next queued restore.
-func (s *Service) GetState(name string) (map[string]string, error) {
+func (s *Service) GetState(ctx context.Context, name string) (map[string]string, error) {
+	owner, err := stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
-	entry, ok := s.registry.get(name)
+	entry, ok := s.registry.get(owner)
 	if !ok {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("%w %q", ErrUnknownWindow, name)
@@ -430,16 +482,20 @@ func (s *Service) GetState(name string) (map[string]string, error) {
 }
 
 // SaveState stores one slot of the named window and schedules persistence.
-func (s *Service) SaveState(name, slot, stateJSON string) (err error) {
-	_, span := tracer.Start(context.Background(), "window.SaveState")
+func (s *Service) SaveState(ctx context.Context, name, slot, stateJSON string) (err error) {
+	ctx, span := tracer.Start(ctx, "window.SaveState")
 	defer func() {
 		if err != nil {
 			// Slot contents are never logged; only the rejection class.
-			s.log.Warnw(context.Background(), "window state save rejected",
+			s.log.Warnw(ctx, "window state save rejected",
 				"window", name, "errorClass", telemetryutil.ErrorClass(err))
 		}
 		endWindowSpan(span, err)
 	}()
+	name, err = stateWindow(ctx, name, browserWindow)
+	if err != nil {
+		return err
+	}
 	if err = validateSlotState(slot, stateJSON); err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "pnpm run bundle:yaml-worker && tsc && vite build",
     "build:dev": "vite build --minify false --mode development",
+    "typecheck:live": "tsc -p tsconfig.app.json --noEmit",
     "bundle:yaml-worker": "node scripts/bundle-yaml-worker.mjs",
     "postinstall": "pnpm run bundle:yaml-worker",
     "lint": "pnpm run --stream \"/^lint:(native|compat|ui-policy|css)$/\"",
@@ -18,10 +19,10 @@
     "lint:views": "eslint --no-inline-config --config eslint.views.config.cjs",
     "test:ui-policy": "node --test scripts/ui-audit/*.test.mjs",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
     "gen:binding-names": "node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts",
-    "bench": "vitest bench --config vitest.bench.config.ts",
-    "bench:render": "vitest bench --config vitest.render.config.ts --run",
+    "bench": "node node_modules/vitest/vitest.mjs bench --configLoader runner --config vitest.bench.config.ts",
+    "bench:render": "node node_modules/vitest/vitest.mjs bench --configLoader runner --config vitest.render.config.ts --run",
     "bench:app": "node bench/app/run.mjs"
   },
   "dependencies": {

@@ -21,6 +21,8 @@ type Conflict struct {
 	Stage          string       `json:"stage,omitempty"`
 	Backup         string       `json:"backup,omitempty"`
 	PreservedAt    string       `json:"preservedAt,omitempty"`
+	TargetState    string       `json:"targetState,omitempty"`
+	WriterPending  bool         `json:"writerPending,omitempty"`
 	ChangedPaths   []string     `json:"changedPaths,omitempty"`
 	MoreChanges    bool         `json:"moreChanges,omitempty"`
 	Differences    []Difference `json:"differences,omitempty"`
@@ -43,13 +45,15 @@ func (c *Conflict) Error() string {
 		detail = ": " + c.cause.Error()
 	}
 	message := fmt.Sprintf("%s: %s producer %s at %s (%s, %s)%s; %s", c.Code, c.Producer, c.Consumer, c.Target, c.Ownership, c.Phase, detail, c.Guidance)
+	var messageSb48 strings.Builder
 	for _, argv := range c.NextCommands {
 		quoted := make([]string, len(argv))
 		for i, arg := range argv {
 			quoted[i] = "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
 		}
-		message += "\n" + strings.Join(quoted, " ")
+		messageSb48.WriteString("\n" + strings.Join(quoted, " "))
 	}
+	message += messageSb48.String()
 	return message
 }
 func (c *Conflict) Unwrap() error { return c.cause }
@@ -80,12 +84,7 @@ func (c *Conflict) changes() string {
 
 func conflict(spec specification, ownership, phase string, actual, expected snapshot, cause error) *Conflict {
 	c := &Conflict{Code: "ownership_conflict", Producer: spec.Kind, Consumer: spec.Consumer, Target: spec.Target, Ownership: ownership, Phase: phase, cause: cause,
-		Guidance: "Preserve these bytes before reconciliation. Do not adopt or delete unknown files. Inspect with workspace ownership. Stop with workspace down before any managed repair."}
-	if spec.Kind == modules || spec.Kind == viteCache || spec.Kind == loaderCache || spec.Kind == typeCache {
-		c.Guidance += " workspace reset-modules is destructive and requires explicit authorization for all selected dependency trees; it leaves source, profiles and producer outputs untouched."
-	} else {
-		c.Guidance += " Explicit workspace reconcile-output authorization preserves the exact selected producer externally before restoring its committed baseline; pass --consumer, --producer and --preserve-at with a new path inside an existing private external directory, then retry the saved launch with workspace restart."
-	}
+		Guidance: "Inspect with workspace ownership. Stop with workspace down and stop external writers before any repair. Do not adopt or delete unknown files."}
 	if actual == nil {
 		var substitution *pathConflict
 		if errors.As(cause, &substitution) {
@@ -94,6 +93,20 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		}
 		return c
 	}
+	if len(actual) == 0 {
+		c.TargetState = absentKind
+		c.Guidance += " The entire output is absent; there is nothing to preserve."
+		if dependencyBoundary(spec.Kind) {
+			c.Guidance += " Inspect the recorded installation and recompose while stopped; do not create an empty replacement."
+		} else {
+			c.Guidance += " Review staged and unstaged deletions at the target. Restore only intended missing tracked files from the verified commit before retrying; do not overwrite index changes."
+		}
+	} else {
+		c.TargetState = "present"
+		if spec.Kind != loaderFiles {
+			c.Guidance += " Preserve the entire boundary only after outstanding writes and publications finish. Use an unused child of a private, canonical directory outside the collection and profile on the same filesystem for workspace reconcile-output."
+		}
+	}
 	paths := map[string]bool{}
 	for p, v := range actual {
 		if expected[p] != v {
@@ -101,7 +114,7 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		}
 	}
 	for p, v := range expected {
-		if v.Kind != "absent" && actual[p] != v {
+		if v.Kind != absentKind && actual[p] != v {
 			paths[p] = true
 		}
 	}
@@ -125,10 +138,10 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 		c.ChangedPaths = append(c.ChangedPaths, path)
 		a, e := actual[p].Kind, expected[p].Kind
 		if a == "" {
-			a = "absent"
+			a = absentKind
 		}
 		if e == "" {
-			e = "absent"
+			e = absentKind
 		}
 		c.Differences = append(c.Differences, Difference{Path: path, ActualKind: a, ExpectedKind: e})
 	}
@@ -136,13 +149,21 @@ func conflict(spec specification, ownership, phase string, actual, expected snap
 }
 func entryConflict(entry *outputEntry, phase string, actual snapshot, cause error) *Conflict {
 	c := conflict(entry.Spec, "owned", phase, actual, physical(entry.Expected), cause)
+	c.WriterPending = len(entry.Live) != 0
+	if c.WriterPending {
+		c.Guidance = "A writer receipt remains. Stop external writers and use workspace down only for a running managed owner. Only the owning writer can finalize its receipt after its entire process tree stops. A stopped status or missing PID is not retirement proof. If the owner is gone, keep the journal and bytes intact; use a fresh workspace rather than retrying down or reconcile-output."
+	}
 	if entry.Preservation != nil {
 		c.PreservedAt = entry.Preservation.Path
+		c.Guidance += " Retry with the original exact --preserve-at destination only."
 	}
 	if entry.Pending != nil {
 		c.Stage = entry.Pending.Directory
 		c.Backup = entry.Pending.Backup
 		c.Phase = "publication:" + entry.Pending.Phase
+		if entry.Preservation == nil {
+			c.Guidance += " Publication is incomplete. Keep its stage and backup intact, and inspect ownership again after the producer stops."
+		}
 	}
 	return c
 }
@@ -154,10 +175,10 @@ func decorateConflict(s scope, err error) error {
 }
 
 func producerKind(value string) (Producer, error) {
-	p := Producer(strings.TrimSpace(value))
+	p := Producer(value)
 	switch p {
-	case Distribution, Bindings, Shims, YAMLWorker:
+	case Distribution, Bindings, Shims, YAMLWorker, modules, viteCache, loaderCache, typeCache:
 		return p, nil
 	}
-	return "", fmt.Errorf("unsupported staged producer: %s", value)
+	return "", fmt.Errorf("unsupported preservation producer: %s", value)
 }

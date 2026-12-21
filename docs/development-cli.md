@@ -17,10 +17,11 @@ omniview-dev --help
 
 For source development, bootstrap the CLI through the public task, which prints
 its actual immutable absolute executable path. The host consumes the published
-plugin SDK declared in `go.mod`, currently [v0.47.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.47.0):
+plugin SDK declared in `go.mod`. Read `sdkFloor` from `"$DEV" version --json`
+for the minimum published SDK accepted by that controller:
 
 ```sh
-DEV="$(task --silent dev:cli:build)"
+DEV="$(GOWORK=off task --silent dev:cli:build)"
 "$DEV" instance inspect --workspace /path/to/workspace
 ```
 
@@ -119,9 +120,59 @@ starting a successor.
 The target application must have been built with `devcontrol` enabled and launched
 against the workspace. Release builds do not advertise a control endpoint.
 
+## Controller and host identity
+
+Run `omniview-dev version --json` and `"$DEV" version --json` to compare the
+installed controller with the one built by the task. Each reports its own
+executable, embedded revision and modified flag when known, registered commands,
+protocol and schema versions, composition version, and SDK floor and policy
+fingerprint. This command does not inspect a checkout or contact a host by default.
+
+Check required capabilities before launching or verifying a plugin:
+
+```sh
+"$DEV" version --require link-evidence-auto --require vendored-tarballs --json
+"$DEV" version --require 'plugin verify' --json
+```
+
+`--require` checks each exact command path or feature in `capabilities` before
+contacting a host. A missing entry returns `missing_capability` (exit 4), with
+the one-based requirement number. `link-evidence-auto` covers implicit proof
+derivation on `workspace up` and `workspace create --start`, not offline
+preflight. `vendored-tarballs` covers validated local archives, not arbitrary
+`file:` dependencies. `pnpmVersion` gives the controller's pin.
+
+Older installations may lack `version`, `--require` or the feature itself.
+That alone does not explain a launch failure. Do not use `--help` as a
+capability check: older binaries can show group help and exit successfully
+for an unknown subcommand. Run the build task above in the
+trusted host checkout and repeat the check with the printed path. Keep using
+that path, not the newest cache entry or a different executable on PATH.
+The task does not replace the installed CLI. For graph hints use
+`"$DEV" plugin verify --path /absolute/path/to/plugin`; this reads declared
+visual packs and assets locally without installing or launching the plugin.
+
+Add `--workspace NAME --root COLLECTION` to compare the authenticated host's
+executable, version, revision, generation, build mode, UI and state root. Older
+hosts may report unknown build facts. These describe the host build, not which
+document or plugin code has mounted. Authentication failure exits nonzero.
+A successful comparison reports the authenticated control protocol and
+descriptor schema. Different revisions alone are not an incompatibility;
+a matching handshake does not prove artifact trust or explain a readiness
+timeout.
+
+Current controllers read both the original `ref`/`commit` repository fields and
+today's `configuredRef`/`baseCommit` without rewriting discovery. Both pairs
+describe workspace configuration, not the running host revision. Older
+controllers may report `invalid_discovery` for current records even when file
+permissions are correct. Preserve the records, check ownership and retry
+`"$DEV" instance inspect --workspace NAME --root COLLECTION --json` with the
+current controller and the same home and state directory used at launch.
+Never edit discovery, tokens or artifact records to force acceptance.
+
 ## Target selection and authentication
 
-Every command accepts `--workspace <manifest-or-directory>`. An enclosing
+Workspace-targeted commands accept `--workspace <name-or-UUID-or-path>`. An enclosing
 `workspace.json` or absolute `OMNIVIEW_WORKSPACE_FILE` is also accepted. Explicit
 and environment targets must agree. Multiple enclosing manifests are ambiguous.
 There is no production fallback.
@@ -133,6 +184,10 @@ registry, then uses its workspace identity/journal lookup. Use `./name` to selec
 an unambiguously relative directory instead of a registry name. Unknown or
 ambiguous names fail rather than guessing.
 `instance inspect [WORKSPACE]` accepts the same workspace selector positionally.
+Workspace lifecycle commands apply the same rule to positional selectors and
+`--workspace`. With an explicit `--root`, a simple name always selects from that
+collection, even when a directory has the same name. A missing `./path` never
+falls back to a registered name.
 The positional selector and `--workspace` must agree when both are supplied;
 plugin and operation positional IDs remain resource IDs, not workspace selectors.
 
@@ -156,6 +211,9 @@ on the command line and are never included in JSON output or diagnostics.
 Discovery uses the authoritative instance profile's UUID-owned runtime directory,
 including when persistent state is custom-bound elsewhere. A directory beside a
 custom state root is not a discovery source and cannot redirect the client.
+The selected profile depends on the caller's home directory. Missing discovery
+there does not prove that a host launched under another `HOME` stopped. Use the
+launch account and home to inspect the host before starting another instance.
 
 ## Commands
 
@@ -207,6 +265,49 @@ metadata from existing worktrees.
 "$DEV" workspace reset-modules feature [--json]
 ```
 
+`workspace create` without `--start` saves launch preferences without starting
+tools or claiming a successful launch. For example:
+
+```sh
+"$DEV" workspace create feature --root "$COLLECTION" --repo plugin-sdk \
+  --mode native --ui next --watch=false --live-frontend=false
+"$DEV" workspace preflight feature --root "$COLLECTION" --json
+"$DEV" workspace up feature --root "$COLLECTION"
+```
+
+The first `up` uses those preferences, including explicit false values. Later
+commands inherit saved launch settings unless overridden. For UI selection,
+`--ui current|next` wins over `OMNIVIEW_UI`, then the saved choice, then
+`current` (also for older settings with no choice). `launchSelection` in
+create, preflight and up JSON reports the UI source, mode, watch and live
+frontend choices. `--isolated-plugin-home` requests an isolated plugin home.
+Native MCP cannot obtain private confirmation. Use `--mode native --mcp=false`
+for actions requiring confirmation.
+Plain `recover` replays an interrupted operation's recorded choices, ignoring
+ambient `OMNIVIEW_UI`. Do not pass launch overrides unless they match the
+recorded operation.
+
+`--state-root` names an absolute canonical **leaf**, not its container. For
+example, `/private/tmp/example/profile/state` uses the absent or empty dedicated
+container `/private/tmp/example/profile`. No path component may be a symlink.
+The leaf must be named `state`. Create validates this before selecting refs.
+If creation stops after recording intent, use the reported workspace UUID and
+`resumeArgv` instead of creating another workspace.
+
+`workspace retained list --root "$COLLECTION"` lists resources deliberately
+kept by removal. Review `workspace retained plan UUID --root "$COLLECTION"`
+before `workspace retained purge UUID --root "$COLLECTION"`. Purge permanently
+deletes the retained profile and branches for that UUID, not a reused slug.
+Finish any rebase or bisect using those branches before purging.
+
+New checkouts retain both directory identities and a unique Git administrative
+receipt. Older checkouts retain their original path, branch and marker checks;
+these cannot prove that a checkout was not recreated at the same path. Never
+replace a checkout by hand. If both the checkout and its Git registration are
+gone, stop and unlink the workspace, then use `workspace resume UUID --root
+"$COLLECTION" --restore-worktree REPO_ID`. This restores only the recorded
+commit, not uncommitted files. A restored checkout gets fresh identity checks.
+
 `edit` persists selection/ref/name/port edits.
 
 Linked rename validates aggregate files, producer outputs, and generated metadata
@@ -227,7 +328,10 @@ the original seed receipt and disclosure instead of snapshotting the source agai
 Build outputs and secrets do not move, and workspaces without saved launch options
 still require explicit launch setup.
 Use explicit `edit --apply` to rebuild and relink at the new root.
-With `--apply`, stop owned services, relink dependencies, rebuild, restart, and verify readiness.
+With `--apply`, stop owned services, relink dependencies, rebuild and restart
+only a previously running workspace. `edit --apply --timeout 10m` sets a single
+positive deadline across stopping, editing, refresh and readiness. Omit it to
+use the saved launch timeout. Plain `edit` does not accept `--timeout`.
 Canonical edit intent is validated before `--apply` stops a healthy supervisor;
 the mutation repeats that planning under its lifecycle lock.
 `refresh` uses the current worktree contents without advancing Git refs. `update`
@@ -240,6 +344,15 @@ can be copied into a shell outside the collection without discovering or selecti
 another profile. A conflicting workspace environment still refuses the command;
 unset stale context explicitly rather than falling back to another target.
 
+During a slow launch, `workspace up` prints the current wait on stderr about
+every ten seconds. `workspace inspect` reports `waitStage` separately from
+`lastProbeFailure`: a retry may be reconnecting to host control after an earlier
+browser probe failed. These are observations, not proof that the UI mounted.
+
+`invalid_launch_record` identifies an unreadable private record without exposing
+its contents. Preserve the workspace. Use the matching controller or a fresh
+workspace; do not edit the record to drop a retired SDK approval.
+
 Supervisor inspection does not queue behind a source or shutdown operation.
 During shutdown, `launchPhase: "stopping"` and `waitStage` identify the current
 wait, such as `build-authority`, `plugin-control`, `host`, or `leases`. A busy
@@ -247,7 +360,7 @@ observation does not attest host readiness. A response from a replaced superviso
 generation is refused rather than reported as the current ready application.
 If the same owner exits before final verification, inspection restores its saved
 stopped proof or reports a crash; it never returns stale readiness.
-The authenticated supervisor status request has a five-second total deadline,
+The authenticated supervisor status request has a 20-second client deadline,
 including its response body. A stalled observation returns exit 7 with
 `code: "timeout"` and retains ownership; it does not mark the supervisor dead.
 Canceling a queued request releases its wait without authorizing delayed
@@ -310,6 +423,23 @@ after reset, even when launch settings exist: teardown must finish before any
 new launch. It also supplies this teardown action without saved launch settings.
 Preserve any wanted dependency bytes externally first.
 Use the managed launcher for package commands to retain pre-run verification.
+That verification does not prevent pnpm from writing task state.
+
+### Checks without package-manager writes
+
+Stop the linked workspace and any external watchers first. Run the installed
+tools directly through `workspace check`:
+
+```sh
+"$DEV" workspace check feature --root "$COLLECTION" --package host --kind typecheck
+"$DEV" workspace check feature --root "$COLLECTION" --package runtime --kind test --filter src/activity/client.test.ts
+"$DEV" workspace check feature --root "$COLLECTION" --package kit --kind lint:css
+```
+
+`typecheck` (default) and `test` support the host, runtime and selected kit.
+`lint:css` checks kit and `ui-next` styles. Checks use private scratch and
+refuse missing tools or changed dependencies. They neither install dependencies
+nor repair ownership. Run Storybook and unsupported checks in a separate checkout.
 
 ### Read-only ownership inspection and standalone reentry
 
@@ -450,6 +580,15 @@ do not edit receipts or assume that `up` will adopt changed dependency files.
 ### Protocol evidence
 
 Every `--link-evidence FILE` argument is a report file path, not inline JSON.
+Plain `create` rejects this one-shot flag. Pass it on `up` or `create --start`.
+An explicit report must be complete on its own; invalid input never falls back
+to a saved report. Before automatic probing, launch checks local SDK and option
+requirements. If multiple checks fail, JSON error details include `issues` in
+display order. `blockedChecks` identifies checks skipped because source selection
+failed. This assessment does not establish network, build or runtime readiness.
+Unlike read-only `preflight`, `create --start` fetches explicitly selected
+remote-tracking refs before checking their SDK requirements. Creation uses
+those exact checked commits even if a branch moves during the protocol probe.
 `workspace evidence` without that flag only inspects saved proof. A fresh workspace
 returns structured `evidence_missing` with `state: absent`, without creating a
 link journal. Supplying the flag invokes the normal link operation; it is not a
@@ -487,22 +626,26 @@ is cloned, fetched or added automatically, and consumer Go files are never
 edited. `--reviewed-sdk-revision` stays removed.
 
 Published mode accepts a released tag at or above the controller's own pinned
-SDK (`devsdk.FloorVersion`, currently `v0.47.0`) whose module and go.mod checksums
-equal a row of the controller's compiled-in reviewed-release table. The table is
-append-only and retains `v0.17.0`, `v0.18.0`, `v0.19.0`, `v0.19.2`, `v0.19.3`,
-`v0.20.0`, `v0.21.0`, `v0.22.0`, `v0.22.1`, `v0.23.0`, `v0.24.0`, `v0.25.0`,
-`v0.26.0`, `v0.28.0`, `v0.29.0`, `v0.30.0`, `v0.31.0`, `v0.32.0`, `v0.33.0`,
-`v0.34.0`, `v0.35.0`, `v0.36.0`, `v0.37.0`, `v0.38.0`, `v0.39.0`, `v0.40.0`,
-`v0.41.0`, `v0.42.0`, `v0.43.0`, `v0.44.0`, `v0.45.0`, `v0.46.0`, `v0.46.1`, and
-`v0.47.0`; the current pin's row equals the controller's own `go.sum` lines.
+SDK (`sdkFloor` in `"$DEV" version --json`) whose module and go.mod checksums
+equal a row of the controller's compiled-in reviewed-release table. Older rows
+remain as review history, not permission to build below the floor.
 A branch's own `go.sum` cannot attest itself: it must agree with a row the
 controller already reviewed. An unknown version or a different checksum
 tuple is refused with `sdk_release_untrusted` (exit 4), saying the release is not
-reviewed by this controller. The refusal names the command that moves the consumer to
-the floor, `go get github.com/omniviewdev/plugin-sdk@<floor> && go mod tidy`, to be run
-in that repository; a release newer than the table needs a controller rebuilt from a
-host checkout that adopts it. Pseudo-versions and older releases are refused the same way;
-there is no compatibility path. Verification against the Go checksum database
+reviewed by this controller. For a **below-floor** consumer, run these commands
+in that consumer's repository, setting `FLOOR` to the exact `sdkFloor` tag
+reported by the controller you will launch with:
+
+```sh
+GOWORK=off go get "github.com/omniviewdev/plugin-sdk@${FLOOR:?set FLOOR to sdkFloor}" &&
+  GOWORK=off go mod tidy
+git diff -- go.mod go.sum
+```
+
+Review the changes before retrying. For a newer unknown tag, rebuild the
+controller from a trusted host checkout that adopts it rather than downgrading.
+Investigate mismatched checksums; never bypass verification. Pseudo-versions
+are not released tags. Verification against the Go checksum database
 (sumdb) for tuples outside the table is not implemented. It is the way a future
 extension could verify releases beyond the table, but `GOPRIVATE` and `GONOSUMDB`
 commonly bypass it for `github.com/omniviewdev/*`, so it would not be a
@@ -586,8 +729,16 @@ the refusals the files already prove, never an effective resolution. `up` and
 `create --start` print the mode and the resolved versions. Published mode is
 browser mode only: `--mode native` is refused with
 `sdk_published_native_unsupported` (exit 2); create the workspace with
-`--repo plugin-sdk` for native development. Changing an existing workspace between
-the modes is not part of this change; a source workspace keeps working unchanged.
+`--repo plugin-sdk` for native development. To select source mode for an
+existing workspace, register a trusted SDK checkout if not already registered.
+Inspect the workspace owner first. If running, stop it only with authorization.
+With the workspace stopped, use plain `edit` (without `--apply`) before launch:
+
+```sh
+"$DEV" repository add plugin-sdk --source PATH --ref REF --directory plugin-sdk --root COLLECTION
+"$DEV" workspace edit NAME --root COLLECTION --add-repo plugin-sdk
+"$DEV" workspace up NAME --root COLLECTION --mode native
+```
 
 For first launch, use plain `workspace edit` to select prerequisite repositories,
 then `workspace preflight`, then `workspace up`. `preflight` reads files only (no network, no probe), so until protocol evidence is supplied (`--link-evidence FILE`), saved with the workspace's launch settings or stored in the collection it reports `link_evidence_required` and is not ready (exit 3): that is expected before the first `up`, which derives the evidence when none is supplied, saved or stored, and stores it for the collection. The
@@ -634,7 +785,17 @@ host does not attest which source produced its artifacts.
 Failures name the failed stage and a recovery command. An HMR connection alone
 does not prove that an edited source module was served or executed.
 
-To verify an actual source edit, add a unique marker to the module, then run:
+`ready` describes infrastructure, not what an open tab imported. With either
+shell open, run `workspace inspect feature --observe-ui --json` to request fresh
+diagnostics from registered documents. Document probes share a two-second
+budget and do not run on startup. `health.documents` identifies each responding
+window, shell, role, boot generation, selected plugin UI phases and first failed
+UI stage. A missing response is not success. A settings window does not confirm
+that a workspace mounted. `health.publication` counts managed feedback
+transactions within the supervisor generation. `publicationHeld` means the new
+outputs have not been released; release does not acknowledge a browser reload.
+
+To verify an actual source edit, add a unique quoted string to the module, then run:
 
 ```sh
 "$DEV" workspace verify-reload feature --module /ui/path/to/module.tsx \
@@ -644,10 +805,22 @@ To verify an actual source edit, add a unique marker to the module, then run:
 The command authenticates the owned host and fetches the marker from its exact
 owned Vite endpoint. An authenticated browser host can provide this capability
 at `backend-ready`; native application readiness is a separate requirement.
-Evidence includes the SHA-256 `responseDigest` of the complete transformed module
-response. It proves marker delivery, not browser execution, a served repository
-revision, or a checkout-to-artifact binding. The included `checkouts` are separate
+Use the exact import path, including its query. The unchanged URL must serve the
+marker before a cache-busted control can count as successful. Both responses
+must contain the marker bounded by quotes, backticks, whitespace or the ends of
+the response. For example, `reload-123-new` does not prove `reload-123`.
+`responseDigest` and `cacheBustedControlDigest` are SHA-256 digests of the two
+transformed responses. The CLI streams up to 64 MiB per response, including
+inline source maps. This proves marker delivery, not browser execution, a
+served revision, or a checkout-to-artifact binding. The included `checkouts` are separate
 filesystem observations, not provenance for the response bytes.
+
+To check mounting separately, put `data-omniview-source-marker="UNIQUE_SOURCE_EDIT_MARKER"`
+on an element rendered under `#root` by that module. For each responding window,
+`documents[].markerMounted` reports an exact attribute match. `false` means the
+marker was absent; no document means no observation. Neither the command's exit
+status nor a DOM match proves correct visual rendering. Remove temporary markers
+after verification.
 
 For control API commands, flags may appear before or after the single positional
 ID/path, following the command group and action. `--id ID` can replace positional
@@ -1018,8 +1191,8 @@ as the token backend of a secrets vault is, so that the commands above can be tr
 with no vault and no cloud account. It is laid out as the other fixtures are
 (`e2e/fixtures/testbench`, `workspace-probe`): its own Go module, a `plugin.yaml`
 that declares the `credential` capability, `pkg/main.go` and its tests. It requires the
-plugin SDK at the floor that a development workspace admits (`devsdk.FloorVersion`,
-currently `v0.47.0`; its `go.mod` and `go.sum` move with the floor). It starts only
+plugin SDK at the floor that a development workspace admits (`sdkFloor` in
+`"$DEV" version --json`; its `go.mod` and `go.sum` move with the floor). It starts only
 in an isolated development workspace, as `testbench` does (it refuses to run
 without the workspace file and state directory variables that the host sets).
 
@@ -1147,9 +1320,8 @@ answers quoted below are as they were. Step 12 was run on the host-wide service.
     #   kubernetes: requires v0.34.0, resolved v0.34.0 (verified)
     ```
 
-    That was recorded while the floor was `v0.34.0`. A host pinned to the current
-    floor (`v0.47.0`) refuses plugins below it. Upgrade such a plugin with
-    `go get github.com/omniviewdev/plugin-sdk@v0.47.0`.
+    That was recorded while the floor was `v0.34.0`. For plugins below the
+    controller's `sdkFloor`, follow the [published SDK upgrade steps](#published-and-source-sdk-modes).
 
 3. **Run.** `credentials issuers` and `credentials candidates`, and `candidates` for a
     plugin that does not run:
@@ -1353,6 +1525,13 @@ syntax such as `500ms` or `2m`; it must be positive. It bounds waiting, not the
 accepted backend mutation. Timeout returns partial `accepted`/`running` state and
 the same operation ID. Poll `operation get` or `operation wait` against the same
 workspace and running host generation. Do not blindly retry the original mutation.
+
+A rejected `settings set-many` reports the number of unknown settings and up to
+12 identifier-shaped keys, sorted, without their values. No settings are applied.
+Use `settings schema` for the same scope to check missing or omitted names.
+For an unselected development plugin, use `workspace edit --add-plugin` before
+linking. Replacing a managed source with an installed version breaks source
+readiness; use a separate consumer workspace to exercise installed versions.
 
 Build/RPC/Vite/controller failures remain structured operation failures. A failed
 build is not reported as ready; repair source and use the canonical retained

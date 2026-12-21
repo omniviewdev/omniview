@@ -35,10 +35,21 @@ document.addEventListener('click', () => {
 
 import App from './App';
 import { createRoot } from 'react-dom/client';
+import { useEffect } from 'react';
+import { Events } from '@omniviewdev/runtime/runtime';
+import { ExtensionDiagnosticsClient } from '@omniviewdev/runtime/api';
+import { developmentDocument, observeDocument } from '../packages/omniviewdev-runtime/src/documentObservation';
 import { loadInitialWindowState, resolveCurrentWindow } from './features/windows';
 
 const container = document.getElementById('root')!;
 const root = createRoot(container);
+
+function IdentityFailure() {
+  useEffect(() => developmentDocument ? observeDocument(ExtensionDiagnosticsClient, Events.On, () => ({
+    shell: 'current', role: 'identity-error', plugins: [],
+  })) : undefined, []);
+  return <p role='alert'>Could not identify this application window. Reload to try again.</p>;
+}
 
 // Identity must resolve before shell selection. State restoration can fall back
 // to empty tabs; a failed identity must never mount a second workspace shell.
@@ -58,6 +69,6 @@ resolveCurrentWindow()
     startupSpan.setStatus({ code: SpanStatusCode.ERROR });
     startupSpan.end();
     console.error('[windows] failed to identify this window', error);
-    root.render(<p role='alert'>Could not identify this application window. Reload to try again.</p>);
+    root.render(<IdentityFailure />);
   });
 

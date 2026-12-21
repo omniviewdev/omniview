@@ -434,6 +434,14 @@ func main() {
 		}))
 	}
 	serverMode := application.System.IsServer()
+	var nativeQuit *instance.NativeQuit
+	// A startup measurement calls app.Quit programmatically, not from the desktop.
+	if !serverMode && profile.Descriptor.Kind == developmentKind &&
+		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
+		nativeQuit = &instance.NativeQuit{}
+		options.ShouldQuit = nativeQuit.ShouldQuit
+		options.PostShutdown = nativeQuit.PostShutdown
+	}
 	if themeBootEnabled {
 		options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	}
@@ -464,6 +472,11 @@ func main() {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "com.omniview." + profile.Descriptor.Channel,
 			ExitCode: 0,
+		}
+		// Only the native-next task treats an already-running channel as
+		// failure. Normal desktop activation must still exit successfully.
+		if os.Getenv("NATIVE_NEXT_LAUNCH_CHANNEL") == profile.Descriptor.Channel && strings.HasPrefix(profile.Descriptor.Channel, "feature-") {
+			options.SingleInstance.ExitCode = 73
 		}
 	}
 	if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
@@ -1059,7 +1072,14 @@ func main() {
 				os.Exit(1)
 			}
 			profile.Descriptor.Process = host
-			if err := devServerManager.ConfigureProcessSupervisor(devsession.ProcessBridgeConfig{Endpoint: bridgeEndpoint, TokenFile: bridgeTokenFile, WorkspaceFile: profile.Workspace.ManifestPath, WorkspaceID: profile.Descriptor.WorkspaceID, Generation: profile.Descriptor.Generation, Host: host}); err != nil {
+			config := devsession.ProcessBridgeConfig{Endpoint: bridgeEndpoint, TokenFile: bridgeTokenFile, WorkspaceFile: profile.Workspace.ManifestPath, WorkspaceID: profile.Descriptor.WorkspaceID, Generation: profile.Descriptor.Generation, Host: host}
+			if nativeQuit != nil {
+				app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+					nativeQuit.Start(config)
+				})
+				defer nativeQuit.Close()
+			}
+			if err = devServerManager.ConfigureProcessSupervisor(config); err != nil {
 				fmt.Fprintf(os.Stderr, "fatal: cannot configure managed process supervisor: %v\n", err)
 				os.Exit(1)
 			}
@@ -1360,7 +1380,7 @@ func main() {
 	runtimeReady, err := controlhost.Register(
 		app, profile,
 		appService.GetInstanceInfo, appService.updateInstanceInfo,
-		pluginManager, devServerManager, coreSettings, extensionDiagnostics, credentialService,
+		pluginManager, devServerManager, coreSettings, extensionDiagnostics, credentialService, resourceController,
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot register development control: %v\n", err)
@@ -1546,6 +1566,10 @@ func main() {
 		// The logger ships the error type only; its text stays at Debug in the local log. A user at a terminal sees the text here.
 		telemetryutil.LogError(context.Background(), log, logging.LevelError, "wails app exited with error", runErr)
 		fmt.Fprintf(os.Stderr, "fatal: wails app exited with error: %v\n", runErr)
+		if nativeQuit != nil {
+			// A framework failure must override even a completed shutdown hook.
+			os.Exit(1)
+		}
 	}
 	perf.Mark("host.wails.run.return")
 	// A clean quit: the session's marker goes, so the next start finds no unclean exit.

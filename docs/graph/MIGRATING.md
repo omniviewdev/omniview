@@ -49,7 +49,9 @@ No migration is needed. To advise the graph, add `graph` to a declared `omniview
 }
 ```
 
-Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported. The [plugin author guide to graph hints](../plugins/graph-hints.md) has every field, the bounds and who wins.
+Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. If `omniview-dev version --require 'plugin verify'` fails, run `DEV="$(GOWORK=off task --silent dev:cli:build)"` in the trusted host checkout, then `"$DEV" plugin verify --path /absolute/path/to/plugin`.
+
+A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported. The [plugin author guide to graph hints](../plugins/graph-hints.md) has every field, the bounds and who wins.
 
 A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
 

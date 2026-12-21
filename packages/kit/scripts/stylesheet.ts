@@ -57,9 +57,9 @@ export const HOST_FONT_URL = /^\/assets\/[^/]+\.woff2$/;
  * the layer order is the first rule and appears once; every other rule sits in a declared layer; a token is defined only in
  * `ov.tokens`; every token read is defined; no `!important`; every font is a WOFF2 file at `fontUrl` (the kit's own: beside the stylesheet).
  */
-export function checkStylesheet(css: string, layerOrder: readonly string[], fontUrl: RegExp = FONT_URL): string[] {
+export function checkStylesheet(css: string | Root, layerOrder: readonly string[], fontUrl: RegExp = FONT_URL): string[] {
   const violations: string[] = [];
-  const root = postcss.parse(css);
+  const root = typeof css === 'string' ? postcss.parse(css) : css;
   const top = root.nodes.filter((node) => node.type !== 'comment');
 
   const firstNames = layerStatementNames(top[0]);
@@ -127,17 +127,18 @@ function fontSources(root: Root): string[] {
 }
 
 /** The font files a built stylesheet refers to, by name and once each: they must exist beside it, in `fonts/`. */
-export function fontFiles(css: string): string[] {
-  const names = fontSources(postcss.parse(css))
+export function fontFiles(css: string | Root): string[] {
+  const names = fontSources(typeof css === 'string' ? postcss.parse(css) : css)
     .filter((source) => FONT_URL.test(source))
     .map((source) => source.slice('./fonts/'.length));
   return [...new Set(names)].sort();
 }
 
 /** The `--ov-*` custom properties a stylesheet defines. */
-export function definedTokens(css: string): Set<string> {
+export function definedTokens(css: string | Root): Set<string> {
   const defined = new Set<string>();
-  postcss.parse(css).walkDecls((decl) => {
+  const root = typeof css === 'string' ? postcss.parse(css) : css;
+  root.walkDecls((decl) => {
     if (decl.prop.startsWith('--ov-')) {
       defined.add(decl.prop);
     }

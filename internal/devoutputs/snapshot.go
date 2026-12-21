@@ -1,8 +1,10 @@
 package devoutputs
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -14,9 +16,22 @@ import (
 	"sync"
 )
 
+const (
+	directoryKind        = "directory"
+	gitMetadata          = ".git"
+	absentKind           = "absent"
+	fileKindName         = "file"
+	treeMode             = "tree"
+	maxSnapshotReaders   = 4
+	queuedFilesPerReader = 2
+)
+
 type item struct {
-	Kind, Hash, Link, Identity string
-	Mode                       os.FileMode
+	Kind     string      `json:"Kind"`
+	Hash     string      `json:"Hash"`
+	Link     string      `json:"Link"`
+	Identity string      `json:"Identity"`
+	Mode     os.FileMode `json:"Mode"`
 }
 type snapshot map[string]item
 
@@ -24,15 +39,37 @@ type snapshot map[string]item
 type snapshotReader struct {
 	digest hash.Hash
 	sum    [sha256.Size]byte
-	source struct{ io.Reader }
+	source snapshotSource
+}
+
+type snapshotSource struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (s *snapshotSource) Read(p []byte) (int, error) {
+	if s.ctx != nil {
+		if err := s.ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
+	return s.Reader.Read(p)
 }
 
 // Only scratch bytes are pooled. File metadata and content digests stay fresh.
 var snapshotBuffers = sync.Pool{New: func() any { return new([32 * 1024]byte) }}
 
 func snapshotPath(spec specification, exclude []string) (snapshot, error) {
+	return snapshotPathContext(context.Background(), spec, exclude)
+}
+
+func snapshotPathContext(ctx context.Context, spec specification, exclude []string) (snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	result := snapshot{}
 	var reader snapshotReader
+	reader.source.ctx = ctx
 	info, err := observeSnapshotPath(spec.Target)
 	if os.IsNotExist(err) {
 		return result, nil
@@ -40,7 +77,7 @@ func snapshotPath(spec specification, exclude []string) (snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	if spec.Mode == "file" {
+	if spec.Mode == fileKindName {
 		value, err := reader.item(spec.Target, info, false)
 		if err != nil {
 			return nil, err
@@ -51,112 +88,151 @@ func snapshotPath(spec specification, exclude []string) (snapshot, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, &pathConflict{Path: spec.Target, ActualKind: fileKind(info), ExpectedKind: "directory", Reason: "producer directory was replaced"}
 	}
-	// File observations are independent. Join bounded readers before returning
-	// an image; mutation admission and per-leaf deletion checks remain separate.
-	type fileRead struct {
-		path, relative string
-		info           os.FileInfo
-	}
-	workers := min(4, runtime.GOMAXPROCS(0))
-	var files chan fileRead
-	var readErrors chan error
-	var readers sync.WaitGroup
-	var resultMu sync.Mutex
-	regularFiles := 0
-	err = filepath.WalkDir(spec.Target, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		relative, err := filepath.Rel(spec.Target, path)
-		if err != nil {
-			return err
-		}
-		for _, skip := range exclude {
-			if relative == skip || strings.HasPrefix(relative, skip+string(filepath.Separator)) {
-				if entry.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-		}
-		if spec.Mode == filteredOutputMode && relative != "." {
-			if entry.IsDir() {
-				if IsViteConfigTemporaryFile(entry.Name()) {
-					return &pathConflict{Path: path, ActualKind: "directory", ExpectedKind: "file", Reason: "config-loader artifact was replaced by a directory"}
-				}
-				return filepath.SkipDir
-			}
-			if !IsViteConfigTemporaryFile(entry.Name()) {
-				return nil
-			}
-		}
-		for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
-			if part == ".git" {
-				return fmt.Errorf("producer output overlaps Git metadata")
-			}
-		}
-		info, err := observeSnapshotPath(path)
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() {
-			regularFiles++
-		}
-		// A one-file tree needs neither worker goroutines nor a result mutex.
-		if workers > 1 && spec.Mode != filteredOutputMode && info.Mode().IsRegular() && regularFiles > 1 {
-			if files == nil {
-				files = make(chan fileRead, workers*2)
-				readErrors = make(chan error, workers)
-				for range workers {
-					readers.Add(1)
-					go func() {
-						defer readers.Done()
-						var reader snapshotReader
-						for file := range files {
-							value, readErr := reader.item(file.path, file.info, false)
-							if readErr != nil {
-								readErrors <- readErr
-								return
-							}
-							resultMu.Lock()
-							result[file.relative] = value
-							resultMu.Unlock()
-						}
-					}()
-				}
-			}
-			select {
-			case files <- fileRead{path: path, relative: relative, info: info}:
-				return nil
-			case readErr := <-readErrors:
-				return readErr
-			}
-		}
-		value, err := reader.item(path, info, spec.Kind == modules)
-		if err != nil {
-			return err
-		}
-		if files == nil {
-			result[relative] = value
-		} else {
-			resultMu.Lock()
-			result[relative] = value
-			resultMu.Unlock()
-		}
-		return nil
-	})
-	if files != nil {
-		close(files)
-		readers.Wait()
-		if err == nil {
-			select {
-			case err = <-readErrors:
-			default:
-			}
-		}
-	}
-	return result, err
+	var walk snapshotWalk
+	walk.spec, walk.exclude, walk.result = spec, exclude, result
+	walk.reader.source.ctx = ctx
+	walk.workers = min(maxSnapshotReaders, runtime.GOMAXPROCS(0))
+	err = filepath.WalkDir(spec.Target, walk.visit)
+	return result, walk.finish(err)
 }
+
+type fileRead struct {
+	path, relative string
+	info           os.FileInfo
+}
+
+// File observations are independent. Join bounded readers before returning
+// an image; mutation admission and per-leaf deletion checks remain separate.
+type snapshotWalk struct {
+	spec                  specification
+	exclude               []string
+	reader                snapshotReader
+	result                snapshot
+	resultMu              sync.Mutex
+	workers, regularFiles int
+	files                 chan fileRead
+	readErrors            chan error
+	readers               sync.WaitGroup
+}
+
+func (w *snapshotWalk) visit(path string, entry os.DirEntry, walkErr error) error {
+	if err := w.reader.source.ctx.Err(); err != nil {
+		return err
+	}
+	if walkErr != nil {
+		return walkErr
+	}
+	relative, err := filepath.Rel(w.spec.Target, path)
+	if err != nil {
+		return err
+	}
+	if skip, skipErr := w.skip(path, relative, entry); skip || skipErr != nil {
+		return skipErr
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(relative), "/") {
+		if part == gitMetadata {
+			return errors.New("producer output overlaps Git metadata")
+		}
+	}
+	info, err := observeSnapshotPath(path)
+	if err != nil {
+		return err
+	}
+	// A one-file tree needs neither worker goroutines nor a result mutex.
+	if info.Mode().IsRegular() {
+		w.regularFiles++
+		if w.workers > 1 && w.spec.Mode != filteredOutputMode && w.regularFiles > 1 {
+			return w.enqueue(fileRead{path: path, relative: relative, info: info})
+		}
+	}
+	value, err := w.reader.item(path, info, w.spec.Kind == modules)
+	if err != nil {
+		return err
+	}
+	w.store(relative, value)
+	return nil
+}
+
+func (w *snapshotWalk) skip(path, relative string, entry os.DirEntry) (bool, error) {
+	for _, skip := range w.exclude {
+		if relative == skip || strings.HasPrefix(relative, skip+string(filepath.Separator)) {
+			if entry.IsDir() {
+				return true, filepath.SkipDir
+			}
+			return true, nil
+		}
+	}
+	if w.spec.Mode != filteredOutputMode || relative == "." {
+		return false, nil
+	}
+	temporary := IsViteConfigTemporaryFile(entry.Name())
+	if !entry.IsDir() {
+		return !temporary, nil
+	}
+	if temporary {
+		return true, &pathConflict{Path: path, ActualKind: "directory", ExpectedKind: fileKindName, Reason: "config-loader artifact was replaced by a directory"}
+	}
+	return true, filepath.SkipDir
+}
+
+func (w *snapshotWalk) enqueue(file fileRead) error {
+	if w.files == nil {
+		w.files = make(chan fileRead, w.workers*queuedFilesPerReader)
+		w.readErrors = make(chan error, w.workers)
+		for range w.workers {
+			w.readers.Add(1)
+			go w.readFiles()
+		}
+	}
+	select {
+	case w.files <- file:
+		return nil
+	case err := <-w.readErrors:
+		return err
+	}
+}
+
+func (w *snapshotWalk) readFiles() {
+	defer w.readers.Done()
+	var reader snapshotReader
+	reader.source.ctx = w.reader.source.ctx
+	for file := range w.files {
+		value, err := reader.item(file.path, file.info, false)
+		if err != nil {
+			w.readErrors <- err
+			return
+		}
+		w.store(file.relative, value)
+	}
+}
+
+func (w *snapshotWalk) store(relative string, value item) {
+	if w.files == nil {
+		w.result[relative] = value
+		return
+	}
+	w.resultMu.Lock()
+	w.result[relative] = value
+	w.resultMu.Unlock()
+}
+
+func (w *snapshotWalk) finish(walkErr error) error {
+	if w.files == nil {
+		return walkErr
+	}
+	close(w.files)
+	w.readers.Wait()
+	if walkErr != nil {
+		return walkErr
+	}
+	select {
+	case err := <-w.readErrors:
+		return err
+	default:
+		return nil
+	}
+}
+
 func (reader *snapshotReader) item(path string, info os.FileInfo, allowLinks bool) (item, error) {
 	result := item{Mode: info.Mode().Perm()}
 	switch {
@@ -187,7 +263,7 @@ func (reader *snapshotReader) item(path string, info os.FileInfo, allowLinks boo
 		result.Link = target
 		return result, nil
 	case info.Mode().IsRegular():
-		result.Kind = "file"
+		result.Kind = fileKindName
 		stream, err := openObservedSnapshotFile(path, info)
 		if err != nil {
 			return result, err
@@ -240,7 +316,7 @@ func baselineSnapshot(files map[string]committedFile) snapshot {
 	result := snapshot{}
 	for path, file := range files {
 		sum := sha256.Sum256(file.Data)
-		result[path] = item{Kind: "file", Hash: hex.EncodeToString(sum[:]), Mode: file.Mode}
+		result[path] = item{Kind: fileKindName, Link: "", Identity: "", Hash: hex.EncodeToString(sum[:]), Mode: file.Mode}
 		if path != "." {
 			for directory := filepath.Dir(path); ; directory = filepath.Dir(directory) {
 				result[directory] = item{Kind: "directory", Mode: 0755}
@@ -265,7 +341,7 @@ func equalCommitted(actual item, exists bool, committed item, tracked bool) bool
 	if actual.Kind == "directory" {
 		return true
 	}
-	return actual.Kind == "file" && actual.Hash == committed.Hash && (actual.Mode&0111 != 0) == (committed.Mode&0111 != 0)
+	return actual.Kind == fileKindName && actual.Hash == committed.Hash && (actual.Mode&0111 != 0) == (committed.Mode&0111 != 0)
 }
 func matchesOwnedOrCommitted(actual, expected, baseline snapshot) error {
 	paths := map[string]bool{}
@@ -281,7 +357,7 @@ func matchesOwnedOrCommitted(actual, expected, baseline snapshot) error {
 	for path := range paths {
 		value, present := actual[path]
 		owned, wasOwned := expected[path]
-		if owned.Kind == "absent" {
+		if owned.Kind == absentKind {
 			if !present {
 				continue
 			}
@@ -362,7 +438,7 @@ func removeSnapshotLeaves(spec specification, expected snapshot) error {
 			return err
 		}
 		if value != expected[relative] {
-			return fmt.Errorf("producer cleanup path changed")
+			return errors.New("producer cleanup path changed")
 		}
 		if err = os.Remove(path); err != nil {
 			return err

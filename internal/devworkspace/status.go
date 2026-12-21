@@ -19,15 +19,17 @@ import (
 // A saved status file is diagnostic history, never evidence of current readiness.
 type Status struct {
 	Workspace
-	Seed       *devbaseline.Result             `json:"seed,omitempty"`
-	Generation string                          `json:"generation,omitempty"`
-	Phase      string                          `json:"launchPhase"`
-	Instance   *devcontract.InstanceDescriptor `json:"instance,omitempty"`
-	Builds     map[string]BuildEvent           `json:"builds,omitempty"`
-	Services   map[string]ServiceStatus        `json:"services,omitempty"`
-	LastError  *devcontract.Error              `json:"lastError,omitempty"`
-	Health     RuntimeHealth                   `json:"health"`
-	Checkouts  map[string]CheckoutStatus       `json:"checkouts,omitempty"`
+	// Only the local verifier may bind a subsequent stop to this observation.
+	observedOwner *devcontract.ProcessIdentity
+	Seed          *devbaseline.Result             `json:"seed,omitempty"`
+	Generation    string                          `json:"generation,omitempty"`
+	Phase         string                          `json:"launchPhase"`
+	Instance      *devcontract.InstanceDescriptor `json:"instance,omitempty"`
+	Builds        map[string]BuildEvent           `json:"builds,omitempty"`
+	Services      map[string]ServiceStatus        `json:"services,omitempty"`
+	LastError     *devcontract.Error              `json:"lastError,omitempty"`
+	Health        RuntimeHealth                   `json:"health"`
+	Checkouts     map[string]CheckoutStatus       `json:"checkouts,omitempty"`
 	// ArchivePlugins lists the installed archive cohort of an archive plugin
 	// runtime launch, keyed by plugin ID.
 	ArchivePlugins map[string]ArchivePluginStatus `json:"archivePlugins,omitempty"`
@@ -36,7 +38,11 @@ type Status struct {
 	ReadyCheckouts        map[string]CheckoutStatus `json:"readyCheckouts,omitempty"`
 	FailedStage           string                    `json:"failedStage,omitempty"`
 	WaitStage             string                    `json:"waitStage,omitempty"`
+	LastProbeFailure      string                    `json:"lastProbeFailure,omitempty"`
 	RecoveryCommand       string                    `json:"recoveryCommand,omitempty"`
+	RecoveryGuidance      string                    `json:"recoveryGuidance,omitempty"`
+	Launch                *LaunchPreferences        `json:"launch,omitempty"`
+	ManagedProcesses      []ManagedProcessStatus    `json:"managedProcesses,omitempty"`
 	Follow                *FollowStatus             `json:"follow,omitempty"`
 	Update                *UpdatePlan               `json:"update,omitempty"`
 	HistoricalError       *devcontract.Error        `json:"historicalError,omitempty"`
@@ -71,19 +77,28 @@ func rawSaveLaunchJSON(path string, value any) error {
 		return err
 	}
 	if directory != filepath.Dir(path) {
-		return devcontract.Fail(4, "launch_conflict", "launch metadata directory is redirected")
+		return devcontract.Fail(workspaceConflictExit, "launch_conflict", "launch metadata directory is redirected")
 	}
 	return devsession.WritePrivateJSON(path, value)
 }
 
-func readLaunchJSON(path string, value any) error { return devsession.ReadPrivateJSON(path, value) }
+func readLaunchJSON(path string, value any) error {
+	err := devsession.ReadPrivateJSON(path, value)
+	var record *devsession.RecordError
+	if errors.As(err, &record) {
+		failure := devcontract.Fail(workspaceConflictExit, "invalid_launch_record", record.Error())
+		failure.Details = map[string]any{"record": record.Kind, reasonDetail: record.Reason}
+		return failure
+	}
+	return err
+}
 
 func hostDescriptorReady(actual, target devcontract.InstanceDescriptor) error {
 	if actual.WorkspaceID != target.WorkspaceID || actual.InstanceID != target.InstanceID || actual.Generation != target.Generation || actual.StateRoot != target.StateRoot {
-		return devcontract.Fail(4, "stale_target", "host identity differs from the selected workspace generation")
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "host identity differs from the selected workspace generation")
 	}
-	if actual.Readiness != "host-ready" && actual.Readiness != "ready" {
-		return devcontract.Fail(3, "host_not_ready", "selected host has not completed application startup")
+	if actual.Readiness != "host-ready" && actual.Readiness != buildReadyPhase {
+		return devcontract.Fail(launchPrerequisiteExit, "host_not_ready", "selected host has not completed application startup")
 	}
 	return nil
 }
@@ -109,7 +124,7 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 		return nil, descriptor, err
 	}
 	process := discovery.Process
-	if err = devsession.VerifyOwnedProcess(process, devsession.ProcessOwner{WorkspaceID: w.Manifest.WorkspaceID, Generation: discovery.Generation, Role: "host", Source: process.Source}); err != nil {
+	if err = devsession.VerifyOwnedProcess(process, devsession.ProcessOwner{WorkspaceID: w.Manifest.WorkspaceID, Generation: discovery.Generation, Role: managedHostTarget, Source: process.Source}); err != nil {
 		return nil, descriptor, err
 	}
 	host, err := w.RepositoryPath("omniview")
@@ -117,7 +132,7 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 		return nil, descriptor, err
 	}
 	if process.Source != host || discovery.StateRoot != w.StateRoot || discovery.Endpoints.Control == nil {
-		return nil, descriptor, devcontract.Fail(4, "stale_target", "discovery does not name the selected host source/profile")
+		return nil, descriptor, devcontract.Fail(workspaceConflictExit, "stale_target", "discovery does not name the selected host source/profile")
 	}
 	token, err := os.ReadFile(discovery.TokenFile)
 	if err != nil {
@@ -142,13 +157,23 @@ func ConnectWorkspaceControl(ctx context.Context, w Workspace, home, generation 
 	}
 	if descriptor.WorkspaceID != w.Manifest.WorkspaceID || descriptor.Generation != discovery.Generation || descriptor.Process != process || descriptor.StateRoot != w.StateRoot {
 		client.Close()
-		return nil, descriptor, devcontract.Fail(4, "stale_target", "authenticated host inspection differs from discovery")
+		return nil, descriptor, devcontract.Fail(workspaceConflictExit, "stale_target", "authenticated host inspection differs from discovery")
 	}
 	return client, descriptor, nil
 }
 
+func publicLaunch(o LaunchOptions) *LaunchPreferences {
+	p := o.Preferences()
+	p.BaselineSource, p.BaselineVersion = "", ""
+	return p
+}
+
 func (m *Manager) Status(ctx context.Context, name string) (Status, error) {
 	result, err := m.status(ctx, name)
+	if err != nil {
+		result.RecoveryCommand, result.RecoveryGuidance = "", ""
+		return result, err
+	}
 	if result.Manifest.WorkspaceID != "" {
 		// Authenticated live status already carries validated import evidence.
 		// Reopening settings here would contend with the running host's DB lock.
@@ -157,10 +182,10 @@ func (m *Manager) Status(ctx context.Context, name string) (Status, error) {
 				result.Seed = &seed
 			}
 		}
-		// Render launch recovery from the selected identity, never from an
-		// opaque command retained by a supervisor or an older status record.
-		if result.RecoveryCommand != "" {
-			result.RecoveryCommand = workspaceRecoveryCommand(result.Workspace, "refresh")
+		if result.Launch == nil && (result.Phase == launchStoppedPhase || result.Phase == launchCrashedPhase) {
+			if options, loadErr := LaunchDefaults(result.Workspace); loadErr == nil {
+				result.Launch = publicLaunch(options)
+			}
 		}
 		// A stopped workspace, or an older supervisor, reports the mode and the
 		// declared requirements from files alone: every consumer unresolved.
@@ -177,7 +202,9 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{Workspace: w, Phase: "stopped", Health: RuntimeHealth{Liveness: "stopped", Build: "unknown", Dependencies: "unknown", ServedSource: "not-serving", Readiness: "not-ready", HMR: "unverified", SourceReload: "unverified"}}
+	var status Status
+	status.Workspace, status.Phase = w, launchStoppedPhase
+	status.Health = initialRuntimeHealth(launchStoppedPhase, "not-serving", "not-ready")
 	var record supervisorRecord
 	err = readLaunchJSON(launchPath(w, "supervisor.json"), &record)
 	if os.IsNotExist(err) {
@@ -188,7 +215,7 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 		return status, err
 	}
 	if record.WorkspaceID != w.Manifest.WorkspaceID {
-		return status, devcontract.Fail(4, "stale_target", "supervisor metadata belongs to another workspace")
+		return status, devcontract.Fail(workspaceConflictExit, "stale_target", "supervisor metadata belongs to another workspace")
 	}
 	status.Generation = record.Generation
 	if err = verifySupervisor(record, w); err != nil {
@@ -204,47 +231,62 @@ func (m *Manager) status(ctx context.Context, name string) (Status, error) {
 	live, err := callSupervisor(ctx, record, token, supervisorStatusCommand)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return status, devcontract.Fail(7, "timeout", "workspace inspection timed out or was canceled; supervisor ownership is retained")
+			return status, devcontract.Fail(launchTimeoutExit, "timeout", "workspace inspection timed out or was canceled; supervisor ownership is retained")
 		}
-		return status, devcontract.Fail(4, "supervisor_unreachable", "live supervisor cannot be authenticated; refusing adoption or PID-only cleanup")
+		var failure *devcontract.Error
+		if errors.As(err, &failure) {
+			return status, failure
+		}
+		return status, devcontract.Fail(workspaceConflictExit, supervisorUnreachableCode, "live supervisor cannot be authenticated; refusing adoption or PID-only cleanup")
 	}
-	// Authentication binds the response to the requested owner, not to the
-	// owner still selected after a concurrent restart publishes its successor.
-	var current supervisorRecord
-	if err = readLaunchJSON(launchPath(w, "supervisor.json"), &current); err != nil || current != record {
-		return status, devcontract.Fail(4, "stale_target", "workspace supervisor changed during inspection; retry the selected workspace")
-	}
-	if err = verifySupervisor(current, w); err != nil {
+	if err = verifyObservedSupervisor(w, record); err != nil {
 		if errors.Is(err, devsession.ErrProcessGone) {
 			return exitedSupervisorStatus(ctx, status), nil
 		}
 		return status, err
 	}
 	live.Workspace = w
+	live.observedOwner = &record.Process
 	return live, nil
+}
+
+// Authentication binds the response to the requested owner, not to the
+// owner still selected after a concurrent restart publishes its successor.
+func verifyObservedSupervisor(w Workspace, record supervisorRecord) error {
+	var current supervisorRecord
+	if err := readLaunchJSON(launchPath(w, "supervisor.json"), &current); err != nil || current != record {
+		return devcontract.Fail(workspaceConflictExit, "stale_target", "workspace supervisor changed during inspection; retry the selected workspace")
+	}
+	return verifySupervisor(current, w)
 }
 
 // exitedSupervisorStatus preserves diagnostics without treating an obsolete
 // ready snapshot as evidence that an exited generation stopped cleanly.
 func exitedSupervisorStatus(ctx context.Context, status Status) Status {
 	status.Checkouts = checkoutStatuses(ctx, status.Workspace)
+	return supervisorHistory(status)
+}
+
+func supervisorHistory(status Status) Status {
 	var saved Status
 	if readLaunchJSON(launchPath(status.Workspace, "launch-status.json"), &saved) == nil && saved.Generation == status.Generation {
 		status.Builds = saved.Builds
+		status.ManagedProcesses = saved.ManagedProcesses
 		status.LastError = saved.LastError
 		status.HistoricalError = saved.HistoricalError
 		status.HistoricalFailedStage = saved.HistoricalFailedStage
 		status.FailedStage = saved.FailedStage
 		status.WaitStage = saved.WaitStage
+		status.LastProbeFailure = saved.LastProbeFailure
 		status.RecoveryCommand = saved.RecoveryCommand
 		status.ReadyCheckouts = saved.ReadyCheckouts
 		status.SDK = historicalSDKStatus(saved.SDK)
-		if saved.Phase == "stopped" {
+		if saved.Phase == launchStoppedPhase {
 			return status
 		}
 	}
-	status.Phase = "crashed"
-	status.Health.Liveness = "crashed"
+	status.Phase = launchCrashedPhase
+	status.Health.Liveness = launchCrashedPhase
 	return status
 }
 
@@ -267,7 +309,7 @@ func RequireStopped(ctx context.Context, w devcontract.ResolvedWorkspace) error 
 		return err
 	}
 	command := workspaceRecoveryCommand(workspace, "down")
-	failure := devcontract.Fail(4, "workspace_running", "run "+command+" before changing workspace state")
-	failure.Details = map[string]any{"recoveryCommand": command}
+	failure := devcontract.Fail(workspaceConflictExit, "workspace_running", "run "+command+" before changing workspace state")
+	failure.Details = map[string]any{recoveryCommandDetail: command}
 	return failure
 }

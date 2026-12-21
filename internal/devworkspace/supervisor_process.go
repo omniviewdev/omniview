@@ -41,6 +41,8 @@ type ownedChild struct {
 	signalMu    sync.Mutex
 	signal      *ownedSignal
 	monitorOnce sync.Once
+	// Set only by the authenticated lifecycle bridge under workspaceSupervisor.mu.
+	nativeQuit bool
 }
 
 // A canceled caller leaves one retained attempt, not an unowned signal worker
@@ -153,6 +155,9 @@ func startOwnedChildCommand(ctx context.Context, command *exec.Cmd, owner devses
 			child.err = child.disposalErr
 			close(child.done)
 			return child, child.err
+		}
+		if identityRequired && command.ProcessState != nil {
+			err = &childCaptureError{cause: err, state: command.ProcessState}
 		}
 		return failed(errors.Join(err, cleanupErr))
 	}
@@ -351,6 +356,49 @@ func (c *ownedChild) terminalStopError(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Keep the reaped exit status when a child dies during identity capture.
+// Never hand an uncaptured process to the normal readiness path.
+type childCaptureError struct {
+	cause error
+	state *os.ProcessState
+}
+
+func (e *childCaptureError) Error() string { return e.cause.Error() }
+func (e *childCaptureError) Unwrap() error { return e.cause }
+
+type childOutcome struct {
+	kind string
+	code int
+}
+
+func (o childOutcome) description() string {
+	if o.code < 0 {
+		return o.kind
+	}
+	return fmt.Sprintf("%s, exit code %d", o.kind, o.code)
+}
+
+// Called after done. A successful leader alone cannot certify a clean quit.
+func (c *ownedChild) outcome() childOutcome {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.disposed || c.disposalErr != nil || c.finalizeErr != nil {
+		return childOutcome{"disposal-unresolved", -1}
+	}
+	if c.command == nil || c.command.ProcessState == nil {
+		return childOutcome{observationUnknown, -1}
+	}
+	state := c.command.ProcessState
+	if !state.Exited() {
+		return childOutcome{"signal", -1}
+	}
+	if c.err != nil || !state.Success() {
+		return childOutcome{"failure", state.ExitCode()}
+	}
+	return childOutcome{"clean", 0}
+}
+
 func (c *ownedChild) failure() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

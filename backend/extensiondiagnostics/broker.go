@@ -177,6 +177,10 @@ func ValidRequest(window, operation string, options Options) bool {
 		}
 	}
 	switch operation {
+	case "document":
+		var allowed Options
+		allowed.Query = options.Query
+		return options == allowed && len(options.Query) <= 512
 	case "snapshot":
 		return options.ResourceKey == ""
 	case "lookup":

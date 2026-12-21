@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
@@ -84,21 +83,16 @@ func (vp *viteProcess) startRemoteTask(kind string, port int) (*devsession.Remot
 			return nil, err
 		}
 	}
-	vp.remoteStartUnconfirmed = true
 	// Cancelling a build must not discard an accepted Start response/handle. Once
 	// the bounded start finishes, the ordinary context watcher stops its real Cmd.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	process, err := vp.buildOpts.ProcessSupervisor.Start(ctx, request)
 	if err != nil {
-		var failure *devcontract.Error
-		if errors.As(err, &failure) {
-			// Each of these is the supervisor's refusal before it has started a child. ownership_conflict is its refusal to take over the dependency
-			// tree and the caches, which devoutputs.BeginVite makes before the command is created.
-			switch failure.Code {
-			case "unauthorized", "invalid_request", "invalid_process_source", "invalid_process_port", "invalid_process_override", "composition_not_installed", "process_start_failed", "ownership_conflict":
-				vp.remoteStartUnconfirmed = false
-			}
+		var refusal *devsession.ProcessStartRefusalError
+		// A later refusal cannot resolve a previous lost start.
+		if !errors.As(err, &refusal) {
+			vp.remoteStartUnconfirmed = true
 		}
 		return nil, err
 	}

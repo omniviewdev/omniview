@@ -7,6 +7,7 @@ import { transformSync } from 'esbuild';
 import { safeFilename } from '../src/safeFilename';
 import { SHARED_PACKAGES } from '../src/sharedPackages';
 import { discoverExports, PLUGIN_STUBS } from './shared-exports';
+import { generateShims } from './generate-shims';
 import ts from 'typescript';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,9 @@ export function validateShimExports(
 }
 
 async function checkSharedShims(): Promise<void> {
+  // Inspect each installed package once per build. Still read the files back
+  // from disk and exercise their bindings against the actual namespaces.
+  const generated = process.argv.includes('--generate') ? await generateShims() : undefined;
   const hostSource = ts.createSourceFile('shared_dependencies.ts',
     fs.readFileSync(path.resolve(scriptDir, '../../../ui/features/plugins/api/shared_dependencies.ts'), 'utf8'),
     ts.ScriptTarget.Latest, true);
@@ -62,12 +66,12 @@ async function checkSharedShims(): Promise<void> {
   assert.deepEqual(hostNames.sort(), [...SHARED_PACKAGES].sort(),
     'Host singleton package names differ from the plugin shared package registry');
   for (const packageName of SHARED_PACKAGES) {
-    const { names, namespace } = await discoverExports(packageName);
+    const { names, namespace } = generated?.get(packageName) ?? await discoverExports(packageName);
     validateShimExports(packageName, names,
       fs.readFileSync(path.join(shimsDir, `${safeFilename(packageName)}.mjs`), 'utf8'), namespace);
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   await checkSharedShims();
 }

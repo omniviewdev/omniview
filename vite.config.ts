@@ -9,6 +9,8 @@ import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
+import { cacheHostReact } from './scripts/cacheHostReact';
+import { managedKitFeedback } from './scripts/managedKitFeedback';
 import { vitestCaches } from './vitest.cache';
 import { themeBootAsset } from './ui-next/themeBootVite';
 import { tracedWailsCall } from './ui-next/telemetry/tracedWailsCall';
@@ -33,8 +35,8 @@ const compileReact = () => react({
 const selectedRoots = workspaceViteRoots(process.env.OMNIVIEW_VITE_ALLOWED_ROOTS);
 const ownedVitePort = workspaceVitePort(process.env.WAILS_VITE_PORT);
 const stagedYamlWorker = process.env.OMNIVIEW_YAML_WORKER_OUTPUT_FILE;
-const ownedViteCacheDirectory = workspaceViteCacheDirectory(process.env.OMNIVIEW_VITE_CACHE_DIRECTORY);
 const testCaches = vitestCaches(__dirname);
+const ownedViteCacheDirectory = testCaches.cacheDir ? undefined : workspaceViteCacheDirectory(process.env.OMNIVIEW_VITE_CACHE_DIRECTORY);
 if (selectedRoots && !ownedVitePort) {
   throw new Error('Managed host Vite requires its owned WAILS_VITE_PORT');
 }
@@ -50,6 +52,8 @@ if (uiFlavour !== 'current' && uiFlavour !== 'next') {
   throw new Error(`OMNIVIEW_UI must be "current" or "next", got "${uiFlavour}"`);
 }
 const uiNextRoot = uiFlavour === 'next' && !process.env.VITEST ? path.join(__dirname, 'ui-next') : undefined;
+const managedKit = uiNextRoot && selectedRoots && ownedViteCacheDirectory &&
+  process.env.OMNIVIEW_VITE_FEEDBACK && process.env.OMNIVIEW_KIT_HMR === '1';
 // The kit's editor lazy entry resolves its workers and styles next to the built package, not .vite/deps.
 const nextAssets = uiNextRoot ? ['@omniviewdev/kit', '@omniviewdev/kit/examples'] : [];
 const buildOutputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
@@ -245,6 +249,9 @@ export default defineConfig({
     // Fallback to 9245 to match the default in Taskfile.yml.
     port: ownedVitePort ?? 9245,
     strictPort: true,
+    // Transform the entry while the managed host finishes startup, rather
+    // than waiting for the browser's first network waterfall.
+    warmup: managedKit ? { clientFiles: ['./main.tsx'] } : undefined,
     fs: selectedRoots ? { strict: true, allow: [__dirname, ...selectedRoots] } : undefined,
     // Wails webview loads from wails://localhost. Point HMR at the same IPv4
     // listener used by the asset proxy.
@@ -276,7 +283,7 @@ export default defineConfig({
   } : uiNextRoot ? { exclude: nextAssets } : undefined,
   plugins: [
     uiNextRoot && themeBootAsset(path.join(uiNextRoot, 'themeBootEntry.ts')),
-    managedViteFeedback(),
+    managedKit ? managedKitFeedback(path.join(__dirname, 'packages/kit/dist')) : managedViteFeedback(),
     {
       name: 'managed-yaml-worker-stage',
       enforce: 'pre',
@@ -288,7 +295,7 @@ export default defineConfig({
         return null;
       },
     },
-    compileReact(),
+    cacheHostReact(compileReact(), managedKit ? ownedViteCacheDirectory : undefined),
     nativeConsentBuild(),
     // ui-next only: the generated binding modules import ui-next/telemetry/wailsCall.ts in place of `@wailsio/runtime`, so every binding call is traced at `Call.ByID` (ui-next/telemetry/tracedWailsCall.ts).
     // The stable build never loads a ui-next module, and the tests check the plugin itself.

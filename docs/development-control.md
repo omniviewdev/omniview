@@ -12,8 +12,13 @@ omniview-dev diagnostics snapshot --workspace my-workspace --json
 omniview-dev diagnostics capture --workspace my-workspace --duration 60s --name baseline --workload idle
 # Keep result.id; captures persist across host restarts and build changes.
 omniview-dev diagnostics compare BASELINE_ID CANDIDATE_ID --workspace my-workspace --json
+omniview-dev diagnostics delete CAPTURE_ID --workspace my-workspace
 omniview-dev diagnostics snapshot --channel stable --json
 ```
+
+Delete requires a 32-digit hexadecimal ID, not a capture name. It sends `DELETE /diagnostics/v1/captures/{id}?remove=1`; success returns `result.removed: true`. Running captures stay active (exit 4). Cancellation without `remove=1` retains the capture.
+
+A failed capture can include `result.endpoints` (saved as `coverage.endpoints`). Each reason gives a series count and, when available, one example instrument name. `added` and `missing` mean a cumulative series appeared or disappeared between endpoints, making coverage incomplete. `startChanged` and `decreased` indicate reset evidence: a different cumulative start time or a lower counter value or histogram count. A changed start takes precedence over a decrease for the same series. Gauge churn does not trigger these checks. Older saved captures may lack this breakdown.
 
 All commands return JSON envelopes (`schemaVersion`, `result`), or a safe `error` envelope. Capture starts a bounded server-side job, waits with a deadline, and handles SIGINT/SIGTERM with bounded server-side cancellation. Only `complete` exits successfully; error, canceled, interrupted, reset, or incomplete captures exit nonzero and retain safe capture ID/status in `result`. Polling errors retain their original classification; `result.cancellation` reports cancellation confirmation separately. Completed captures retain original build/config identity; comparison reports incompatible or incomplete measurements instead of treating unrelated process counters as deltas.
 
@@ -105,6 +110,10 @@ Mutations return `accepted` and an operation ID, then progress through `running`
 The native-free `NewClient(endpoint, token, workspaceID, generation)` client provides `Call`, bounded `Wait`, and `Close` for idle connection cleanup. It checks response identity/request correlation and reconstructs local exit codes omitted from JSON. Interrupted waits preserve the operation ID/current known status. Exit codes are success 0, usage 2, missing target 3, conflict 4, runtime/dependency failure 5, unauthorized 6, and timeout 7.
 
 The credential operations call the host's credential service, the service that the application registers with Wails, through `host.NewCredentials(credentialService)` set on `adapters.Credentials` as `adapters.Extensions` is; without it each answers `credentials_unavailable`, exit 3. Reads answer at once and changes are accepted operations like every other change. Parameters are held to the schema of their operation and to nothing else: the service validates every value, and a refusal reaches the client as the service's own `CREDENTIAL_*` code and sentence, with the exit status of the code's class (2 a value that is not valid, 3 a credential, plugin or issuer that is missing, 5 a store that cannot be used, 7 a deadline). Results are the service's answers: metadata, IDs and fixed codes. `material` is the text of each field of a credential; the adapter hands it to the service in the service's own material type, and no response, error, retained operation diagnostic or log of the route holds it (an operation keeps of a refusal only its code and sentence). The route exists only where control does (the `devcontrol` build tag and a development instance), and it is not the audit gateway's allowlisted Wails route, which keeps denying credential writes.
+
+## Plugin connections
+
+`omniview-dev connection list --plugin ID` returns cached connection IDs and state only. `omniview-dev connection start --plugin ID CONNECTION_ID [--wait]` and `omniview-dev connection check --plugin ID CONNECTION_ID [--wait]` submit asynchronous operations with a 30-second host deadline. Use `--wait` to wait for the outcome. Both actions may contact providers. Start uses current credential bindings and may run credential helpers. Neither action changes gateway configuration.
 
 ## Transactional plugin inventory
 

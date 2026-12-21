@@ -89,8 +89,14 @@ A `tier` outside 0 to 15, a `fold.atLeast` outside 2 to 50 and a lens's `fold.st
 
 ## Check a pack
 
+Check `omniview-dev version --require 'plugin verify'` first. Older bundled
+controllers may lack either command. From a trusted Omniview host checkout
+with graph support, build and use its controller directly:
+
 ```sh
-omniview-dev plugin verify --path <plugin-directory>
+DEV="$(GOWORK=off task --silent dev:cli:build)"
+"$DEV" version --require 'plugin verify'
+"$DEV" plugin verify --path /absolute/path/to/plugin
 ```
 
 The command reads `plugin.yaml`, parses every declared pack with the host's own decoder and prints each clamped value as a warning (`graph.types[0].tier clamped to 15; use an integer from 0 to 15`). An error stops it with the place of the first fault (`graph.types[2]: …`), and it never prints the contents of your files. It does not build, run, install or publish the plugin.

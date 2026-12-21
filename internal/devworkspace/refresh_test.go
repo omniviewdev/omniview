@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 func recoveryFixture(t *testing.T) (*Manager, Workspace, *linkJournal) {
@@ -62,6 +63,29 @@ func TestRecoverLinksBacksUpChangedBytesBeforeRestore(t *testing.T) {
 	rawAgain, err := os.ReadFile(filepath.Join(m.Root, ".omniview-dev", "recovery", w.Manifest.WorkspaceID, key+".json"))
 	require.NoError(t, err)
 	require.Equal(t, raw, rawAgain)
+}
+
+func TestRefreshAndRecoverRejectUnknownPrivateLaunchOption(t *testing.T) {
+	t.Parallel()
+	m, w, j := recoveryFixture(t)
+	path := filepath.Join(m.Root, ".omniview-dev", "recovery", w.Manifest.WorkspaceID, "refresh.json")
+	require.NoError(t, atomicJSON(path, map[string]any{
+		"workspaceID": w.Manifest.WorkspaceID, "root": w.Root, "phase": refreshStop,
+		"evidence": j.Evidence, "launch": map[string]any{"mode": "browser", "reviewedSDKRevision": "private-value"},
+	}))
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, operation := range []func(context.Context, string, RefreshOptions) (RefreshResult, error){m.Refresh, m.Recover} {
+		_, err = operation(context.Background(), w.Manifest.WorkspaceID, RefreshOptions{})
+		var refusal *devcontract.Error
+		require.ErrorAs(t, err, &refusal)
+		require.Equal(t, "invalid_launch_record", refusal.Code)
+		require.Equal(t, "refresh.json", refusal.Details["record"])
+		require.NotContains(t, refusal.Error(), "private-value")
+		after, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+		require.Equal(t, before, after)
+	}
 }
 
 func TestRefreshRejectsUnknownDurablePhase(t *testing.T) {
@@ -213,6 +237,8 @@ func TestCapturedRefreshReportsSafeOptionDiffAndResumesSavedIntent(t *testing.T)
 	}{
 		{"mode", func(o *LaunchOptions) { o.Mode = "native" }},
 		{"mcp", func(o *LaunchOptions) { o.MCP = true }},
+		{"ui", func(o *LaunchOptions) { o.UI = "next" }},
+		{"isolatedPluginHome", func(o *LaunchOptions) { o.IsolatedPluginHome = true }},
 		{"watch", func(o *LaunchOptions) { o.Watch = true }},
 		{"liveFrontend", func(o *LaunchOptions) { o.LiveFrontend = true }},
 		{"linkEvidence", func(o *LaunchOptions) { o.LinkEvidence.Protocol = "private-probe-payload" }},

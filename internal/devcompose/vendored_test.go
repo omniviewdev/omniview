@@ -950,8 +950,12 @@ func TestFileDependenciesThatAreNotVendoredTarballsStayRefused(t *testing.T) {
 			must(t, os.Remove(filepath.Join(w.Root, pluginLock)))
 			put(t, w.Root, pluginYAML, "packages: ['widgets/*']\n")
 			put(t, w.Root, pluginJSON, `{"name":"plugin-ui","private":true,"dependencies":{"@test/unlocked":"`+tc.specifier+`"}}`)
-			if _, err := New(w, roots, targets); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("not refused as before (%q): %v", tc.want, err)
+			_, err := New(w, roots, targets)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "@test/unlocked") || !strings.Contains(err.Error(), pluginJSON) {
+				t.Fatalf("missing dependency or importer in %q refusal: %v", tc.want, err)
+			}
+			if tc.want == "file dependency" && (!strings.Contains(err.Error(), "file:*.tgz") || strings.Contains(err.Error(), tc.specifier)) {
+				t.Fatalf("non-archive diagnostic must describe supported formats, not echo arbitrary paths: %v", err)
 			}
 		})
 	}

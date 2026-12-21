@@ -49,6 +49,10 @@ func TestValidatedOwnedPathsRejectsChangedPublishedBytes(t *testing.T) {
 	if !found {
 		t.Fatalf("missing proven distribution: %v", paths)
 	}
+	digest, err := Published(t.Context(), w, repo, Distribution)
+	if err != nil || digest == "" || stage.PublicationDigest() != digest {
+		t.Fatalf("published receipt differs from committed bytes: %q vs %q (%v)", stage.PublicationDigest(), digest, err)
+	}
 	writeOutput(t, filepath.Join(repo, "dist", "foreign.js"), "authored")
 	if _, err = ValidatedOwnedPaths(context.Background(), w); err == nil {
 		t.Fatal("accepted externally changed distribution")

@@ -6,9 +6,9 @@
     "prepare:docs": "pnpm --filter @omniviewdev/kit build && node scripts/generate.ts",
     "test": "node --test \"scripts/*.test.ts\"",
     "dev": "pnpm prepare:docs && vite --base ./",
-    "build": "pnpm prepare:docs && pnpm test && tsc --noEmit && vite build --base ./ && node scripts/routes.ts && node scripts/thumbnails.ts && storybook build --disable-telemetry -o dist/storybook",
+    "build": "pnpm prepare:docs && pnpm test && tsc --noEmit && vite build --configLoader runner --base ./ && node scripts/routes.ts && node scripts/thumbnails.ts && node scripts/storybook.mjs build --disable-telemetry -o dist/storybook",
     "preview": "vite preview",
-    "storybook": "pnpm prepare:docs && storybook dev --disable-telemetry -p 6006"
+    "storybook": "pnpm prepare:docs && node scripts/storybook.mjs dev --disable-telemetry -p 6006"
   },
   "dependencies": {
     "@omniviewdev/kit": "workspace:*",

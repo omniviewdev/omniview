@@ -129,7 +129,7 @@ type ApplicationFixturePackages struct {
 // This does not install aliases, invent versions, or duplicate the linker.
 func (m *Manager) ApplicationFixturePackageCommands(ctx context.Context, target string) (ApplicationFixturePackages, error) {
 	var result ApplicationFixturePackages
-	scoped, err := m.linkCommandContext(ctx, target)
+	scoped, err := m.linkCommandContext(ctx, target, "")
 	if err != nil {
 		return result, err
 	}
@@ -205,7 +205,7 @@ func (m *Manager) BuildApplicationFixture(ctx context.Context, target, artifacts
 	if observe == nil {
 		return fmt.Errorf("application build requires an execution observer")
 	}
-	scoped, err := m.linkCommandContext(ctx, target)
+	scoped, err := m.linkCommandContext(ctx, target, "")
 	if err != nil {
 		return err
 	}

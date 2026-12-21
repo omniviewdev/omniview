@@ -167,48 +167,48 @@ func convert(data *metricdata.ResourceMetrics) ([]Metric, bool) {
 			out := Metric{Name: m.Name, Description: m.Description, Unit: m.Unit, Points: []Point{}}
 			switch d := m.Data.(type) {
 			case metricdata.Gauge[int64]:
-				out.Kind = "gauge"
+				out.Kind = kindGauge
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, numeric(p))
 				}
 			case metricdata.Gauge[float64]:
-				out.Kind = "gauge"
+				out.Kind = kindGauge
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, numeric(p))
 				}
 			case metricdata.Sum[int64]:
-				out.Kind = "counter"
+				out.Kind = kindCounter
 				if !d.IsMonotonic {
-					out.Kind = "gauge"
+					out.Kind = kindGauge
 				}
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, numeric(p))
 				}
 			case metricdata.Sum[float64]:
-				out.Kind = "counter"
+				out.Kind = kindCounter
 				if !d.IsMonotonic {
-					out.Kind = "gauge"
+					out.Kind = kindGauge
 				}
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, numeric(p))
 				}
 			case metricdata.Histogram[int64]:
-				out.Kind = "histogram"
+				out.Kind = kindHistogram
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, histogram(p))
 				}
 			case metricdata.Histogram[float64]:
-				out.Kind = "histogram"
+				out.Kind = kindHistogram
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, histogram(p))
 				}
 			case metricdata.ExponentialHistogram[int64]:
-				out.Kind = "histogram"
+				out.Kind = kindHistogram
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, exponentialHistogram(p))
 				}
 			case metricdata.ExponentialHistogram[float64]:
-				out.Kind = "histogram"
+				out.Kind = kindHistogram
 				for _, p := range d.DataPoints {
 					out.Points = append(out.Points, exponentialHistogram(p))
 				}
@@ -292,7 +292,7 @@ func (s *Service) Export(ctx context.Context, data *metricdata.ResourceMetrics) 
 			continue
 		}
 		if len(c.Samples) >= 302 {
-			c.Status = "incomplete"
+			c.Status = statusIncomplete
 			c.Error = "capture sample limit reached"
 			c.Coverage.Complete = false
 			c.EndedAt = now
@@ -306,14 +306,8 @@ func (s *Service) Export(ctx context.Context, data *metricdata.ResourceMetrics) 
 		c.ElapsedSeconds = sampledElapsed(c)
 		c.Coverage = captureCoverage(c)
 		if c.ElapsedSeconds >= float64(c.DurationSeconds) {
-			c.Status = "complete"
+			c.Status = coverageStatus(c.Coverage)
 			c.EndedAt = now
-			if !c.Coverage.Complete {
-				c.Status = "incomplete"
-				if c.Coverage.LastError == "counter reset or endpoint unavailable" {
-					c.Status = "reset"
-				}
-			}
 		}
 		if err := s.persist(c); err != nil {
 			c.Status = "error"

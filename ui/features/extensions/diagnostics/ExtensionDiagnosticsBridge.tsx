@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
+import { PluginServiceContext } from '@/features/plugins/react/context';
+import { currentWindow } from '@/features/windows/identity';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { ExtensionDiagnosticsClient } from '@omniviewdev/runtime/api';
 import { filterExtensionSnapshot } from './model';
@@ -6,12 +8,12 @@ import { useExtensionDiagnostics } from './useExtensionDiagnostics';
 import type { DiagnosticFilter } from './types';
 import { RESOURCE_SIDEBAR_EXTENSION_POINT_ID } from '../sidebar/extensionPoint';
 import { RESOURCE_DRAWER_EXTENSION_POINT_ID } from '../drawer/extensionPoint';
-import { registerDiagnosticRuntime } from './runtimeIdentity';
+import { observeDocument } from '../../../../packages/omniviewdev-runtime/src/documentObservation';
 
 type DiagnosticsRequest = {
   requestId: string;
   windowName: string;
-  operation: 'snapshot' | 'lookup';
+  operation: 'snapshot' | 'lookup' | 'document';
   options?: DiagnosticFilter & { includeSensitive?: boolean; resourceKey?: string };
 };
 const activeCleanups = new Set<() => void>();
@@ -27,8 +29,19 @@ if (import.meta.hot) {
 
 export function ExtensionDiagnosticsBridge() {
   const { capture, lookup, windowName } = useExtensionDiagnostics();
+  const service = useContext(PluginServiceContext);
   useEffect(() => {
-    const unregister = registerDiagnosticRuntime(ExtensionDiagnosticsClient);
+    if (!service) {
+      return;
+    }
+
+    const unregister = observeDocument(ExtensionDiagnosticsClient, Events.On, () => ({
+      shell: 'current',
+      role: currentWindow.kind,
+      plugins: Array.from(service.getSnapshot().plugins, ([id, plugin]) => ({
+        id, phase: plugin.phase, loadedAt: plugin.phase === 'ready' ? plugin.loadedAt ?? undefined : undefined,
+      })),
+    }));
     const cleanup = () => {
       unregister();
       activeCleanups.delete(cleanup);
@@ -36,7 +49,7 @@ export function ExtensionDiagnosticsBridge() {
 
     activeCleanups.add(cleanup);
     return cleanup;
-  }, []);
+  }, [service]);
   useEffect(() => {
     if (!windowName) {
       return;
@@ -45,7 +58,7 @@ export function ExtensionDiagnosticsBridge() {
     let mounted = true;
     const off = Events.On('extensions/diagnostics/request', event => {
       const request = event.data as DiagnosticsRequest | undefined;
-      if (!mounted || request?.windowName !== windowName || typeof request.requestId !== 'string') {
+      if (!mounted || request?.windowName !== windowName || request.operation === 'document' || typeof request.requestId !== 'string') {
         return;
       }
 

@@ -1,6 +1,6 @@
 package devoutputs
 
-import "fmt"
+import "errors"
 
 // publicationState is a legal operation/phase pair. The legacy three-field
 // encoding stays on disk, but only this decoder interprets that encoding.
@@ -58,7 +58,7 @@ func (p *publication) state() (publicationState, error) {
 			return publicationState(state), nil
 		}
 	}
-	return 0, fmt.Errorf("illegal producer publication phase/operation combination")
+	return 0, errors.New("illegal producer publication phase/operation combination")
 }
 
 func (p *publication) setState(state publicationState) {
@@ -96,14 +96,14 @@ func (operation publicationOperation) published() publicationState {
 
 func requireWriting(entry *outputEntry, token string) error {
 	if entry == nil || entry.Pending == nil || entry.Pending.Token != token {
-		return fmt.Errorf("producer stage capability is stale")
+		return errors.New("producer stage capability is stale")
 	}
 	state, err := entry.Pending.state()
 	if err != nil {
 		return err
 	}
 	if state != producerWriting {
-		return fmt.Errorf("producer stage capability is stale or partially published")
+		return errors.New("producer stage capability is stale or partially published")
 	}
 	return nil
 }

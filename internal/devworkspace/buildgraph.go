@@ -23,6 +23,18 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 )
 
+const (
+	kitNode           = "kit"
+	runtimeNode       = "runtime"
+	vitePluginNode    = "vite-plugin"
+	javascriptKind    = "javascript"
+	buildReadyPhase   = "ready"
+	runScriptCommand  = "run"
+	hostFrontendNode  = "host-frontend"
+	goModuleFile      = "go.mod"
+	buildFailurePhase = "error"
+)
+
 // BuildNode is one output owner. The graph runs independent nodes in parallel;
 // consumers may inspect this list but must not execute nodes concurrently with
 // Bootstrap or Watch.
@@ -33,6 +45,8 @@ type BuildNode struct {
 	Dependencies []string `json:"dependencies,omitempty"`
 	PluginID     string   `json:"pluginID,omitempty"`
 	Kind         string   `json:"kind"`
+	// Set on a watch-local copy only, never on the reusable graph.
+	overlap *kitHostCheck
 }
 
 type HostBuildRequest struct {
@@ -45,10 +59,12 @@ type HostBuildRequest struct {
 }
 
 type BuildEvent struct {
-	Node  string `json:"node"`
-	Phase string `json:"phase"` // building, ready, error, invalidated
-	Error string `json:"error,omitempty"`
-	cause error
+	Node           string `json:"node"`
+	Phase          string `json:"phase"` // building, ready, error, invalidated
+	Error          string `json:"error,omitempty"`
+	DurationMillis int64  `json:"durationMillis,omitempty"`
+	OutputDigest   string `json:"outputDigest,omitempty"`
+	cause          error
 }
 
 type BuildOptions struct {
@@ -130,6 +146,10 @@ type BuildGraph struct {
 	// The supervisor must replace a host that serves its embedded frontend
 	// after publishing frontend dist, but live Vite keeps ordinary HMR.
 	rebuildEmbeddedFrontend bool
+	// Only a live browser can defer the production bundle until the next
+	// host build. Native Vite still needs embedded consent on package edits.
+	liveBrowser           bool
+	frontendBuildDeferred bool
 	// The live native host still embeds consent; nil disables tracking.
 	embeddedConsent *consentWatch
 }
@@ -246,21 +266,21 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if e != nil {
 			return nil, e
 		}
-		add("base-ui", filepath.Join(ui, "packages/base-ui"), pin, "javascript")
-		add("ai-ui", filepath.Join(ui, "packages/ai-ui"), pin, "javascript", "base-ui")
-		add("editors", filepath.Join(ui, "packages/editors"), pin, "javascript", "base-ui")
+		add("base-ui", filepath.Join(ui, "packages/base-ui"), pin, javascriptKind)
+		add("ai-ui", filepath.Join(ui, "packages/ai-ui"), pin, javascriptKind, "base-ui")
+		add("editors", filepath.Join(ui, "packages/editors"), pin, javascriptKind, "base-ui")
 		uiDeps = []string{"base-ui", "ai-ui", "editors"}
 	}
 	packageDeps := append([]string(nil), uiDeps...)
 	if w.Manifest.Links.HostPackages {
-		add("providers", filepath.Join(host, "packages/omniviewdev-providers"), version, "javascript")
+		add("providers", filepath.Join(host, "packages/omniviewdev-providers"), version, javascriptKind)
 		// The kit is built in either UI flavour, before the runtime: the runtime's declarations and checks import the kit's built types (`task packages` builds it in the same order),
 		// and the new UI imports it as a built package. No other node builds it; the Taskfile's frontend recipe does, for a host built by hand.
-		add("kit", filepath.Join(host, "packages/kit"), version, "javascript")
-		runtimeDeps := append([]string{bindingsNode, "providers", "kit"}, uiDeps...)
-		add("runtime", filepath.Join(host, "packages/omniviewdev-runtime"), version, "javascript", runtimeDeps...)
-		add("vite-plugin", filepath.Join(host, "packages/omniviewdev-vite-plugin"), version, "javascript", "runtime")
-		packageDeps = append(packageDeps, "providers", "kit", "runtime", "vite-plugin")
+		add(kitNode, filepath.Join(host, "packages/kit"), version, javascriptKind)
+		runtimeDeps := append([]string{bindingsNode, "providers", kitNode}, uiDeps...)
+		add(runtimeNode, filepath.Join(host, "packages/omniviewdev-runtime"), version, javascriptKind, runtimeDeps...)
+		add(vitePluginNode, filepath.Join(host, "packages/omniviewdev-vite-plugin"), version, javascriptKind, runtimeNode)
+		packageDeps = append(packageDeps, "providers", kitNode, runtimeNode, vitePluginNode)
 	}
 	frontendDeps := append([]string(nil), packageDeps...)
 	for _, plugin := range w.Manifest.Plugins {
@@ -268,38 +288,50 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if source == "" {
 			return nil, fmt.Errorf("plugin %s has no selected source", plugin.ID)
 		}
-		dataOnly, metadataErr := workspaceSourceDataOnly(source)
+		dataOnly, includeUI, metadataErr := pluginParticipation(source)
 		if metadataErr != nil {
 			return nil, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
 		if dataOnly {
 			continue
 		}
-		frontend := source
-		if _, e := os.Stat(filepath.Join(source, "ui/package.json")); e == nil {
-			frontend = filepath.Join(source, "ui")
-		}
-		if _, e := os.Stat(filepath.Join(frontend, "package.json")); e == nil {
-			pin, e := pinnedLinkVersion(frontend)
+		if includeUI {
+			frontend, pin, e := pluginFrontend(source)
 			if e != nil {
 				return nil, e
 			}
-			id := "plugin-ui:" + plugin.ID
-			add(id, frontend, pin, "javascript", packageDeps...)
-			frontendDeps = append(frontendDeps, id)
-		} else if !os.IsNotExist(e) {
-			return nil, e
+			if frontend != "" {
+				id := "plugin-ui:" + plugin.ID
+				add(id, frontend, pin, javascriptKind, packageDeps...)
+				frontendDeps = append(frontendDeps, id)
+			}
 		}
-		if _, e := os.Stat(filepath.Join(source, "go.mod")); e == nil {
+		if _, e := os.Stat(filepath.Join(source, goModuleFile)); e == nil {
 			add("plugin-backend:"+plugin.ID, source, "", "plugin-backend")
 			nodes[len(nodes)-1].PluginID = plugin.ID
 		} else if !os.IsNotExist(e) {
 			return nil, e
 		}
 	}
-	add("host-frontend", host, version, "javascript", frontendDeps...)
-	add("host-backend", host, "", "host-backend", "host-frontend")
+	add(hostFrontendNode, host, version, javascriptKind, frontendDeps...)
+	add("host-backend", host, "", "host-backend", hostFrontendNode)
 	return nodes, nil
+}
+
+func pluginFrontend(source string) (string, string, error) {
+	frontend := source
+	if _, err := os.Stat(filepath.Join(source, "ui/package.json")); err == nil {
+		frontend = filepath.Join(source, "ui")
+	} else if !os.IsNotExist(err) {
+		return "", "", err
+	}
+	if _, err := os.Stat(filepath.Join(frontend, packageManifestFile)); os.IsNotExist(err) {
+		return "", "", nil
+	} else if err != nil {
+		return "", "", err
+	}
+	pin, err := pinnedLinkVersion(frontend)
+	return frontend, pin, err
 }
 
 // emit is serialized: parallel nodes never call OnEvent concurrently.
@@ -307,7 +339,10 @@ func (g *BuildGraph) emit(id, phase string, err error) {
 	if g.options.OnEvent == nil {
 		return
 	}
-	event := BuildEvent{Node: id, Phase: phase}
+	g.sendEvent(BuildEvent{Node: id, Phase: phase, Error: "", DurationMillis: 0, OutputDigest: "", cause: nil}, err)
+}
+
+func (g *BuildGraph) sendEvent(event BuildEvent, err error) {
 	if err != nil {
 		event.Error = devdiag.Safe(err.Error(), g.workspace.Root)
 		event.cause = err
@@ -338,7 +373,7 @@ func (g *BuildGraph) commandWithEnvironment(ctx context.Context, dir string, env
 	// a checkout the verifier never observed.
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(key, "pnpm_config_pm_on_fail") || sdkSourceEnvironment(key) || workspaceRootEnvironment(key) {
+		if strings.EqualFold(key, "pnpm_config_pm_on_fail") || strings.EqualFold(key, kitHMREnvironment) || sdkSourceEnvironment(key) || workspaceRootEnvironment(key) {
 			continue
 		}
 		switch key {
@@ -519,8 +554,10 @@ func (g *BuildGraph) buildNode(ctx context.Context, n BuildNode) error {
 	switch n.Kind {
 	case bindingsNode:
 		return g.downgradeOnError(n.Directory, g.buildBindings(ctx, n))
-	case "javascript":
+	case javascriptKind:
 		return g.buildJavaScript(ctx, n)
+	case liveFrontendCheck:
+		return g.checkLiveFrontend(ctx, n)
 	case "plugin-backend":
 		return g.downgradeOnError(n.Directory, g.buildPluginBackend(ctx, n))
 	case "host-backend":
@@ -722,13 +759,22 @@ func (g *BuildGraph) execute(ctx context.Context, nodes []BuildNode, reuse *buil
 				running++
 				g.emit(n.ID, buildingPhase, nil)
 				go func() {
+					started := time.Now()
 					err := g.produce(ctx, n, reuse)
 					if err != nil {
 						failed.Store(true)
-						g.emit(n.ID, "error", err)
+					}
+					if g.options.OnEvent != nil {
+						event := BuildEvent{Node: n.ID, Phase: buildReadyPhase, DurationMillis: time.Since(started).Milliseconds(), Error: "", OutputDigest: "", cause: nil}
+						if err != nil {
+							event.Phase = buildFailurePhase
+						} else if reuse != nil || n.Kind == javascriptKind || n.Kind == bindingsNode {
+							event.OutputDigest, _ = g.outputOf(n.ID)
+						}
+						g.sendEvent(event, err)
+					}
+					if err != nil {
 						err = fmt.Errorf("%s: %w", n.ID, err)
-					} else {
-						g.emit(n.ID, "ready", nil)
 					}
 					results <- result{id: n.ID, err: err}
 				}()

@@ -19,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -74,6 +75,13 @@ func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract
 		return g.publishThemeArchive(plugin, metadata, themePack)
 	}
 	backend, frontend := g.archivePluginNodes(plugin.ID)
+	// The source manifest may have changed since graph construction. Never
+	// package an old UI node for a plugin that no longer declares one.
+	if _, includeUI := devcompose.PluginParticipation(&metadata); !includeUI {
+		frontend = nil
+	} else if frontend == nil && metadata.HasUICapabilities() {
+		return "", receipt, fmt.Errorf("archive plugin %s declares UI capabilities but has no selected frontend", plugin.ID)
+	}
 	wantsBackend := metadata.HasBackendCapabilities()
 	if wantsBackend && backend == nil {
 		return "", receipt, fmt.Errorf("archive plugin %s declares backend capabilities but has no selected Go backend", plugin.ID)

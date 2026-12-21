@@ -5,7 +5,7 @@ import { createGraphReads, NetworkerClient, ResourceClient, WindowClient } from 
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { MAIN_WINDOW } from '../../shell/session/window';
+import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
@@ -26,6 +26,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import { MountedDocument } from '../../MountedDocument';
 import { windowFollower, type HistorySource } from './historyHost';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
@@ -37,7 +38,7 @@ import { observedResourceTransport, startEstateInventory } from './resourceSearc
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
-import { createScopeValues, productionReader, productionWatcher, type LoadedScopes } from './scopes';
+import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { devPlugins } from '../../shell/dev-plugins-page';
 
@@ -144,7 +145,7 @@ const crashNoticeHost: CrashNoticeHost = {
   },
 };
 
-/** The name of the window this page is in, as the host's window service knows it (`resolveWindowName`): the key of its slots. */
+/** The live document identity, not the underlying persistence key. */
 const windowName = async (): Promise<string> => resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
@@ -171,27 +172,32 @@ const windowService: WindowService = {
  * This window's saved session, read through the host's window service: the slots the Go side keeps for the window this page is in (`backend/window`, persisted to `windows.json` in the
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
-const loadWindowSession = async (): Promise<LoadedSession> => {
+const loadWindowSession = async (storage: WindowStorageOptions): Promise<LoadedSession> => {
   // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`). It decides what comes back from an earlier run, not the tabs a new window was opened with.
-  const storage = { client: WindowClient, name: windowName };
   const [session, reopen, supplied] = await Promise.all([loadSession(windowStorage(storage)), readRestoreSession(), takeSuppliedSession(storage)]);
   return reopen || supplied ? session : withoutTabs(session);
 };
 
-/**
- * This window's saved notification history, read beside its session and from the same place, in a slot of its own (`shell/notices/storage.ts`). It never rejects either: a history that cannot be read or used is a window
- * that starts with none, with a note on the console.
- */
+// GetState returns all slots together. Share one snapshot across the readers
+// of this restore only; never retain it across a new mount or cache writes.
+function restoreStorage(): WindowStorageOptions {
+  const name = windowName();
+  let slots: ReturnType<WindowState['GetState']> | undefined;
+  return {
+    name: async () => name,
+    client: {
+      GetState: async (own) => {
+        slots ??= WindowClient.GetState(own);
+        return slots;
+      },
+      // A reconnect may replace a browser's socket name without remounting.
+      SaveState: async (own, slot, json) => WindowClient.SaveState(isNativeWindow() ? own : await Window.Name(), slot, json),
+    },
+  };
+}
+
 /** The person's notification duration, followed while the window is on screen: the settings client loads with the first attach. */
 const toastDuration = appToastDuration();
-
-const loadWindowNotices = async (): Promise<LoadedNotices> => loadNotices(noticesStorage({ client: WindowClient, name: windowName }));
-
-/**
- * What a person chose in each connection of this window (SC1), read beside its session and from the same place, in a slot of its own (`windowScopes.ts`). The read is bounded as the session's is and never rejects: a place that cannot be read, or does not
- * answer in time, is a window that starts with every value chosen and saves none, with a note on the console.
- */
-const loadWindowScopes = async (): Promise<LoadedScopes> => loadScopesWithin(scopesStorage({ client: WindowClient, name: windowName }));
 
 /**
  * The screen of contributed pages as the window mounts it: the installed plugins, their interfaces loading in a bounded pool beside the first paint (the
@@ -291,7 +297,13 @@ export function PluginHostScreen() {
     let current = true;
     const channels = loadAppTerminalChannels();
     // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
-    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes(), graphHistoryOffer.settle()]).then(([session, notices, savedScopes]) => {
+    const storage = restoreStorage();
+    void Promise.all([
+      loadWindowSession(storage),
+      loadNotices(noticesStorage(storage)),
+      loadScopesWithin(scopesStorage(storage)),
+      graphHistoryOffer.settle(),
+    ]).then(([session, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
@@ -328,6 +340,7 @@ export function PluginHostScreen() {
             <ActivityTap control={activity} />
             {loaded === undefined ? null : (
               <PluginRoleProvider owners={inventory.roleOwners}>
+                <MountedDocument role="workspace" store={store} inventory={inventory.state} />
                 <PluginHost
                   plugins={store}
                   inventory={inventory.state}

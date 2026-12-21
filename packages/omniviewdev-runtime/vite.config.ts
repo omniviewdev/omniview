@@ -14,6 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const outputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
 const testCaches = vitestCaches(__dirname);
+const kitRoot = resolve(__dirname, "../kit").replaceAll("\\", "/") + "/";
 
 // TSX tests render components. These plain TS files also use renderHook or browser APIs.
 const domTests = [
@@ -55,7 +56,7 @@ const moduleOnly: Record<string, true> = { "ui/testing": true };
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  cacheDir: process.env.OMNIVIEW_VITE_CACHE_DIRECTORY ?? testCaches.cacheDir,
+  cacheDir: testCaches.cacheDir ?? process.env.OMNIVIEW_VITE_CACHE_DIRECTORY,
   build: {
     outDir: outputDirectory,
     lib: {
@@ -86,6 +87,20 @@ export default defineConfig({
     }
   },
   plugins: [
+    {
+      // The workspace can reuse this build when only the kit's JS or CSS changes
+      // (omniviewExternalKit). Reject even a transitive or relative kit import.
+      name: "external-kit",
+      apply: "build",
+      buildEnd() {
+        for (const id of this.getModuleIds()) {
+          const file = id.replaceAll("\\", "/");
+          if (file.startsWith(kitRoot) || file.includes("/node_modules/@omniviewdev/kit/")) {
+            this.error(`Runtime must keep @omniviewdev/kit external, but resolved ${id}`);
+          }
+        }
+      },
+    },
     {
       name: "module-only-entries",
       generateBundle(options, bundle) {

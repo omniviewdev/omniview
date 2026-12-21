@@ -82,11 +82,13 @@ The feature directory is the single pnpm workspace/lockfile boundary above these
 
 1. Selected host and its providers/runtime/Vite-plugin packages.
 2. Selected UI root and base-ui/ai-ui/editors packages.
-3. Every selected plugin's real frontend package root; backend-only plugins add no frontend.
+3. A selected plugin contributes its frontend only when it declares `ui`. Legacy manifests without a capabilities list and source skeletons still use package discovery. Backend-only plugins keep their Go module even if stale frontend files remain.
 
 Source package names, versions, dependency ranges, workspace configs and lockfiles remain standalone inputs. The planner explicitly reconciles compatible policies into generated aggregate `package.json`/`pnpm-workspace.yaml`/`pnpm-lock.yaml`, seeds existing registry resolutions, and refuses conflicting/unrepresentable settings rather than silently dropping them. Declared selected manager pins must match **12.14.0**; credentials are never copied into generated metadata.
 
 Source lock authority follows actual source workspace boundaries or selected standalone roots. An old `pnpm-lock.yaml` inside an ordinary workspace member is neither seeded nor freshness-tracked; the enclosing workspace's frozen importer remains authoritative. A nested `pnpm-workspace.yaml` creates a real boundary whose lock participates in convergence and conflict checks. Adding that boundary invalidates the prior plan.
+
+After editing manifests, stop the workspace and preview a canonical lock update with `omniview-dev workspace pnpm-lock NAME --consumer omniview`. Use the workspace-relative directory of the selected pnpm root with its own existing lock. The command runs pinned native pnpm in private staging without scripts, user configuration or managed modules. Review the reported lock change, then repeat with `--apply APPROVAL` to publish only that change. Changed inputs or a different result require a new preview. The managed launcher remains workspace-bound even outside the checkout: `--lockfile-only` cannot redirect it to a canonical lock. Use standalone pinned tooling outside the workspace for independent packaging.
 
 Native12 metadata/application lock streams retain an explicit initial `---` marker as well as the separator between documents. Without the initial marker native pnpm treats the seed as broken single-document YAML and may resolve fresh ranges instead of preserving the selected registry pins; the real pinned-manager probe rejects that warning.
 
@@ -114,7 +116,17 @@ The owned native launcher clears inherited workspace-dir aliases and sets valida
 
 The launcher enforces `--config.verify-deps-before-run=error`. [Native pnpm12 defaults](https://pnpm.io/settings/build#verifydepsbeforerun) to installing before `run`/`exec` when dependencies are stale, then warning and continuing if that install fails. Managed pre-run verification must instead reject the stale graph without another installer or lockfile rewrite. Dependency changes go through the explicit owned install and recursive audit; checks are not disabled.
 
-Run focused managed-workspace checks through installed Node executables. For Vitest, pass `--no-cache --configLoader runner` so verification leaves journal-owned dependency trees unchanged. Dependency installs and ownership-receipt updates remain canonical workspace operations.
+For checks, stop the workspace and any external compiler or test watcher first. From a linked checkout, run:
+
+```sh
+omniview-dev workspace check --package runtime --kind typecheck
+omniview-dev workspace check --package host --kind test --filter ui/utils/ageClock.test.tsx
+omniview-dev workspace check --package kit --kind lint:css
+```
+
+Use `--workspace FILE` outside the checkout. Packages are `host` (default), `runtime` and `kit` when selected. The default `typecheck` runs the native TypeScript compiler (both application and test projects on the host). `--kind test` runs Vitest once; `--filter` takes a package-relative file filter. `--package kit --kind lint:css` runs Stylelint on the kit and `ui-next` with a private cache. With `--json`, tool output stays on stderr.
+
+Checks use the installed package tools directly. They do not call pnpm, install missing dependencies, accept changed files or reset anything. If the link is stale or ownership has changed, inspect `workspace ownership` before taking action. Shell `pnpm run` and `pnpm exec` do not get the managed launcher's protections: they can install dependencies or write task state. Run Storybook and other unsupported tools in a separate checkout.
 
 For Prettier, set `--cache-location` to a file in owned scratch storage outside the managed feature. Prettier 3.5.3 creates its default `node_modules/.cache/prettier` directory even without `--cache`; formatting must not introduce unowned entries into the controlled dependency tree.
 

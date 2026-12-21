@@ -197,6 +197,172 @@ func TestBootstrapReuseAcrossFreshSupervisors(t *testing.T) {
 	})
 }
 
+func prepareKitTypes(t *testing.T, env []string, script, types string, started <-chan struct{}, kitErr error) error {
+	t.Helper()
+	if script == "build:generated" {
+		select {
+		case <-started:
+			if kitErr != nil {
+				return kitErr
+			}
+		case <-time.After(5 * time.Second):
+			return errors.New("host check did not overlap kit compilation")
+		}
+	}
+	writeKitTypes(t, env, "index.d.ts", types)
+	return nil
+}
+
+func writeKitTypes(t *testing.T, env []string, file, types string) {
+	t.Helper()
+	for _, entry := range env {
+		if stage, ok := strings.CutPrefix(entry, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="); ok {
+			writeGraphFixture(t, filepath.Join(stage, "types", file), types)
+		}
+	}
+}
+
+func TestKitWatchOverlapsOnlyEquivalentHostChecks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: real Git repositories and staged package publications")
+	}
+	t.Parallel()
+	f := newReuseFixture(t, graphFixtureOptions{NoUI: true, ExternalKit: true, CheckedKit: true})
+	g := f.g
+	g.liveBrowser = true
+	kit := outputGraphNode(t, g, "kit")
+	host := outputGraphNode(t, g, "host-frontend")
+	nodes := []BuildNode{kit, outputGraphNode(t, g, "runtime"), outputGraphNode(t, g, "vite-plugin"), host}
+	types := "export declare const x: number"
+	produce := g.runProducer
+	var started chan struct{}
+	var checks int
+	var fail, kitErr error
+	var hostPhase string
+	g.options.OnEvent = func(event BuildEvent) {
+		if event.Node == host.ID {
+			hostPhase = event.Phase
+		}
+	}
+	g.runProducer = func(ctx context.Context, dir string, env []string, program string, args ...string) ([]byte, error) {
+		if dir == host.Directory && len(args) >= 2 && args[1] == "typecheck:live" {
+			checks++
+			if checks == 1 {
+				close(started)
+				return nil, fail
+			}
+		}
+		if dir != kit.Directory || len(args) < 2 || (args[1] != "build:generated" && args[1] != "build:checked") {
+			return produce(ctx, dir, env, program, args...)
+		}
+		if err := prepareKitTypes(t, env, args[1], types, started, kitErr); err != nil {
+			return nil, err
+		}
+		args = []string{"run", "build"}
+		return produce(ctx, dir, env, program, args...)
+	}
+	f.bootstrap(t)
+	run := func(want int, wantErr error) {
+		t.Helper()
+		started, checks = make(chan struct{}), 0
+		change := WatchChange{Paths: []string{filepath.Join(kit.Directory, "src/button.tsx")}, RestartHostVite: true}
+		err := g.executeWatchProducers(t.Context(), &change, slices.Clone(nodes))
+		if !errors.Is(err, wantErr) || checks != want || !g.frontendBuildDeferred || change.verifiedKitReuse != (want == 1) {
+			t.Fatalf("checks=%d, err=%v, deferred=%v, reuse=%v", checks, err, g.frontendBuildDeferred, change.verifiedKitReuse)
+		}
+	}
+	run(1, nil)
+	fail = errors.New("old declaration error")
+	types = "export declare const x: string"
+	run(2, nil)
+	f.bootstrap(t)
+	run(1, fail)
+	f.bootstrap(t)
+	fail, kitErr = nil, errors.New("kit compilation failed")
+	started, checks = make(chan struct{}), 0
+	change := WatchChange{Paths: []string{filepath.Join(kit.Directory, "src/button.tsx")}, RestartHostVite: true}
+	err := g.executeWatchProducers(t.Context(), &change, slices.Clone(nodes))
+	if !errors.Is(err, kitErr) || hostPhase != "error" || checks != 1 {
+		t.Fatalf("aborted overlap: err=%v, host=%s, checks=%d", err, hostPhase, checks)
+	}
+}
+
+func (f *reuseFixture) checkKitWatch(t *testing.T, paths []string, reuse bool) {
+	t.Helper()
+	g := f.g
+	f.builds = nil
+	nodes, err := g.affected(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, js := g.sourceWatchChange(paths, nodes)
+	if err = g.executeWatchProducers(t.Context(), &change, js); err != nil {
+		t.Fatal(err)
+	}
+	if change.verifiedKitReuse != reuse {
+		t.Fatalf("kit-only reuse evidence = %v, want %v", change.verifiedKitReuse, reuse)
+	}
+	want := []string{"host-frontend", "kit", "plugin-ui:plugin"}
+	if !reuse {
+		want = append(want, "runtime", "vite-plugin")
+	}
+	slices.Sort(f.builds)
+	if !slices.Equal(f.builds, want) || !change.RestartHostVite || !change.RestartPlugins["plugin"] {
+		t.Fatalf("builds %v, want %v with both Vite restarts: %+v", f.builds, want, change)
+	}
+}
+
+func TestKitWatchCutsOnlyVerifiedExternalConsumers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: real Git repositories and staged package publications")
+	}
+	t.Parallel()
+	f := newReuseFixture(t, graphFixtureOptions{NoUI: true, ExternalKit: true})
+	g := f.g
+	kit := outputGraphNode(t, g, "kit")
+	runtime := outputGraphNode(t, g, "runtime")
+	types := "export declare const button: string"
+	produce := g.runProducer
+	g.runProducer = func(ctx context.Context, dir string, env []string, program string, args ...string) ([]byte, error) {
+		if dir == kit.Directory && args[len(args)-1] == "build" {
+			writeKitTypes(t, env, "button.d.ts", types)
+		}
+		return produce(ctx, dir, env, program, args...)
+	}
+	f.bootstrap(t)
+	edit := filepath.Join(kit.Directory, "src/button.tsx")
+	check := func(paths []string, reuse bool) { t.Helper(); f.checkKitWatch(t, paths, reuse) }
+	check([]string{edit}, true)
+	check([]string{edit}, true)
+	types = "export declare const button: number"
+	check([]string{edit}, false)
+	f.bootstrap(t)
+	check([]string{edit, filepath.Join(runtime.Directory, "src/api.ts")}, false)
+	f.bootstrap(t)
+	writeGraphFixture(t, filepath.Join(runtime.Directory, "src/changed.ts"), "export const changed = true")
+	check([]string{edit}, false)
+	f.bootstrap(t)
+	registry := filepath.Join(g.workspace.Root, "host", hostSharedRegistry)
+	writeGraphFixture(t, registry, "export const shared = {}")
+	check([]string{edit}, false)
+	affected, err := g.affected([]string{registry})
+	if err != nil || !slices.ContainsFunc(affected, func(n BuildNode) bool { return n.ID == "vite-plugin" }) {
+		t.Fatalf("registry change missed shim validation: %v %v", affected, err)
+	}
+	f.bootstrap(t)
+	writeGraphFixture(t, filepath.Join(runtime.Directory, "src/bindings/index.ts"), "changed outside the graph")
+	nodes, err := g.affected([]string{edit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, js := g.sourceWatchChange([]string{edit}, nodes)
+	for range 2 {
+		if err = g.executeWatchProducers(t.Context(), &change, js); err == nil || !strings.Contains(err.Error(), "bindings") {
+			t.Fatalf("expected foreign bindings to block kit publication, got %v", err)
+		}
+	}
+}
+
 func TestExecuteRunsIndependentNodesConcurrently(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: dev workspace, real git worktrees and child processes")

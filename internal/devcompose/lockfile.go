@@ -729,8 +729,8 @@ func validateLocalDependency(w devcontract.ResolvedWorkspace, p Plan, dir, name,
 		if v := p.vendoredBy(dir, name); v != nil && sameTarball(v.Specifier, specifier) {
 			return nil
 		}
-		return refusal("tarball dependency %q (%q) in %q is not a vendored tarball that can be verified: it must be a regular file inside the importer's own directory, "+
-			"named for the package, with the sha512 integrity that the importer's pnpm-lock.yaml records, and ask pnpm for registry packages only", name, specifier, source)
+		return refusal("file:*.tgz tarball dependency %q in %q is not a vendored tarball that can be verified: it must be a regular file inside the importer's own directory, "+
+			"named for the package, with the sha512 integrity that the importer's pnpm-lock.yaml records, and ask pnpm for registry packages only", name, source)
 	}
 	if _, managed := p.Targets[name]; managed {
 		return nil
@@ -744,7 +744,7 @@ func validateLocalDependency(w devcontract.ResolvedWorkspace, p Plan, dir, name,
 	}
 	switch protocol {
 	case "file":
-		return refusal("file dependency in %s requires explicit reconciliation", source)
+		return refusal("non-.tgz file dependency %q in %q is unsupported; use a registry version, a selected workspace: package, or an importer-owned file:*.tgz with matching package name and lockfile sha512 integrity", name, source)
 	case "workspace":
 		if !strings.ContainsAny(target, "/\\") && !strings.HasPrefix(target, ".") {
 			matches := 0

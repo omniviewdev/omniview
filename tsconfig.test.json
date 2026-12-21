@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.app.json",
   "compilerOptions": {
+    "tsBuildInfoFile": "./.tool-cache/tsconfig.test.tsbuildinfo",
     "esModuleInterop": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,

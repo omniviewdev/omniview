@@ -12,7 +12,7 @@ const hash = createHash('sha256').update(process.version);
 for (const file of globSync(['pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'packages/*/eslint/*.{mjs,cjs}']).sort()) {
   hash.update(file).update(readFileSync(file));
 }
-const cache = `node_modules/.cache/ui-lint/eslint-${hash.digest('hex')}`;
+const cache = `.tool-cache/ui-lint/eslint-${hash.digest('hex')}`;
 
 // Leave room for Oxlint and cap the number of copies of the parser and plugins.
 // A warm cache costs less to read than to distribute among workers.

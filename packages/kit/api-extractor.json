@@ -7,7 +7,7 @@
     "enabled": true,
     "reportFolder": "<projectFolder>/api/",
     "reportFileName": "kit.api.md",
-    "reportTempFolder": "<projectFolder>/node_modules/.cache/api-extractor/"
+    "reportTempFolder": "<projectFolder>/.tool-cache/api-extractor/"
   },
   "docModel": { "enabled": false },
   "dtsRollup": { "enabled": false },
