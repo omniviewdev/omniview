@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -191,10 +192,12 @@ func TestACatalogLeavesItsFamiliesWhenClosed(t *testing.T) {
 	family := newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))
 	catalog := NewHostCatalog(family)
 	require.Equal(t, 1, family.subscribers())
+	entries, _ := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1"}, listedIDs(entries))
 	catalog.Close()
 	require.Zero(t, family.subscribers())
 	family.set()
-	entries, _ := catalog.List()
+	entries, _ = catalog.List()
 	require.Equal(t, []string{"omniview/fixture.one.v1"}, listedIDs(entries))
 	require.Error(t, catalog.RegisterHub(DeleteHubEntry()))
 }
@@ -314,6 +317,7 @@ func TestAListedEntryCannotBeChangedThroughTheDescriptorTheFamilyKept(t *testing
 	family := newCatalogFamily(ident.HostPlugin, tool)
 	catalog := NewHostCatalog(family)
 	t.Cleanup(catalog.Close)
+	_, _ = catalog.List()
 	*tool.ParamsSchema.AdditionalProperties = true
 	entries, _ := catalog.List()
 	require.False(t, *entries[0].Descriptor.ParamsSchema.AdditionalProperties)
@@ -378,10 +382,175 @@ func TestListHostAnswersAWindowTheHubsEntriesAndNoFamilyTool(t *testing.T) {
 	digest, err := sdkaction.DescriptorDigest(answer.Entries[0].Descriptor)
 	require.NoError(t, err)
 	require.Equal(t, digest, answer.Entries[0].Digest)
+}
 
-	// A call that is not an authenticated window's is refused before the list is read.
-	_, err = service.ListHost(t.Context())
-	requireActionBindingCode(t, err, "FORBIDDEN")
+// Only a person's own authenticated window gets the list. Every other kind of caller, and a window that Wails picked as a fallback, is refused before the
+// catalog is read.
+func TestListHostRefusesEveryCallerButAnAuthenticatedWindow(t *testing.T) {
+	catalog := NewHostCatalog(newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.echo.v1")))
+	t.Cleanup(catalog.Close)
+	require.NoError(t, catalog.RegisterHub(DeleteHubEntry()))
+	window := &wailsTestNativePage{Window: nil}
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { register(window) }))
+	service := NewService(&wailsLaneController{Hub: nil, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil, catalog)
+	page := context.WithValue(t.Context(), application.WindowKey, window)
+	owned := invocation.WithNativeWindowID(page, window.ID())
+	principal := invocation.ForWindow(func(string) application.Window { return nil }, "", nil).Principal()
+	for name, ctx := range map[string]context.Context{
+		"no caller":                t.Context(),
+		"host":                     invocation.HostContext(t.Context()),
+		"agent":                    invocation.ForAgent("session-1").Context(t.Context()),
+		"plugin ui":                invocation.ForPluginUI("p1", principal).Context(t.Context()),
+		"plugin":                   invocation.ForPlugin("p1").Context(t.Context()),
+		"automation":               invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "conn-1")).Context(t.Context()),
+		"unknown window":           invocation.WithNativeWindowID(invocation.HostContext(page), 17),
+		"agent in a window's call": invocation.ForAgent("session-1").Context(owned),
+	} {
+		t.Run(name, func(t *testing.T) {
+			encoded, err := service.ListHost(ctx)
+			if name == "agent in a window's call" {
+				// The window is what Wails authenticated: the scope the call carries is replaced by the window's own.
+				require.NoError(t, err)
+				require.Contains(t, encoded, DeleteActionID)
+				return
+			}
+			require.Equal(t, "FORBIDDEN", requireActionBindingFailure(t, err).Code)
+			require.Empty(t, encoded)
+		})
+	}
+}
+
+// A family that answers from a host's state is not asked when the catalog is built.
+func TestBuildingTheCatalogReadsNoFamily(t *testing.T) {
+	family := &countingFamily{catalogFamily: newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.echo.v1"))}
+	catalog := NewHostCatalog(family)
+	t.Cleanup(catalog.Close)
+	require.NoError(t, catalog.RegisterHub(DeleteHubEntry()))
+	require.Zero(t, family.reads.Load())
+	entries, _ := catalog.List()
+	require.Len(t, entries, 2)
+	require.EqualValues(t, 1, family.reads.Load())
+	_, _ = catalog.List()
+	require.EqualValues(t, 1, family.reads.Load(), "a warm list reads no family")
+}
+
+// countingFamily counts the reads of its tools and runs a hook inside the first.
+type countingFamily struct {
+	*catalogFamily
+	reads atomic.Int32
+	first func()
+}
+
+func (f *countingFamily) Tools() []MCPHostTool {
+	tools := f.catalogFamily.Tools()
+	if f.reads.Add(1) == 1 && f.first != nil {
+		f.first()
+	}
+	return tools
+}
+
+// A family that changes after its tools were read for the first time, and before the first read is published, is read again: the change is not lost.
+func TestAChangeDuringTheFirstReadIsNotLost(t *testing.T) {
+	family := &countingFamily{catalogFamily: newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))}
+	catalog := NewHostCatalog(family)
+	t.Cleanup(catalog.Close)
+	told := make(chan struct{}, 4)
+	stop := catalog.Subscribe(func() { told <- struct{}{} })
+	defer stop()
+	// The change is told from another goroutine, inside the first read: it waits for that read, and then reads the family again.
+	family.first = func() {
+		go family.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.two.v1"))
+	}
+
+	entries, _ := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1"}, listedIDs(entries), "the first read holds what the family answered")
+	<-told
+	entries, revision := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
+	require.Equal(t, HostRevision(2), revision)
+	require.Empty(t, told, "told once")
+}
+
+// A listener may cause another change: the catalog holds no lock while it tells the listeners.
+func TestAListenerThatCausesAnotherChangeDoesNotDeadlock(t *testing.T) {
+	first := newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))
+	second := newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.two.v1"))
+	catalog := NewHostCatalog(first, second)
+	t.Cleanup(catalog.Close)
+	_, _ = catalog.List()
+	var told atomic.Int32
+	var caused atomic.Bool
+	stop := catalog.Subscribe(func() {
+		told.Add(1)
+		if caused.CompareAndSwap(false, true) {
+			second.set(catalogTool("omniview/fixture.two.v1"), catalogTool("omniview/fixture.three.v1"))
+		}
+	})
+	defer stop()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		first.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.zero.v1"))
+	}()
+	<-done
+
+	entries, revision := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.zero.v1", "omniview/fixture.three.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
+	require.Equal(t, HostRevision(3), revision)
+	require.EqualValues(t, 2, told.Load(), "each change was told once")
+}
+
+// A stream is not a host entry, and a stream cannot take a name from a valid entry: of two majors of one id, the valid one stays.
+func TestAStreamingFamilyToolIsNotListedAndHoldsNoName(t *testing.T) {
+	streaming := catalogTool("omniview/fixture.echo.v2")
+	streaming.Streaming = true
+	catalog := NewHostCatalog(newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.echo.v1"), streaming))
+	t.Cleanup(catalog.Close)
+	entries, _ := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.echo.v1"}, listedIDs(entries))
+}
+
+func deepSchema(depth int) *sdkaction.Schema {
+	property := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
+	for range depth {
+		property = sdkaction.SchemaProperty{Type: sdkaction.SchemaObject, Properties: map[string]sdkaction.SchemaProperty{"a": property}}
+	}
+	return &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"a": property}}
+}
+
+// The SDK admits a schema that is deeper than the window's transport takes. One such entry is left out, and the others are still listed to a window.
+func TestAnEntryThatTheWindowTransportRefusesDoesNotBreakTheList(t *testing.T) {
+	var depth int
+	for depth = 1; depth < 200; depth++ {
+		tool := catalogTool("omniview/fixture.deep.v1")
+		tool.ParamsSchema = deepSchema(depth)
+		if sdkaction.Validate(tool.Descriptor) != nil {
+			t.Skip("the SDK refuses a schema before the transport does")
+		}
+		if _, err := encodeHostCatalog([]HostEntry{{Descriptor: tool.Descriptor}}, 0); err != nil {
+			break
+		}
+	}
+	require.Less(t, depth, 200, "the transport has a depth limit")
+	tool := catalogTool("omniview/fixture.deep.v1")
+	tool.ParamsSchema = deepSchema(depth)
+	require.NoError(t, sdkaction.Validate(tool.Descriptor))
+
+	deepPalette := tool
+	deepPalette.Presentation = &sdkaction.Presentation{Palette: new(true)}
+	deepHub := hubEntryOf("omniview/fixture.deephub.v1")
+	deepHub.Descriptor.ParamsSchema = deepSchema(depth)
+
+	catalog := NewHostCatalog(newCatalogFamily(ident.HostPlugin, deepPalette, catalogPaletteTool("omniview/fixture.shallow.v1")))
+	t.Cleanup(catalog.Close)
+	require.Error(t, catalog.RegisterHub(deepHub))
+	require.NoError(t, catalog.RegisterHub(DeleteHubEntry()))
+	entries, revision, err := catalog.Visible(invocation.KindWindow)
+	require.NoError(t, err)
+	require.Equal(t, []string{DeleteActionID, "omniview/fixture.shallow.v1"}, listedIDs(entries))
+	_, err = encodeHostCatalog(entries, revision)
+	require.NoError(t, err)
 }
 
 func TestListHostWithNoEntriesIsAnEmptyList(t *testing.T) {
@@ -405,6 +574,7 @@ func benchmarkHostCatalog(b *testing.B, family *catalogFamily) *HostCatalog {
 	for i := range 5 {
 		require.NoError(b, catalog.RegisterHub(hubEntryOf("omniview/hub.verb"+strconv.Itoa(i)+".v1")))
 	}
+	catalog.observe()
 	return catalog
 }
 

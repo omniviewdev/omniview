@@ -95,7 +95,7 @@ func TestWailsRunRefusesAChangedDescriptorAfterPreview(t *testing.T) {
 	records := usePipelineGuardRecorder(t, r.hub)
 	windows := newTestWindows(t)
 	ctx := windows.caller(1)
-	service := NewService(&wailsLaneController{Hub: r.hub}, windows.windows, nil)
+	service := NewService(&wailsLaneController{Hub: r.hub}, windows.windows, nil, NewHostCatalog())
 	r.discover(ctx, t)
 	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
 		return sdkaction.Preview{}, nil

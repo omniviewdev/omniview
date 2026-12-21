@@ -84,6 +84,33 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	assert.Equal(t, "Omniview", tools.Name())
 }
 
+// The host catalog is built before the host loads its plugins. It reads nothing then: a read at that moment would make the service's first snapshot an empty one,
+// and the relay's first discovery would be told of the plugins as a change, after it listed the tools.
+func TestBuildingTheHostCatalogBeforeThePluginsLoadCostsTheRelayNoNotification(t *testing.T) {
+	// first discovery is what the relay sees when it first asks, after the bootstrap loaded a plugin linked for development: the tools it lists, and how often it
+	// was told to ask again.
+	firstDiscovery := func(t *testing.T, withCatalog bool) [2]int {
+		t.Helper()
+		heard := 0
+		host := newFakeHost()
+		service, _ := newService(t, host)
+		tools := service.MCPTools()
+		if withCatalog {
+			catalog := actions.NewHostCatalog(tools)
+			t.Cleanup(catalog.Close)
+		}
+		stop := tools.Subscribe(func() { heard++ })
+		defer stop()
+		host.set(func(h *fakeHost) { h.plugins["p"] = devPlugin("p", "Plugin", "resource") })
+		return [2]int{len(tools.Tools()), heard}
+	}
+	base := firstDiscovery(t, false)
+	require.Equal(t, 7, base[0])
+	with := firstDiscovery(t, true)
+	assert.Equal(t, base[0], with[0], "the relay's first discovery lists the tools of the linked plugin, as it does without the catalog")
+	assert.Equal(t, base[1], with[1], "and is told of no change that it is not told of without the catalog")
+}
+
 // An agent calls a tool, and a person keeps a switch or an override for it, by its name in MCP. The id of a tool is the host's form, and the name is
 // what the id makes: this table is the names the tools have always had.
 func TestTheToolsKeepTheirNamesInMCP(t *testing.T) {
