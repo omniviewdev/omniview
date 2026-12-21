@@ -87,7 +87,7 @@ function StatementTabs({ id, model, state }: Pick<PanelProps, 'model' | 'state'>
   const faces = useMemo<readonly TabsItem[]>(() => tabs.map(({ id: tab, text }) => ({ id: tab, label: titleOf(text) || STATEMENT.tabs.untitled, icon: asOfOf(text) === undefined ? undefined : 'clock' })), [tabs]);
   const open = faces.find((face) => face.id === activeTab);
   return (
-    <div className={styles.statementTabs}>
+    <div className={styles.statementTabs} data-graph-part="statement-tabs">
       <Tabs id={id} label={STATEMENT.tabs.label} tabs={faces} selected={activeTab} onSelect={model.selectStatementTab} />
       <IconButton icon="close" label={STATEMENT.tabs.close(open?.label ?? STATEMENT.tabs.untitled)} variant="ghost" onClick={() => {
         model.closeStatementTab(activeTab);
@@ -379,105 +379,105 @@ export function QueryPanel({ model, state, say }: PanelProps) {
     <>
       <StatementTabs id={strip} model={model} state={state} />
       <TabPanel id={strip} selected={query.activeTab} data-graph-statements="">
-      <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} say={say} />
-      </div>
-      <Banners banners={ignored} run={() => undefined} />
-      <div
-        className={styles.editor}
-        onKeyDownCapture={(event) => {
-          if (event.key !== 'Enter' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) {
-            return;
-          }
-
-          // Find and Replace are also textareas. Only the statement has the accessible label we give the editor.
-          const target = event.target;
-          if (!(target instanceof HTMLElement) || target.getAttribute('aria-label') !== STATEMENT.editor) {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-          if (!event.repeat) {
-            model.explainStatement();
-          }
-        }}
-      >
-        <CodeEditor
-          uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}-${query.activeTab.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
-          language={STATEMENT_LANGUAGE}
-          completion={completionOf(state)}
-          hover={(request) => hoverOf({
-            kindName: state.kindName,
-            catalog: query.catalog.kind === 'ready' ? query.catalog.catalog : undefined,
-            recording: state.access.kind === 'ready' ? state.access.recording : undefined,
-            joins: query.joins,
-          }, request)}
-          signature={signatureOf}
-          accessibleLabel={STATEMENT.editor}
-          autoFocus
-          value={query.text}
-          onChange={model.setStatement}
-          markers={query.markers}
-          select={selected}
-          onRun={model.runStatement}
-          onSelectionChange={model.setStatementSelection}
-          wrap
-        />
-      </div>
-      <Problems model={model} state={state} select={setSelected} />
-      {query.parameters.length === 0 ? null : (
-        <div className={styles.parameters} role="group" aria-label={STATEMENT.parameters.label}>
-          {query.parameters.map(({ name }) => {
-            const label = STATEMENT.parameters.name(name);
-            return (
-              <div className={styles.parameter} key={name}>
-                <Text tone="muted">{label}</Text>
-                <TextInput
-                  mono
-                  label={label}
-                  placeholder={STATEMENT.parameters.json}
-                  invalid={!query.changed && query.view.kind === 'refused' && query.view.parameter === name}
-                  value={draftOf(query.params, name)}
-                  onValueChange={(json) => {
-                    model.setStatementParam(name, json);
-                  }}
-                />
-              </div>
-            );
-          })}
+        <div className={styles.toolbar}>
+          <Toolbar model={model} state={state} say={say} />
         </div>
-      )}
-      <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
-        {query.paired && query.sent?.explain && query.view.kind !== 'ready' && query.view.kind !== 'running' ? (
-          <div className={styles.answerMarks}>
-            <Button
-              size="row"
-              icon="table"
-              onClick={() => {
-                model.showStatementResult(false);
-              }}
-            >
-              {STATEMENT.view.table}
-            </Button>
+        <Banners banners={ignored} run={() => undefined} />
+        <div
+          className={styles.editor}
+          onKeyDownCapture={(event) => {
+            if (event.key !== 'Enter' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) {
+              return;
+            }
+
+            // Find and Replace are also textareas. Only the statement has the accessible label we give the editor.
+            const target = event.target;
+            if (!(target instanceof HTMLElement) || target.getAttribute('aria-label') !== STATEMENT.editor) {
+              return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) {
+              model.explainStatement();
+            }
+          }}
+        >
+          <CodeEditor
+            uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}-${query.activeTab.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
+            language={STATEMENT_LANGUAGE}
+            completion={completionOf(state)}
+            hover={(request) => hoverOf({
+              kindName: state.kindName,
+              catalog: query.catalog.kind === 'ready' ? query.catalog.catalog : undefined,
+              recording: state.access.kind === 'ready' ? state.access.recording : undefined,
+              joins: query.joins,
+            }, request)}
+            signature={signatureOf}
+            accessibleLabel={STATEMENT.editor}
+            autoFocus
+            value={query.text}
+            onChange={model.setStatement}
+            markers={query.markers}
+            select={selected}
+            onRun={model.runStatement}
+            onSelectionChange={model.setStatementSelection}
+            wrap
+          />
+        </div>
+        <Problems model={model} state={state} select={setSelected} />
+        {query.parameters.length === 0 ? null : (
+          <div className={styles.parameters} role="group" aria-label={STATEMENT.parameters.label}>
+            {query.parameters.map(({ name }) => {
+              const label = STATEMENT.parameters.name(name);
+              return (
+                <div className={styles.parameter} key={name}>
+                  <Text tone="muted">{label}</Text>
+                  <TextInput
+                    mono
+                    label={label}
+                    placeholder={STATEMENT.parameters.json}
+                    invalid={!query.changed && query.view.kind === 'refused' && query.view.parameter === name}
+                    value={draftOf(query.params, name)}
+                    onValueChange={(json) => {
+                      model.setStatementParam(name, json);
+                    }}
+                  />
+                </div>
+              );
+            })}
           </div>
-        ) : null}
-        <Result model={model} state={state} say={say} notes={notes} grid={grid} />
-      </div>
-      {footer === undefined ? null : (
-        <Footer
-          model={model}
-          footer={footer}
-          again={query.again}
-          onLimit={
-            limit === undefined
-              ? undefined
-              : () => {
-                setSelected({ start: limit.start, end: limit.end });
-              }
-          }
-        />
-      )}
+        )}
+        <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
+          {query.paired && query.sent?.explain && query.view.kind !== 'ready' && query.view.kind !== 'running' ? (
+            <div className={styles.answerMarks}>
+              <Button
+                size="row"
+                icon="table"
+                onClick={() => {
+                  model.showStatementResult(false);
+                }}
+              >
+                {STATEMENT.view.table}
+              </Button>
+            </div>
+          ) : null}
+          <Result model={model} state={state} say={say} notes={notes} grid={grid} />
+        </div>
+        {footer === undefined ? null : (
+          <Footer
+            model={model}
+            footer={footer}
+            again={query.again}
+            onLimit={
+              limit === undefined
+                ? undefined
+                : () => {
+                  setSelected({ start: limit.start, end: limit.end });
+                }
+            }
+          />
+        )}
       </TabPanel>
     </>
   );

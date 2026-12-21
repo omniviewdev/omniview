@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, info, opened, PLUGIN, refusal, REQUEST, settle, world, type World } from '../testing';
+import { answerRows, catalogOf, CONNECTION, info, opened, PLUGIN, refusal, REQUEST, settle, type World } from '../testing';
 import { LIVE_STATE } from '../../testing/graphDouble';
 import { MOST_TABS } from './queryMemory';
 import { createWindowMemory } from './windowMemory';
@@ -13,7 +13,7 @@ const NAMES = answerRows([['n.name', 'string']], [[{ string: 'w1' }]]);
 const OTHERS = answerRows([['n.name', 'string']], [[{ string: 'sprocket-secret' }]]);
 const DENIED = { ...LIVE_STATE, phase: 'denied' } as const;
 
-async function inQuery(options: Parameters<typeof world>[0] = {}): Promise<World & { readonly detach: () => void }> {
+async function inQuery(options: Parameters<typeof opened>[0] = {}): Promise<World & { readonly detach: () => void }> {
   const made = await opened({ params: QUERY, ...options });
   made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget']]));
   await settle();

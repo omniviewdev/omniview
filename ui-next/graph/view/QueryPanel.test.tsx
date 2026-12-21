@@ -79,6 +79,9 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
           onChange={(event) => {
             props.onChange?.(event.target.value);
           }}
+          onSelect={(event) => {
+            props.onSelectionChange?.({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd });
+          }}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
               event.preventDefault();
@@ -261,7 +264,8 @@ const NAME_ROWS = answerRows([['n.name', 'string']], [[{ string: 'w1' }], [{ str
 
 /** No sentence on the surface, and every tip a name: the limit of the rest of the page. The editor holds the person's own text, and is not read. */
 const noProse = (): void => {
-  expectNoProse(document.body, { ignore: 'textarea', tips: true, names: TIP_NAMES });
+  // The names of the statement tabs are the first words of the person's own statements: data, as the text of the editor is.
+  expectNoProse(document.body, { ignore: ['textarea', '[data-graph-part="statement-tabs"]'], tips: true, names: TIP_NAMES });
 };
 
 // The dialog that asks before an example replaces text is a native one, which the test environment has no `showModal` for.
@@ -1536,6 +1540,101 @@ describe('choosing an example', () => {
 
     expect(screen.getByRole('dialog', { name: 'Replace statement' })).toBeDefined();
     expect(editor().value).toBe('MATCH (n) RETURN n');
+  });
+});
+
+describe('the statement tabs', () => {
+  const faces = () => within(screen.getByRole('tablist', { name: 'Statements' })).getAllByRole('tab');
+  const plus = () => screen.getByRole('button', { name: 'New statement' });
+  /** Puts the selection of the editor at `start` to `end` of its text, as the person does with the caret or the mouse. */
+  const select = (start: number, end = start): void => {
+    editor().setSelectionRange(start, end);
+    fireEvent.select(editor());
+  };
+
+  it('opens as one tab, takes its name from the first words of what is written, and opens another with a plus, each with its own text', async () => {
+    await inQuery();
+    expect(faces().map((face) => face.textContent)).toEqual(['New statement']);
+
+    write('MATCH (n) RETURN n.name');
+    expect(faces().map((face) => face.textContent)).toEqual(['MATCH (n) RETURN n.name']);
+    await click(plus());
+    expect(faces().map((face) => face.textContent)).toEqual(['MATCH (n) RETURN n.name', 'New statement']);
+    expect(editor().value).toBe('');
+
+    write('MATCH (m) RETURN m.name');
+    await click(faces()[0] ?? plus());
+    expect(editor().value).toBe('MATCH (n) RETURN n.name');
+    expect(faces()[0]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the answer of each tab: another tab says nothing was run, and coming back shows the answer again without asking the host', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS);
+    expect(result().getByText('w1')).toBeDefined();
+    await click(plus());
+    expect(result().getByText('Run a statement')).toBeDefined();
+    expect(result().queryByText('w1')).toBeNull();
+
+    await click(faces()[0] ?? plus());
+    expect(result().getByText('w1')).toBeDefined();
+    expect(made.history.calls.statement).toHaveLength(1);
+  });
+
+  it('refuses a thirteenth tab with the plus said unavailable, and closes the open one with its answer', async () => {
+    await inQuery();
+    for (let tab = 1; tab < 12; tab += 1) {
+      await click(plus());
+    }
+
+    expect(faces()).toHaveLength(12);
+    expect(plus().getAttribute('aria-disabled')).toBe('true');
+    expect(plus()).toHaveAccessibleDescription('Twelve statements are open');
+    await click(plus());
+    expect(faces()).toHaveLength(12);
+
+    await click(screen.getByRole('button', { name: 'Close New statement' }));
+    expect(faces()).toHaveLength(11);
+    expect(plus().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('runs the statement at the caret when the text holds more than one, and the selection when there is one', async () => {
+    const made = await inQuery();
+    const text = 'MATCH (a) RETURN a.name;\nMATCH (b) RETURN b.name;';
+    write(text);
+    select(text.indexOf('(b)') + 1);
+    await click(screen.getByRole('button', { name: 'Run' }));
+    select(3);
+    await click(screen.getByRole('button', { name: 'Run' }));
+    select(text.indexOf('b.name'), text.indexOf('b.name') + 6);
+    await click(screen.getByRole('button', { name: 'Run' }));
+
+    expect(made.history.calls.statement.map((call) => call.request.text)).toEqual(['MATCH (b) RETURN b.name', 'MATCH (a) RETURN a.name', 'b.name']);
+  });
+
+  it('lists what was run in a menu, newest first, and opens one in a new tab with nothing run', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS, 'MATCH (n) RETURN n.name LIMIT 5');
+    await ran(made, NAME_ROWS, 'MATCH (m) RETURN m.name LIMIT 6');
+    await click(screen.getByRole('button', { name: 'Recent statements' }));
+    const entries = screen.getAllByRole('menuitem', { hidden: true }).map((item) => item.textContent);
+    expect(entries.slice(0, 2)).toEqual([expect.stringContaining('MATCH (m) RETURN m.name'), expect.stringContaining('MATCH (n) RETURN n.name')]);
+
+    await click(screen.getAllByRole('menuitem', { hidden: true })[1] ?? plus());
+    await click(screen.getByRole('menuitem', { name: 'Open in a new tab', hidden: true }));
+    expect(faces()).toHaveLength(2);
+    expect(editor().value).toBe('MATCH (n) RETURN n.name LIMIT 5');
+    expect(made.history.calls.statement).toHaveLength(2);
+  });
+
+  it('forgets what was run when the person clears the list', async () => {
+    const made = await inQuery();
+    await ran(made, NAME_ROWS, 'MATCH (n) RETURN n.name LIMIT 5');
+    await click(screen.getByRole('button', { name: 'Recent statements' }));
+    await click(screen.getByRole('menuitem', { name: 'Clear recent statements', hidden: true }));
+    await click(screen.getByRole('button', { name: 'Recent statements' }));
+
+    expect(screen.getByRole('menuitem', { name: 'No statements run yet', hidden: true })).toBeDefined();
   });
 });
 
