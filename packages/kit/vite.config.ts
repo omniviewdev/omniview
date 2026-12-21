@@ -110,6 +110,9 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
+          // The whole-tree contract tests (GraphCanvas layout rounds, eslint vocabulary ratchet) are CPU-bound and take about 5 s on shared CI runners.
+          // The timeout is a hang guard, not a performance budget: no assertion depends on time.
+          testTimeout: 20_000,
           include: ['src/**/*.test.ts', 'tokens/**/*.test.ts', 'eslint/**/*.test.mjs', 'scripts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, ...domTests, ...forksOnly],
         },
