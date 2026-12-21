@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -487,6 +488,79 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 		require.Contains(t, withDev, form, "%s is not a tool of the loaded catalog", match[1])
 	}
 	require.Equal(t, 5, checked, "omniview_graph_*, omniview_dev_*, list_connections, resource_*, resource_discover")
+}
+
+// liveDevPlugins is a plugin manager whose plugins the test links after the service was built.
+type liveDevPlugins struct {
+	mu     sync.Mutex
+	linked []plugintypes.PluginInfo
+}
+
+func (d *liveDevPlugins) link(info plugintypes.PluginInfo) {
+	d.mu.Lock()
+	d.linked = append(d.linked, info)
+	d.mu.Unlock()
+}
+
+func (d *liveDevPlugins) ListPlugins() []plugintypes.PluginInfo {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.linked)
+}
+
+func (d *liveDevPlugins) GetPlugin(id string) (plugintypes.PluginInfo, error) {
+	for _, info := range d.ListPlugins() {
+		if info.ID == id {
+			return info, nil
+		}
+	}
+	return plugintypes.PluginInfo{}, fmt.Errorf("no plugin %s", id)
+}
+func (d *liveDevPlugins) ReloadPlugin(string) (plugintypes.PluginInfo, error) {
+	return plugintypes.PluginInfo{}, nil
+}
+func (d *liveDevPlugins) StopDevPlugin(string) error { return nil }
+
+// The host catalog is built before the plugins load. What a relay lists to a session, and what it tells the sessions of afterwards, is the same with the
+// catalog as without it: it must not make the development family answer from a snapshot that the bootstrap had not filled yet.
+func TestTheHostCatalogChangesNeitherTheRelaysListingNorWhatItTellsSessions(t *testing.T) {
+	startup := func(t *testing.T, withCatalog bool) ([]string, []string, []string) {
+		t.Helper()
+		plugins := &liveDevPlugins{}
+		service := devtools.New(plugins, quietDevServers{}, nil)
+		t.Cleanup(service.Close)
+		family := service.MCPTools()
+		if withCatalog {
+			catalog := actions.NewHostCatalog(family)
+			t.Cleanup(catalog.Close)
+		}
+		// The bootstrap loads a plugin linked for development.
+		plugins.link(plugintypes.PluginInfo{PluginInfo: sdktypes.PluginInfo{
+			ID: "fixture-plugin", Metadata: config.PluginMeta{ID: "fixture-plugin", Name: "Fixture", Version: "0.1.0"}, DevMode: true, DevPath: "/src/fixture-plugin", Enabled: true,
+		}})
+		h := hostHarness(t, family, map[string]tools.PluginTools{})
+		h.relay.resync()
+		settle(h.relay)
+		session := h.connect(t, nil)
+		listed := toolNames(t, session)
+		slices.Sort(listed)
+
+		spy := &spyListing{inner: nil, mu: sync.Mutex{}, added: nil, gone: nil}
+		h.relay.mu.Lock()
+		spy.inner = h.relay.listing
+		h.relay.listing = spy
+		h.relay.mu.Unlock()
+		service.List() // The host's own events make the service read the plugins again, as they did at the first load.
+		settle(h.relay)
+		added, gone := spy.told()
+		return listed, added, gone
+	}
+	baseListed, baseAdded, baseGone := startup(t, false)
+	require.Contains(t, baseListed, "omniview_dev_plugins", "the first discovery lists the tools of the plugin that was linked before it")
+	listed, added, gone := startup(t, true)
+	require.Equal(t, baseListed, listed)
+	require.Equal(t, baseAdded, added)
+	require.Equal(t, baseGone, gone)
 }
 
 // devPlugins is the plugin manager as the development tools see it: the plugins linked for development.

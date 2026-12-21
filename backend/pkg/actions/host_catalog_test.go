@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -462,9 +463,44 @@ func TestAChangeDuringTheFirstReadIsNotLost(t *testing.T) {
 		go family.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.two.v1"))
 	}
 
-	entries, _ := catalog.List()
-	require.Equal(t, []string{"omniview/fixture.one.v1"}, listedIDs(entries), "the first read holds what the family answered")
+	// Whether the change is told during the first read (and queued for it) or after it, the catalog ends with the latest tools and tells once. Which of the two
+	// lists the first call returns is not a thing to assert: the change may be published before it takes the lock.
+	_, _ = catalog.List()
 	<-told
+	entries, revision := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
+	require.Equal(t, HostRevision(2), revision)
+	require.Empty(t, told, "told once")
+}
+
+// A family that tells a change from inside its own read, as the development tools do when their first snapshot makes the plugins known, neither waits for
+// the read it is in nor is lost.
+func TestAFamilyThatTellsAChangeInsideItsOwnReadNeitherWaitsNorIsLost(t *testing.T) {
+	family := &countingFamily{catalogFamily: newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))}
+	catalog := NewHostCatalog(family)
+	t.Cleanup(catalog.Close)
+	told := make(chan struct{}, 4)
+	stop := catalog.Subscribe(func() { told <- struct{}{} })
+	defer stop()
+	family.first = func() { family.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.two.v1")) }
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listed := make(chan struct{})
+	go func() {
+		defer close(listed)
+		_, _ = catalog.List()
+	}()
+	select {
+	case <-listed:
+	case <-ctx.Done():
+		t.Fatal("the first read waits for the change it told")
+	}
+	select {
+	case <-told:
+	case <-ctx.Done():
+		t.Fatal("the change told during the first read was lost")
+	}
 	entries, revision := catalog.List()
 	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
 	require.Equal(t, HostRevision(2), revision)

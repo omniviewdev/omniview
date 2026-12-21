@@ -91,14 +91,17 @@ var (
 // The list is a slice that is replaced as a whole, so a read is a copy of its header under a lock. An entry shares its descriptor's schemas with the
 // catalog: nothing that reads the list changes them.
 type HostCatalog struct {
-	// refresh makes the reads of the families in the order they were asked, so that an older read never replaces a newer one. It is never held while a
-	// listener is told.
-	refresh sync.Mutex
-
 	mu sync.RWMutex
 	// observed says the families were read once. The first read waits for the first use of the list (observe): a family that is asked at construction
 	// can hold a snapshot of a host that has not loaded its plugins yet.
 	observed bool
+	// ready is closed when the first read ends. It is set while that read goes on.
+	ready chan struct{}
+	// reading says one caller is reading the families: the first read, or the loop that reads the families named in queued. A change told meanwhile, by
+	// another caller or by a family during its own read, is queued and read by that caller, so no read waits for another and none is lost. No lock is held
+	// while a family is read or a listener is told.
+	reading  bool
+	queued   []*hostFamilyState
 	families []*hostFamilyState
 	hub      []HostEntry
 	list     []HostEntry
@@ -116,19 +119,21 @@ type hostFamilyState struct {
 	family   HostFamily
 	entries  []HostEntry
 	rejected int
+	// isQueued says the family is in the catalog's queue.
+	isQueued bool
 }
 
 // NewHostCatalog subscribes to each family's changes and reads nothing: the families are read at the first use of the list, so that a family that
 // answers from the host's state is asked when that state is loaded. Close the catalog to stop the subscriptions.
 func NewHostCatalog(families ...HostFamily) *HostCatalog {
 	catalog := &HostCatalog{
-		refresh: sync.Mutex{}, mu: sync.RWMutex{}, observed: false, families: make([]*hostFamilyState, 0, len(families)), hub: nil, list: nil, dropped: 0,
-		revision: 0, listeners: nil, nextID: 0, stops: nil, closed: false,
+		mu: sync.RWMutex{}, observed: false, ready: nil, reading: false, queued: nil, families: make([]*hostFamilyState, 0, len(families)), hub: nil, list: nil,
+		dropped: 0, revision: 0, listeners: nil, nextID: 0, stops: nil, closed: false,
 	}
 	for _, family := range families {
-		state := &hostFamilyState{family: family, entries: nil, rejected: 0}
+		state := &hostFamilyState{family: family, entries: nil, rejected: 0, isQueued: false}
 		catalog.families = append(catalog.families, state)
-		// The subscription comes before any read, and a change that it tells waits for the read in progress, then reads again: none is lost.
+		// The subscription comes before any read. A change that it tells during a read is queued for it, and is read again after it: none is lost.
 		catalog.stops = append(catalog.stops, family.Subscribe(func() { catalog.reread(state) }))
 	}
 	return catalog
@@ -136,20 +141,23 @@ func NewHostCatalog(families ...HostFamily) *HostCatalog {
 
 // observe reads every family once, at the first use of the list. It publishes the first list without telling the listeners: nothing has read a list before it.
 func (c *HostCatalog) observe() {
-	c.mu.RLock()
-	done := c.observed
-	c.mu.RUnlock()
-	if done {
+	c.mu.Lock()
+	if c.observed {
+		c.mu.Unlock()
 		return
 	}
-	c.refresh.Lock()
-	defer c.refresh.Unlock()
-	c.mu.RLock()
-	done = c.observed
-	c.mu.RUnlock()
-	if done {
+	if c.ready != nil {
+		// Another caller reads. A family that is asked to read the catalog during its own read waits for itself here, which no family does: it is told
+		// of changes by Subscribe, and does not ask for the list.
+		ready := c.ready
+		c.mu.Unlock()
+		<-ready
 		return
 	}
+	c.ready = make(chan struct{})
+	c.reading = true
+	c.mu.Unlock()
+
 	ctx, end := telemetryutil.StartOp(context.Background(), resourceTracer(), hostCatalogObserveSpan)
 	var err error
 	read := make([]hostFamilyState, len(c.families))
@@ -163,8 +171,11 @@ func (c *HostCatalog) observe() {
 	c.observed = true
 	c.republishLocked()
 	c.recordLocked(ctx)
+	close(c.ready)
 	c.mu.Unlock()
 	end(&err)
+	// A change told during the read is read now, and the listeners are told of what it changed.
+	c.drain()
 }
 
 // Close stops the subscriptions to the families. The list stays as it was last read.
@@ -256,35 +267,64 @@ func (c *HostCatalog) Subscribe(changed func()) func() {
 	}
 }
 
-// reread asks one family for its tools again, after it said they changed. A change before the first read needs none: the first read is later than it.
+// reread is told that a family's tools changed. A change before the first read needs no read: the first read is later than it. A change told while another
+// caller reads, or by a family during its own read, is queued for that caller. Otherwise this caller reads.
 func (c *HostCatalog) reread(state *hostFamilyState) {
-	listeners := c.readAgain(state)
-	notify(listeners)
+	c.mu.Lock()
+	if c.closed || (!c.observed && c.ready == nil) {
+		c.mu.Unlock()
+		return
+	}
+	if !state.isQueued {
+		state.isQueued = true
+		c.queued = append(c.queued, state)
+	}
+	if c.reading {
+		c.mu.Unlock()
+		return
+	}
+	c.reading = true
+	c.mu.Unlock()
+	c.drain()
 }
 
-// readAgain is reread up to the point the listeners are told, under the lock of the reads. It answers the listeners to tell, and holds no lock when it does.
-func (c *HostCatalog) readAgain(state *hostFamilyState) []func() {
-	c.refresh.Lock()
-	defer c.refresh.Unlock()
-	c.mu.RLock()
-	skip := !c.observed || c.closed
-	c.mu.RUnlock()
-	if skip {
-		return nil
+// drain reads the queued families until none is queued, and tells the listeners of each change after the read, with no lock held. A listener that causes
+// another change queues it, and this loop reads it. The caller has set reading.
+func (c *HostCatalog) drain() {
+	for {
+		c.mu.Lock()
+		if len(c.queued) == 0 || c.closed {
+			c.reading = false
+			c.mu.Unlock()
+			return
+		}
+		batch := c.queued
+		c.queued = nil
+		for _, state := range batch {
+			state.isQueued = false
+		}
+		c.mu.Unlock()
+
+		ctx, end := telemetryutil.StartOp(context.Background(), resourceTracer(), hostCatalogObserveSpan)
+		var err error
+		read := make([]hostFamilyState, len(batch))
+		for i, state := range batch {
+			read[i].entries, read[i].rejected = observeFamily(state.family)
+		}
+		c.mu.Lock()
+		for i, state := range batch {
+			state.entries, state.rejected = read[i].entries, read[i].rejected
+		}
+		changed := c.republishLocked()
+		c.recordLocked(ctx)
+		var listeners []func()
+		if changed {
+			listeners = c.listenersLocked()
+		}
+		c.mu.Unlock()
+		end(&err)
+		notify(listeners)
 	}
-	ctx, end := telemetryutil.StartOp(context.Background(), resourceTracer(), hostCatalogObserveSpan)
-	var err error
-	defer end(&err)
-	entries, rejected := observeFamily(state.family)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	state.entries, state.rejected = entries, rejected
-	changed := c.republishLocked()
-	c.recordLocked(ctx)
-	if !changed {
-		return nil
-	}
-	return c.listenersLocked()
 }
 
 // recordLocked puts on the read's span how many entries the list holds and how many family entries were left out. It carries no id and no name.

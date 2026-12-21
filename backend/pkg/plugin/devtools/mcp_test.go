@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,6 +83,28 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())
+}
+
+// The catalog may be read first, while a plugin is linked: the family's first read makes the service's first snapshot, which tells the subscribers, and the
+// catalog is one of them. That call comes back into the catalog during the read it is in, and must neither wait for it nor be lost.
+func TestTheHostCatalogReadFirstWhileAPluginIsLinkedDoesNotWaitOnItself(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	service, _ := newService(t, host)
+	catalog := actions.NewHostCatalog(service.MCPTools())
+	t.Cleanup(catalog.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listed := make(chan int, 1)
+	go func() {
+		entries, _ := catalog.List()
+		listed <- len(entries)
+	}()
+	select {
+	case count := <-listed:
+		assert.Equal(t, 7, count)
+	case <-ctx.Done():
+		t.Fatal("the first read of the catalog waits for itself")
+	}
 }
 
 // The host catalog is built before the host loads its plugins. It reads nothing then: a read at that moment would make the service's first snapshot an empty one,
