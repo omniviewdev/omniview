@@ -61,6 +61,9 @@ const described = (element: HTMLElement): string =>
     .join(' ');
 
 const input = (name: string): HTMLInputElement => screen.getByRole<HTMLInputElement>('textbox', { name });
+const spin = (name: string): HTMLInputElement => screen.getByRole<HTMLInputElement>('spinbutton', { name });
+/** What a submit reported: the draft, and the changes the person made. */
+const submitted = (value: unknown) => expect.objectContaining({ value });
 
 /** Every place the document says something: attributes and text, but not the `value` of an input. */
 function everything(): string {
@@ -74,6 +77,9 @@ function everything(): string {
 
   return found.join('\n');
 }
+
+/** Every place the document holds text, the values of its controls too. */
+const anywhere = (): string => `${everything()}\n${[...document.querySelectorAll<HTMLInputElement>('input, textarea, select')].map((control) => control.value).join('\n')}`;
 
 describe('SchemaForm', () => {
   it('does not draw a read-only field at all', () => {
@@ -122,7 +128,7 @@ describe('SchemaForm', () => {
     expect(screen.getByRole('spinbutton', { name: 'Size' })).toHaveProperty('placeholder', '7');
     expect(seen).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(sent).toHaveBeenCalledWith({});
+    expect(sent).toHaveBeenCalledWith({ value: {}, changes: [] });
     fireEvent.change(input('Note'), { target: { value: 'typed' } });
     expect(seen).toHaveBeenLastCalledWith({ note: 'typed' });
     fireEvent.change(input('Note'), { target: { value: '' } });
@@ -192,7 +198,7 @@ describe('SchemaForm', () => {
     fireEvent.change(input('Name'), { target: { value: 'bolt' } });
     expect(input('Name').getAttribute('aria-invalid')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(sent).toHaveBeenCalledWith({ name: 'bolt' });
+    expect(sent).toHaveBeenCalledWith({ value: { name: 'bolt' }, changes: [{ op: 'set', pointer: '/name', path: ['name'], value: 'bolt' }] });
   });
 
   it('draws an error keyed by JSON Pointer on its field, named for a screen reader', () => {
@@ -224,7 +230,7 @@ describe('SchemaForm', () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(input('Note'));
     await userEvent.keyboard('hi{Enter}');
-    expect(sent).toHaveBeenCalledWith({ name: 'bolt', size: 12, note: 'hi' });
+    expect(sent).toHaveBeenCalledWith(submitted({ name: 'bolt', size: 12, note: 'hi' }));
   });
 
   it('submits from the command with Enter', async () => {
@@ -232,7 +238,7 @@ describe('SchemaForm', () => {
     render(<Draft fields={[{ name: 'name', label: 'Name', types: ['string'] }]} initial={{ name: 'a' }} onSubmit={sent} submit={{ label: 'Save' }} />);
     screen.getByRole('button', { name: 'Save' }).focus();
     await userEvent.keyboard('{Enter}');
-    expect(sent).toHaveBeenCalledWith({ name: 'a' });
+    expect(sent).toHaveBeenCalledWith({ value: { name: 'a' }, changes: [] });
   });
 
   it('keeps the text of a number that is not one, says so, and holds the submit back', async () => {
@@ -375,16 +381,173 @@ describe('SchemaForm', () => {
     expect(screen.getByText(/more than 5000 entries/)).toBeTruthy();
   });
 
-  it('hands out the draft frozen, sharing what did not change', () => {
-    let last: SchemaFormObject | undefined;
-    const keep = (next: SchemaFormObject) => {
-      last = next;
-    };
-
-    render(<Draft fields={[...WIDGET, { name: 'g', label: 'G', types: ['object'], children: [{ name: 'x', label: 'X', types: ['string'] }] }]} initial={{ g: { x: '1' }, other: [1] }} seen={keep} />);
+  it('hands out the draft frozen, sharing what did not change with its last draft and nothing with the caller\'s object', () => {
+    const drafts: SchemaFormObject[] = [];
+    const initial = { g: { x: '1' }, other: [1] };
+    render(<Draft fields={[...WIDGET, { name: 'g', label: 'G', types: ['object'], children: [{ name: 'x', label: 'X', types: ['string'] }] }]} initial={initial} seen={(next) => drafts.push(next)} />);
     fireEvent.change(input('Name'), { target: { value: 'b' } });
-    expect(Object.isFrozen(last)).toBe(true);
-    expect(last?.other).toEqual([1]);
+    fireEvent.change(input('X'), { target: { value: '2' } });
+    const [first, second] = drafts;
+    expect(Object.isFrozen(second)).toBe(true);
+    expect(second?.other).toEqual([1]);
+    expect(second?.other).toBe(first?.other);
+    expect(second?.g).not.toBe(first?.g);
+    expect(first?.other).not.toBe(initial.other);
+    expect(first?.g).not.toBe(initial.g);
+  });
+
+  it('refuses an object that would draw more fields than the budget, and draws none', () => {
+    const item = { types: ['object'] as const, children: [{ name: 'a', types: ['string'] as const }, { name: 'b', types: ['string'] as const }, { name: 'c', types: ['string'] as const }] };
+    render(<Draft fields={[{ name: 'list', label: 'Entry', types: ['array'], items: item }]} initial={{ list: Array.from({ length: 1700 }, () => ({})) }} />);
+    expect(screen.getByText(/more than 5000 fields/)).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+});
+
+describe('SchemaForm secrets', () => {
+  const TOKEN: SchemaFormField = { name: 'token', label: 'Token', types: ['string'], writeOnly: true };
+
+  it('draws every field under a write-only one as a secret, and never puts a supplied secret, or an error that names it, in the document', () => {
+    render(
+      <Draft
+        fields={[
+          {
+            name: 'auth',
+            label: 'Auth',
+            types: ['object'],
+            writeOnly: true,
+            children: [
+              { name: 'user', label: 'User', types: ['string'], default: SENTINEL },
+              { name: 'pin', label: 'Pin', types: ['integer'] },
+            ],
+          },
+        ]}
+        initial={{ auth: { user: SENTINEL, pin: 918_273 } }}
+        errors={{ '/auth/user': `${SENTINEL} is not accepted.`, '/auth/pin': '918273 is wrong.' }}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>('User').type).toBe('password');
+    expect(screen.queryByRole('spinbutton', { name: 'Pin' })).toBeNull();
+    expect(anywhere()).not.toContain(SENTINEL);
+    expect(anywhere()).not.toContain('918273');
+    expect(described(screen.getByLabelText('User'))).toContain('This value was not accepted.');
+  });
+
+  it('keeps a supplied secret unchanged until a replacement is typed, reports only what was typed, and Escape goes back to it', async () => {
+    const seen = vi.fn<(value: SchemaFormObject) => void>();
+    const sent = vi.fn();
+    render(<Draft fields={[TOKEN, { name: 'name', label: 'Name', types: ['string'] }]} initial={{ token: SENTINEL, name: 'a' }} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Saved · hidden');
+    expect(anywhere()).not.toContain(SENTINEL);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenLastCalledWith({ value: { token: SENTINEL, name: 'a' }, changes: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Replace Token' }));
+    await userEvent.type(screen.getByLabelText('Token'), 'new');
+    expect(seen).toHaveBeenLastCalledWith({ token: 'new', name: 'a' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenLastCalledWith({ value: { token: 'new', name: 'a' }, changes: [{ op: 'set', pointer: '/token', path: ['token'], value: 'new' }] });
+    await userEvent.type(screen.getByLabelText('Token'), '{Escape}');
+    expect(seen).toHaveBeenLastCalledWith({ token: SENTINEL, name: 'a' });
+    expect(screen.getByLabelText<HTMLInputElement>('Token').placeholder).toBe('Saved · hidden');
+    expect(anywhere()).not.toContain(SENTINEL);
+    expect(seen.mock.calls.some(([value]) => value.token === '')).toBe(false);
+  });
+
+  it('removes the row asked for from a list of equal elements, and each row keeps its own secret, number text and error', () => {
+    const seen = vi.fn();
+    const fields: SchemaFormField[] = [
+      {
+        name: 'ports',
+        label: 'Port',
+        types: ['array'],
+        items: { types: ['object'], children: [{ name: 'port', label: 'Number', types: ['integer'] }, { name: 'token', label: 'Token', types: ['string'], writeOnly: true }] },
+      },
+    ];
+    render(<Draft fields={fields} initial={{ ports: [{ port: 80 }, { port: 80 }, { port: 80 }] }} errors={{ '/ports/2/port': 'Port in use.' }} seen={seen} />);
+    const tokens = () => screen.getAllByLabelText<HTMLInputElement>('Token');
+    const numbers = () => screen.getAllByRole<HTMLInputElement>('spinbutton', { name: 'Number' });
+    fireEvent.change(tokens()[1]!, { target: { value: 'typed-secret' } });
+    fireEvent.change(numbers()[1]!, { target: { value: '8x' } });
+    const second = tokens()[1];
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Port 1' }));
+    expect(tokens()).toHaveLength(2);
+    expect(tokens()[0]).toBe(second);
+    expect(second?.value).toBe('typed-secret');
+    expect(numbers()[0]?.value).toBe('8x');
+    expect(described(numbers()[0]!)).toContain('Enter a whole number.');
+    expect(described(numbers()[1]!)).toContain('Port in use.');
+    expect(seen).toHaveBeenLastCalledWith({ ports: [{ port: 80, token: 'typed-secret' }, { port: 80 }] });
+  });
+
+  it('keeps a list element that is cleared: an element goes only when Remove is asked', () => {
+    const seen = vi.fn();
+    render(<Draft fields={[{ name: 'tags', label: 'Tag', types: ['array'], items: { types: ['string'] } }]} initial={{ tags: ['a', 'a'] }} seen={seen} />);
+    fireEvent.change(input('Tag 1'), { target: { value: '' } });
+    expect(seen).toHaveBeenLastCalledWith({ tags: ['', 'a'] });
+    expect(screen.getAllByRole('textbox')).toHaveLength(2);
+  });
+});
+
+describe('SchemaForm numbers', () => {
+  it('keeps the text of a decimal while it is typed, keeps -0, and refuses a number it cannot hold exactly', async () => {
+    const seen = vi.fn<(value: SchemaFormObject) => void>();
+    const sent = vi.fn();
+    render(<Draft fields={[{ name: 'ratio', label: 'Ratio', types: ['number'] }, { name: 'big', label: 'Big', types: ['integer'] }]} initial={{ ratio: 0 }} seen={seen} onSubmit={sent} submit={{ label: 'Save' }} />);
+    await userEvent.clear(spin('Ratio'));
+    await userEvent.type(spin('Ratio'), '1.5');
+    expect(spin('Ratio').value).toBe('1.5');
+    expect(seen).toHaveBeenLastCalledWith({ ratio: 1.5 });
+    await userEvent.clear(spin('Ratio'));
+    await userEvent.type(spin('Ratio'), '0');
+    await userEvent.clear(spin('Ratio'));
+    await userEvent.type(spin('Ratio'), '-0');
+    expect(Object.is(seen.mock.lastCall?.[0].ratio, -0)).toBe(true);
+    await userEvent.type(spin('Big'), '9007199254740993');
+    expect(spin('Big').value).toBe('9007199254740993');
+    expect(described(spin('Big'))).toContain('cannot be kept exactly');
+    expect(seen.mock.calls.some(([value]) => value.big === 9_007_199_254_740_992)).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).not.toHaveBeenCalled();
+  });
+});
+
+describe('SchemaForm submit', () => {
+  it('submits through one gate: Enter is held while the command is unavailable, and an empty required text is no value', async () => {
+    const sent = vi.fn();
+    const { rerender } = render(<Draft fields={WIDGET} initial={{ name: '' }} onSubmit={sent} submit={{ label: 'Save', disabledReason: 'Saving is off.' }} />);
+    await userEvent.type(input('Note'), 'x{Enter}');
+    expect(sent).not.toHaveBeenCalled();
+    rerender(<Draft fields={WIDGET} initial={{ name: '' }} onSubmit={sent} submit={{ label: 'Save' }} />);
+    await userEvent.type(input('Note'), '{Enter}');
+    expect(sent).not.toHaveBeenCalled();
+    expect(described(input('Name'))).toContain('Required.');
+  });
+
+  it('checks only the fields that are drawn, and reports the pointers the person changed, never a hidden or unknown member', async () => {
+    const sent = vi.fn();
+    render(
+      <Draft
+        fields={[
+          { name: 'mode', label: 'Mode', types: ['string'], enum: ['plain', 'tls'] },
+          { name: 'port', label: 'Port', types: ['integer'], applicability: 'conditional', conditions: [{ when: [{ path: ['mode'], equals: ['tls'] }] }] },
+          { name: 'name', label: 'Name', types: ['string'] },
+        ]}
+        initial={{ mode: 'tls', port: 1, name: 'a', unknown: { x: 1 } }}
+        onSubmit={sent}
+        submit={{ label: 'Save' }}
+      />,
+    );
+    fireEvent.change(spin('Port'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mode' }), { target: { value: '0' } });
+    fireEvent.change(input('Name'), { target: { value: 'b' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveBeenCalledWith({
+      value: { mode: 'plain', port: 1, name: 'b', unknown: { x: 1 } },
+      changes: [
+        { op: 'set', pointer: '/mode', path: ['mode'], value: 'plain' },
+        { op: 'set', pointer: '/name', path: ['name'], value: 'b' },
+      ],
+    });
   });
 });
 

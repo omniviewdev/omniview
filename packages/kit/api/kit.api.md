@@ -4365,6 +4365,19 @@ export type SchemaFormBudgets = {
     readonly valueDepth: number;
     readonly valueText: number;
     readonly errors: number;
+    readonly controls: number;
+};
+
+// @public
+export type SchemaFormChange = {
+    readonly op: 'set';
+    readonly pointer: string;
+    readonly path: FormPath;
+    readonly value: SchemaFormValue;
+} | {
+    readonly op: 'remove';
+    readonly pointer: string;
+    readonly path: FormPath;
 };
 
 // @public
@@ -4402,10 +4415,16 @@ export type SchemaFormProps = {
     readonly value: unknown;
     readonly onValueChange: (value: SchemaFormObject) => void;
     readonly errors?: Readonly<Record<string, string>> | undefined;
-    readonly onSubmit?: ((value: SchemaFormObject) => void) | undefined;
+    readonly onSubmit?: ((submission: SchemaFormSubmission) => void) | undefined;
     readonly submit?: SchemaFormSubmit | undefined;
     readonly cancel?: FormCancel | undefined;
 } & DataAttributes;
+
+// @public
+export type SchemaFormSubmission = {
+    readonly value: SchemaFormObject;
+    readonly changes: readonly SchemaFormChange[];
+};
 
 // @public (undocumented)
 export type SchemaFormSubmit = {

@@ -304,7 +304,8 @@ export function change(draft: SchemaFormObject, path: FormPath, value: SchemaFor
   }
 
   const current = chain.at(-1);
-  if (value === REMOVE ? current === undefined : current === value) {
+  // `Object.is`, so that -0 is told from 0.
+  if (value === REMOVE ? current === undefined : Object.is(current, value)) {
     return draft;
   }
 
@@ -333,7 +334,8 @@ export function change(draft: SchemaFormObject, path: FormPath, value: SchemaFor
     } else {
       const members = container as SchemaFormObject;
       const next = copyOf(members, String(segment), child);
-      child = child === REMOVE && at > 0 && Object.keys(next).length === 0 ? REMOVE : next;
+      // An object left empty goes with its last member when it is itself a member of an object; an element of a list goes only when it is removed.
+      child = child === REMOVE && at > 0 && !Array.isArray(chain[at - 1]) && Object.keys(next).length === 0 ? REMOVE : next;
     }
   }
 
@@ -368,15 +370,37 @@ export function hiddenOf(model: FormModel, key: string): ReadonlySet<number> {
 }
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const DECIMAL = /^([+-]?)(\d*)\.?(\d*)(?:[eE]([+-]?\d+))?$/;
 
 /** The text of a number as the form writes it. */
 export function numberText(value: number): string {
   return Object.is(value, -0) ? '-0' : String(value);
 }
 
+/** The value a decimal text says, as its sign, its digits without the zeros at either end, and its exponent: two texts of one value have one key. */
+function decimalKey(text: string): string {
+  const [, sign = '', whole = '', fraction = '', exponent = '0'] = DECIMAL.exec(text) ?? [];
+  let digits = `${whole}${fraction}`.replace(/^0+/, '');
+  const minus = sign === '-' ? '-' : '';
+  if (digits === '') {
+    return `${minus}0`;
+  }
+
+  let power = Number(exponent) - fraction.length;
+  while (digits.endsWith('0')) {
+    digits = digits.slice(0, -1);
+    power += 1;
+  }
+
+  return `${minus}${digits}e${String(power)}`;
+}
+
 export type Parsed = { readonly value: number } | { readonly message: string };
 
-/** The number a text says, for a field of whole numbers or of any. A text that is not one is a sentence for the field. */
+/**
+ * The number a text says, for a field of whole numbers or of any. A text that is not one is a sentence for the field, and so is one a JavaScript number cannot
+ * keep exactly (`9007199254740993`, `0.30000000000000001`): the number written back must say what was typed, so the form never rounds a value silently.
+ */
 export function parseNumber(text: string, integer: boolean): Parsed {
   const trimmed = text.trim();
   if (!NUMBER.test(trimmed)) {
@@ -384,8 +408,12 @@ export function parseNumber(text: string, integer: boolean): Parsed {
   }
 
   const value = Number(trimmed);
-  if (!Number.isFinite(value) || (integer && Number.isInteger(value) && !Number.isSafeInteger(value))) {
+  if (!Number.isFinite(value)) {
     return { message: 'Too large to edit here.' };
+  }
+
+  if (decimalKey(trimmed) !== decimalKey(numberText(value))) {
+    return { message: 'This number cannot be kept exactly.' };
   }
 
   return integer && !Number.isInteger(value) ? { message: 'Enter a whole number.' } : { value };
@@ -441,21 +469,25 @@ export function placedOf(model: FormModel, draft: SchemaFormObject, hidden: Read
   return placed;
 }
 
-/** The text of a number field that is not a number yet: what is on screen, and the sentence for it. The draft keeps the value it had. */
-export type Pending = { readonly text: string; readonly message: string };
+/**
+ * The text of a number field as it was typed, kept while it says more than the number does (`1.`, `1.50`) or is not a number the form can keep (`message`). The
+ * draft holds the number the text says, or keeps the value it had while there is a message.
+ */
+export type Pending = { readonly text: string; readonly message: string | undefined };
+
+/** Whether a required field has no value: none at all, or empty text. */
+function missing(node: FieldNode, value: SchemaFormValue | undefined): boolean {
+  return value === undefined || (value === '' && (node.control === 'text' || node.control === 'secret'));
+}
 
 /**
- * What stops a submit, by JSON Pointer: the text of a number that is not one, and (once a submit was tried) each field that is drawn, applies and has no value
- * though it is required. A required field of an object that is not there is not asked for: an object that was never started owes nothing. A list is walked by
- * its elements.
+ * What stops a submit, by JSON Pointer, among the fields that are drawn and apply: the text of a number that is not one the form can keep, and (once a submit was
+ * tried) each field that has no value though it is required. A field that is not drawn stops nothing. A required field of an object that is not there is not
+ * asked for: an object that was never started owes nothing. A list is walked by its elements.
  */
 export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>, pending: ReadonlyMap<string, Pending>, tried: boolean): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
-  for (const [pointer, entry] of pending) {
-    found.set(pointer, entry.message);
-  }
-
-  if (!tried) {
+  if (!tried && pending.size === 0) {
     return found;
   }
 
@@ -469,7 +501,10 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
 
     const value = readAt(draft, path);
     const pointer = pointerOf(path);
-    if (frame.owed && node.required && value === undefined && node.control !== 'unsupported' && !found.has(pointer)) {
+    const held = pending.get(pointer)?.message;
+    if (held !== undefined) {
+      found.set(pointer, held);
+    } else if (tried && frame.owed && node.required && missing(node, value) && node.control !== 'unsupported') {
       found.set(pointer, 'Required.');
     }
 
@@ -486,6 +521,145 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
   }
 
   return found;
+}
+
+/**
+ * How many fields the form draws for the draft: each field that applies, and for a list each element with what it holds. It stops counting past `most`, so its
+ * work is bounded by `most` whatever the draft holds.
+ */
+export function controlsOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>, most: number): number {
+  let count = 0;
+  const stack: Array<{ readonly node: FieldNode; readonly value: SchemaFormValue | undefined }> = model.nodes.map((node) => ({ node, value: readAt(draft, [node.name ?? '']) }));
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+    const { node, value } = frame;
+    if (hidden.has(node.id)) {
+      continue;
+    }
+
+    count += 1;
+    if (count > most) {
+      return count;
+    }
+
+    if (node.control === 'group') {
+      for (const kid of node.kids) {
+        stack.push({ node: kid, value: readAt(value, [kid.name ?? '']) });
+      }
+    } else if (node.control === 'list' && node.item !== undefined && Array.isArray(value)) {
+      const elements = value as readonly SchemaFormValue[];
+      // Each element draws a field at the least.
+      if (count + elements.length > most) {
+        return most + 1;
+      }
+
+      for (const element of elements) {
+        stack.push({ node: node.item, value: element });
+      }
+    }
+  }
+
+  return count;
+}
+
+/** One change the person made, by JSON Pointer: a value set, or a member removed. Enough to write a JSON Patch. */
+export type SchemaFormChange =
+  | { readonly op: 'set'; readonly pointer: string; readonly path: FormPath; readonly value: SchemaFormValue }
+  | { readonly op: 'remove'; readonly pointer: string; readonly path: FormPath };
+
+const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObject => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * What the person changed from `before` to `after`, among the fields that are drawn and apply, in the order of the model: the smallest place that holds each
+ * change. A list whose length changed is one change of the whole list. A field that is not drawn, and a member no field describes, is never a change: they pass
+ * through as they were. A secret is a change only when a replacement was typed.
+ */
+export function changesOf(model: FormModel, before: SchemaFormObject, after: SchemaFormObject, hidden: ReadonlySet<number>): readonly SchemaFormChange[] {
+  const changes: SchemaFormChange[] = [];
+  type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly before: SchemaFormValue | undefined; readonly after: SchemaFormValue | undefined };
+  const frames = (nodes: readonly FieldNode[], path: FormPath, from: SchemaFormValue | undefined, to: SchemaFormValue | undefined): Frame[] =>
+    nodes.map((node) => ({ node, path: [...path, node.name ?? ''], before: readAt(from, [node.name ?? '']), after: readAt(to, [node.name ?? '']) })).reverse();
+  const stack = frames(model.nodes, [], before, after);
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+    const { node, path } = frame;
+    if (hidden.has(node.id) || Object.is(frame.before, frame.after)) {
+      continue;
+    }
+
+    if (node.control === 'group' && isMembers(frame.before) && isMembers(frame.after)) {
+      stack.push(...frames(node.kids, path, frame.before, frame.after));
+    } else if (node.control === 'list' && node.item !== undefined && Array.isArray(frame.before) && Array.isArray(frame.after) && frame.before.length === frame.after.length) {
+      const { item } = node;
+      const from = frame.before as readonly SchemaFormValue[];
+      const to = frame.after as readonly SchemaFormValue[];
+      for (let index = to.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: item, path: [...path, index], before: from[index], after: to[index] });
+      }
+    } else if (frame.after === undefined) {
+      changes.push({ op: 'remove', pointer: pointerOf(path), path });
+    } else {
+      changes.push({ op: 'set', pointer: pointerOf(path), path, value: frame.after });
+    }
+  }
+
+  return changes;
+}
+
+/** The pointer a pointer becomes when element `index` of the list at `list` is removed: the same, one less, or `undefined` for what was in that element. */
+export function shiftedPointer(pointer: string, list: string, index: number): string | undefined {
+  const prefix = `${list}/`;
+  if (!pointer.startsWith(prefix)) {
+    return pointer;
+  }
+
+  const rest = pointer.slice(prefix.length);
+  const slash = rest.indexOf('/');
+  const head = slash < 0 ? rest : rest.slice(0, slash);
+  if (!/^\d+$/.test(head)) {
+    return pointer;
+  }
+
+  const at = Number(head);
+  if (at === index) {
+    return undefined;
+  }
+
+  return at < index ? pointer : `${prefix}${String(at - 1)}${slash < 0 ? '' : rest.slice(slash)}`;
+}
+
+/** Whether a pointer is at or under a secret: write-only, or a field under one. */
+export function secretAt(model: FormModel, pointer: string): boolean {
+  const segments = pointer.split('/').slice(1).map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'));
+  let node: FieldNode | undefined;
+  for (const segment of segments) {
+    const next: FieldNode | undefined = node?.control === 'list' ? node.item : (node === undefined ? model.nodes : node.kids).find((kid) => kid.name === segment);
+    if (next === undefined) {
+      return false;
+    }
+
+    if (next.secret) {
+      return true;
+    }
+
+    node = next;
+  }
+
+  return false;
+}
+
+/** What an error on a secret says: the caller's sentence may quote the secret, so it is not drawn. */
+export const SECRET_ERROR = 'This value was not accepted.';
+
+/** The caller's errors with each sentence about a secret replaced by `SECRET_ERROR`. */
+export function redactErrors(model: FormModel, errors: ErrorList): ErrorList {
+  let byPointer: Map<string, string> | undefined;
+  for (const pointer of errors.byPointer.keys()) {
+    if (secretAt(model, pointer)) {
+      byPointer ??= new Map(errors.byPointer);
+      byPointer.set(pointer, SECRET_ERROR);
+    }
+  }
+
+  return byPointer === undefined ? errors : { byPointer, omitted: errors.omitted };
 }
 
 /** The caller's errors, as the form holds them. */

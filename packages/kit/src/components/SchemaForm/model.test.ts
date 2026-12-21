@@ -181,6 +181,55 @@ describe('admitModel', () => {
     expect(model([{ name: 'l', types: ['array'], items: { types: ['string'], readOnly: true } }]).nodes).toEqual([]);
   });
 
+  it('reads each descriptor of a list once, and refuses a list whose trap throws or that was revoked', () => {
+    const reads = new Map<PropertyKey, number>();
+    const fields = new Proxy([{ name: 'a', types: ['string'] }, { name: 'b', types: ['string'] }], {
+      getOwnPropertyDescriptor: (target, key) => {
+        reads.set(key, (reads.get(key) ?? 0) + 1);
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    model(fields);
+    expect(Object.fromEntries(reads)).toEqual({ length: 1, 0: 1, 1: 1 });
+    const throwing = new Proxy([{ name: 'a', types: ['string'] }], {
+      getOwnPropertyDescriptor: (target, key) => {
+        if (key === '0') {
+          throw new Error('trap');
+        }
+
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    expect(refusal(throwing)).toContain('could not be read');
+    const revoked = Proxy.revocable([], {});
+    revoked.revoke();
+    expect(refusal(revoked.proxy)).toContain('could not be read');
+  });
+
+  it('makes every field under a write-only one a secret: text is a secret input, anything else is not edited, and no default is kept', () => {
+    const read = model([
+      {
+        name: 'auth',
+        types: ['object'],
+        writeOnly: true,
+        children: [
+          { name: 'user', types: ['string'], default: SENTINEL },
+          { name: 'pin', types: ['integer'] },
+          { name: 'keys', types: ['array'], items: { types: ['string'] } },
+        ],
+      },
+      { name: 'tokens', types: ['array'], items: { types: ['string'], writeOnly: true } },
+    ]);
+    const [auth, tokens] = read.nodes;
+    expect(auth?.kids.map((kid) => [kid.name, kid.control, kid.secret])).toEqual([
+      ['user', 'secret', true],
+      ['pin', 'unsupported', true],
+      ['keys', 'unsupported', true],
+    ]);
+    expect(tokens?.control).toBe('unsupported');
+    expect(JSON.stringify(read)).not.toContain(SENTINEL);
+  });
+
   it('keeps the model it made frozen', () => {
     const read = model([{ name: 'a', types: ['object'], children: [{ name: 'b', types: ['string'] }] }]);
     expect(Object.isFrozen(read.nodes[0])).toBe(true);
@@ -192,6 +241,8 @@ describe('admitDraft', () => {
   it('is a frozen copy: later changes to the caller\'s object do not reach it', () => {
     const source = { a: { b: [1, 2] }, c: 'x' };
     const copy = draft(source);
+    expect(copy).not.toBe(source);
+    expect(copy.a).not.toBe(source.a);
     source.a.b.push(3);
     source.c = 'y';
     expect(copy).toEqual({ a: { b: [1, 2] }, c: 'x' });
@@ -311,6 +362,15 @@ describe('change', () => {
     expect(change(draft({ only: { one: 1 } }), ['only', 'one'], REMOVE)).toEqual({});
   });
 
+  it('tells -0 from 0', () => {
+    const zero = draft({ a: 0 });
+    expect(Object.is(change(zero, ['a'], -0).a, -0)).toBe(true);
+  });
+
+  it('keeps an element of a list whose last member is removed: only an object member is taken with it', () => {
+    expect(change(draft({ list: [{ only: 1 }], g: { only: 1 } }), ['list', 0, 'only'], REMOVE)).toEqual({ list: [{}], g: { only: 1 } });
+  });
+
   it('changes, adds and removes an element of a list', () => {
     expect(change(start, ['list', 1], 9).list).toEqual([1, 9, 3]);
     expect(change(start, ['list', 3], 4).list).toEqual([1, 2, 3, 4]);
@@ -381,10 +441,20 @@ describe('parseNumber', () => {
     ['Infinity', false, 'Enter a number.'],
     ['1.5', true, 'Enter a whole number.'],
     ['x', true, 'Enter a whole number.'],
-    ['9007199254740993', true, 'Too large to edit here.'],
+    ['9007199254740993', true, 'This number cannot be kept exactly.'],
+    ['9007199254740993', false, 'This number cannot be kept exactly.'],
+    ['0.30000000000000001', false, 'This number cannot be kept exactly.'],
     ['1e999', false, 'Too large to edit here.'],
   ])('says what is wrong with %s', (text, integer, message) => {
     expect(parseNumber(text, integer)).toEqual({ message });
+  });
+
+  it('keeps -0, and a decimal point still being typed', () => {
+    const negative = parseNumber('-0', false);
+    expect('value' in negative && Object.is(negative.value, -0)).toBe(true);
+    expect(parseNumber('1.', false)).toEqual({ value: 1 });
+    expect(parseNumber('1.50', false)).toEqual({ value: 1.5 });
+    expect(parseNumber('0.1', false)).toEqual({ value: 0.1 });
   });
 });
 
@@ -399,9 +469,10 @@ describe('problemsOf', () => {
   const none = new Set<number>();
   const hidden = hiddenOf(read, '0');
 
-  it('asks nothing before a submit was tried, except the number text that is not one', () => {
+  it('asks nothing before a submit was tried, except the number text that is not one, and only of a field that is drawn', () => {
     expect([...problemsOf(read, draft({}), none, new Map(), false)]).toEqual([]);
-    expect([...problemsOf(read, draft({}), none, new Map([['/a', { text: 'x', message: 'Enter a number.' }]]), false)]).toEqual([['/a', 'Enter a number.']]);
+    expect([...problemsOf(read, draft({}), none, new Map([['/opt', { text: 'x', message: 'Enter a number.' }]]), false)]).toEqual([['/opt', 'Enter a number.']]);
+    expect([...problemsOf(read, draft({}), hidden, new Map([['/tls', { text: 'x', message: 'Enter a number.' }]]), true)]).toEqual([['/name', 'Required.']]);
   });
 
   it('asks for a required field that is not there, and for no other', () => {

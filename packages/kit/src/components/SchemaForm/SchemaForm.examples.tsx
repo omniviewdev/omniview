@@ -1,23 +1,23 @@
-import { SchemaForm, type SchemaFormField, type SchemaFormObject } from '@omniviewdev/kit';
+import { SchemaForm, type SchemaFormField, type SchemaFormObject, type SchemaFormSubmission } from '@omniviewdev/kit';
 import { useState, type ReactElement } from 'react';
 import styles from './SchemaForm.examples.module.css';
 
-// A form written the way a consumer writes it: the caller owns the draft and the errors, and decides what a submit does. The examples only say what they were asked.
+// A form written the way a consumer writes it: the caller owns the draft and the errors, and decides what a submit does. The examples only say which fields a
+// submit changed, never a value: a value may be a secret.
 function useDraft(initial: SchemaFormObject): {
   readonly value: SchemaFormObject;
   readonly onValueChange: (next: SchemaFormObject) => void;
-  readonly sent: SchemaFormObject | undefined;
-  readonly onSubmit: (next: SchemaFormObject) => void;
+  readonly onSubmit: (submission: SchemaFormSubmission) => void;
   readonly note: ReactElement;
 } {
   const [value, setValue] = useState<SchemaFormObject>(initial);
-  const [sent, setSent] = useState<SchemaFormObject | undefined>(undefined);
+  const [sent, setSent] = useState<SchemaFormSubmission | undefined>(undefined);
+  const changed = sent?.changes.map((entry) => entry.pointer).join(', ');
   return {
     value,
     onValueChange: setValue,
-    sent,
     onSubmit: setSent,
-    note: <pre className={styles.note}>{sent === undefined ? 'Nothing sent yet.' : `Asked to send ${JSON.stringify(sent)}`}</pre>,
+    note: <pre className={styles.note}>{sent === undefined ? 'Nothing sent yet.' : `Asked to send changes to ${changed === '' ? 'nothing' : (changed ?? 'nothing')}`}</pre>,
   };
 }
 

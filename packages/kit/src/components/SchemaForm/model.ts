@@ -44,7 +44,10 @@ export type SchemaFormItem = {
   readonly required?: boolean | undefined;
   /** The field is not the person's to change: it is not drawn at all. */
   readonly readOnly?: boolean | undefined;
-  /** The field is a value the host never shows back (a secret): a secret input. Its default is never drawn. */
+  /**
+   * The field is a value the host never shows back (a secret), and so is every field under it: a text is a secret input, any other value is not edited here,
+   * and a list of secrets is not edited here. A default under it is never drawn or kept.
+   */
   readonly writeOnly?: boolean | undefined;
   /** The field is going away: a word after its name. */
   readonly deprecated?: boolean | undefined;
@@ -94,11 +97,13 @@ export type SchemaFormBudgets = {
   readonly valueText: number;
   /** The most errors drawn; the rest are counted. */
   readonly errors: number;
+  /** The most fields the form draws for a model and a draft together, each element of a list counted with what it holds. Past it the form is refused. */
+  readonly controls: number;
 };
 
 /**
  * The budgets of `SchemaForm`: 5,000 fields, 32 levels and 1,048,576 characters of model text, 256 choices; a draft of 50,000 values, 64 levels and 2,097,152
- * characters; 256 errors.
+ * characters; 256 errors; 5,000 fields drawn.
  */
 export const SCHEMA_FORM_BUDGETS: SchemaFormBudgets = Object.freeze({
   fields: 5000,
@@ -113,6 +118,7 @@ export const SCHEMA_FORM_BUDGETS: SchemaFormBudgets = Object.freeze({
   valueDepth: 64,
   valueText: 2_097_152,
   errors: 256,
+  controls: 5000,
 });
 
 /** The most characters of a label or a name a field draws; a longer one ends in the clip mark. */
@@ -172,6 +178,10 @@ export type FieldNode = {
   readonly item: FieldNode | undefined;
   /** The conditional fields at or below this one: what decides whether this field's subtree changes shape. */
   readonly conditional: readonly FieldNode[];
+  /** The field is write-only, or under one: its value never reaches the document, and an error on it is not drawn as the caller wrote it. */
+  readonly secret: boolean;
+  /** The fields this one draws when its lists are empty: itself and what it holds. */
+  readonly weight: number;
 };
 
 /** The model as the form holds it: the drawn fields at the top, and every conditional field. */
@@ -195,8 +205,11 @@ function whereOf(names: ReadonlyArray<string | number>): string {
   return names.length === 0 ? 'the form' : `field ${lineText(pointerOf(names), NAME_AT)}`;
 }
 
-/** An own data member of an object, or `undefined`. A getter is refused: it is never run. A Proxy trap that throws is a refusal. */
-function own(source: Source, key: string, where: string): unknown {
+/**
+ * An own member of an object, read once: `{ value }` for data, `undefined` when there is none. A getter is refused: it is never run. A Proxy trap that throws is
+ * a refusal.
+ */
+function memberOf(source: Source, key: string, where: string): { readonly value: unknown } | undefined {
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Reflect.getOwnPropertyDescriptor(source, key);
@@ -208,20 +221,34 @@ function own(source: Source, key: string, where: string): unknown {
     return undefined;
   }
 
+  // The descriptor is the engine's own object: asking it runs no code of the caller's.
   if (!Object.hasOwn(descriptor, 'value')) {
     throw new Refusal(`${where} has "${lineText(key, NAME_AT)}" as a getter, which the form does not run.`);
   }
 
-  return descriptor.value as unknown;
+  return { value: descriptor.value as unknown };
 }
 
-/** The elements of an array, read as own data and counted before any is read. */
+/** An own data member of an object, or `undefined`. */
+function own(source: Source, key: string, where: string): unknown {
+  return memberOf(source, key, where)?.value;
+}
+
+/** The elements of an array, read as own data, each descriptor once, and counted before any is read. */
 function listOf(value: unknown, most: number, where: string, what: string): readonly unknown[] {
-  if (!Array.isArray(value)) {
+  let array: boolean;
+  try {
+    array = Array.isArray(value);
+  } catch {
+    // A revoked Proxy.
+    throw new Refusal(`${where} could not be read.`);
+  }
+
+  if (!array) {
     throw new Refusal(`${where}: ${what} must be a list.`);
   }
 
-  const source = value as unknown as Source;
+  const source = value as Source;
   const length = own(source, 'length', where);
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new Refusal(`${where}: ${what} has no length.`);
@@ -233,12 +260,12 @@ function listOf(value: unknown, most: number, where: string, what: string): read
 
   const out: unknown[] = [];
   for (let index = 0; index < length; index += 1) {
-    const key = String(index);
-    if (!Object.hasOwn(source, key)) {
+    const element = memberOf(source, String(index), where);
+    if (element === undefined) {
       throw new Refusal(`${where}: ${what} has a gap at ${String(index)}.`);
     }
 
-    out.push(own(source, key, where));
+    out.push(element.value);
   }
 
   return out;
@@ -365,11 +392,13 @@ type Draft = {
 /** A group or a list not read yet: what its schema holds, and where it is. */
 type Queued = { readonly draft: Draft; readonly raw: unknown; readonly path: ReadonlyArray<string | number>; readonly depth: number };
 
+const SECRET_LIST = 'It is a list of secrets, which the form does not edit.';
+
 /**
  * Reads the caller's fields into the form's own model, level by level (no recursion), within the budgets. It reads own enumerable data members only (a getter is
  * refused and never runs), refuses an inconsistent shape with a sentence (a name twice, a field both read-only and write-only, a condition with no test, a choice
  * of the wrong type, a list that is not a list), and reads no member it does not know. The model holds no member of the caller's objects. A read-only field is
- * never drawn, so what it holds is not read. A write-only field's default is not kept.
+ * never drawn, so what it holds is not read. A write-only field, and every field under it, is a secret, and its default is not kept.
  */
 export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): ModelResult {
   const drafts: Draft[] = [];
@@ -383,8 +412,8 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     }
   };
 
-  /** Reads one field's members, and queues what it holds. */
-  const read = (value: unknown, name: string | undefined, path: ReadonlyArray<string | number>, depth: number): Draft => {
+  /** Reads one field's members, and queues what it holds. `inherited`: a field above it is write-only. */
+  const read = (value: unknown, name: string | undefined, path: ReadonlyArray<string | number>, depth: number, inherited: boolean): Draft => {
     const where = whereOf(path);
     if (!isObject(value)) {
       throw new Refusal(`${where}: a field must be an object.`);
@@ -430,6 +459,8 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       throw new Refusal(`${where} is both read-only and write-only.`);
     }
 
+    const secret = writeOnly || inherited;
+
     const applicability = own(value, 'applicability', where);
     if (applicability !== undefined && applicability !== 'unconditional' && applicability !== 'conditional') {
       throw new Refusal(`${where}: "applicability" must be "unconditional" or "conditional".`);
@@ -471,6 +502,8 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       kids: [],
       item: undefined,
       conditional: [],
+      secret,
+      weight: 1,
       drawn: false,
       readOnly,
     };
@@ -481,8 +514,8 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       return draft;
     }
 
-    // A write-only field's default is not kept: not as a placeholder, not at all.
-    const fallback = writeOnly ? undefined : own(value, 'default', where);
+    // A secret's default is not kept: not as a placeholder, not at all.
+    const fallback = secret ? undefined : own(value, 'default', where);
     if (fallback !== undefined) {
       const defaulted = scalarOf(fallback, where, '"default"');
       draft.placeholder = lineText(defaulted === null ? 'null' : String(defaulted), PLACEHOLDER_AT);
@@ -515,12 +548,14 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
     } else if (items !== undefined || only === 'array') {
       if (items === undefined) {
         draft.reason = 'The schema does not describe its elements.';
+      } else if (secret) {
+        draft.reason = SECRET_LIST;
       } else {
         draft.control = 'list';
         draft.kind = 'array';
         queue.push({ draft, raw: items, path, depth });
       }
-    } else if (writeOnly) {
+    } else if (secret) {
       if (only === 'string' && choices === undefined) {
         draft.control = 'secret';
         draft.kind = 'string';
@@ -556,7 +591,7 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
   };
 
   /** The members of an object: each has a name of its own, unique among its siblings. */
-  const readMembers = (raw: unknown, path: ReadonlyArray<string | number>, depth: number): Draft[] => {
+  const readMembers = (raw: unknown, path: ReadonlyArray<string | number>, depth: number, inherited: boolean): Draft[] => {
     const where = whereOf(path);
     const seen = new Set<string>();
     return listOf(raw, budgets.fields, where, 'the fields').map((entry) => {
@@ -574,18 +609,18 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
       }
 
       seen.add(name);
-      return read(entry, name, [...path, name], depth);
+      return read(entry, name, [...path, name], depth, inherited);
     });
   };
 
   try {
-    const top = readMembers(fields, [], 0);
+    const top = readMembers(fields, [], 0, false);
     // Every group and list is read from the queue, level by level.
     for (const { draft, raw, path, depth } of queue) {
       if (draft.control === 'group') {
-        draft.kids = readMembers(raw, path, depth + 1);
+        draft.kids = readMembers(raw, path, depth + 1, draft.secret);
       } else {
-        draft.item = read(raw, undefined, [...path, 0], depth + 1);
+        draft.item = read(raw, undefined, [...path, 0], depth + 1, draft.secret);
       }
     }
 
@@ -601,10 +636,20 @@ export function admitModel(fields: unknown, budgets: SchemaFormBudgets = SCHEMA_
         draft.item = undefined;
       }
 
+      // A list whose element is a secret is not edited: a new element would start as an empty secret nobody typed.
+      if (draft.item?.control === 'secret') {
+        draft.control = 'unsupported';
+        draft.kind = undefined;
+        draft.reason = SECRET_LIST;
+        draft.item = undefined;
+      }
+
       // A group with nothing to draw, and a list whose elements cannot be changed, are not drawn.
       const held = draft.item === undefined ? draft.kids : [draft.item];
       draft.drawn = !draft.readOnly && (draft.control === 'group' || draft.control === 'list' ? held.length > 0 : true);
       draft.conditional = [...(draft.conditions === undefined ? [] : [draft]), ...held.flatMap((kid) => kid.conditional)];
+      // A list draws no element until it has one.
+      draft.weight = 1 + (draft.control === 'group' ? draft.kids.reduce((sum, kid) => sum + kid.weight, 0) : 0);
     }
 
     for (const draft of drafts) {
