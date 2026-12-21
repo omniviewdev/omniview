@@ -7,12 +7,19 @@ import (
 	"testing"
 	"time"
 
+	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 // testNoopEmitter is a no-op EventEmitter for tests.
@@ -53,6 +60,77 @@ func newTestHealthChecker(t *testing.T) (*HealthChecker, *pluginManager) {
 	}
 	hc := NewHealthChecker(testLogger(t), pm)
 	return hc, pm
+}
+
+type healthProtocol struct {
+	goplugin.ClientProtocol
+	lifecyclepb.PluginLifecycleClient
+	dispenseErr error
+	rpcErr      error
+	status      lifecyclepb.ServingStatus
+}
+
+func (p *healthProtocol) Dispense(string) (any, error) {
+	return lc.NewClient(p), p.dispenseErr
+}
+
+func (p *healthProtocol) HealthCheck(context.Context, *emptypb.Empty, ...grpc.CallOption) (*lifecyclepb.HealthCheckResponse, error) {
+	return &lifecyclepb.HealthCheckResponse{Status: p.status}, p.rpcErr
+}
+
+func TestHealthChecker_LegacyFallbackCannotMaskLostSupport(t *testing.T) {
+	p := &healthProtocol{dispenseErr: errors.New("no lifecycle")}
+	b := plugintypes.NewExternalBackend(goplugin.NewClient(&goplugin.ClientConfig{}), p)
+	require.True(t, b.Healthy())
+	p.dispenseErr = nil
+	p.rpcErr = status.Error(codes.Unimplemented, "legacy")
+	require.True(t, b.Healthy())
+	p.rpcErr = nil
+	p.status = lifecyclepb.ServingStatus_SERVING_STATUS_SERVING
+	require.True(t, b.Healthy())
+	p.rpcErr = status.Error(codes.Unimplemented, "lost lifecycle")
+	require.False(t, b.Healthy())
+	p.dispenseErr = errors.New("lost client")
+	require.False(t, b.Healthy())
+}
+
+func TestHealthChecker_OnlyConsecutivePeriodicFailuresRecover(t *testing.T) {
+	hc, pm := newTestHealthChecker(t)
+	pm.healthChecker = hc
+	p := &healthProtocol{rpcErr: context.DeadlineExceeded}
+	newBackend := func() *plugintypes.ExternalBackend {
+		return plugintypes.NewExternalBackend(goplugin.NewClient(&goplugin.ClientConfig{}), p)
+	}
+	const id = "plugin"
+	sm := lifecycle.NewPluginStateMachine(id, lifecycle.PhaseRunning)
+	record := &plugintypes.PluginRecord{ID: id, Phase: lifecycle.PhaseRunning, Backend: newBackend(), StateMachine: sm}
+	pm.records[id] = record
+	check := func() bool { return hc.checkPlugin(id, "", record, record.Backend) }
+	for range 10 {
+		require.False(t, record.Backend.Healthy())
+	}
+	require.True(t, check())
+	require.True(t, check())
+	p.rpcErr = nil
+	p.status = lifecyclepb.ServingStatus_SERVING_STATUS_SERVING
+	require.True(t, check())
+	p.rpcErr = status.Error(codes.Unavailable, "transport unavailable")
+	require.True(t, check())
+	require.True(t, check())
+	old := record.Backend
+	record.Backend = newBackend()
+	require.True(t, check())
+	require.True(t, hc.checkPlugin(id, "", record, old))
+	require.True(t, check())
+	require.False(t, hc.IsInCrashCycle(id))
+
+	hc.checkAll()
+	require.Eventually(t, func() bool { return hc.IsInCrashCycle(id) }, time.Second, time.Millisecond)
+	hc.checkAll()
+	hc.mu.Lock()
+	count := hc.crashBudgets[id].count
+	hc.mu.Unlock()
+	require.Equal(t, 1, count)
 }
 
 func TestHealthChecker_HealthyBackend_NoRecovery(t *testing.T) {

@@ -508,6 +508,7 @@ func (search *enumerationObservation) keepFailure(cut bool, err error, invalid b
 func (c *controller) handOffPage(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.EnumerateRequest, search *enumerationObservation, admission *inventoryPageAdmission) (HostSourcePage, error) {
 	var empty HostSourcePage
 	shared, run := search.shared.page, search.inventory
+	run.replayed = true
 	if shared.failure != "" {
 		run.sharedFloor = shared.seq
 		failure := resourcev2.NewError(shared.failure, "Inventory enumeration failed.")

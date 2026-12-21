@@ -313,6 +313,53 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryBackoffLeavesOtherRoutesAndLiveSourcesRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		useInventoryTestDisk(t, ctrl)
+		provider := demandOwnershipTestProvider()
+		var failures atomic.Int32
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if req.Target.Route.Connection == "conn-1" {
+				failures.Add(1)
+				return resourcev2.SourcePage{}, context.DeadlineExceeded
+			}
+			return estateTestPage(req, "healthy", nil), nil
+		}
+		registerMockPlugin(ctrl, "p1", provider)
+		ctrl.connections["p1"] = []types.Connection{{ID: "conn-1"}, {ID: "conn-2"}}
+		for _, id := range []string{"conn-1", "conn-2"} {
+			_, err := ctrl.StartConnection(testInvocationContext(), "p1", id)
+			require.NoError(t, err)
+		}
+		target := admittedReadTarget(t, ctrl, "p1", "conn-1", estateTestKind)
+		view := sourceTestOpen(t, ctrl, target)
+		open := sourceNextOpen(t, provider.scriptedSourceProvider)
+		rule := estateTestRule()
+		rule.PluginID = "p1"
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(rule), EstateInventoryOptions{Workers: 1})
+		defer inv.Close()
+		estateSharedWindow(t, inv)
+		estateTestReportWithin(t, inv, 90*time.Millisecond, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 1 && r.Retries == 1
+		})
+		time.Sleep(2 * estateInventoryTimeout)
+		require.EqualValues(t, 3, failures.Load())
+		require.Equal(t, 1, inv.Report().Retained)
+		select {
+		case <-open.stream.closed:
+			t.Fatal("inventory failure closed a live source")
+		default:
+		}
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
+		select {
+		case <-open.stream.closed:
+		case <-time.After(time.Second):
+			t.Fatal("source survived its final interest")
+		}
+	})
+}
+
 func TestEstateInventoryStartFencesDelayedStoppedPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")

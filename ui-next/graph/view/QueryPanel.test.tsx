@@ -21,6 +21,12 @@ import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
+// Compile lazy views outside interaction deadlines. React still mounts them through
+// the real lazy boundaries when the user selects them.
+import './QueryCentre';
+import './ResultGraph';
+import './Raw';
+import './Plan';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
 const graph = vi.hoisted(() => ({ use: undefined as typeof Api.useGraphBinding | undefined }));

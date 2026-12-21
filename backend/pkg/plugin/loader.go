@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 	"go.opentelemetry.io/otel/attribute"
+	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -124,6 +125,9 @@ func (pm *pluginManager) LoadPlugin(id string, opts *LoadPluginOptions) (_ plugi
 }
 
 func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (info plugintypes.PluginInfo, resultErr error) {
+	if pm.quit.started.Load() {
+		return plugintypes.PluginInfo{}, context.Canceled
+	}
 	loadStarted := time.Now()
 	if entry, ok := pm.builtin(id); ok {
 		return pm.loadBuiltinLocked(id, entry, opts)
@@ -646,7 +650,7 @@ func (pm *pluginManager) createBackend(
 		binaryPath = prepared
 	}
 	//nolint:gosec // path selected from the verified installed artifact
-	cmd := exec.CommandContext(context.Background(), binaryPath)
+	cmd := exec.CommandContext(pm.quit.processContext(), binaryPath)
 	childEnv, err := instance.PluginEnvironment(pm.stateRoot.ResolvePath(""), id, os.Environ())
 	if err != nil {
 		return nil, err
@@ -699,7 +703,7 @@ func (pm *pluginManager) createBackend(
 		// host. This does not contain a hostile plugin. Brokered callback
 		// connections use the same certificates.
 		AutoMTLS:         true,
-		GRPCDialOptions:  dialOptions,
+		GRPCDialOptions:  append(dialOptions, grpc.WithChainUnaryInterceptor(pm.quit.intercept)),
 		Cmd:              cmd,
 		Stderr:           pm.newStderrRing(id),
 		SkipHostEnv:      true,
@@ -743,7 +747,21 @@ func (pm *pluginManager) createBackend(
 	}
 
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
-	backend.SetProcessCleanup(snapshotCleanup)
+	// Closing the channel releases pending requests even when the transport
+	// cannot observe process exit. Do not retain retired generations until quit.
+	client, ok := rpcClient.(*goplugin.GRPCClient)
+	if !ok {
+		backend.Kill()
+		return nil, fmt.Errorf("expected gRPC plugin client, got %T", rpcClient)
+	}
+	detach := context.AfterFunc(pm.quit.processContext(), func() { _ = client.Conn.Close() })
+	cleanup := snapshotCleanup
+	backend.SetProcessCleanup(func() {
+		detach()
+		if cleanup != nil {
+			cleanup()
+		}
+	})
 	snapshotCleanup = nil // lifecycle now owns cleanup until the process exits
 	return backend, nil
 }

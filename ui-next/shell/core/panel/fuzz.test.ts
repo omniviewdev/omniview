@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, createPanelStore, HOST, restorePanel, type PanelState, type PanelStore, type Tool } from './index';
 import { generator, tabProblems, tool } from './testing';
@@ -246,20 +247,23 @@ describe('the panel under random operations', () => {
         const before = store.getSnapshot();
         const name = step(store, next, tick, tally);
         const state = store.getSnapshot();
-        expect(checkInvariants(state), `seed ${String(seed)}, operation ${String(operation)} (${name})`).toEqual([]);
+        // The inner loop runs 18,000 times. Keep full diagnostics without allocating
+        // a Vitest matcher chain for each successful check.
+        const at = `seed ${String(seed)}, operation ${String(operation)} (${name})`;
+        assert.deepEqual(checkInvariants(state), [], at);
         // The strip never shows a session that is hidden, and a tool on screen is always a tool that is visible.
         const tools = store.selectors.toolIds(state);
         const active = store.selectors.activeTool(state);
-        expect(active === null || tools.includes(active), `seed ${String(seed)}, operation ${String(operation)}: the tool on screen is visible`).toBe(true);
+        assert.ok(active === null || tools.includes(active), `${at}: the tool on screen is visible`);
         for (const id of tools) {
           const strip = store.selectors.sessionIds(state, id);
-          expect(strip.every((one) => store.selectors.session(state, one) !== undefined)).toBe(true);
+          assert.ok(strip.every((one) => store.selectors.session(state, one) !== undefined), `${at}: ${id} has a missing session`);
           const on = store.selectors.activeSession(state, id);
-          expect(on === null || strip.includes(on)).toBe(true);
+          assert.ok(on === null || strip.includes(on), `${at}: active session is not in ${id}`);
         }
 
         // The tabs of every strip, from the words of the rule (SCT1, TI1): the scope a tab draws only for a twin of another scope, the ordinal of a twin of its own scope, and a name of its own for every tab.
-        expect(tabProblems(state, store.selectors), `seed ${String(seed)}, operation ${String(operation)} (${name}): the tabs`).toEqual([]);
+        assert.deepEqual(tabProblems(state, store.selectors), [], `${at}: the tabs`);
         for (const id of tools) {
           const strip = store.selectors.sessionIds(state, id);
           for (const one of strip) {
@@ -287,7 +291,7 @@ describe('the panel under random operations', () => {
         const listed = new Set(tools.flatMap((id) => store.selectors.sessionIds(state, id)));
         for (const [id, one] of Object.entries(state.sessions)) {
           const shouldList = tools.includes(one.tool) && (one.plugin === 'host' || state.live.includes(one.plugin) || one.held === true);
-          expect(listed.has(id), `seed ${String(seed)}, operation ${String(operation)} (${name}): ${id} of ${one.plugin} is ${shouldList ? '' : 'not '}to be listed`).toBe(shouldList);
+          assert.equal(listed.has(id), shouldList, `${at}: ${id} of ${one.plugin} is ${shouldList ? '' : 'not '}to be listed`);
         }
 
         // A held session never changes, whatever is done, until its tab closes: the very same record, or none. It is held by an unload and by nothing else.
@@ -295,7 +299,7 @@ describe('the panel under random operations', () => {
         for (const one of heldBefore) {
           // An own lookup: `constructor` is an id as legal as `s1`, and `sessions['constructor']` is a function when there is no such session.
           const now = Object.hasOwn(state.sessions, one.id) ? state.sessions[one.id] : undefined;
-          expect([one, undefined], `seed ${String(seed)}, operation ${String(operation)} (${name}): the held session ${one.id} changed`).toContain(now);
+          assert.ok(now === undefined || now === one, `${at}: the held session ${one.id} changed`);
           if (now === undefined) {
             count(tally, 'held:closed');
           }
@@ -321,10 +325,12 @@ describe('the panel under random operations', () => {
       }
 
       const document = store.serialise();
-      expect(JSON.parse(JSON.stringify(document))).toEqual(document);
+      const saved = JSON.stringify(document);
+      const decoded = JSON.parse(saved);
+      expect(decoded).toEqual(document);
       // A held session is saved as every session is, by its identity: the flag is never written, and a session that comes back is never held.
-      expect(JSON.stringify(document), `seed ${String(seed)}: a held session is saved as identity only`).not.toContain('held');
-      const restored = restorePanel(JSON.parse(JSON.stringify(document)), { now: clock.time });
+      expect(saved, `seed ${String(seed)}: a held session is saved as identity only`).not.toContain('held');
+      const restored = restorePanel(decoded, { now: clock.time });
       expect(restored.ok, `seed ${String(seed)}: what it saved is readable`).toBe(true);
       if (restored.ok) {
         expect(checkInvariants(restored.state)).toEqual([]);
