@@ -27,7 +27,7 @@ const nativeActions = vi.hoisted(() => ({
   GetActions: vi.fn(),
   Features: vi.fn(async () => ({ traits: [] })),
   GetHostActions: async () => ({ revision: 0, actions: [] }),
-  callHostAction: vi.fn(async () => ({ kind: 'null' })),
+  callHostAction: vi.fn(async (_call: { readonly pluginID: string; readonly request: unknown }) => ({ kind: 'null' })),
   withHostActionConnectionReady: async (_plugin: string, _route: unknown, dispatch: () => Promise<unknown>) => dispatch(),
   watchHostActionReadiness: () => () => undefined,
 }));

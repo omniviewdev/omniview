@@ -25,6 +25,7 @@ const Body: CustomPageV1['Body'] = () => null;
 for (const [id, title] of [['graph', 'Graph'], ['plugins', 'Plugins']] as const) {
   registerHostPage({ id, title, icon: 'box', Page: () => null });
 }
+
 const stub = (kind: PageV1['kind'], extra: Record<string, unknown> = {}): PageV1 => ({ kind, ...extra }) as unknown as PageV1;
 const zone = { dimension: 'zone', label: 'Zone', icon: 'globe', words: { all: 'All zones', other: 'zones', search: 'Search zones', empty: 'No zones' } } as const;
 

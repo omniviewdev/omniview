@@ -2522,16 +2522,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const railPlugin = held || missingOwner ? undefined : currentRail(rail, chosen, route?.plugin, hidden);
   const shown = railPlugin === undefined ? undefined : entries.find((candidate) => candidate.id === railPlugin);
 
+  // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection.named`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
+  const namedOnScreen = host.pageContext.facts()?.connection.named;
   // Where each plugin was last shown, so the sidebar of a plugin the rail shows beside another plugin's tab, and what is opened from it, pick up at its connection.
   useLayoutEffect(() => {
     if (route !== undefined) {
       routes.publish(route.plugin, route);
-      const used = connectionOf(route);
-      if (used !== undefined) {
-        host.connections?.recents.touch(route.plugin, used);
+      if (namedOnScreen !== undefined) {
+        host.connections?.recents.touch(route.plugin, namedOnScreen);
       }
     }
-  }, [routes, route, host]);
+  }, [routes, route, namedOnScreen, host]);
   const remembered = useSyncExternalStore(routes.subscribe, () => (railPlugin === undefined ? undefined : routes.get(railPlugin)));
   const sidebarLocation = ((): TabRoute | undefined => {
     if (railPlugin === undefined) {
@@ -2584,8 +2585,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     : undefined;
 
   // The name the host gave the connection the page on screen is read in is the one the lane says, whatever the page published (LH3b). The window is drawn again for every change of the list (`knownConnections`).
-  const connectionKey = route === undefined ? undefined : connectionOf(route);
-  const hostName = route === undefined || connectionKey === undefined ? undefined : host.names.named(route.plugin, connectionKey);
+  const hostName = route === undefined || namedOnScreen === undefined ? undefined : host.names.named(route.plugin, namedOnScreen);
   // The face a plugin placed for a dimension it declared is the control of the connection the page on screen is read in (SC1): its text is what is chosen, its picker lists what the plugin's backend says the dimension has, and a choice is the connection's in this window. A page that is read in no
   // connection, a plugin that declares no dimension and a window that keeps no choice make none, and the face stays the text the plugin wrote.
   const onScreen = route === undefined || route.kind === 'extension-view' ? undefined : entries.find((candidate) => candidate.id === route.plugin);
@@ -2607,7 +2607,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         pickerOf({
           plugin: route.plugin,
           connections: knownConnections.connections,
-          named: connectionOf(route),
+          named: namedOnScreen,
           text: face.text.trim() === '' ? undefined : face.text,
           icon: face.icon,
           onOpen: () => {
