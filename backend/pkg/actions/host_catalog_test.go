@@ -57,6 +57,13 @@ func (f *catalogFamily) Subscribe(changed func()) func() {
 func (f *catalogFamily) set(tools ...MCPHostTool) {
 	f.mu.Lock()
 	f.tool = tools
+	f.mu.Unlock()
+	f.tell()
+}
+
+// tell calls the subscribers, with no lock held.
+func (f *catalogFamily) tell() {
+	f.mu.Lock()
 	subs := make([]func(), 0, len(f.subs))
 	for _, changed := range f.subs {
 		subs = append(subs, changed)
@@ -471,6 +478,54 @@ func TestAChangeDuringTheFirstReadIsNotLost(t *testing.T) {
 	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
 	require.Equal(t, HostRevision(2), revision)
 	require.Empty(t, told, "told once")
+}
+
+// chattyFamily tells a change inside every read of its tools, whatever they answer.
+type chattyFamily struct{ *catalogFamily }
+
+func (f chattyFamily) Tools() []MCPHostTool {
+	tools := f.catalogFamily.Tools()
+	f.tell()
+	return tools
+}
+
+// A family that reports a change on every read cannot keep a list from being answered: each call makes a bounded number of reads. Identical answers move no
+// revision and tell no listener, and a change that is real is still seen.
+func TestAFamilyThatReportsAChangeOnEveryReadDoesNotBlockTheList(t *testing.T) {
+	family := chattyFamily{newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))}
+	catalog := NewHostCatalog(family)
+	t.Cleanup(catalog.Close)
+	var told atomic.Int32
+	stop := catalog.Subscribe(func() { told.Add(1) })
+	defer stop()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listOnce := func() HostRevision {
+		done := make(chan HostRevision, 1)
+		go func() {
+			_, listed := catalog.List()
+			done <- listed
+		}()
+		select {
+		case listed := <-done:
+			return listed
+		case <-ctx.Done():
+			t.Fatal("the list is not answered")
+			return 0
+		}
+	}
+	first := listOnce()
+	for range 3 {
+		require.Equal(t, first, listOnce(), "identical answers move no revision")
+	}
+	require.Zero(t, told.Load(), "and tell no listener")
+
+	family.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.two.v1"))
+	entries, revision := catalog.List()
+	require.Equal(t, []string{"omniview/fixture.one.v1", "omniview/fixture.two.v1"}, listedIDs(entries))
+	require.Equal(t, first+1, revision)
+	require.EqualValues(t, 1, told.Load())
 }
 
 // A family that tells a change from inside its own read, as the development tools do when their first snapshot makes the plugins known, neither waits for

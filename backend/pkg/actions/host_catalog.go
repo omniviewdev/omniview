@@ -143,7 +143,14 @@ func NewHostCatalog(families ...HostFamily) *HostCatalog {
 func (c *HostCatalog) observe() {
 	c.mu.Lock()
 	if c.observed {
+		// A change that an earlier call left queued, after its passes were spent, is read now.
+		if len(c.queued) == 0 || c.reading || c.closed {
+			c.mu.Unlock()
+			return
+		}
+		c.reading = true
 		c.mu.Unlock()
+		c.drain()
 		return
 	}
 	if c.ready != nil {
@@ -288,12 +295,17 @@ func (c *HostCatalog) reread(state *hostFamilyState) {
 	c.drain()
 }
 
-// drain reads the queued families until none is queued, and tells the listeners of each change after the read, with no lock held. A listener that causes
-// another change queues it, and this loop reads it. The caller has set reading.
+// maxDrainPasses is how many times one call reads the queued families again. A family that reports a change on every read keeps itself queued: after
+// the passes the call returns and the family stays queued for the next call (it is not dropped), so that no caller waits on it.
+const maxDrainPasses = 2
+
+// drain reads the queued families, at most maxDrainPasses times, and tells the listeners of each change after the read, with no lock held. A listener that
+// causes another change queues it, and the next pass reads it. A read that answers what the family answered before moves no revision and tells nobody. The
+// caller has set reading.
 func (c *HostCatalog) drain() {
-	for {
+	for pass := 0; ; pass++ {
 		c.mu.Lock()
-		if len(c.queued) == 0 || c.closed {
+		if len(c.queued) == 0 || c.closed || pass == maxDrainPasses {
 			c.reading = false
 			c.mu.Unlock()
 			return
