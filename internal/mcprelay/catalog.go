@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"errors"
 	"sort"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -8,7 +9,6 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -144,17 +144,43 @@ func nameTool(pluginID, localID string, kind toolKind) (string, bool) {
 	return ident.MCPName(pluginID, localID), kind == pluginTool && ident.ValidToolID(localID)
 }
 
-func validToolDescriptor(d sdkaction.Descriptor, kind toolKind, mcpName string) bool {
-	if kind == hostTool {
-		// The tool lane requires a local ID. Check the declared document
-		// before substituting the shorter MCP name, which omits the major.
-		size, err := sdkaction.DescriptorJSONSize(d)
-		if err != nil || size > resourcev2.MaxDocumentBytes {
-			return false
+// validAgentTool holds the descriptor of a tool to the rules that every tool an agent is offered meets: a unary action of plugin or connection scope that does not open a window,
+// with no preview and nothing it follows, a schema for its parameters, and a document within [resourcev2.MaxDocumentBytes]. The id is held to the rule of the kind: a plugin's
+// follows [ident.ValidToolID], and a host's is a host id ([ident.ParseHostActionID]), whose MCP name is a tool id by its own rule. The rules are the relay's own, written once, and
+// they are the rules of a tool a plugin has already installed: the limits that the SDK keeps on the words an author writes (a label, a description) are not among them, so a
+// plugin that is installed is never refused a tool for its text.
+func validAgentTool(d sdkaction.Descriptor, kind toolKind) error {
+	switch kind {
+	case hostTool:
+		if _, err := ident.ParseHostActionID(d.ID); err != nil {
+			return errors.New("host tool ID must be a host action ID")
 		}
-		d.ID = mcpName
+	case pluginTool:
+		if !ident.ValidToolID(d.ID) {
+			return errors.New("tool ID must match " + ident.ToolIDPattern)
+		}
 	}
-	return sdktools.ValidateDescriptor(d) == nil
+	if d.Scope != sdkaction.ScopePlugin && d.Scope != sdkaction.ScopeConnection {
+		return errors.New("tool scope must be plugin or connection")
+	}
+	switch {
+	case d.Streaming || d.Effect == sdkaction.EffectOpenUI:
+		return errors.New("tools must be unary executable actions")
+	case d.Preview != "":
+		return errors.New("tools have no preview")
+	case d.Follows != nil || d.MinIntervalMs != 0:
+		return errors.New("tools have no follows")
+	case d.ParamsSchema == nil:
+		return errors.New("tool parameters require an explicit schema")
+	}
+	size, err := sdkaction.DescriptorJSONSize(d)
+	if err != nil {
+		return err
+	}
+	if size > resourcev2.MaxDocumentBytes {
+		return errors.New("tool descriptor is over the document bound")
+	}
+	return nil
 }
 
 // toolInfo names one tool by the id rule of its kind and checks the rest of its descriptor. A refused id is [StatusInvalidName]. The digest is the one of the descriptor as declared.
@@ -176,7 +202,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		info.Status = StatusInvalidName
 		return info
 	}
-	if !validToolDescriptor(d, kind, mcpName) {
+	if validAgentTool(d, kind) != nil {
 		info.Status = StatusInvalidSchema
 		return info
 	}

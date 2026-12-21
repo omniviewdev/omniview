@@ -12,11 +12,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The reply path of the relay's own replies. A reply goes through it once, where it is made, in the order that the package
@@ -781,7 +781,7 @@ func connectionsResult(ctx context.Context, pluginID string, listings []connecti
 // the structured content together, as written, are the size of the reply; a plugin's text is never shortened into another fact,
 // so a reply over the size is refused. A reply that is an error is the host's sentence for its code, and the plugin's text in
 // the envelope after it.
-func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, result *sdktools.Result) (*mcp.CallToolResult, error) {
+func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, result *actions.MCPReply) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, tool.PluginID, kindTool, connection)
 	if result.IsError {
 		return pluginErrorResult(frame, result), nil
@@ -847,7 +847,7 @@ func hostFrameBytes(ctx context.Context, tool ToolInfo) int {
 // block, in the envelope with the host as its source, and as the structured content. The two copies and the provenance are the size of the reply; an answer that is larger
 // than the size is the refusal of [replyFrame.tooLarge], with no structured content, because the family cut it by whole entries as far as it could and a reply is never
 // shortened into another fact. An error is the family's sentence: not quoted, and cut to the size.
-func hostToolResult(ctx context.Context, tool ToolInfo, result *sdktools.Result) (*mcp.CallToolResult, error) {
+func hostToolResult(ctx context.Context, tool ToolInfo, result *actions.MCPReply) (*mcp.CallToolResult, error) {
 	frame := hostFrame(ctx, tool)
 	if result.IsError {
 		return hostErrorResult(frame, result), nil
@@ -882,7 +882,7 @@ func hostToolResult(ctx context.Context, tool ToolInfo, result *sdktools.Result)
 }
 
 // hostErrorResult is the reply to a host tool that failed: the sentence that the family wrote, with its credentials removed, at most the size.
-func hostErrorResult(f replyFrame, result *sdktools.Result) *mcp.CallToolResult {
+func hostErrorResult(f replyFrame, result *actions.MCPReply) *mcp.CallToolResult {
 	said := make([]string, 0, len(result.Content))
 	blocks := make([]mcp.Content, 0, len(result.Content))
 	for _, content := range result.Content {
@@ -903,7 +903,7 @@ const errorCut = " [cut]"
 
 // pluginErrorResult is the reply to a tool of a plugin that failed. The host says what failed, in its own sentence for the code
 // that the result has. What the plugin said follows, in the envelope, redacted and cut with one marker to what the size holds.
-func pluginErrorResult(f replyFrame, result *sdktools.Result) *mcp.CallToolResult {
+func pluginErrorResult(f replyFrame, result *actions.MCPReply) *mcp.CallToolResult {
 	var said []string
 	for _, content := range result.Content {
 		if content.Text != "" {

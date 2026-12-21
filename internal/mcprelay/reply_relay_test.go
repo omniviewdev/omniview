@@ -160,7 +160,7 @@ func TestPluginToolReplyThroughTheRelayObeysTheSize(t *testing.T) {
 		require.NoError(t, h.service.SetResponseBytes(h.settingsCtx, size))
 		for _, fill := range []string{"n", "&"} {
 			wrap := func(k int) *mcp.CallToolResult {
-				return mustReply(pluginToolResult(sizedContext(size), ToolInfo{PluginID: "alpha"}, "", sdktools.TextResult(strings.Repeat(fill, k))))
+				return mustReply(pluginToolResult(sizedContext(size), ToolInfo{PluginID: "alpha"}, "", textReply(strings.Repeat(fill, k))))
 			}
 			base := wireSize(t, wrap(0))
 			fits := (size - base - resultTypeReserve) / (wireSize(t, wrap(1)) - base)

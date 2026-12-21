@@ -23,7 +23,7 @@ func callRaw(t *testing.T, tools *Tools, size int, name, arguments string) actio
 	ctx := agentout.WithFrameBytes(agentout.WithResponseBytes(context.Background(), size), 320)
 	result, err := tool.Handler(ctx, json.RawMessage(arguments))
 	require.NoError(t, err)
-	require.NotNil(t, result.Result)
+	require.NotNil(t, result.MCPReply)
 	return result
 }
 

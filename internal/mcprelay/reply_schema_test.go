@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // The rule for an answer that the host changed (a credential removed, a control character cleaned) so that it no longer matches the output schema its tool declares. The tool ran. A success
@@ -47,12 +46,12 @@ func outputTool(tb testing.TB, kind toolKind, schema *sdkaction.Schema) ToolInfo
 	return info
 }
 
-func answerOf(body string) *sdktools.Result {
-	return &sdktools.Result{Content: []sdktools.Content{{Text: body}}, StructuredContent: json.RawMessage(body)}
+func answerOf(body string) *actions.MCPReply {
+	return &actions.MCPReply{Content: []actions.MCPText{{Text: body}}, StructuredContent: json.RawMessage(body)}
 }
 
 // replyOf is the reply of the tool to the answer, through the path that its kind takes.
-func replyOf(tb testing.TB, tool ToolInfo, size int, answer *sdktools.Result) *mcp.CallToolResult {
+func replyOf(tb testing.TB, tool ToolInfo, size int, answer *actions.MCPReply) *mcp.CallToolResult {
 	tb.Helper()
 	ctx := sizedContext(size)
 	if tool.Host {

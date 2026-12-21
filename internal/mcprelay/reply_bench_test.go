@@ -8,9 +8,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // BenchmarkHostReply is what the relay makes of the answer of a host family: the redaction, the envelope, the provenance and the measure, for a body of about half
@@ -23,7 +23,7 @@ func BenchmarkHostReply(b *testing.B) {
 		body := []byte(`{"nodes":[` + strings.Repeat(entry+",", count-1) + entry + `],"edges":[]}`)
 		b.Run("graph answer/"+sizeText(size), func(b *testing.B) {
 			ctx := agentout.WithResponseBytes(context.Background(), size)
-			answer := &sdktools.Result{Content: []sdktools.Content{{Text: string(body)}}, StructuredContent: body}
+			answer := &actions.MCPReply{Content: []actions.MCPText{{Text: string(body)}}, StructuredContent: body}
 			var result *mcp.CallToolResult
 			var err error
 			b.ReportAllocs()
