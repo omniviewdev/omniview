@@ -1,18 +1,20 @@
 import type {
-  DataTableColumn,
+  Cell,
+  DataTableAlign,
+  FindingCell,
   DonutPart,
   IconName,
-  KeyValueRow,
   KindTileTone,
   LineChartHeight,
   LineChartSeries,
   LineChartThreshold,
-  ListRow,
+  LinkTarget,
   PageHeaderCommands,
   PageHeaderFact,
   PageHeaderState,
   PageOperation,
   StackBarPart,
+  StatusCell,
   StatItem,
   TagItem,
 } from '@omniviewdev/kit';
@@ -101,24 +103,64 @@ export type DetailSectionBase = {
   readonly priority?: number | undefined;
 };
 
+/**
+ * What the host draws of the sections that hold cells (`kv`, `list`, `table`), and what it does with the rest. Every member of a row, a column and a cell is read as DATA, from the object's own enumerable properties: a getter is never run, a member that
+ * is not enumerable is not there, and a cell is read once, when the host first meets the object (a cell that is changed afterwards is not drawn again; give another object). A text is plain, and a LENGTH is never a reason to refuse it: the host clips
+ * a text over the limit of its member to the limit, ending it with the mark `…` in its last place (and a `keepEnd` column keeps the tail behind the mark), so an author does not truncate. The limits are 512 units for the `text` of a `text` or `ref` cell, for a
+ * `tip` and for a list row's `detail`, and 128 for a `label`, a status or finding word, a tag's `text` and `value`, a `reason` and a bar's part label; a cell with more than 64 tags is drawn with its first 63 and a tag that says `N more`. An empty optional text
+ * is left out (an empty tag `value` is no value). What is refused, with its code in the log and nothing else, is a wrong shape (a node or a number where a text is, a member a kind does not have, a kind that is not the vocabulary's, a unit or a role
+ * that is not one) and a cell that costs more than the host's copy allows (8,192 values). A view is drawn to limits, and a section over them shows its first rows and a fixed "N more not shown" line: at most 64 sections in a view, 128 pairs in a
+ * `kv` section, 200 rows in a `list`, 500 rows and 24 columns in a `table`, and 10,000 cells in all.
+ */
+export type DetailKvRow = {
+  /** Names the row among the others, stably. Default: the label. */
+  readonly id?: string | undefined;
+  /** At most 128 units of plain text. */
+  readonly label: string;
+  readonly cell: Cell;
+  /** Spans every column of a many-column section. */
+  readonly wide?: boolean | undefined;
+};
+
 /** Name and value pairs (design 12 KV1): the object's identity facts. */
 export type DetailKvSection = DetailSectionBase & {
   readonly kind: 'kv';
   readonly placement?: DetailPlacement | undefined;
-  readonly rows: readonly KeyValueRow[];
+  readonly rows: readonly DetailKvRow[];
   /** Pairs per row, 1 (default) to 3. */
   readonly columns?: 1 | 2 | 3 | undefined;
   readonly labelWidth?: 96 | 130 | 160 | undefined;
 };
 
 /**
- * A small table: a bounded first set of what the object holds (its parts, its conditions), with the kit's columns. It is drawn in the main column only: a table in the narrow
+ * One column of a small table: what it is called and a cell for each row. The host builds the kit's column: the first column names the row and keeps its words whole, a column with a `width` is fixed at it (in px), and
+ * the others share what is left (the `width` of the first column, or of a column that shares what is left, is not read). `align` is the cells' alignment in any column. `cell` must be a function of the row alone, as a data column's is, and is
+ * called once for each row (and `keepEnd` once for each row whose cell is a `text` cell the host admitted); the cell it returns is checked by the host before it is drawn, and a refused one is the dash. A function that throws is that cell's dash
+ * and never the section's. The host cannot interrupt a function that is slow: `cell` and `keepEnd` must be cheap and pure, a function of the row alone. The columns of a section keep their identity while they are the same columns (build them
+ * once, not in the render): the host builds the kit's columns from them, and a new array is a new table.
+ */
+export type DetailTableColumn<TRow> = {
+  readonly id: string;
+  /** One noun or short noun phrase: also the column's accessible name. */
+  readonly header: string;
+  readonly width?: number | undefined;
+  readonly align?: DataTableAlign | undefined;
+  /**
+   * How many trailing characters of a long `text` cell stay whole when it is cut in the middle: the part that tells siblings apart (an image's tag, the end of a path). Without it the end of the text gives way. A `text` cell of a
+   * column that says it is drawn in the column's own way, not as `CellView`'s one clipped line; its tip and its code face are the cell's.
+   */
+  readonly keepEnd?: ((row: TRow) => number) | undefined;
+  readonly cell: (row: TRow) => Cell;
+};
+
+/**
+ * A small table: a bounded first set of what the object holds (its parts, its conditions), with cell columns. It is drawn in the main column only: a table in the narrow
  * aside would scroll sideways, so what is listed there is a `list`.
  */
 export type DetailTableSection<TRow> = DetailSectionBase & {
   readonly kind: 'table';
   readonly placement?: 'main' | undefined;
-  readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+  readonly columns: ReadonlyArray<DetailTableColumn<TRow>>;
   readonly rows: readonly TRow[];
   readonly getRowKey: (row: TRow) => string;
   /** Lines in a row: 1 (default), or 2 for an identity over a second line. */
@@ -136,11 +178,32 @@ export type DetailTagsSection = DetailSectionBase & {
   readonly visible?: number | undefined;
 };
 
+/**
+ * One row of a list section: a title over a muted detail line and a trailing value. The title and the trailing value are cells; a title that names another thing is a `ref` cell. With `to` the whole row is one link, and its
+ * title then has no link of its own. A row that is a button is the plugin's own code and is not a row of this section.
+ */
+export type DetailListRow = {
+  readonly id: string;
+  /** A state before the title: the glyph and word of a `status`, or of a `finding`. A cell of another kind is refused. */
+  readonly lead?: StatusCell | FindingCell | undefined;
+  readonly title: Cell;
+  /** A second, muted line, at most 512 units of plain text. */
+  readonly detail?: string | undefined;
+  /** The trailing muted value (an age, a count). */
+  readonly meta?: Cell | undefined;
+  /** The destination of the whole row, resolved by the plugin and checked as a cell's `to` is. A row with a destination is one link: the title and the trailing value are drawn without a link of their own. */
+  readonly to?: LinkTarget | undefined;
+  /** The plain-text tooltip of the whole row. */
+  readonly tip?: string | undefined;
+  /** The thing the row names is gone: its title is struck and dimmed. */
+  readonly removed?: boolean | undefined;
+};
+
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
 export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
   readonly placement?: DetailPlacement | undefined;
-  readonly rows: readonly ListRow[];
+  readonly rows: readonly DetailListRow[];
 };
 
 /**
@@ -254,6 +317,11 @@ export type DetailView = {
   readonly tabOutlet?: DetailOutlet | undefined;
   /** One place in this object's page header: its overflow menu, where the host adds admitted items after the owner's own, behind a separator, and draws the menu for them alone when the owner has no item of its own. */
   readonly headerMenuOutlet?: DetailOutlet | undefined;
+  /**
+   * The sheets and dialogs the page's sections open, mounted once for the page, whichever tab is shown. A surface in the top layer takes no room, so nothing of the page moves for it. The page holds it in a boundary of its own: a
+   * layer that cannot be drawn is not drawn, and the page and its sections stay.
+   */
+  readonly layer?: ReactNode;
   /** The lifecycle state, first in the identity line: the platform's word and its role. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a group, an age). With neither a state nor a fact the kind is the one fact, so the identity line is always there and nothing moves when the object arrives. */

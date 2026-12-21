@@ -34,7 +34,7 @@ const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: '
 const view: DetailView = {
   state: { role: 'running', label: 'Running' },
   facts: [{ text: 'Sprocket' }],
-  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'east' } }] }] } },
 };
 
 /** What the page reports of the object it shows: `reference` is what the host reads the neighbourhood of. */

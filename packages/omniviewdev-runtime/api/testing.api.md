@@ -26,11 +26,13 @@ export function admitCell(value: unknown): Cell | CellRefusal;
 // @public
 export const CELL_LIMITS: Readonly<{
     word: 128;
+    text: 512;
     tip: 512;
     tags: 64;
     thresholds: 8;
     sparkline: 256;
     stackbar: 12;
+    scope: 8;
     page: 64;
     params: 8;
     paramName: 64;

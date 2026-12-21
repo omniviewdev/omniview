@@ -50,7 +50,7 @@ const view = (history: HistoryHostV1 | undefined): DetailView => ({
   state: { role: 'running', label: 'Running' },
   facts: [{ text: 'Sprocket' }],
   tabs: {
-    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] },
+    overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', cell: { kind: 'text', text: 'east' } }] }] },
     ...(history === undefined ? {} : { history: { kind: 'custom', content: <HistoryTab history={history} /> } }),
   },
   ...(history === undefined ? {} : { extraTabs: [{ id: 'history', label: 'History', icon: 'history' }] }),

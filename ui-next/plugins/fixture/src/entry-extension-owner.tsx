@@ -81,7 +81,7 @@ function viewOf({ name, uid, manager, used, tags, zone }: Thing): DetailView {
     tabs: {
       overview: {
         kind: 'overview',
-        sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Manager', value: manager }] }],
+        sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Manager', cell: { kind: 'text', text: manager } }] }],
         outlets: [
           { point: 'cpu', context: { used, capacity: 10 } },
           { point: 'legacy', context: { used, unit: 'GiB' } },
@@ -127,7 +127,7 @@ function useOverview({ route }: ContextV1): DetailPageViewV1 {
     view: {
       extensionScopeKey: route.connection ?? 'plugin',
       headerMenuOutlet: { point: 'actions', context: { kind: 'Thing', manager: 'tools' } },
-      tabs: { overview: { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Things', value: String(THINGS.length) }] }] } },
+      tabs: { overview: { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Things', cell: { kind: 'text', text: String(THINGS.length) } }] }] } },
     },
   }), [route.connection]);
   return { scope: laneOf(route.connection), source };

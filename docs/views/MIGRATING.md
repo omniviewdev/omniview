@@ -212,6 +212,45 @@ Why: a list, a section and a document each drew the values of a plugin's own typ
 
 Replacement: nothing is removed by this change, so a plugin changes nothing yet. A plugin that draws a cell in its own React code can use `CellView`; one that hands cells to the host as data can check them with `admitCell` in its tests. The first-party plugins' lists move to the vocabulary next, and the section contract of a detail page takes cells in a later change, with its own entry here.
 
+## The rows of a detail section are cells, and a detail page has one layer
+
+What breaks at run time: on a host with this change, a plugin that still sends the old shapes draws a DASH for every pair of a key-value section, every title and trailing value of a list section and every cell of a table section, and its list glyphs and row buttons are not drawn. The page, the headers, the tags, stats, bar, chart and donut sections and the custom tabs are unaffected, and no page fails. That is the Kubernetes plugin on `feature/ui-next` and the AWS plugin on `main` (the AWS pin covers types only: the host draws the sections at run time). Released builds (Kubernetes v0.21.2, AWS v0.1.4) do not use this contract and are unaffected. Vault draws no section. No plugin may take a host release with this change until its own sections are cells.
+
+Removed from the detail contract (`@omniviewdev/runtime/ui/pages/v1`), by section kind:
+
+- `kv`: `rows` were the kit's `KeyValueRow`. A row is `DetailKvRow`: `{ id?, label, cell, wide? }`. Removed: `value: ReactNode` (it is `cell`), `mono` (the `mono` of a `text` cell).
+- `list`: `rows` were the kit's `ListRow`. A row is `DetailListRow`: `{ id, lead?, title, detail?, meta?, to?, tip?, removed? }`; `title` and `meta` are cells, `detail` is plain text, `to` is a `LinkTarget`. Removed: `title`, `detail` and `meta` as nodes, `icon` (a glyph before the title is `lead`: a `status` or `finding` cell, and no other kind), `aside`, `onActivate`, `selected` and `disabledReason` (a row that is a button, and a row with controls after it, are the plugin's own code and are not rows of this section). A row with `to` is one link: its title and trailing value are drawn without a link of their own, so a title that names another thing is a `ref` cell in a row with no `to`, and the link moves to `to` in a row with one.
+- `table`: `columns` were the kit's `DataTableColumn`. A column is `DetailTableColumn<TRow>`: `{ id, header, width?, align?, keepEnd?, cell: (row) => Cell }`. Removed: `fit` (the first column names the row and keeps its words whole, a column with a `width` is fixed at it, the others share what is left), `text` (the host measures the cells), `sortKey`, `sortKind`, `hideHeader`, `required`, `defaultHidden`, `resizable`, `trail` and `lead`, and a cell that returns a node. `keepEnd` is kept: `(row) => number`, the trailing characters of a long `text` cell that stay whole. The tile that a column's `lead` made room for (a container's glyph before its name) and the tone of a whole row (AWS `emphasis`) are not carried: say the state in a `status` or `finding` cell of the row.
+
+```ts
+// before
+{ id: 'status', kind: 'kv', title: 'Details', rows: [{ label: 'Selector', value: 'app=orders', mono: true }, { label: 'Owner', value: <Link to={to}>orders</Link> }] }
+// after
+{ id: 'status', kind: 'kv', title: 'Details', rows: [{ label: 'Selector', cell: { kind: 'text', text: 'app=orders', mono: true } }, { label: 'Owner', cell: { kind: 'ref', text: 'orders', to } }] }
+
+// before
+{ id: 'attention', kind: 'list', title: 'Needs attention', rows: [{ id: 'a', icon: <SeverityGlyph />, title: <Link to={to}>orders</Link>, detail: <Words />, meta: '2h' }] }
+// after
+{ id: 'attention', kind: 'list', title: 'Needs attention', rows: [{ id: 'a', lead: { kind: 'status', label: 'Error', role: 'error' }, title: { kind: 'text', text: 'orders' }, to, detail: 'two writes wait', meta: { kind: 'age', at } }] }
+
+// before
+{ id: 'parts', kind: 'table', title: 'Parts', columns: [{ id: 'image', header: 'Image', fit: 'flex', text: (r) => r.image, keepEnd: () => 20, cell: (r) => <Run text={r.image} /> }], rows, getRowKey }
+// after (build the columns once, not in the render)
+{ id: 'parts', kind: 'table', title: 'Parts', columns: [{ id: 'image', header: 'Image', keepEnd: () => 20, cell: (r) => ({ kind: 'text', text: r.image, mono: true }) }], rows, getRowKey }
+```
+
+Added: `DetailView.layer`, a node mounted once for the page, whichever tab is shown, inside the page's focus tracking and in a boundary of its own: a sheet or a dialog that a section opens goes there instead of being carried inside the first row of a card. The host reads it as an own data member, so a view whose `layer` is a getter has none.
+
+The text of a `text` or `ref` cell may be up to 512 units (it was 128, a word's length: `CELL_LIMITS.text`; labels, status words and tags stay at 128 and tips at 512). A section value is a value that is read, not a word: an image reference (`registry/org/app@sha256:<64 hex>` is 110 to 160 units), a path, an object's name or an annotation is drawn, cut by its box with its whole in the tip, and is not refused for its length.
+
+A length is never refused by a detail page: it is CLIPPED by the host, so a plugin does not truncate. A text over the limit of its member is cut to the limit and ends with `…` in its last place (the text is then exactly as long as the limit; a `keepEnd` column keeps its tail behind the mark). The limits: 512 units for the `text` of a `text` or `ref` cell, a `tip` and a list row's `detail`; 128 for a pair's `label`, a status, bool or ratio word, a `reason`, a tag's `text` and `value` and a bar part's label. A cell with more than 64 tags is drawn with its first 63 and a tag that reads `N more`. An empty optional text is left out (an empty tag `value` is no value: the tag shows its text alone; `admitCell` itself refuses an empty string, and a `text` cell with no text is refused as it was: say a missing value with the `none` cell). What is still refused, with its code in the log, is a wrong shape (a node or a number where a text is, a member the kind has not, a kind or a role or a unit that is not the vocabulary's) and a cell that costs more than the host's copy allows (8,192 values, or a list of more than 1,024). The cell contract, `admitCell` and the corpus are unchanged: a surface that does not clip still refuses a text over 512.
+
+How the host reads these sections: every member of a row, a column and a cell is read as data (an own, enumerable data property: no getter is run), and a cell is copied and checked with `admitCell` once, when the host first meets the object, and drawn from the copy (a cell changed afterwards is not drawn again: give another object). A label, a detail and a tip are plain text (clipped as above). A refused value is drawn as the dash (a pair with no value, a list detail left out) and the console says its code (`kind`, `field`, `cap`, `unit` or `role`) once for each kind of section and code: never the section's id, never what the plugin sent. A row's `to` is checked as a cell's `to` is, and both accept a page target and a resource target. A view is drawn to limits (at most 64 sections, 128 pairs, 200 list rows, 500 table rows, 24 columns and 10,000 cells in all); a section over them shows its first rows and a fixed "N more not shown" line.
+
+Why: a section held the values of the plugin's own types, drawn by the plugin's own React code, so the host could neither check nor style them, and the same fact looked different in a list and in a section. A section is now data, in the one vocabulary the lists use.
+
+Replacement: write each value as a cell (`{ kind: 'text', text }`, `{ kind: 'status', label, role }`, `{ kind: 'age', at }`, `{ kind: 'ref', text, to }`, `{ kind: 'none' }`). A node that no cell can say moves to a custom tab. The contract is not given a `contributionV2` export: the owner allows a break until the contract is snapshotted, and the Kubernetes plugin moves in the paired change; the AWS plugin moves in its own.
+
 ## Resource component descriptors removed from the host
 
 Removed:

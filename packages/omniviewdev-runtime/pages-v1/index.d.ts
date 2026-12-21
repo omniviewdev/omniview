@@ -11,7 +11,9 @@ export type {
   DetailChartSection,
   DetailDonutSection,
   DetailIdentity,
+  DetailKvRow,
   DetailKvSection,
+  DetailListRow,
   DetailListSection,
   DetailOutlet,
   DetailPageDefinition,
@@ -22,6 +24,7 @@ export type {
   DetailState,
   DetailStatsSection,
   DetailTab,
+  DetailTableColumn,
   DetailTableSection,
   DetailTabContent,
   DetailTagsSection,
@@ -308,6 +311,11 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // (`DetailPage.sections.test.tsx` keeps the sections it had). (3) Rule (3) turns round, as for `stats` and `bar`: the kinds are in no artifact, so a host that predates them leaves out a section of a kind it does not know (`hasContent`:
 // nothing to show, not a crash), never a wrong figure. The host that ships them draws a `chart` or a `donut` section in the kit's section card, as it draws the others, in either column, and leaves out one with no series or no parts.
 // A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
+//
+// The rows of a key-value, list and table section are cells (V4 PR 4) and the one contract break of this version that is NOT given a `contributionV2`: the owner decided (Roadmap 2026, V4-11) that until the contract is snapshotted a break that moves every caller in one effort is allowed, with an entry in
+// `docs/views/MIGRATING.md` instead of a second export. `DetailKvSection.rows` are `DetailKvRow` (`cell`, no `value` or `mono`), `DetailListSection.rows` are `DetailListRow` (`title` and `meta` are cells, `lead` is a `status` or `finding` cell, `to` is a `LinkTarget`, no `icon`, `aside` or `onActivate`),
+// `DetailTableSection.columns` are `DetailTableColumn` (`cell` returns a `Cell`, `keepEnd` is kept; no `fit`, `sortKey` or `text`), and `DetailView` gains `layer`. A host from before this change misdraws a bundle written for it (its cells are not what that host's kit reads), and one from after it draws an older bundle's
+// values as the dash, so a plugin and the host it is built against are updated together.
 //
 // The columns a person chose for a custom page's tables (TC6b) are minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the HOST fills in, `columns` (`ColumnLayoutsHostV1`), and the types of what it hands over are NEW. (1) Nothing that exists is removed, renamed or given another
 // meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `openPage`: admission never refused a member it does not know, so a host that predates it leaves `columns` absent from the Body's context, which a page that offers its table's columns

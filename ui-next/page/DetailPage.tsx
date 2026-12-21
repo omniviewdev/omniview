@@ -16,6 +16,7 @@ import {
   TabPanel,
   Tabs,
   TagList,
+  Text,
   type DataTableProps,
   type FormAction,
   type PageHeaderCommands,
@@ -25,17 +26,19 @@ import {
   usePendingVisible,
   ViewFrame,
 } from '@omniviewdev/kit';
-import { useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
+import { limitSections, own, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
+import { keyValueRows, listRows, tableColumns } from './sectionCells';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { useScrollMemory } from './useScrollMemory';
 
@@ -81,10 +84,27 @@ export type DetailPageProps = {
 const SKELETON_LINES = 8;
 
 type InitialFit = DataTableProps<unknown>['initialFit'];
-type SectionProps = { readonly section: DetailSection; readonly initialFit: InitialFit };
+type SectionProps = { readonly section: DetailSection; readonly cut: Cut | undefined; readonly initialFit: InitialFit };
 
-/** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). */
-function SectionView({ section, initialFit }: SectionProps) {
+/** The table of a table section. The kit's columns are built once for the columns the plugin gave: a table keeps the identity of its columns across renders. */
+function SectionTable({ section, initialFit }: { readonly section: Extract<DetailSection, { readonly kind: 'table' }>; readonly initialFit: InitialFit }) {
+  const given: readonly unknown[] = section.columns;
+  const columns = useMemo(() => tableColumns(given), [given]);
+  return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+}
+
+/** The fixed lines of a section the limits cut: how many rows and how many columns it left out, and no more. */
+function More({ cut }: { readonly cut: Cut | undefined }) {
+  return cut === undefined ? null : (
+    <div className={styles.more}>
+      {cut.hiddenRows === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenRows)} more not shown`}</Text>}
+      {cut.hiddenColumns === 0 ? null : <Text tone="muted" variant="caption">{`${String(cut.hiddenColumns)} more columns not shown`}</Text>}
+    </div>
+  );
+}
+
+/** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
+function SectionView({ section, cut, initialFit }: SectionProps) {
   const { action } = section;
   const actions =
     action === undefined ? undefined : (
@@ -97,13 +117,15 @@ function SectionView({ section, initialFit }: SectionProps) {
     case 'kv':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <KeyValue rows={section.rows} columns={section.columns} labelWidth={section.labelWidth} />
+          <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />
+          <More cut={cut} />
         </SectionCard>
       );
     case 'table':
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
-          <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />
+          <SectionTable section={section} initialFit={initialFit} />
+          <More cut={cut} />
         </SectionCard>
       );
     case 'tags':
@@ -115,7 +137,8 @@ function SectionView({ section, initialFit }: SectionProps) {
     case 'list':
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
-          <ListRows label={section.title} rows={section.rows} />
+          <ListRows label={section.title} rows={listRows(section.rows)} />
+          <More cut={cut} />
         </SectionCard>
       );
     case 'stats':
@@ -161,7 +184,7 @@ function SectionView({ section, initialFit }: SectionProps) {
  * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card (`<title> failed to display.`, with the kit's failure notice and its Retry), and every other
  * section and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
  */
-function Section({ section, initialFit }: SectionProps) {
+function Section({ section, cut, initialFit }: SectionProps) {
   // The plugin's own words for the section, when they are text: the fallback is drawn when the section is NOT what its type says, so it reads nothing else of it.
   const id = typeof section.id === 'string' && section.id.trim() !== '' ? section.id : undefined;
   const title = typeof section.title === 'string' && section.title.trim() !== '' ? section.title : undefined;
@@ -171,7 +194,7 @@ function Section({ section, initialFit }: SectionProps) {
         <ErrorBody title={`${title ?? 'This section'} failed to display.`} onRetry={retry} />
       </SectionCard>
     )}>
-      <SectionView section={section} initialFit={initialFit} />
+      <SectionView section={section} cut={cut} initialFit={initialFit} />
     </PlacementBoundary>
   );
 }
@@ -192,11 +215,14 @@ type OverviewProps = {
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
 function Overview({ content, relationships, afterMainSections, arranged, slots }: OverviewProps) {
-  const { main, aside } = overviewColumns(content.sections, arranged);
+  // The view's sections are read once, as own data, and what the page draws is its own value of them (`limitSections`): nothing after this reads the plugin's objects.
+  const given = own(content, 'sections');
+  const limited = useMemo(() => limitSections(given), [given]);
+  const { main, aside } = overviewColumns(limited.sections, arranged);
   const column = (
     <Stack gap={12}>
       {main.map((section) => (
-        <Section key={section.id} section={section} initialFit={aside.length === 0 ? slots?.single : slots?.main} />
+        <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />
       ))}
       {relationships}
       {afterMainSections}
@@ -218,7 +244,7 @@ function Overview({ content, relationships, afterMainSections, arranged, slots }
       <div className={styles.aside} data-detail-part="aside" role="group" aria-label="Side sections">
         <Stack gap={12}>
           {aside.map((section) => (
-            <Section key={section.id} section={section} initialFit={slots?.aside} />
+            <Section key={section.id} section={section} cut={limited.cuts.get(section)} initialFit={slots?.aside} />
           ))}
         </Stack>
       </div>
@@ -381,6 +407,13 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
+      {model.layer === undefined ? null : (
+        <div className={styles.layer} data-detail-layer="">
+          <PlacementBoundary placement="detail layer" resetKey={model.layer} fallback={() => null}>
+            {model.layer}
+          </PlacementBoundary>
+        </div>
+      )}
     </div>
   );
 }

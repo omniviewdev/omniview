@@ -49,6 +49,16 @@
     margin-block-end: var(--ov-spacing-12);
   }
 
+  /* The line of a section the limits cut: its rows that are not drawn, said once and in the same words for every plugin. */
+  .more {
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  /* The sheets and dialogs of the page: they open in the top layer and take no room, so the box that holds them takes none either. */
+  .layer {
+    display: contents;
+  }
+
   /* The page's polite announcements: in the page and read, never drawn. It takes no room and holds no focus. */
   .live {
     position: absolute;
