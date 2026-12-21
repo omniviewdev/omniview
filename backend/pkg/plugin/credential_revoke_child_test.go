@@ -384,7 +384,6 @@ func TestAQuitWithTheIssuerDownReturnsAndTheNextStartDelivers(t *testing.T) {
 
 // An uninstall, a reload or a disable asks the issuer for what it is owed before it stops the plugin.
 func TestAnUninstallAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
-	t.Parallel()
 	ic := newIssuedChain(t)
 	operation := ic.owedLease(nil)
 	ic.openGate()
@@ -421,7 +420,6 @@ func TestAResetRevokesTheLeaseThatIsServedBeforeItErasesTheLoginAndTheJournal(t 
 
 // A reset of the credential store asks for what is owed before it erases the store.
 func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
-	t.Parallel()
 	ic := newIssuedChain(t)
 	ic.owedLease(nil)
 	ic.openGate()
@@ -436,7 +434,6 @@ func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
 // A login that a revocation signs in with is not deleted before the revocation: the delete asks for it, the issuer is served the login,
 // and then the login is deleted.
 func TestADeleteOfALoginAsksForTheRevocationThatSignsInWithIt(t *testing.T) {
-	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("a-session")
 	operation := ic.owedLease(map[string]credentialhost.CredentialID{credentialIssuerInput: session})
@@ -522,7 +519,6 @@ func TestAPluginInstalledUnderTheIDOfAnUninstalledIssuerIsNeverAskedToRevokeWhat
 
 // A disable asks the issuer for what it is owed before it stops the plugin, as an uninstall does, and keeps what is served.
 func TestADisableAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
-	t.Parallel()
 	ic := newIssuedChain(t)
 	operation := ic.owedLease(nil)
 	ic.openGate()
