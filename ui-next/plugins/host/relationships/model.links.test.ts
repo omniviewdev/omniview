@@ -3,7 +3,7 @@ import { stubNamesOf } from '@omniviewdev/runtime/api';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
-import { relationshipsOf, type Relationships } from './model';
+import { catalogKey, relationshipsOf, type Relationships } from './model';
 import { link, NAMES } from './testing';
 
 // What the Relationships section says of the links that keys make, as data: how a row matched, which rows are only probable, what the caller may not read, and what the host's index of keys says of the connections the links are made from. Invented
@@ -85,7 +85,14 @@ describe('a resource of another plugin', () => {
     const rowsOf = (model: Relationships) => (model.groups[0]?.rows ?? []).map((row) => [row.name, row.kind]);
 
     expect(rowsOf(relationshipsOf(answer, NAMES))).toEqual([['g', 'Gadget'], ['g-far', 'gadgets']]);
-    expect(rowsOf(relationshipsOf(answer, NAMES, new Map([['cloud', new Map([['gadgets', 'Cloud gadget']])]])))).toEqual([['g-far', 'Cloud gadget'], ['g', 'Gadget']]);
+    expect(rowsOf(relationshipsOf(answer, NAMES, new Map([[catalogKey('cloud', 'c1'), new Map([['gadgets', 'Cloud gadget']])]])))).toEqual([['g-far', 'Cloud gadget'], ['g', 'Gadget']]);
+  });
+
+  it('names a row by the catalog of its own connection and never by another connection\'s of the same plugin: a connection with no catalog says the token', () => {
+    const answer = neighbourhood([alpha, abroad('gadgets', 'near', 1, 'cloud', 'c1'), abroad('gadgets', 'far', 1, 'cloud', 'c2')], [keyed(1), keyed(2)]);
+    const model = relationshipsOf(answer, NAMES, new Map([[catalogKey('cloud', 'c1'), new Map([['gadgets', 'North gadget']])]]));
+
+    expect((model.groups[0]?.rows ?? []).map((row) => [row.name, row.kind])).toEqual([['far', 'gadgets'], ['near', 'North gadget']]);
   });
 });
 
@@ -142,7 +149,16 @@ describe('what the caller may not read', () => {
     const answer = neighbourhood([alpha, hidden('cloud', 'gadgets'), hidden('acme', 'gadgets')], [toStub(1), toStub(2)]);
 
     expect(relationshipsOf(answer, NAMES).stubs.map((stub) => stub.kind).sort()).toEqual(['Gadget', 'gadgets']);
-    expect(relationshipsOf(answer, NAMES, new Map([['cloud', new Map([['gadgets', 'Cloud gadget']])]])).stubs.map((stub) => stub.kind).sort()).toEqual(['Cloud gadget', 'Gadget']);
+  });
+
+  it('is named by a catalog of a connection of its plugin that the answer holds, and by its token once none is: a catalog of a connection that left is not used', () => {
+    const catalogs = new Map([[catalogKey('cloud', 'c1'), new Map([['gadgets', 'Cloud gadget']])]]);
+    const stubbed = [hidden('cloud', 'gadgets')];
+    const present = relationshipsOf(neighbourhood([alpha, abroad('balancers', 'lb', 1, 'cloud', 'c1'), ...stubbed], [keyed(1), toStub(2)]), NAMES, catalogs);
+    const left = relationshipsOf(neighbourhood([alpha, ...stubbed], [toStub(1)]), NAMES, catalogs);
+
+    expect(present.stubs.map((stub) => stub.kind)).toEqual(['Cloud gadget']);
+    expect(left.stubs.map((stub) => stub.kind)).toEqual(['gadgets']);
   });
 
   it('makes no link mark and no row of the stub, even for the links that reach a resource that can be read', () => {

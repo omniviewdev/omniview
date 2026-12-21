@@ -131,7 +131,7 @@ export type Relationships = {
   readonly partial: boolean;
   /** The connections the read reached for and did not read. */
   readonly skipped: readonly Skipped[];
-  /** What the links reach that the caller may not read: one for each resource, by its plugin's kind and nothing of what it is. */
+  /** What the links reach that the caller may not read: one row for each stub the hub returns (one for each rule and kind of key that reaches it, not one for each resource behind it), by its plugin's kind and nothing of what it is. */
   readonly stubs: readonly StubRow[];
   /** What the index of keys says of the types whose keys are not known as of now, failed first. */
   readonly indexing: readonly IndexMark[];
@@ -155,6 +155,12 @@ export type KindNames = ReadonlyMap<string, string>;
 
 /** The names of the kinds of the other plugins the answer reaches, by plugin, as each gives them in its own catalog. */
 export type OtherKindNames = ReadonlyMap<string, KindNames>;
+
+/** The key of a connection's catalog in `OtherKindNames`. */
+export const catalogKey = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
+
+/** What a kind is called: by the catalog of the resource's own plugin and connection. A stub has no connection. */
+type KindOf = (plugin: string, connection: string | undefined, type: string) => string;
 
 const NO_OTHER_NAMES: OtherKindNames = new Map();
 
@@ -223,14 +229,14 @@ function statesOf(node: GraphNode, unobserved: boolean, unchecked: boolean): rea
 }
 
 /** The order a person looks for a resource in: by kind, then by where it is, then by name. */
-function rowOrder(nodes: readonly GraphNode[], kindOf: (plugin: string, type: string) => string): (a: number, b: number) => number {
+function rowOrder(nodes: readonly GraphNode[], kindOf: KindOf): (a: number, b: number) => number {
   const keys = new Map<number, readonly [string, string, string]>();
   const keyOf = (index: number): readonly [string, string, string] => {
     let key = keys.get(index);
     if (key === undefined) {
       const node = nodes[index];
       const type = node?.resource.reference.address.type ?? '';
-      key = [kindOf(node?.resource.pluginID ?? '', type), node === undefined ? '' : placeOf(node), node?.resource.reference.address.id ?? ''];
+      key = [kindOf(node?.resource.pluginID ?? '', node?.resource.route.connection, type), node === undefined ? '' : placeOf(node), node?.resource.reference.address.id ?? ''];
       keys.set(index, key);
     }
 
@@ -388,10 +394,10 @@ function collect(
 function stubRowsOf(
   stubs: ReadonlyMap<number, { readonly plugin: string; readonly type: string }>,
   names: ReadonlyMap<number, string>,
-  kindOf: (plugin: string, type: string) => string,
+  kindOf: KindOf,
 ): readonly StubRow[] {
   return [...stubs]
-    .map(([index, { plugin, type }]): StubRow => ({ key: names.get(index) ?? `stub\u0000${String(index)}`, type: typeVisualKey(plugin, type), kind: kindOf(plugin, type) }))
+    .map(([index, { plugin, type }]): StubRow => ({ key: names.get(index) ?? `stub\u0000${String(index)}`, type: typeVisualKey(plugin, type), kind: kindOf(plugin, undefined, type) }))
     .sort((a, b) => collator.compare(a.kind, b.kind) || collator.compare(a.type, b.type) || collator.compare(a.key, b.key));
 }
 
@@ -435,9 +441,31 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
   const { nodes, coverage, truncation } = answer;
   const root: GraphNode | undefined = nodes[0];
   const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
-  // `names` are the page's plugin's. A kind of another plugin that shares a token with one of them is not that kind: it is named by its own plugin's catalog when the window has it, and by its token when it has none.
+  // `names` are the catalog of the page's own plugin and connection. A resource of another connection, of the same plugin or not, is named by the catalog of ITS connection when the window read it, and by its token when it has none: never by another connection's. A stub
+  // has no connection: it is named by a catalog of a connection of its plugin that this answer holds (the page's own, for its plugin), and by its token when none says it.
   const home = root?.resource.pluginID;
-  const kindOf = (plugin: string, type: string): string => (plugin === home ? names : others.get(plugin))?.get(type) ?? type;
+  const homeConnection = root?.resource.route.connection;
+  const held = new Set(nodes.flatMap(({ resource, stub }) => (stub === undefined ? [catalogKey(resource.pluginID, resource.route.connection)] : [])));
+  const kindOf: KindOf = (plugin, connection, type) => {
+    if (plugin === home && (connection === undefined || connection === homeConnection)) {
+      return names.get(type) ?? type;
+    }
+
+    if (connection !== undefined) {
+      return others.get(catalogKey(plugin, connection))?.get(type) ?? type;
+    }
+
+    for (const [key, catalog] of [...others].sort(([a], [b]) => collator.compare(a, b))) {
+      const [from] = JSON.parse(key) as [string, string];
+      const name = from === plugin && held.has(key) ? catalog.get(type) : undefined;
+      if (name !== undefined) {
+        return name;
+      }
+    }
+
+    return type;
+  };
+
   const kindName = (type: string): string => names.get(type) ?? type;
   const missing = unobservedSet(coverage.unobserved);
   const order = rowOrder(nodes, kindOf);
@@ -464,7 +492,7 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
           depth: Math.min(depth, MOST_DEPTH),
           visual: { visual: resourceVisualKey(node.resource.addressKey), type: typeVisualKey(address.provider, address.type) },
           name: address.id,
-          kind: kindOf(node.resource.pluginID, address.type),
+          kind: kindOf(node.resource.pluginID, node.resource.route.connection, address.type),
           // A link names a resource by what tells it apart and by no authority: the host issues a new one at each start, and nothing a link opens reads with one.
           resource: removed || node.state === 'historical'
             ? undefined

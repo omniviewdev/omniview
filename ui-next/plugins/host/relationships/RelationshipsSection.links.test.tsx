@@ -8,7 +8,7 @@ import { neighbourhood, node } from '../../../graph/testing';
 import type { KindNames } from './model';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { createBindingDouble, createPortDouble, link, REQUEST, type Relist } from './testing';
+import { createBindingDouble, createPortDouble, link, REQUEST, type PortOptions, type Relist, type RelistAnswer } from './testing';
 
 // The Relationships section over the links that keys make, as a person meets it: how a row matched and why, the links that only evidence makes, what the caller may not read, and what the host's index of keys says of the connections the links come from. Invented
 // resources and an invented kind of key (`acme.serial`); `useGraphBinding` is a double that says what each test says. The words are the Graph page's: `Sure`, `Probable`, `Not readable`, `Links incomplete`, `Probable as read`.
@@ -48,7 +48,7 @@ function hostOf() {
   return { links, onOpen };
 }
 
-type Options = { readonly relist?: Relist; readonly kinds?: Readonly<Record<string, KindNames>> };
+type Options = PortOptions;
 
 /** Draws the section over a binding that says `answer`, once what it asks at once has answered. */
 async function open(answer: GraphNeighbourhood, options: Options = {}) {
@@ -149,6 +149,28 @@ describe('how a row matched', () => {
     expect(double.namedBy.filter(({ plugin }) => plugin === 'cloud')).toEqual([{ plugin: 'cloud', connection: 'c1' }]);
   });
 
+  it('draws at once with the tokens while a catalog of another plugin is slow, and names the rows as it arrives', async () => {
+    const slow = Promise.withResolvers<KindNames>();
+    await open(neighbourhood([alpha, abroad('gadgets', 'g-far')], [keyed(1)]), { kinds: { cloud: slow.promise } });
+
+    expect(within(rowsOf('Uses')[0]).getByRole('link', { name: 'gadgets g-far' })).toBeInTheDocument();
+    await act(async () => {
+      slow.resolve(new Map([['gadgets', 'Cloud gadget']]));
+    });
+
+    expect(within(rowsOf('Uses')[0]).getByRole('link', { name: 'Cloud gadget g-far' })).toBeInTheDocument();
+  });
+
+  it('names a row by the catalog of its own connection: one whose catalog was refused says the token, and takes no label from another connection of the plugin', async () => {
+    const north = abroad('gadgets', 'north-gadget');
+    const south = { ...abroad('gadgets', 'south-gadget'), resource: { ...abroad('gadgets', 'south-gadget').resource, route: { connection: 'c2' } } };
+    await open(neighbourhood([alpha, north, south], [keyed(1), keyed(2)]), { kinds: { 'cloud/c1': new Map([['gadgets', 'North gadget']]), 'cloud/c2': new Error('refused') } });
+
+    const [first, second] = rowsOf('Uses');
+    expect(within(first).getByRole('link', { name: 'gadgets south-gadget' })).toBeInTheDocument();
+    expect(within(second).getByRole('link', { name: 'North gadget north-gadget' })).toBeInTheDocument();
+  });
+
   it('names a resource of another plugin by its own token while that plugin has no catalog to give', async () => {
     await open(neighbourhood([alpha, abroad('gadgets', 'g-far')], [keyed(1)]), { kinds: { cloud: new Map() } });
 
@@ -242,7 +264,7 @@ describe('what the index of keys says', () => {
 });
 
 describe('the ask to list a connection again', () => {
-  const REFUSED: Relist = () => ({ outcome: 'refused', retryAt: '1700000600000000' });
+  const REFUSED = (_plugin?: string, _connection?: string): RelistAnswer => ({ outcome: 'refused', retryAt: '1700000600000000' });
 
   it('is made once while it is under way: a press while it is busy asks nothing', async () => {
     const answer = Promise.withResolvers<{ outcome: 'started' }>();
@@ -293,6 +315,37 @@ describe('the ask to list a connection again', () => {
       double.binding.say(neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2)], { indexing: POLLED }));
     });
 
+    expect(screen.queryByRole('img', { name: 'Refresh available at' })).toBeNull();
+  });
+
+  it('says what a connection answered as it answers: a refusal is not held back for the slowest of the calls', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const slow = Promise.withResolvers<{ outcome: 'started' }>();
+    const two = neighbourhood([alpha, gadget], [keyed(1)], { indexing: [indexing({ polled: true, listedAt: '1700000000000000' }), indexing({ plugin: 'other', connection: 'c2', polled: true, listedAt: '1700000000000000' })] });
+    const double = await open(two, { relist: (plugin, connection): RelistAnswer | PromiseLike<RelistAnswer> => (plugin === 'cloud' ? REFUSED(plugin, connection) : slow.promise) });
+
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+
+    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    await act(async () => {
+      slow.resolve({ outcome: 'started' });
+    });
+  });
+
+  it('does not bring back a refusal that the next answer cleared, nor show one for a connection that is no longer there', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const both = neighbourhood([alpha, gadget], [keyed(1)], { indexing: [indexing({ polled: true, listedAt: '1700000000000000' }), indexing({ plugin: 'other', connection: 'c2', polled: true, listedAt: '1700000000000000' })] });
+    const double = await open(both, { relist: (plugin, connection) => (plugin === 'cloud' ? REFUSED(plugin, connection) : {}) });
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+
+    // The next answer clears it, and the connection that was refused is not in it any more.
+    await act(async () => {
+      double.binding.say(neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2)], { indexing: [indexing({ plugin: 'other', connection: 'c2', polled: true, listedAt: '1700000000000000' })] }));
+    });
+    await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
+
+    expect(double.relisted.filter(({ plugin }) => plugin === 'other')).toHaveLength(2);
     expect(screen.queryByRole('img', { name: 'Refresh available at' })).toBeNull();
   });
 

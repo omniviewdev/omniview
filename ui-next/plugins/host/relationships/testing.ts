@@ -185,13 +185,19 @@ export type RelistAnswer = Partial<RefreshLinksResult>;
 /** What a test says of the ask to list a connection again: what the host answered, an answer that comes when the test says, or an error that the call failed with. */
 export type Relist = (plugin: string, connection: string) => RelistAnswer | PromiseLike<RelistAnswer> | Error;
 
+/** What a test says of the port: the page's plugin's names, the catalogs of other connections, whether a catalog can be read, and what the host answers an ask to list again. */
+export type PortOptions = {
+  readonly names?: KindNames;
+  readonly kinds?: Readonly<Record<string, KindNames | PromiseLike<KindNames> | Error>>;
+  readonly catalog?: 'answers' | 'fails';
+  readonly relist?: Relist;
+};
+
 /**
- * A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog; `kinds` are the names of the other plugins' catalogs, by plugin (the page's plugin's are `names`). `relist` is what the host
+ * A port that makes its binding at once, over the reference it is given. `catalog: 'fails'` is a plugin that cannot give its catalog; `kinds` are the catalogs of other connections, said for `plugin/connection` or for every connection of a plugin, and may come when a test says or be refused (the page's own are `names`). `relist` is what the host
  * answers a request to list again.
  */
-export function createPortDouble(
-  options: { readonly names?: KindNames; readonly kinds?: Readonly<Record<string, KindNames>>; readonly catalog?: 'answers' | 'fails'; readonly relist?: Relist } = {},
-): PortDouble {
+export function createPortDouble(options: PortOptions = {}): PortDouble {
   const bound: RelationshipsRequest[] = [];
   const namedBy: Array<{ readonly plugin: string; readonly connection: string }> = [];
   let held: Promise<void> | undefined;
@@ -246,10 +252,17 @@ export function createPortDouble(
         const made: NeighbourhoodBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: request.reference }, up: 1, down: 1, links } };
         return Object.assign((held ?? Promise.resolve()).then(() => made), { cancel: () => undefined });
       },
+      // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
       kinds: (plugin, connection) => {
         named += 1;
         namedBy.push({ plugin, connection });
-        return options.catalog === 'fails' ? Object.assign(Promise.reject<KindNames>(new Error('The catalog cannot be read.')), { cancel: () => undefined }) : answered(options.kinds?.[plugin] ?? names);
+        // A catalog is said for a connection (`plugin/connection`) or for every connection of a plugin; it may come when the test says, or be refused.
+        const said = options.kinds?.[`${plugin}/${connection}`] ?? options.kinds?.[plugin] ?? names;
+        if (options.catalog === 'fails' || said instanceof Error) {
+          return Object.assign(Promise.reject<KindNames>(said instanceof Error ? said : new Error('The catalog cannot be read.')), { cancel: () => undefined });
+        }
+
+        return Object.assign(Promise.resolve(said), { cancel: () => undefined });
       },
     },
   };
