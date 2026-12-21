@@ -9,9 +9,9 @@ import { treeOf, type TreeNode } from './tree';
 export type PathTreeColumn = {
   /** Keys the cell of a row: `cells` holds what a row has in this column, by this id. Unique among the columns. */
   readonly id: string;
-  /** What the column holds ("Source", "Access"): it names the cells of the column to a reader, and is never drawn. */
+  /** What the column holds ("Source", "Access"). Labels identify facts visually and name their groups for screen readers. */
   readonly label: string;
-  /** Where a cell stands in its column when it is narrower than the column: at its start (default) or at its end. */
+  /** Align at the start (default) or end. A trailing end-aligned cell stays beside the name without a visible label, for self-describing values such as an access chip. */
   readonly align?: 'start' | 'end' | undefined;
 };
 
