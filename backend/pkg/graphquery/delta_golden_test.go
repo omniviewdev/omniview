@@ -180,13 +180,13 @@ func TestTheDeltaCasesAreWhatTheHubSays(t *testing.T) {
 }
 
 // read asks for the neighbourhood of the Ingress as a window of the host does, following the links that keys make as the page does.
-func (r *ingressRig) read() Neighbourhood {
+func (r *ingressRig) read(steps int) Neighbourhood {
 	r.t.Helper()
 	scope := invocation.NewScope(invocation.KindWindow)
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationNeighbourhood, invocation.Target{Provider: "kubernetes", Connection: "k1"})
 	require.NoError(r.t, err)
-	got, err := r.hub.Neighbourhood(ctx, scope.Principal(), NeighbourhoodRequest{Target: r.root().Root.Target, Up: 1, Down: 1}, WithPerson())
+	got, err := r.hub.Neighbourhood(ctx, scope.Principal(), NeighbourhoodRequest{Target: r.root().Root.Target, Up: steps, Down: steps}, WithPerson())
 	require.NoError(r.t, err)
 	return got
 }
@@ -241,8 +241,11 @@ func TestTheDeltaCasesOfALinkedNeighbourhoodAreWhatTheHubSays(t *testing.T) {
 		spec.setup(rig, shared)
 		rig.settle()
 		window, ctx := rig.window()
-		watched := rig.watchRoot(window, ctx, rig.root())
-		before := rig.read()
+		// The walk goes two steps, so that the far end of the link stands inside its last step.
+		changes := rig.root()
+		changes.Root.Up, changes.Root.Down = 2, 2
+		watched := rig.watchRoot(window, ctx, changes)
+		before := rig.read(2)
 		spec.change(rig, shared)
 		rig.settle()
 		rig.step()
@@ -250,9 +253,62 @@ func TestTheDeltaCasesOfALinkedNeighbourhoodAreWhatTheHubSays(t *testing.T) {
 		// A cursor is sealed for its caller and differs in every run: it is no part of what the page is held to.
 		delta.Cursor = ""
 		cases = append(cases, deltaCase{
-			Name: spec.name, Steps: 1, MaxNodes: 0, Links: true, Since: before.Settled, ReadAgain: spec.readAgain, Before: before, Changes: delta, After: rig.read(), Why: mustJSON(t, spec.why),
+			Name: spec.name, Steps: 2, MaxNodes: 0, Links: true, Since: before.Settled, ReadAgain: spec.readAgain, Before: before, Changes: delta, After: rig.read(2), Why: mustJSON(t, spec.why),
 		})
 	}
 
 	requireGoldenOf(t, "deltaCasesLinked.json", cases)
+}
+
+// read asks for the neighbourhood that a watch follows, as a window does.
+func (r *watchRig) read(request NeighbourhoodRequest) Neighbourhood {
+	r.t.Helper()
+	scope := invocation.NewScope(invocation.KindWindow)
+	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationNeighbourhood, invocation.Target{Provider: rigPlugin, Connection: rigConnection})
+	require.NoError(r.t, err)
+	got, err := r.hub.Neighbourhood(ctx, scope.Principal(), request)
+	require.NoError(r.t, err)
+	return got
+}
+
+// A held resource at the depth limit is modified so that it gains a relationship to a resource beyond the limit. The question: does the page that a watch tells hold the relationship, or only the
+// modification, while a fresh read gains the mark that the walk goes on past its last step?
+func TestTheDeltaCasesAtTheDepthLimitAreWhatTheHubSays(t *testing.T) {
+	cases := make([]deltaCase, 0, 2)
+	for _, links := range []bool{false, true} {
+		rig := newWatchRig(t, true)
+		node := func(name string, edges ...graphhistory.Edge) graphhistory.Upsert {
+			return upsertOf("", name, "1", "uid-"+name, edges...)
+		}
+		nodeRef := func(name string) graphhistory.Ref {
+			return graphhistory.Ref{Environment: rig.env, Type: "nodes", Scope: "", Name: name}
+		}
+		require.NoError(t, rig.ref.BeginSnapshot(rig.nodes()))
+		require.NoError(t, rig.ref.SnapshotPart(rig.nodes(), []graphhistory.Upsert{node("node-1"), node("node-2")}))
+		require.NoError(t, rig.ref.EndSnapshot(rig.nodes(), true))
+		require.NoError(t, rig.ref.BeginSnapshot(rig.pods()))
+		require.NoError(t, rig.ref.SnapshotPart(rig.pods(), []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(nodeRef("node-1"), "runs_on", graphhistory.SenseForward))}))
+		require.NoError(t, rig.ref.EndSnapshot(rig.pods(), true))
+		rig.settle()
+		changes := rig.rootOf("web-0", links)
+		changes.Root.Up, changes.Root.Down = 1, 1
+		request := NeighbourhoodRequest{Target: changes.Root.Target, Up: 1, Down: 1}
+		before := rig.read(request)
+		window, ctx := rig.window()
+		watched := rig.watchRoot(window, ctx, changes)
+
+		rig.ref.Pass()
+		require.NoError(t, rig.ref.Update(rig.nodes(), []graphhistory.Upsert{upsertOf("", "node-1", "2", "uid-node-1", edgeOf(nodeRef("node-2"), "uses", graphhistory.SenseForward))}, nil))
+		rig.settle()
+		rig.step()
+		delta := rig.next(window, ctx, watched, watched.Cursor)
+		delta.Cursor = ""
+		cases = append(cases, deltaCase{
+			Name: "a held resource at the depth limit gains a relationship beyond it, links " + map[bool]string{false: "off", true: "on"}[links], Steps: 1, MaxNodes: 0, Links: links, Since: before.Settled, ReadAgain: true,
+			Before: before, Changes: delta, After: rig.read(request), Why: mustJSON(t, "the page tells the modification and, if it tells nothing of the relationship, the fresh read gains the mark that the walk goes on"),
+		})
+	}
+
+	requireGoldenOf(t, "deltaCasesDepth.json", cases)
 }

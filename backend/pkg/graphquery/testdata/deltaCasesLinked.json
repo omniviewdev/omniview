@@ -1,7 +1,7 @@
 [
   {
     "name": "a fact of a held resource changes, with links followed",
-    "steps": 1,
+    "steps": 2,
     "maxNodes": 0,
     "links": true,
     "since": "",
@@ -222,7 +222,7 @@
   },
   {
     "name": "a resource gains a key that links it, with links followed",
-    "steps": 1,
+    "steps": 2,
     "maxNodes": 0,
     "links": true,
     "since": "",

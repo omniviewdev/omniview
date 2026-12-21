@@ -11,6 +11,7 @@ import { applyChanges, type Changes } from './delta';
 
 type Case = {
   readonly name: string;
+  readonly steps: number;
   readonly since: string;
   readonly readAgain: boolean;
   readonly before: GraphNeighbourhood;
@@ -20,10 +21,14 @@ type Case = {
 };
 
 const load = (name: string): readonly Case[] => JSON.parse(readFileSync(resolve(__dirname, '../../../backend/pkg/graphquery/testdata', name), 'utf8')) as readonly Case[];
-const files = { 'a page of changes that was read': load('deltaCases.json'), 'a delta of a watch that follows links': load('deltaCasesLinked.json') } as const;
+const files = {
+  'a page of changes that was read': load('deltaCases.json'),
+  'a delta of a watch that follows links': load('deltaCasesLinked.json'),
+  'a delta of a watch, for a resource at the last step': load('deltaCasesDepth.json'),
+} as const;
 
 /** All that a window draws of a neighbourhood: each resource with how it stands, and each relationship by its ends and what it says. The instants a relationship began and ended are the history's. */
-function stateOf(read: GraphNeighbourhood): { readonly nodes: readonly string[]; readonly edges: readonly string[]; readonly truncation: unknown } {
+function stateOf(read: GraphNeighbourhood): { readonly nodes: readonly string[]; readonly edges: readonly string[]; readonly truncation: unknown; readonly coverage: unknown } {
   const key = (index: number): string => {
     const held = read.nodes[index];
     return held === undefined ? '?' : held.stub === undefined || held.stub === null ? held.resource.addressKey : `stub ${String(index)}`;
@@ -35,6 +40,7 @@ function stateOf(read: GraphNeighbourhood): { readonly nodes: readonly string[];
       .map((held) => `${key(held.source)} > ${key(held.target)} ${held.type} ${held.label} ${held.sense ?? ''} ${held.origin ?? ''} ${JSON.stringify(held.via ?? null)} ${String(held.conflict ?? false)} ${JSON.stringify(held.attributes ?? null)}`)
       .sort(),
     truncation: read.truncation,
+    coverage: read.coverage,
   };
 }
 
@@ -45,7 +51,7 @@ describe.each(Object.entries(files))('the applier against what the hub answers: 
   });
 
   it.each(cases.map((held) => [held.name, held] as const))('%s', (_case, held) => {
-    const done = applyChanges(held.before, [held.changes], { after: parseInstant(held.since) });
+    const done = applyChanges(held.before, [held.changes], { after: parseInstant(held.since), steps: held.steps });
 
     if (held.readAgain) {
       expect(done.kind, `must read again: ${held.why}`).toBe('again');
@@ -57,6 +63,16 @@ describe.each(Object.entries(files))('the applier against what the hub answers: 
       expect(stateOf(done.read)).toEqual(stateOf(held.after));
     }
   });
+});
+
+it('says what the hub tells of a resource at the last step that gains a relationship beyond it: the modification alone, with no relationship and no cut, while a read gains the mark that the walk goes on', () => {
+  for (const held of files['a delta of a watch, for a resource at the last step']) {
+    expect(held.changes.nodes.map(({ kind }) => kind), held.name).toEqual(['modified']);
+    expect(held.changes.edges, `${held.name}: the relationship is beyond the walk, and the page does not tell it`).toEqual([]);
+    expect(held.changes.truncation.truncated, `${held.name}: and the page is not cut`).toBe(false);
+    expect(held.before.truncation.truncated).toBe(false);
+    expect(held.after.truncation, `${held.name}: a read says that the walk goes on past its last step`).toEqual({ truncated: true, causes: ['depth'] });
+  }
 });
 
 it('keeps the graph for a modification of a held resource that the watch tells, and for nothing that the hub changes the graph by', () => {

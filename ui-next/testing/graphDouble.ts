@@ -140,7 +140,8 @@ const QUIET_COVERAGE = { partial: false, unobserved: [], unobservedTotal: 0, his
 
 /** A page of changes that holds none: what a feed says first until a test says another. It is one object, so that a feed that is read again and says the same keeps it. */
 export const NO_CHANGES: GraphChanges = { nodes: [], edges: [], next: '', coverage: QUIET_COVERAGE, truncation: { truncated: false, causes: [] } };
-const EMPTY_FEED: GraphFeed<'changes'> = { first: NO_CHANGES, deltas: [] };
+/** A feed that has told nothing: its first page is a page of changes that was read, complete up to the first instant there is, which is before every read a test makes. */
+const EMPTY_FEED: GraphFeed<'changes'> = { first: { ...NO_CHANGES, settled: '1' }, deltas: [] };
 
 /** A delta of the host's watch that says what a test says and nothing else: no change, no reset, the state flags set to none. */
 export const deltaOf = (over: Partial<GraphWatchDelta> = {}): GraphWatchDelta =>
@@ -315,6 +316,8 @@ function bindingsDouble(): BindingsDouble {
   byRead.set('info', ['info', UNSAID_INFO]);
   byRead.set('changes', ['changes', EMPTY_FEED]);
   const byBinding = new Map<string, GraphReply>();
+  /** What a test said of the bindings that a predicate names: it holds for the ones that are bound later as for the ones that are bound now, until a test says something of the whole read. */
+  const matched: GraphReply[] = [];
   /** The reads that are in a state and tell no data. */
   const bare = new Map<GraphRead, DataState>();
   const first = new Map<string, GraphBinding>();
@@ -366,7 +369,7 @@ function bindingsDouble(): BindingsDouble {
       return { data: undefined, state: stateOf(bareState) };
     }
 
-    const reply = byBinding.get(keyOf(binding)) ?? byRead.get(binding.read);
+    const reply = byBinding.get(keyOf(binding)) ?? matched.findLast((held) => held[0] === binding.read && held[3]?.(binding) === true) ?? byRead.get(binding.read);
     if (!answersBinding(reply, binding)) {
       return { data: undefined, state: LOADING_STATE };
     }
@@ -400,12 +403,14 @@ function bindingsDouble(): BindingsDouble {
     bare.delete(read);
     if (matches === undefined) {
       byRead.set(read, reply);
+      matched.splice(0, matched.length, ...matched.filter((held) => held[0] !== read));
       for (const [key, binding] of first) {
         if (binding.read === read) {
           byBinding.delete(key);
         }
       }
     } else {
+      matched.push(reply);
       for (const [key, binding] of first) {
         if (binding.read === read && matches(binding)) {
           byBinding.set(key, reply);

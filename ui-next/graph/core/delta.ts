@@ -5,7 +5,7 @@ import type { GraphChangeKind, GraphNeighbourhood, GraphResource, GraphTruncatio
 // defect; an extra read is not. The hub decides which resources and relationships a neighbourhood holds (its walk, its caps, the names that relationships keep, the links that keys make and the ones only the live index knows), and a change does not carry what that decision needs, so
 // no change of what the graph holds is applied here.
 //
-// WHAT IS APPLIED, and only this: a `modified` change of a resource the graph holds, when the resource is the object that is held (the incarnation is the same, and neither names none), the history holds a state of it, and the page tells every change of keys of its window and says
+// WHAT IS APPLIED, and only this: a `modified` change of a resource the graph holds, when the resource is the object that is held (the incarnation is the same: two that name none are the same, which is safe, because a resource that is recreated is told as one that went and one that came, and that reads again), it stands inside the last step of the walk (what the hub tells of one at the last step does not hold a relationship that it gained to one beyond: a read says that the walk goes on), the history holds a state of it, and the page tells every change of keys of its window and says
 // none: a modification that changes no key joins the resource to nothing and takes nothing from it. A change tells no fact (labels and attributes are not in it), so there is nothing to replace in what the graph holds: the graph is the one it held, the same object, and what is
 // drawn of it is not made again. A graph that carries facts is read again for any change, which the page decides.
 //
@@ -42,7 +42,7 @@ export type Changes = {
   /** Set on a delta whose window has another page: what it holds is not all of the window. */
   readonly more?: boolean | undefined;
   /** What the page covers: a window that reaches before the history, or one that left out a connection, is missing changes. */
-  readonly coverage?: { readonly partial: boolean; readonly beforeHistoryStart: boolean; readonly skipped: readonly unknown[] } | undefined;
+  readonly coverage?: { readonly partial: boolean; readonly beforeHistoryStart: boolean; readonly skipped: readonly unknown[]; readonly unobserved?: readonly unknown[] | undefined } | undefined;
   /** The keys that resources began or stopped to carry, which a watch tells and a read of changes does not: absent on a page that omits them, and empty on one that tells there were none. */
   readonly keys?: readonly unknown[] | undefined;
 };
@@ -55,6 +55,8 @@ export type Applied =
 export type ApplyOptions = {
   /** The instant the read is complete up to: what happened at or before it is in the read. */
   readonly after: bigint | undefined;
+  /** How far the walk went from the centre, in each direction: a resource that stands at it is at the edge of what the read holds. */
+  readonly steps: number;
 };
 
 /** Whether a change at `at` is after `floor`, so that the read does not hold it. Without the instant every change is. */
@@ -83,7 +85,7 @@ const AGAIN: Applied = { kind: 'again' };
 /**
  * Applies `changes`, in order, to `read`. The answer is `read` itself when every change after the instant it is complete up to is a modification of a held resource that moves no key, and `again` when the graph has to be read.
  */
-export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes[], { after }: ApplyOptions): Applied {
+export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes[], { after, steps }: ApplyOptions): Applied {
   const held = new Map(read.nodes.map((node) => [node.resource.addressKey, node] as const));
   let upTo = after;
 
@@ -99,8 +101,14 @@ export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes
       return AGAIN;
     }
 
-    // The window tells every change of keys, or the page does not say: a modification may have given the resource a key, and so a link that the changes do not tell.
-    if (unseenNodes.length > 0 && (page.keys === undefined || page.keys.length > 0)) {
+    // A change of keys opens no version, so it is no change of a resource or a relationship that the page tells: a key that was gained or lost may join a resource to what the read does not hold. A page that tells keys and tells some, and one that cannot tell them (a page of changes
+    // that was read) of a window that reaches past what the read holds, is not a page that says none moved.
+    if (page.keys === undefined ? isUnseen(page.settled ?? '', floor) : page.keys.length > 0) {
+      return AGAIN;
+    }
+
+    // A population that was not observed is one whose changes are missing: what is missing may change without a change that the page tells, so the page must say the same of it as the read does.
+    if (unseenNodes.length > 0 && read.coverage.partial && (page.coverage?.partial !== true || JSON.stringify(page.coverage.unobserved ?? null) !== JSON.stringify(read.coverage.unobserved))) {
       return AGAIN;
     }
 
@@ -108,7 +116,8 @@ export function applyChanges(read: GraphNeighbourhood, changes: readonly Changes
       const node = held.get(change.resource.addressKey);
       const incarnation = node?.resource.reference.incarnation ?? '';
       const stub = node?.stub !== undefined && node.stub !== null;
-      if (change.kind !== 'modified' || node === undefined || node.unresolved || stub || incarnation !== (change.resource.reference.incarnation ?? '')) {
+      // A resource at the last step of the walk may have gained a relationship to one beyond it: the page does not tell that relationship, and a read says that the walk goes on past its last step.
+      if (change.kind !== 'modified' || node === undefined || node.unresolved || stub || Math.abs(node.depth) >= steps || incarnation !== (change.resource.reference.incarnation ?? '')) {
         return AGAIN;
       }
     }

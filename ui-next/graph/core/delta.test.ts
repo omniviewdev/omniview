@@ -17,7 +17,7 @@ const joined = (when: string, source: GraphResource, target: GraphResource, kind
 const W = resource('widgets', 'w');
 const A = resource('sprockets', 'a');
 const B = resource('sprockets', 'b');
-const OPTIONS = { after: 1_000_000n } as const;
+const OPTIONS = { after: 1_000_000n, steps: 2 } as const;
 
 /** w owns a and b. */
 const read = (): GraphNeighbourhood => neighbourhood([node('widgets', 'w', 0), node('sprockets', 'a', 1), node('sprockets', 'b', 1)], [edge(0, 1), edge(0, 2)]);
@@ -35,7 +35,36 @@ describe('applying the changes the host tells', () => {
 
     expect(applyChanges(read(), [omitted], OPTIONS).kind, 'a page of changes that was read tells no keys').toBe('again');
     expect(applyChanges(read(), [{ ...delta([modified(at(10), A)]), keys: [{ kind: 'added' }] }], OPTIONS).kind).toBe('again');
-    expect(applyChanges(read(), [{ ...delta(), keys: [{ kind: 'added' }] }, delta([modified(at(10), A)])], OPTIONS).kind, 'a key without a change of a resource is no change of the page that the graph depends on').toBe('applied');
+    expect(applyChanges(read(), [{ ...delta(), keys: [{ kind: 'added' }] }], OPTIONS).kind, 'a key that was gained with no resource or relationship changed may join a resource to what the read does not hold').toBe('again');
+    expect(applyChanges(read(), [{ ...delta([modified(at(10), A)]), keys: [{ kind: 'added' }] }, delta([modified(at(20), B)])], OPTIONS).kind).toBe('again');
+  });
+
+  it('reads again for a page that cannot tell the changes of keys and reaches past what the read holds, though it holds no change, and keeps the graph for one that does not', () => {
+    const typed = (settled?: string): Changes => ({ nodes: [], edges: [], truncation: none, ...(settled === undefined ? {} : { settled }) });
+
+    expect(applyChanges(read(), [typed(at(20))], OPTIONS).kind, 'its window reaches past the read: a key may have moved in it').toBe('again');
+    expect(applyChanges(read(), [typed()], OPTIONS).kind, 'it does not say how far it reaches').toBe('again');
+    expect(applyChanges(read(), [typed(at(0))], OPTIONS).kind, 'its window ends where the read does').toBe('applied');
+  });
+
+  it('reads again for a modification of a resource at the last step of the walk, which may have gained a relationship beyond it that the page does not tell, and keeps the graph for one inside', () => {
+    const edge1 = neighbourhood([node('widgets', 'w', 0), node('sprockets', 'a', 1), node('sprockets', 'far', 2)], [edge(0, 1), edge(1, 2)]);
+    const far = resource('sprockets', 'far');
+
+    expect(applyChanges(edge1, [delta([modified(at(10), far)])], OPTIONS).kind, 'it stands at the last step').toBe('again');
+    expect(applyChanges(edge1, [delta([modified(at(10), A)])], OPTIONS).kind, 'inside it').toBe('applied');
+    expect(applyChanges(edge1, [delta([modified(at(10), far)])], { ...OPTIONS, steps: 3 }).kind, 'and inside a longer walk').toBe('applied');
+  });
+
+  it('reads again for a modification when the read lacked populations, unless the page says the same of them', () => {
+    const lacking = neighbourhood([node('widgets', 'w', 0), node('sprockets', 'a', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'pods', scope: '' }], unobservedTotal: 1 });
+    const page = (coverage?: Changes['coverage']): Changes => ({ ...delta([modified(at(10), A)]), ...(coverage === undefined ? {} : { coverage }) });
+    const same = { partial: true, beforeHistoryStart: false, skipped: [], unobserved: [{ type: 'pods', scope: '' }] };
+
+    expect(applyChanges(lacking, [page()], OPTIONS).kind, 'a page that says nothing of coverage').toBe('again');
+    expect(applyChanges(lacking, [page({ ...same, unobserved: [] })], OPTIONS).kind, 'one that says other populations').toBe('again');
+    expect(applyChanges(lacking, [page({ ...same, partial: false })], OPTIONS).kind, 'one that says all were observed').toBe('again');
+    expect(applyChanges(lacking, [page(same)], OPTIONS).kind, 'the same').toBe('applied');
   });
 
   it('reads again for a modification of a resource that is not the object that is held: another incarnation, one that gains an incarnation, a name, one it does not hold, and a stub', () => {
@@ -84,9 +113,9 @@ describe('applying the changes the host tells', () => {
     expect(applyChanges(read(), [delta([modified(at(0), outside, 'added')], [joined(at(0), W, outside)])], OPTIONS).kind, 'it is in the read').toBe('applied');
     expect(applyChanges(read(), [delta([], [], at(30)), delta([modified(at(20), outside, 'added')])], OPTIONS).kind, 'it is in what the page before it is complete up to').toBe('applied');
     expect(applyChanges(read(), [delta([modified(at(20), outside, 'added')], [], at(30)), delta([modified(at(40), outside, 'added')])], OPTIONS).kind, 'and the first is after the read').toBe('again');
-    expect(applyChanges(read(), [delta([modified(at(40), outside, 'added')])], { after: 1_000_030n }).kind).toBe('again');
-    expect(applyChanges(read(), [delta([modified(at(20), outside, 'added')])], { after: 1_000_030n }).kind).toBe('applied');
-    expect(applyChanges(read(), [delta([modified(at(20), outside, 'added')])], { after: undefined }).kind, 'without the instant every change is after it').toBe('again');
+    expect(applyChanges(read(), [delta([modified(at(40), outside, 'added')])], { ...OPTIONS, after: 1_000_030n }).kind).toBe('again');
+    expect(applyChanges(read(), [delta([modified(at(20), outside, 'added')])], { ...OPTIONS, after: 1_000_030n }).kind).toBe('applied');
+    expect(applyChanges(read(), [delta([modified(at(20), outside, 'added')])], { ...OPTIONS, after: undefined }).kind, 'without the instant every change is after it').toBe('again');
   });
 });
 
@@ -124,14 +153,14 @@ describe('whatever the changes are, the page keeps the graph it holds or reads i
       const keys = below(3) === 0 ? undefined : below(4) === 0 ? [{}] : [];
       const page: Changes = { nodes, edges, truncation: none, ...(keys === undefined ? {} : { keys }) };
       const floor = 1_000_030n;
-      const done = applyChanges(held, [page], { after: floor });
+      const done = applyChanges(held, [page], { after: floor, steps: 2 });
       const unseenNodes = nodes.filter((change) => BigInt(change.at) > floor);
       const unseenEdges = edges.filter((change) => BigInt(change.at) > floor);
       const harmless = unseenEdges.length === 0 && unseenNodes.every((change) => {
         const now = held.nodes.find((entry) => entry.resource.addressKey === change.resource.addressKey);
-        return change.kind === 'modified' && now?.unresolved === false && (now.resource.reference.incarnation ?? '') === (change.resource.reference.incarnation ?? '');
+        return change.kind === 'modified' && now?.unresolved === false && Math.abs(now.depth) < 2 && (now.resource.reference.incarnation ?? '') === (change.resource.reference.incarnation ?? '');
       });
-      const evidence = unseenNodes.length === 0 || keys?.length === 0;
+      const evidence = keys?.length === 0;
       if (done.kind === 'applied') {
         totals.applied += 1;
         expect(done.read, 'the graph that it held').toBe(held);

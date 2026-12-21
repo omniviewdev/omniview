@@ -18,6 +18,8 @@ const BIGGER = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('
 const OBSERVED = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
 const TEN_MINUTES = 10 * 60 * 1000;
 const QUIET = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
+/** The binding of the feed of the resource that is shown, and not of the connection's. */
+const ofTheResource = (binding: { readonly request: unknown }): boolean => typeof binding.request === 'object' && binding.request !== null && 'target' in binding.request;
 
 /** The fake clock's start, in milliseconds, and an instant `after` milliseconds from it, as the history writes one (microseconds). */
 const START = 1_700_000_000_000;
@@ -1612,7 +1614,7 @@ describe('a graph that shows now, and the changes the host tells of the resource
     {
       name: 'a feed that the host refuses',
       refuse: (made: World): void => {
-        made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, { ...LIVE_STATE, phase: 'denied' });
+        made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, { ...LIVE_STATE, phase: 'denied' }, ofTheResource);
       },
     },
     {
@@ -1756,6 +1758,25 @@ describe('what the page takes for told, and when', () => {
     return made;
   }
 
+  it('keeps the feed bound through a read, so that a first page that was read does not follow every read: one modification in it is no read, and twenty modifications after a read are none', async () => {
+    const made = await followed();
+    // A feed that is bound from the instant the next read answers (as one that is bound again after it would be) begins with a page of changes that was read, which holds a modification and tells no keys.
+    const rebound = (binding: { readonly request: unknown }): boolean => ofTheResource(binding) && JSON.stringify(binding.request).includes(`"from":"${instant(2_000)}"`);
+    made.bindings.say('changes', { first: { ...changePage([nodeChange('modified', instant(2_500), 'sprockets', 's1')]), settled: instant(2_600) }, deltas: [] }, LIVE_STATE, rebound);
+    made.signal({ recording: true });
+    expect(counts(made).neighbourhood, 'the host says what it records, and the graph is read').toBe(2);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    const reads = counts(made).neighbourhood;
+    expect(reads, 'the answer is followed by no read for the first page of a feed that is bound again').toBe(2);
+    const feeds = made.bindings.bound('changes').length;
+
+    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: Array.from({ length: 20 }, (_, at) => nodeChange('modified', instant(3_000), 'sprockets', at % 2 === 0 ? 's1' : 's2')) }));
+
+    expect(counts(made).neighbourhood, 'twenty modifications of what is held, after a read').toBe(reads);
+    expect(made.bindings.bound('changes'), 'on the feed that was bound before it').toHaveLength(feeds);
+  });
+
   it('is not told to read again by a feed that was loading and answers: the first answer is no gap', async () => {
     const made = await followed();
 
@@ -1852,8 +1873,9 @@ describe('what the page does when the host withholds what it follows', () => {
     const made = await followed();
     const reads = counts(made).neighbourhood;
 
+    // The host withholds the feed of the resource and answers the feed of the connection, which the page follows while it reads the graph again: what the second says is no recovery of the first.
     for (let times = 0; times < 4; times += 1) {
-      made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED);
+      made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED, ofTheResource);
       made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000 + times));
       await settle();
     }
@@ -1861,9 +1883,40 @@ describe('what the page does when the host withholds what it follows', () => {
     expect(counts(made).neighbourhood, 'one episode: one read').toBe(reads + 1);
     expect(made.model.getSnapshot().graph.kind).toBe('ready');
 
-    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, LIVE_STATE);
-    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED);
-    expect(counts(made).neighbourhood, 'a feed that was answered and is withheld again is another episode').toBe(reads + 2);
+    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, LIVE_STATE, ofTheResource);
+    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED, ofTheResource);
+    // The host that answers again after it withheld has not kept the page told meanwhile: one read for what came, and one more for the denial that follows, which is another episode.
+    expect(counts(made).neighbourhood, 'a feed that was answered and is withheld again is another episode').toBe(reads + 3);
+  });
+
+  it('lets go of what a statement paired with its plan, and of what was sent, with the graph: an Explain that was withdrawn is not offered again', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'query' } });
+    made.host.calls.catalog[0]?.resolve(catalogOf());
+    await settle();
+    made.model.setStatement('MATCH (n) RETURN n LIMIT 1');
+    made.model.explainStatement();
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 0, envelope: null, diagnostic: { message: 'no', line: 1, column: 1 }, skipped: [] });
+    await settle();
+    expect(made.model.getSnapshot().query.sent, 'what was sent').toBeDefined();
+
+    made.bindings.say('info', info(), DENIED);
+
+    expect(made.model.getSnapshot().query.sent).toBeUndefined();
+    expect(made.model.getSnapshot().query.paired).toBeUndefined();
+  });
+
+  it('lets go of the finder for a denial of the connection, and not for that of the resource that is shown', async () => {
+    const made = await followed();
+    made.model.setFinderType('widgets');
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'w-000', CHECKOUT)]));
+    await settle();
+    expect(made.model.getSnapshot().finder.results.kind).toBe('ready');
+
+    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, { ...LIVE_STATE, phase: 'not-found' }, ofTheResource);
+    expect(made.model.getSnapshot().finder.results.kind, 'the names of what the connection holds are still the host to give').toBe('ready');
+
+    made.bindings.say('info', info(), DENIED);
+    expect(made.model.getSnapshot().finder.results.kind).not.toBe('ready');
   });
 });
 

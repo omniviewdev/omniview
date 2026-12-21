@@ -522,7 +522,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let invalidations = 0;
   let made = 0;
   /** Which of the bindings that the host withholds it has said so of, and not said otherwise since: a denial is one episode however many times the host says it again, and the graph is let go of once for it. */
-  const denied = { info: false, feed: false };
+  const denied = { info: new Set<string>(), feed: new Set<string>() };
   let coverage: CoverageHeld = IDLE_COVERAGE;
   let changes: ChangesHeld = IDLE_CHANGES;
   let details: Details | undefined;
@@ -2334,8 +2334,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     baseSettled = '';
     graphOwed = false;
     made = invalidations;
-    denied.info = false;
-    denied.feed = false;
+    denied.info.clear();
+    denied.feed.clear();
     feedHeld = undefined;
     projection.receive(undefined);
     recordedStatusRead = false;
@@ -2422,7 +2422,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const depth = depthOf(accessOf(setupFor()));
         const feedFrom = (from: string): FeedBinding => ({ source: 'graph', read: 'changes', request: { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: subject } }, up: depth, down: depth, relationships: [], from, limit: FEED_PAGE } });
         const held = followed.feed;
-        const kept = held !== undefined && projection.attributes.length > 0 && 'target' in held.request ? feedFrom(held.request.from ?? baseSettled) : undefined;
+        // The feed stays bound through the reads that answer it, from the instant it began: what it told before a read is covered by the read (the instant the read is complete up to, and what the feed held when the read began), and what comes after arrives as the deltas of the
+        // host's watch, which tell the changes of keys. A feed that is bound again after every read would begin with a page of changes that was read, which does not, and a modification would then read the graph once more for each read.
+        const kept = held !== undefined && 'target' in held.request ? feedFrom(held.request.from ?? baseSettled) : undefined;
         return { info, feed: kept !== undefined && bindingKey(kept) === bindingKey(held) ? kept : feedFrom(baseSettled) };
       }
     }
@@ -2438,14 +2440,30 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
 
   /**
+   * Whether the host begins to withhold `subject`, the thing that a binding follows and not the binding: the feed of one resource and the feed of its connection, which the page follows while it reads the first again, are two subjects, and what the second answers says nothing of the first.
+   * A binding that is bound again says that it is loading before it says anything else: that is no recovery. An episode ends when the host answers its subject with anything else.
+   */
+  const episodeBegins = (held: Set<string>, subject: string, state: DataState): boolean => {
+    const withheld = withholds(state);
+    const begins = withheld && !held.has(subject);
+    if (withheld) {
+      held.add(subject);
+    } else if (state.phase !== 'loading' && state.phase !== 'idle') {
+      held.delete(subject);
+    }
+
+    return begins;
+  };
+
+  /**
    * What the host withholds of what the page follows is no longer the page's to show: every graph that was drawn of it (the one that shows now, the one of a time in the past, and the two of a comparison) is let go of, the reads that are in flight are ended, and the graph is read again,
    * which the host refuses or answers as it says now. Whether anything was let go of.
    *
    * A denial is one EPISODE: from the first time the host withholds a binding until it answers that binding otherwise. The page is let go of once for it. The feed is bound again when the graph has been read, and the host that goes on withholding it says so again: that is the same
    * episode, and nothing more is let go of or read for it.
    */
-  const letGoOfGraph = (): boolean => {
-    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || details !== undefined;
+  const letGoOfGraph = (ofConnection = false): boolean => {
+    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || details !== undefined || (ofConnection && finderResults.kind !== 'idle');
     if (!drawn && !graphLane.busy() && !compareLane.busy()) {
       return false;
     }
@@ -2474,6 +2492,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareDetail = { kind: 'idle' };
     compareDetailBase = '';
     statementView = { kind: 'idle' };
+    statementSent = undefined;
+    paired = undefined;
+    if (ofConnection) {
+      // What the host withholds of the connection includes the names of what it holds: the finder's list is of them.
+      findLane.stop();
+      finderResults = { kind: 'idle' };
+      finderBase = '';
+      finderCursor = '';
+      finderNext = '';
+    }
+
     retries.graph += 1;
     invalidations += 1;
     return true;
@@ -2518,11 +2547,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const was = told;
     heardState.info = heard.state;
-    const starts = withholds(heard.state) && !denied.info;
-    // A binding that is bound again says that it is loading before it says anything else: that is no recovery. The episode ends when the host answers otherwise.
-    denied.info = withholds(heard.state) || (denied.info && (heard.state.phase === 'loading' || heard.state.phase === 'idle'));
+    const starts = episodeBegins(denied.info, 'info', heard.state);
     if (withholds(heard.state)) {
-      const letGo = starts && letGoOfGraph();
+      const letGo = starts && letGoOfGraph(true);
       recordingHeard = undefined;
       retell();
       follow();
@@ -2582,8 +2609,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     let again = held.ready && held.live === false && live;
     held.live = live;
     heardState.feed = heard.state;
-    const starts = withholds(heard.state) && !denied.feed;
-    denied.feed = withholds(heard.state) || (denied.feed && (heard.state.phase === 'loading' || heard.state.phase === 'idle'));
+    const starts = episodeBegins(denied.feed, JSON.stringify({ ...binding.request, from: undefined, limit: undefined }), heard.state);
     if (withholds(heard.state)) {
       const letGo = starts && letGoOfGraph();
       follow();
@@ -2657,7 +2683,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { data } = graph;
     // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it. The page is the graph's only once it is applied, or the read that replaces the graph has answered.
     // The graph follows the walk of the host as it is asked for it: the one it asks for, which follows the links that keys make.
-    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled) });
+    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())) });
     if (done.kind === 'again') {
       graphOwed = true;
       invalidations += 1;
@@ -2668,19 +2694,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     held.applied = feed.deltas.length;
     // The page is as of the latest instant the host says the changes are complete up to.
     const settled = pages.reduce((latest, page) => ((parseInstant(page.settled ?? '') ?? 0n) > (parseInstant(latest) ?? 0n) ? (page.settled ?? latest) : latest), data.settled);
-    if (done.read === data.read && settled === data.settled) {
+    if (settled === data.settled) {
       return false;
     }
 
-    const before = done.read === data.read ? undefined : sceneNow();
-    graph = { kind: 'ready', data: { ...data, read: done.read, settled }, stale: undefined };
+    // What the page keeps is the graph it held (`done.read` is it): no resource came or went, so the scene, the selection and the types that the packs hint are as they were, and only the instant it is complete up to moves.
+    graph = { kind: 'ready', data: { ...data, settled }, stale: undefined };
     nowMs = millisOf(settled) ?? nowMs;
-    if (before !== undefined) {
-      keepSelected(before);
-    }
-
-    // The types that came are the ones whose packs may hint facts: they are asked once, when the last read did not ask for them.
-    projection.receive(done.read);
     return true;
   }
 
