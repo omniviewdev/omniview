@@ -147,7 +147,8 @@ func (w readWatcher) Unwatch(ctx context.Context, token string) error {
 
 // FollowRecord follows the record that the reference names, for the principal of ctx, through an interest in the object's source: the session that the host keeps for the object, which is the
 // session of the collection that holds it when one does, and the same one a window's view of the object reads. The follow tells that the record has a new revision, appeared, or is gone, and it
-// asks the plugin for nothing that a window's view of the object does not.
+// asks the plugin for nothing that a window's view of the object does not: the one record when the type declares the dimension that selects its id (a point read, admitted for that
+// record alone), and the collection that holds it otherwise.
 func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecord, changed func(error)) (func(), error) {
 	c := h.c
 	address := follow.Reference.Address
@@ -159,7 +160,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	if err != nil {
 		return nil, err
 	}
-	scope, err := objectScope(catalog, address)
+	scope, point, err := objectScope(catalog, address)
 	if err != nil {
 		return nil, err
 	}
@@ -170,12 +171,16 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	if address.Provider != resolved.Target.Provider || address.Authority != resolved.Target.Authority {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "The reference is not current for this route.")
 	}
-	admitted, err := c.admit(ctx, viewdata.OperationOpen, readTarget(follow.Plugin, resolved.Target))
+	read := readTarget(follow.Plugin, resolved.Target)
+	if point {
+		read = referenceTarget(follow.Plugin, follow.Route, follow.Reference)
+	}
+	admitted, err := c.admit(ctx, viewdata.OperationOpen, read)
 	if err != nil {
 		return nil, err
 	}
 	binding := viewdata.ObjectBinding{Plugin: follow.Plugin, Subject: resourcev2.Subject{Route: follow.Route, Reference: &follow.Reference, Part: nil}, Representation: ""}
-	interest, err := c.sources.acquireBinding(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding)
+	interest, err := c.sources.acquireBinding(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding, point)
 	if err != nil {
 		return nil, err
 	}

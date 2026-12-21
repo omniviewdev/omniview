@@ -97,7 +97,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		// replacement. Every original operation must admit the actual target. A
 		// reader that its own principal refuses leaves the session alone: its
 		// interest is retired with its views, and the other readers keep reading.
-		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, readTarget(s.pluginID, target)); admitErr != nil {
+		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, target); admitErr != nil {
 			retired = append(retired, interest)
 		}
 	}
@@ -111,7 +111,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	var cancel context.CancelFunc
 	var nextMode string
 	if err == nil {
-		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates)
+		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates, s.object.pointAddress())
 	}
 	s.mu.Lock()
 	sc.mu.Lock()

@@ -62,6 +62,8 @@ type HostSourceViewRequest struct {
 	// of the binding (viewdata.DataState) with its status. A coordinator test that opens a view of a target alone sets neither.
 	binding    viewdata.Binding
 	projection viewdata.Projection
+	// point says that the object binding is read as a point read: the arm resolved the scope of its one record (objectScope), and its reader is admitted for that record.
+	point bool
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute               `json:"route"`
@@ -277,7 +279,7 @@ func recoveringSourceKey(pluginID string, audience access.Audience, target resou
 }
 
 //nolint:funlen,gocognit // prepare admits a source under every check of the route's catalog, in the order those checks depend on.
-func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
+func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, point *resourcev2.ResourceAddress) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
 	c := sc.ctrl
 	if updates != "none" && updates != "ifSupported" && updates != "required" {
 		return nil, nil, nil, nil, "", resourcev2.NewError("INVALID_REQUEST", "Invalid updates mode.")
@@ -320,20 +322,12 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Target authority is not current for this route."))
 	}
 	catalog = validatedTypeCatalog(catalog, target.Type)
-	mode := resourcev2.SourceModeSnapshot
-	var descriptor resourcev2.ResourceType
-	if updates != "none" && nativeSource {
-		if descriptor, err = resourcev2.AdmitCatalogOperation(catalog, target); err == nil {
-			mode = resourcev2.SourceModeSnapshotAndUpdates
-		}
+	if point != nil && !ok {
+		return fail(resourcev2.NewError("UNSUPPORTED", "The plugin has no source transport to read one record by its ID."))
 	}
-	if updates == "required" && mode != resourcev2.SourceModeSnapshotAndUpdates {
-		return fail(resourcev2.NewError("UNSUPPORTED", "Source updates are no longer supported for the selected scope."))
-	}
-	if mode == resourcev2.SourceModeSnapshot {
-		if descriptor, err = resourcev2.AdmitCatalogOperation(catalog, resourcev2.EnumerateRequest{Target: target}); err != nil {
-			return fail(err)
-		}
+	descriptor, mode, err := admitSourceMode(catalog, target, updates, nativeSource || point != nil, point)
+	if err != nil {
+		return fail(err)
 	}
 	var representation resourcev2.Representation
 	for _, candidate := range descriptor.Representations {
@@ -345,7 +339,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if representation.ID == "" {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Source representation is no longer available."))
 	}
-	if !nativeSource {
+	if !nativeSource && point == nil {
 		opener = newLegacySourceOpener(provider, descriptor)
 	}
 	binding := sourceBinding{Representation: representation, Descriptor: descriptor, CatalogRevision: catalog.Revision, Epoch: admission.epoch}
@@ -357,19 +351,46 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	return opener, generation, opctx, cleanup, mode, nil
 }
 
+// admitSourceMode admits the source of target in the catalog: with its updates when updates asks for them and the source can follow (follows), and as a snapshot
+// otherwise. A point read (point, the one record that the open names) is admitted as the plugin serves it (resourcev2.AdmitPointRead): the type's read by ID, and its
+// updates for a follow. It is never admitted, or read, as a list.
+func admitSourceMode(catalog resourcev2.Catalog, target resourcev2.ReadTarget, updates string, follows bool, point *resourcev2.ResourceAddress) (resourcev2.ResourceType, string, error) {
+	admit := func(mode string) (resourcev2.ResourceType, error) {
+		if point != nil {
+			var request resourcev2.SourceOpenRequest
+			request.Target, request.Mode, request.Point = target, mode, point
+			return resourcev2.AdmitPointRead(catalog, request)
+		}
+		if mode == resourcev2.SourceModeSnapshotAndUpdates {
+			return resourcev2.AdmitCatalogOperation(catalog, target)
+		}
+		return resourcev2.AdmitCatalogOperation(catalog, resourcev2.EnumerateRequest{Target: target, PageSize: 0, Cursor: nil})
+	}
+	if updates != "none" && follows {
+		if descriptor, err := admit(resourcev2.SourceModeSnapshotAndUpdates); err == nil {
+			return descriptor, resourcev2.SourceModeSnapshotAndUpdates, nil
+		}
+	}
+	if updates == "required" {
+		return resourcev2.ResourceType{}, "", resourcev2.NewError("UNSUPPORTED", "Source updates are no longer supported for the selected scope.")
+	}
+	descriptor, err := admit(resourcev2.SourceModeSnapshot)
+	return descriptor, resourcev2.SourceModeSnapshot, err
+}
+
 // sessionContext makes the context a new session runs under, from the context of the call that opens it: the principal of the session's own in place of the
-// opener's, admitted for the operation of opening the source as every reader is. The session ends with its last reader, and not with the window of the first: the
+// opener's, admitted for the operation of opening the source on what it reads (read, sourceAccess) as every reader is. The session ends with its last reader, and not with the window of the first: the
 // calls of the session (its open, its refresh, its reopen after a backoff) carry no principal that a window's close ends. It makes the context under no lock.
 //
 // An agent's session is the one exception. The relay admits a call of an agent for the one operation and the one target that the call was bound to, and knows no other
 // principal of the agent, so a principal made for the session would be refused: a session that an agent's call opens acts with the authority of that call, which the
 // caller has just had admitted, as sessions did when each was the call's own, and never with one the relay did not admit.
-func (sc *sourceCoordinator) sessionContext(opctx context.Context, opener invocation.Principal, audience access.Audience, pluginID string, target resourcev2.ReadTarget) (context.Context, invocation.Principal, error) {
+func (sc *sourceCoordinator) sessionContext(opctx context.Context, opener invocation.Principal, audience access.Audience, read invocation.Target) (context.Context, invocation.Principal, error) {
 	if audience.Class() == access.ClassAgent {
 		return opctx, opener, nil
 	}
 	scope := sessionScope(opener, audience)
-	ctx, err := sc.ctrl.admit(scope.Context(opctx), sourceOpenOperation, readTarget(pluginID, target))
+	ctx, err := sc.ctrl.admit(scope.Context(opctx), sourceOpenOperation, read)
 	if err != nil {
 		return nil, invocation.Principal{}, err
 	}
@@ -377,7 +398,7 @@ func (sc *sourceCoordinator) sessionContext(opctx context.Context, opener invoca
 }
 
 func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (*sourceInterest, error) {
-	return sc.acquireBinding(ctx, pluginID, target, updates, nil)
+	return sc.acquireBinding(ctx, pluginID, target, updates, nil, false)
 }
 
 func sourceRequester(ctx context.Context) (invocation.Request, access.Audience, error) {
@@ -410,8 +431,9 @@ const (
 	joinTick
 )
 
-func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding) (*sourceInterest, error) {
-	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, joinSameKey)
+// acquireBinding acquires the session of a binding. point says that an object binding is read as a point read (see sourceObject).
+func (sc *sourceCoordinator) acquireBinding(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, point bool) (*sourceInterest, error) {
+	return sc.acquireInterestFor(ctx, pluginID, target, updates, viewBinding, point, joinSameKey)
 }
 
 // A fresh query must start its own enumeration, not even join another
@@ -421,15 +443,15 @@ func (sc *sourceCoordinator) acquireCovering(ctx context.Context, pluginID strin
 	if fresh {
 		policy = joinNoSession
 	}
-	return sc.acquireInterestFor(ctx, pluginID, target, "none", nil, policy)
+	return sc.acquireInterestFor(ctx, pluginID, target, "none", nil, false, policy)
 }
 
-func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, policy sourceJoinPolicy) (*sourceInterest, error) {
+func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, viewBinding viewdata.Binding, point bool, policy sourceJoinPolicy) (*sourceInterest, error) {
 	request, audience, err := sourceRequester(ctx)
 	if err != nil {
 		return nil, err
 	}
-	viewKey, object, err := sourceSelection(audience, viewBinding)
+	viewKey, object, err := sourceSelection(audience, viewBinding, point)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +476,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 // registered interest. Only a new session keeps the prepared context.
 func (sc *sourceCoordinator) acquireInterest(interest *sourceInterest, pluginID, updates string, principal invocation.Principal, audience access.Audience, viewKey viewdata.Key, object *sourceObject) error {
 	target := interest.target
-	opener, generation, opctx, cancel, mode, err := sc.prepare(interest.ctx, pluginID, target, updates)
+	opener, generation, opctx, cancel, mode, err := sc.prepare(interest.ctx, pluginID, target, updates, object.pointAddress())
 	if err != nil {
 		return err
 	}
@@ -512,7 +534,7 @@ retry:
 	if sessionCtx == nil {
 		// There is no session to join, so this call opens one, under a principal of its own. The principal is admitted under no lock, and every check above is made again.
 		sc.mu.Unlock()
-		if sessionCtx, sessionPrincipal, err = sc.sessionContext(opctx, principal, audience, pluginID, target); err != nil {
+		if sessionCtx, sessionPrincipal, err = sc.sessionContext(opctx, principal, audience, sourceAccess(pluginID, target, object)); err != nil {
 			cancel()
 			return err
 		}
@@ -943,14 +965,20 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataOpen, pluginID, request.Target.Type)
 	var err error
 	defer func() { endSourceCall(span, err, "") }()
-	ctx, err = c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, request.Target))
+	object, isObject := request.binding.(viewdata.ObjectBinding)
+	switch {
+	case isObject && request.point:
+		// A point read reads the one record, and its reader is admitted for that record alone.
+		ctx, err = c.admit(ctx, viewdata.OperationOpen, referenceTarget(pluginID, request.Target.Route, *object.Subject.Reference))
+	case isObject:
+		if ctx, err = c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, request.Target)); err == nil {
+			_, err = c.boundary.Admit(ctx, viewdata.OperationOpen, referenceTarget(pluginID, request.Target.Route, *object.Subject.Reference))
+		}
+	default:
+		ctx, err = c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, request.Target))
+	}
 	if err != nil {
 		return viewdata.Opened{}, err
-	}
-	if object, ok := request.binding.(viewdata.ObjectBinding); ok {
-		if _, err = c.boundary.Admit(ctx, viewdata.OperationOpen, referenceTarget(pluginID, request.Target.Route, *object.Subject.Reference)); err != nil {
-			return viewdata.Opened{}, err
-		}
 	}
 	var opened viewdata.Opened
 	opened, err = c.openAdmitted(ctx, pluginID, request)
@@ -966,7 +994,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	if err := validateTargetLabel(request.TargetID); err != nil {
 		return viewdata.Opened{}, err
 	}
-	interest, err := c.sources.acquireBinding(ctx, pluginID, request.Target, request.Updates, request.binding)
+	interest, err := c.sources.acquireBinding(ctx, pluginID, request.Target, request.Updates, request.binding, request.point)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
@@ -1048,7 +1076,8 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 
 // Native interests read the target alone. Two view bindings can resolve to
 // the same target without naming the same data (notably two object ids).
-func sourceSelection(audience access.Audience, binding viewdata.Binding) (viewdata.Key, *sourceObject, error) {
+// point marks an object binding that is read as a point read.
+func sourceSelection(audience access.Audience, binding viewdata.Binding, point bool) (viewdata.Key, *sourceObject, error) {
 	if binding == nil {
 		return viewdata.Key{}, nil, nil
 	}
@@ -1063,7 +1092,7 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding) (viewda
 		return viewdata.Key{}, nil, err
 	}
 	return key, &sourceObject{
-		window: "", covered: false, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
+		window: "", covered: false, point: point, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
 		reference: copySourceReference(*ref), replacement: nil, phase: viewdata.PhaseLoading,
 	}, nil
 }
@@ -1110,7 +1139,7 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 	v.session.mu.Lock()
 	target := v.session.target
 	v.session.mu.Unlock()
-	if _, err := c.admit(ctx, operation, readTarget(pluginID, target)); err != nil {
+	if _, err := c.admit(ctx, operation, sourceAccess(pluginID, target, v.session.object)); err != nil {
 		return nil, none, err
 	}
 	return v, target, nil

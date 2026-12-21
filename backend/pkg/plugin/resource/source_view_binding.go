@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -58,10 +59,12 @@ func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding
 	// The key of the view is the key of the binding as resolved: a representation left empty, and a dimension left out, are the catalog's own words once resolved. Two bindings that
 	// the catalog reads as one target are of one key, as they read one session.
 	b.Representation, b.Scope = resolved.Target.Representation, resolved.Target.Scope
-	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader)
+	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader, false)
 }
 
-// openObject admits the entire collection needed to find the reference. A selection-only dimension is unrestricted: an opaque id never implies a selection.
+// openObject reads the one record the reference names when the type declares the dimension that selects its id (a point read, admitted for that record alone), and the
+// collection that holds it otherwise, admitted for the whole collection: a selection-only dimension that the type does not declare so stays unrestricted, as an opaque id never
+// implies a selection.
 func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, reader viewdata.Reader) (viewdata.Opened, error) {
 	if b.Subject.Part != nil {
 		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"subject.part\" names a part of a resource, which the host does not read yet.")
@@ -71,7 +74,7 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	scope, err := objectScope(catalog, address)
+	scope, point, err := objectScope(catalog, address)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
@@ -79,32 +82,59 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader)
+	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader, point)
 }
 
-// objectScope is the query scope of the collection that holds the object that address names, as the type's declared dimensions say it.
-func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress) (resourcev2.QueryScope, error) {
+// objectScope is the query scope that reads the object that address names, as the type's declared dimensions say it, and whether it is a point read. A type that declares the
+// dimension that selects its id (Dimension.SelectsID) is read at the one record (resourcev2.ScopeForPointRead); any other is read through the collection that holds it.
+func objectScope(catalog resourcev2.Catalog, address resourcev2.ResourceAddress) (resourcev2.QueryScope, bool, error) {
 	for i := range catalog.Types {
-		if catalog.Types[i].Type == address.Type {
-			return resourcev2.ScopeForAddress(address, catalog.Types[i])
+		if catalog.Types[i].Type != address.Type {
+			continue
 		}
+		point := slices.ContainsFunc(catalog.Types[i].QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
+		scope, err := resourcev2.ScopeForPointRead(address, catalog.Types[i])
+		return scope, point, err
 	}
-	return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
+	return nil, false, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 }
 
 // An object session admits the collection and reference but retains only the requested
 // address and incarnation. Its phase is committed with its membership under
 // the session lock, never inferred later from the number of delivered rows.
+//
+// A point read (point) reads the one record and nothing else, and its readers are admitted for that record (grant) alone: the plugin declared the dimension that
+// selects its id, the open names the record, and the plugin's first frame confirms it (resourcev2.SourcePhaseTracker fails the session otherwise). It never reads
+// from a covering list, and it never covers another reader.
 type sourceObject struct {
 	// A tapped object must never carry one window's list into another
 	// window's detail, including a later join or binding recovery.
 	window      string
 	covered     bool
+	point       bool
 	key         string
 	grant       invocation.Target
 	reference   resourcev2.ResourceReference
 	replacement *string
 	phase       viewdata.Phase
+}
+
+// pointAddress is the address the open of a point read names, and nil for any other session.
+func (o *sourceObject) pointAddress() *resourcev2.ResourceAddress {
+	if o == nil || !o.point {
+		return nil
+	}
+	address := o.reference.Address
+	address.Scope = slices.Clone(address.Scope)
+	return &address
+}
+
+// sourceAccess is what a reader of target is admitted for: the one record of a point read, and the collection that target reads otherwise.
+func sourceAccess(pluginID string, target resourcev2.ReadTarget, object *sourceObject) invocation.Target {
+	if object != nil && object.point {
+		return object.grant
+	}
+	return readTarget(pluginID, target)
 }
 
 func (o *sourceObject) observe(header *sourceMemberHeader, exhausted bool) bool {
@@ -156,7 +186,7 @@ func (o *sourceObject) selectChanges(touched map[string]*sourceMember) int {
 }
 
 // open opens the coordinator's view of the resolved target. The label of the records is the reader's own when it gave one, and the one the resolution made otherwise.
-func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader) (viewdata.Opened, error) {
+func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader, point bool) (viewdata.Opened, error) {
 	if reader.ExpectedProvider != nil && *reader.ExpectedProvider != resolved.Target.Provider ||
 		reader.ExpectedAuthority != nil && *reader.ExpectedAuthority != resolved.Target.Authority {
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "The resolved target is no longer current for this route.")
@@ -174,7 +204,7 @@ func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Bi
 	if label == "" {
 		label = resolved.TargetID
 	}
-	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection})
+	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection, point: point})
 }
 
 // pluginOf is the plugin whose session the view of the id reads, and false when the coordinator holds no such view.

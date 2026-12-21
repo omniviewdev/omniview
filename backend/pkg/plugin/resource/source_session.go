@@ -326,6 +326,7 @@ func (s *sourceSession) sourceOpenRequest(binding sourceBinding, sessionID, gene
 		Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate, Language: "", Query: nil},
 		Limits:      resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems},
 		Binding:     resourcev2.RepresentationBinding{Representation: binding.Representation},
+		Point:       s.object.pointAddress(),
 	}
 }
 
@@ -351,11 +352,16 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if catalog.Provider != target.Provider || authority.Authority != target.Authority {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Source authority changed.")
 	}
+	var descriptor resourcev2.ResourceType
+	if request.Point != nil {
+		descriptor, err = resourcev2.AdmitPointRead(selected, request)
+		return catalog, descriptor, err
+	}
 	var operation any = resourcev2.EnumerateRequest{Target: target}
 	if request.Mode == resourcev2.SourceModeSnapshotAndUpdates {
 		operation = target
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(selected, operation)
+	descriptor, err = resourcev2.AdmitCatalogOperation(selected, operation)
 	return catalog, descriptor, err
 }
 

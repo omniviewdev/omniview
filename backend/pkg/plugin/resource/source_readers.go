@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -87,11 +86,12 @@ type readerSelection struct {
 }
 
 // An object binding never changes its address on recovery. Its immutable
-// reference grant is required in addition to the collection the stream reads.
-func (s *sourceSession) admitReader(ctx context.Context, operation string, collection invocation.Target) error {
+// reference grant is required in addition to the collection the stream reads,
+// and alone for a point read, which reads nothing but that record.
+func (s *sourceSession) admitReader(ctx context.Context, operation string, target resourcev2.ReadTarget) error {
 	boundary := s.coordinator.ctrl.boundary
-	_, err := boundary.Admit(ctx, operation, collection)
-	if err == nil && s.object != nil {
+	_, err := boundary.Admit(ctx, operation, sourceAccess(s.pluginID, target, s.object))
+	if err == nil && s.object != nil && !s.object.point {
 		_, err = boundary.Admit(ctx, operation, s.object.grant)
 	}
 	return err
@@ -105,7 +105,6 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 	if owners == nil || !rows {
 		return ticket
 	}
-	at := readTarget(s.pluginID, stamp.target)
 	ask := func(owner string, held sourceOwner) {
 		given := held.views > 0 || held.demands > 0
 		if pending := selection.pending; pending != nil && owner == pending.owner {
@@ -116,7 +115,7 @@ func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool, sel
 			return
 		}
 		ctx := context.WithoutCancel(held.ctx)
-		err := s.admitReader(ctx, observedWatchOperation, at)
+		err := s.admitReader(ctx, observedWatchOperation, stamp.target)
 		if err == nil && selection.page != nil {
 			err = selection.page.admitReferences(ctx)
 		}

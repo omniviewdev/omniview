@@ -612,7 +612,7 @@ func TestASessionRunsUnderAPrincipalOfItsAudience(t *testing.T) {
 		call := opener.Context(t.Context())
 		audience, err := sessionAudience(opener.Principal())
 		require.NoError(t, err)
-		ctx, principal, err := (&sourceCoordinator{}).sessionContext(call, opener.Principal(), audience, "p1", resourcev2.ReadTarget{})
+		ctx, principal, err := (&sourceCoordinator{}).sessionContext(call, opener.Principal(), audience, readTarget("p1", resourcev2.ReadTarget{}))
 		require.NoError(t, err)
 		require.Equal(t, opener.Principal(), principal)
 		require.Equal(t, call, ctx)

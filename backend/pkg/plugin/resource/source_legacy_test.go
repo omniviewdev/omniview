@@ -477,7 +477,7 @@ func TestLegacyProducerAndReceiverHaveIndependentBoundedBudgets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
