@@ -245,6 +245,17 @@ export const entries = {
       'Right press a chip, or press Shift+F10, for its menu, and add entries with menuItems; mount a MenuHost for it.',
     ],
   },
+  SchemaForm: {
+    summary: 'Draw a form from a schema\'s fields, for an object the page did not shape. The caller owns the draft; the form reports it and sends nothing.',
+    guidance: [
+      'Pass fields (the field model), value (the draft, an object of JSON data) and onValueChange. The form keeps no store and makes no call: it reports the next draft at every change, and the draft to onSubmit when the person submits. Pass the draft it last gave you, not a new copy on every render, and keep fields stable until the schema changes.',
+      'The field model, the draft and the errors are untrusted and are each read once into data of the form\'s own within SCHEMA_FORM_BUDGETS. A getter is refused and never runs, an inherited member is not read, and an inconsistent shape (a name twice, a field both read-only and write-only, a condition with no test, a choice of the wrong type, a draft that holds itself) is refused with a sentence that says where. Nothing is cut: a model or a draft over a budget is refused whole. Text a caller wrote is drawn with a control or bidi formatting character as its escape.',
+      'Read-only fields are not drawn. A write-only field is a secret input and its default is never drawn or kept. Any other default is the placeholder of its field and is never put in the draft: the draft has a value only once one is typed, and a field that is cleared is no member of it. Members of the draft that no field describes are kept as they are.',
+      'A conditional field is drawn while one of its conditions holds in the draft (paths are from the top of the draft). The value of a field that is not drawn stays in the draft: the form edits only what it draws. A field the form cannot edit, or a value that is not what the schema says, is named and left alone.',
+      'Pass errors by JSON Pointer of the field. Each is drawn on its field and named to a screen reader; one that no drawn field takes is drawn above the form. Pass submit for the lane at the end, or draw your own command: the form does not submit anything itself. A submit with a required field empty, or the text of a number that is not one, is held back with the focus on the first such field.',
+      'The draft the form hands out is frozen and shares what did not change with the draft before it. A list has Add and Remove; a new element is empty text, 0, the first choice, an empty object or an empty list.',
+    ],
+  },
   FormActions: {
     summary: 'The lane of commands at the end of a dialog, drawer, or form.',
     guidance: [

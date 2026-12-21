@@ -21,6 +21,16 @@ const description = (element: HTMLElement) =>
     .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '')
     .join(' ');
 
+describe('NumberInput placeholder', () => {
+  it('shows what the server uses until there is text, and is never the value', () => {
+    const { rerender } = render(number({ value: '', placeholder: '7' }));
+    expect(field().placeholder).toBe('7');
+    expect(field().value).toBe('');
+    rerender(number({ value: '12', placeholder: '7' }));
+    expect(field().value).toBe('12');
+  });
+});
+
 describe('NumberInput', () => {
   describe('the field', () => {
     it('is a spin button in a native text input that takes decimals, named by its label, with no title and no help of the browser\'s', () => {

@@ -90,6 +90,7 @@ import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.
 import * as resourceRefModule from '../components/ResourceRef/ResourceRef.examples';
 import * as richSelectModule from '../components/RichSelect/RichSelect.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
+import * as schemaFormModule from '../components/SchemaForm/SchemaForm.examples';
 import * as scopePickerModule from '../components/ScopePicker/ScopePicker.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
 import * as secretInputModule from '../components/SecretInput/SecretInput.examples';
@@ -221,6 +222,7 @@ export const partExamples = {
   ResourceRef: resourceRefModule,
   RichSelect: richSelectModule,
   RovingGroup: rovingGroupModule,
+  SchemaForm: schemaFormModule,
   ScopePicker: scopePickerModule,
   SearchField: searchFieldModule,
   SecretInput: secretInputModule,

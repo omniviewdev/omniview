@@ -1,0 +1,92 @@
+/* A form drawn from a schema: the fields one under another, 12 px apart (the field holds no margin of its own: the form owns the space between its fields, design 04 section 3). An object is a group with a
+   legend, a list is a group of elements each with its remove command and an add command after them. */
+@layer ov.components {
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .legend {
+    padding: 0 var(--ov-spacing-4);
+    font-weight: 600;
+  }
+
+  .aside {
+    color: var(--ov-fg-muted);
+    font-weight: 400;
+  }
+
+  .help {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The sentence of an error on a group: the words and the role carry it, the colour only repeats it. */
+  .message {
+    margin: 0;
+    color: var(--ov-error-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A field the form does not edit: its name, and why, as muted text. It is never an input. */
+  .unsupported {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-6) var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .name {
+    font-weight: 600;
+  }
+
+  .reason {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .element {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .elementBody {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .add {
+    display: flex;
+    justify-content: flex-start;
+  }
+}
