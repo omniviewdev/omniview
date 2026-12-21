@@ -114,6 +114,18 @@ describe('the window\'s notification centre', () => {
     expect(row.textContent).toContain('Retry is unavailable. Not available after restart.');
   });
 
+  it('opens a blank report from an expanded error without forwarding persisted plugin content', async () => {
+    const openReportWindow = vi.fn(async () => Promise.resolve());
+    const { user } = await mount(place(savedHistory()), { openReportWindow });
+    await user.click(await bell());
+    const dialog = await screen.findByRole('dialog', { name: 'Notifications' });
+    const row = dialog.querySelector<HTMLElement>('[data-notices-part="row"]')!;
+    await user.click(within(row).getByRole('button', { expanded: false }));
+    await user.click(within(row).getByRole('button', { name: 'Report…' }));
+    expect(openReportWindow).toHaveBeenCalledExactlyOnceWith('bug');
+    expect(dialog).not.toBeInTheDocument();
+  });
+
   it('saves what a failed page command leaves in the history, after the quiet time, and nothing before it', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     scale.mockRejectedValue(wails(TIMEOUT));

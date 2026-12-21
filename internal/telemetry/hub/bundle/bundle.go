@@ -262,7 +262,9 @@ type Bundle struct {
 	Capture *Capture
 
 	reportFile File
-	redact     *redactor
+	// extra is support.json and the screenshots (SetExtra).
+	extra  []File
+	redact *redactor
 }
 
 // Remove drops an item from the bundle and reports whether it was there.
@@ -308,6 +310,9 @@ func (b *Bundle) Item(id ItemID) *Item {
 // the manifest.
 func (b *Bundle) Size() int64 {
 	n := int64(len(b.reportFile.Data))
+	for _, f := range b.extra {
+		n += int64(len(f.Data))
+	}
 	for _, it := range b.Items {
 		n += it.Size()
 	}

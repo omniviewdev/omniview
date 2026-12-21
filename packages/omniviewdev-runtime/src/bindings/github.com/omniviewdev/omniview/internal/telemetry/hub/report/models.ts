@@ -6,7 +6,7 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
- * CrashChoice is a crash report the issue can name.
+ * CrashChoice is a crash the user can identify in a follow-up.
  */
 export class CrashChoice {
     "id": string;
@@ -49,6 +49,7 @@ export class CrashChoice {
  * Draft is what the window draws: the include list, its total size and the choices.
  */
 export class Draft {
+    "environment": string;
     "reportId": string;
     "category": string;
     "plugin": string;
@@ -61,12 +62,15 @@ export class Draft {
     "crashId": string;
 
     /**
-     * Destination names the tracker "Open a GitHub issue" goes to.
+     * Unavailable is why the report cannot be sent privately, or empty when it can. The bundle can still be saved.
      */
-    "destination": string;
+    "unavailable": string;
 
     /** Creates a new Draft instance. */
     constructor($$source: Partial<Draft> = {}) {
+        if (!("environment" in $$source)) {
+            this["environment"] = "";
+        }
         if (!("reportId" in $$source)) {
             this["reportId"] = "";
         }
@@ -97,8 +101,8 @@ export class Draft {
         if (!("crashId" in $$source)) {
             this["crashId"] = "";
         }
-        if (!("destination" in $$source)) {
-            this["destination"] = "";
+        if (!("unavailable" in $$source)) {
+            this["unavailable"] = "";
         }
 
         Object.assign(this, $$source);
@@ -108,22 +112,22 @@ export class Draft {
      * Creates a new Draft instance from a string or object.
      */
     static createFrom($$source: any = {}): Draft {
-        const $$createField3_0 = $$createType1;
-        const $$createField6_0 = $$createType2;
-        const $$createField7_0 = $$createType4;
-        const $$createField8_0 = $$createType6;
+        const $$createField4_0 = $$createType1;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType4;
+        const $$createField9_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
-            $$parsedSource["items"] = $$createField3_0($$parsedSource["items"]);
+            $$parsedSource["items"] = $$createField4_0($$parsedSource["items"]);
         }
         if ("hideMore" in $$parsedSource) {
-            $$parsedSource["hideMore"] = $$createField6_0($$parsedSource["hideMore"]);
+            $$parsedSource["hideMore"] = $$createField7_0($$parsedSource["hideMore"]);
         }
         if ("plugins" in $$parsedSource) {
-            $$parsedSource["plugins"] = $$createField7_0($$parsedSource["plugins"]);
+            $$parsedSource["plugins"] = $$createField8_0($$parsedSource["plugins"]);
         }
         if ("crashes" in $$parsedSource) {
-            $$parsedSource["crashes"] = $$createField8_0($$parsedSource["crashes"]);
+            $$parsedSource["crashes"] = $$createField9_0($$parsedSource["crashes"]);
         }
         return new Draft($$parsedSource as Partial<Draft>);
     }
@@ -194,78 +198,6 @@ export class Form {
     static createFrom($$source: any = {}): Form {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Form($$parsedSource as Partial<Form>);
-    }
-}
-
-/**
- * IssueLink is the address to open and what went into it.
- */
-export class IssueLink {
-    "url": string;
-
-    /**
-     * Destination is the tracker, as text.
-     */
-    "destination": string;
-
-    /**
-     * Prefilled is false when the tracker is not GitHub's and the text is not in the address.
-     */
-    "prefilled": boolean;
-    "bodyBytes": number;
-    "urlBytes": number;
-
-    /**
-     * Truncated is true when text was cut to fit.
-     */
-    "truncated": boolean;
-
-    /**
-     * Opened is true when the browser was asked to open the address.
-     */
-    "opened": boolean;
-
-    /**
-     * Body is the text the address carries, so that the window can show it.
-     */
-    "body": string;
-
-    /** Creates a new IssueLink instance. */
-    constructor($$source: Partial<IssueLink> = {}) {
-        if (!("url" in $$source)) {
-            this["url"] = "";
-        }
-        if (!("destination" in $$source)) {
-            this["destination"] = "";
-        }
-        if (!("prefilled" in $$source)) {
-            this["prefilled"] = false;
-        }
-        if (!("bodyBytes" in $$source)) {
-            this["bodyBytes"] = 0;
-        }
-        if (!("urlBytes" in $$source)) {
-            this["urlBytes"] = 0;
-        }
-        if (!("truncated" in $$source)) {
-            this["truncated"] = false;
-        }
-        if (!("opened" in $$source)) {
-            this["opened"] = false;
-        }
-        if (!("body" in $$source)) {
-            this["body"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new IssueLink instance from a string or object.
-     */
-    static createFrom($$source: any = {}): IssueLink {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new IssueLink($$parsedSource as Partial<IssueLink>);
     }
 }
 
@@ -344,8 +276,7 @@ export class Launch {
     "plugin": string;
 
     /**
-     * CrashID is the session id of the crash report to put in the issue. Empty selects the
-     * newest crash report of a crash report.
+     * CrashID selects the crash fingerprint. Empty selects the newest crash.
      */
     "crashId": string;
 
@@ -406,6 +337,50 @@ export class PluginChoice {
 }
 
 /**
+ * Prepared is a frozen revision: what Submit sends if given its revision.
+ */
+export class Prepared {
+    "revision": string;
+    "bytes": number;
+    "form": Form;
+    "extra": Support;
+
+    /** Creates a new Prepared instance. */
+    constructor($$source: Partial<Prepared> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("bytes" in $$source)) {
+            this["bytes"] = 0;
+        }
+        if (!("form" in $$source)) {
+            this["form"] = (new Form());
+        }
+        if (!("extra" in $$source)) {
+            this["extra"] = (new Support());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Prepared instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Prepared {
+        const $$createField2_0 = $$createType9;
+        const $$createField3_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("form" in $$parsedSource) {
+            $$parsedSource["form"] = $$createField2_0($$parsedSource["form"]);
+        }
+        if ("extra" in $$parsedSource) {
+            $$parsedSource["extra"] = $$createField3_0($$parsedSource["extra"]);
+        }
+        return new Prepared($$parsedSource as Partial<Prepared>);
+    }
+}
+
+/**
  * Preview is what an item holds.
  */
 export class Preview {
@@ -432,7 +407,7 @@ export class Preview {
      * Creates a new Preview instance from a string or object.
      */
     static createFrom($$source: any = {}): Preview {
-        const $$createField2_0 = $$createType10;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -497,8 +472,8 @@ export class PreviewFile {
      */
     static createFrom($$source: any = {}): PreviewFile {
         const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType11;
-        const $$createField4_0 = $$createType13;
+        const $$createField3_0 = $$createType13;
+        const $$createField4_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columns" in $$parsedSource) {
             $$parsedSource["columns"] = $$createField2_0($$parsedSource["columns"]);
@@ -526,7 +501,7 @@ export class RebuildRequest {
     "hideMore": string[];
 
     /**
-     * CrashID is the crash report the issue names; empty keeps the one chosen before.
+     * CrashID selects the crash fingerprint; empty keeps the one chosen before.
      */
     "crashId": string;
 
@@ -562,6 +537,34 @@ export class RebuildRequest {
 }
 
 /**
+ * Receipt is the answer of a delivered report. DeletionCode is shown once and never sent.
+ */
+export class Receipt {
+    "reportId": string;
+    "deletionCode": string;
+
+    /** Creates a new Receipt instance. */
+    constructor($$source: Partial<Receipt> = {}) {
+        if (!("reportId" in $$source)) {
+            this["reportId"] = "";
+        }
+        if (!("deletionCode" in $$source)) {
+            this["deletionCode"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Receipt instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Receipt {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Receipt($$parsedSource as Partial<Receipt>);
+    }
+}
+
+/**
  * SaveResult is the answer of SaveBundle.
  */
 export class SaveResult {
@@ -593,6 +596,62 @@ export class SaveResult {
     static createFrom($$source: any = {}): SaveResult {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new SaveResult($$parsedSource as Partial<SaveResult>);
+    }
+}
+
+/**
+ * Support is what the form adds to the text: the optional answers, the consents and the final images.
+ */
+export class Support {
+    "expected": string;
+    "frequency": string;
+    "impact": string;
+    "email": string;
+    "priorReport": string;
+    "allowAI": boolean;
+
+    /**
+     * Images are final PNG or JPEG data URLs, already cropped and re-encoded by the window.
+     */
+    "images": string[];
+
+    /** Creates a new Support instance. */
+    constructor($$source: Partial<Support> = {}) {
+        if (!("expected" in $$source)) {
+            this["expected"] = "";
+        }
+        if (!("frequency" in $$source)) {
+            this["frequency"] = "";
+        }
+        if (!("impact" in $$source)) {
+            this["impact"] = "";
+        }
+        if (!("email" in $$source)) {
+            this["email"] = "";
+        }
+        if (!("priorReport" in $$source)) {
+            this["priorReport"] = "";
+        }
+        if (!("allowAI" in $$source)) {
+            this["allowAI"] = false;
+        }
+        if (!("images" in $$source)) {
+            this["images"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Support instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Support {
+        const $$createField6_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("images" in $$parsedSource) {
+            $$parsedSource["images"] = $$createField6_0($$parsedSource["images"]);
+        }
+        return new Support($$parsedSource as Partial<Support>);
     }
 }
 
@@ -638,8 +697,10 @@ const $$createType5 = CrashChoice.createFrom;
 const $$createType6 = $Create.Array($$createType5);
 const $$createType7 = FileView.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = PreviewFile.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Array($$createType2);
-const $$createType12 = TreeRow.createFrom;
-const $$createType13 = $Create.Array($$createType12);
+const $$createType9 = Form.createFrom;
+const $$createType10 = Support.createFrom;
+const $$createType11 = PreviewFile.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Array($$createType2);
+const $$createType14 = TreeRow.createFrom;
+const $$createType15 = $Create.Array($$createType14);

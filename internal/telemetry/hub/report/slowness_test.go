@@ -64,7 +64,6 @@ func slowService(t *testing.T, calls *[]*bundle.Bundle) (*Service, *bundle.Captu
 	s := newService(t, state(t, "secret-x", now), now)
 	s.cfg.Capture = func() *bundle.Capture { return capt }
 	s.cfg.ReportCreated = func(_ context.Context, b *bundle.Bundle) { *calls = append(*calls, b) }
-	s.cfg.OpenURL = func(string, int) error { return nil }
 	return s, capt
 }
 
@@ -80,7 +79,7 @@ func TestSlowDraftHoldsTheCaptureAndReportCreatedIsToldOncePerReport(t *testing.
 			profiles = it
 		}
 	}
-	require.True(t, profiles.On, "the capture's profiles start on for a slow report")
+	require.False(t, profiles.On, "profiles need explicit selection")
 	require.Contains(t, previewText(t, s, "profiles"), "pkg.f02")
 
 	// A preview and a rebuild tell nothing.
@@ -89,22 +88,22 @@ func TestSlowDraftHoldsTheCaptureAndReportCreatedIsToldOncePerReport(t *testing.
 	require.Empty(t, calls)
 
 	form := Form{Category: "slow", Description: "it was slow"}
-	res, err := s.SaveBundle(form)
+	res, err := s.SaveBundle(form, Support{})
 	require.NoError(t, err)
 	require.True(t, res.Saved)
 	require.Len(t, calls, 1)
 	require.Equal(t, d.ReportID, calls[0].ReportID)
 	require.NotNil(t, calls[0].Capture)
 
-	// The same report leaving another way is not told again.
-	_, err = s.OpenIssue(form)
+	// The same report leaving again is not told again.
+	_, err = s.SaveBundle(form, Support{})
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
 
-	// A new draft is a new report: opening its issue tells once.
+	// A new draft is a new report: saving it tells once.
 	_, err = s.Begin(ctx, Launch{Category: "slow"})
 	require.NoError(t, err)
-	_, err = s.OpenIssue(form)
+	_, err = s.SaveBundle(form, Support{})
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
 	require.NotEqual(t, calls[0].ReportID, calls[1].ReportID)
@@ -116,24 +115,24 @@ func TestClosedSaveDialogTellsNothing(t *testing.T) {
 	s.cfg.SaveDialog = func(string) (string, error) { return "", nil }
 	_, err := s.Begin(context.Background(), Launch{Category: "slow"})
 	require.NoError(t, err)
-	_, err = s.SaveBundle(Form{Category: "slow", Description: "x"})
+	_, err = s.SaveBundle(Form{Category: "slow", Description: "x"}, Support{})
 	require.NoError(t, err)
 	require.Empty(t, calls)
 }
 
-func TestNewCaptureTurnsItsItemsOnAgain(t *testing.T) {
+func TestNewCaptureRequiresFreshConsent(t *testing.T) {
 	var calls []*bundle.Bundle
 	s, capt := slowService(t, &calls)
 	ctx := context.Background()
 	_, err := s.Begin(ctx, Launch{Category: "slow"})
 	require.NoError(t, err)
-	_, err = s.SetItem("profiles", false)
+	_, err = s.SetItem("profiles", true)
 	require.NoError(t, err)
 	d, err := s.Rebuild(ctx, RebuildRequest{Category: "slow"})
 	require.NoError(t, err)
 	for _, it := range d.Items {
 		if it.ID == "profiles" {
-			require.False(t, it.On, "the person's switch stays for the same capture")
+			require.True(t, it.On, "the person's switch stays for the same capture")
 		}
 	}
 	capt2 := *capt
@@ -143,7 +142,7 @@ func TestNewCaptureTurnsItsItemsOnAgain(t *testing.T) {
 	require.NoError(t, err)
 	for _, it := range d.Items {
 		if it.ID == "profiles" {
-			require.True(t, it.On, "a new capture's items start on")
+			require.False(t, it.On, "selection does not carry over to a new recording")
 		}
 	}
 }

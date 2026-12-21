@@ -38,7 +38,10 @@ export type Draft = {
   readonly plugins: readonly PluginChoice[];
   readonly crashes: readonly CrashChoice[];
   readonly crashId: string;
-  readonly destination: string;
+  /** Why a private send is not possible (policy, no trusted endpoint, intake off). Empty: Send is allowed. Save bundle stays available. */
+  readonly unavailable: string;
+  /** The required envelope as it will be sent: app version and build, channel, operating system family and architecture. */
+  readonly environment: string;
 };
 
 export type Form = {
@@ -48,6 +51,21 @@ export type Form = {
   readonly steps: string;
   readonly plugin: string;
 };
+
+/** What the person adds beyond the form: details, consent and the final images (PNG or JPEG data URLs). */
+export type Support = {
+  readonly expected: string;
+  readonly frequency: string;
+  readonly impact: string;
+  readonly email: string;
+  readonly priorReport: string;
+  readonly allowAI: boolean;
+  readonly images: readonly string[];
+};
+
+export type Prepared = { readonly revision: string; readonly bytes: number; readonly form: Form; readonly extra: Support };
+
+export type Receipt = { readonly reportId: string; readonly deletionCode: string };
 
 export type TreeRow = { readonly depth: number; readonly label: string; readonly detail: string };
 
@@ -64,17 +82,6 @@ export type PreviewFile = {
 
 export type Preview = { readonly item: string; readonly note: string; readonly files: readonly PreviewFile[] };
 
-export type IssueLink = {
-  readonly url: string;
-  readonly destination: string;
-  readonly prefilled: boolean;
-  readonly bodyBytes: number;
-  readonly urlBytes: number;
-  readonly truncated: boolean;
-  readonly opened: boolean;
-  readonly body: string;
-};
-
 export type SaveResult = { readonly saved: boolean; readonly path: string; readonly bytes: number };
 
 export type RebuildRequest = {
@@ -90,8 +97,13 @@ export type ReportClient = {
   readonly rebuild: (request: RebuildRequest) => Promise<Draft>;
   readonly setItem: (id: string, on: boolean) => Promise<Draft>;
   readonly preview: (id: string) => Promise<Preview>;
-  readonly saveBundle: (form: Form) => Promise<SaveResult>;
-  readonly openIssue: (form: Form) => Promise<IssueLink>;
+  readonly saveBundle: (form: Form, extra: Support) => Promise<SaveResult>;
+  /** Freezes the reviewed revision: the host builds one immutable archive for this form and these details. Any edit makes it stale. */
+  readonly prepare: (form: Form, extra: Support) => Promise<Prepared>;
+  /** Uploads exactly the prepared revision; the same revision may be submitted again to retry. */
+  readonly submit: (revision: string) => Promise<Receipt>;
+  /** Stops a prepare or a submit in flight. It cannot retract data the service already accepted. */
+  readonly cancel: () => Promise<void>;
   readonly discard: () => Promise<void>;
 };
 

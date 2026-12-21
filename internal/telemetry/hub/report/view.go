@@ -2,6 +2,8 @@ package report
 
 import (
 	"encoding/json"
+	"fmt"
+	"runtime"
 	"sort"
 	"time"
 
@@ -12,13 +14,13 @@ import (
 // view describes the draft for the window. The caller holds s.mu.
 func (s *Service) view(d *draft) Draft {
 	v := Draft{
-		ReportID: d.b.ReportID, Category: string(d.category), Plugin: d.plugin,
+		Environment: fmt.Sprintf("Omniview %s · %s · %s/%s", s.cfg.App.Version, s.cfg.App.Channel, runtime.GOOS, runtime.GOARCH),
+		ReportID:    d.b.ReportID, Category: string(d.category), Plugin: d.plugin,
 		Items: []ItemView{}, HideMore: append([]string{}, d.hide...),
 		Plugins: pluginChoices(d.b), Crashes: crashChoices(d.b),
-		TotalBytes: int64(len(d.b.ReportFile().Data)), Replaced: 0, CrashID: "", Destination: "",
+		TotalBytes: int64(len(d.b.ReportFile().Data)), Replaced: 0, CrashID: "", Unavailable: s.unavailable(),
 	}
 	v.CrashID = chosenCrash(d, v.Crashes)
-	v.Destination = s.target(d.category, d.plugin).display
 	for _, it := range d.b.Items {
 		on := d.enabled[it.ID]
 		iv := ItemView{
@@ -82,7 +84,7 @@ func crashChoices(b *bundle.Bundle) []CrashChoice {
 	return out
 }
 
-// chosenCrash is the crash report the issue names: the one asked for, else for a crash report the newest.
+// chosenCrash selects the fingerprint for a crash follow-up.
 func chosenCrash(d *draft, crashes []CrashChoice) string {
 	for _, c := range crashes {
 		if c.ID == d.crashID {

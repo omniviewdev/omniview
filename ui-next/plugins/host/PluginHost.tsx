@@ -727,7 +727,12 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
   seedRoutes(tabs, routes);
-  const notices = createHostNotices({ tabs, plugins, contributions, platform: platformOf(navigator), saved, authority, toastDuration });
+  const notices = createHostNotices({
+    tabs, plugins, contributions, platform: platformOf(navigator), saved, authority, toastDuration,
+    reportError: openReportWindow === undefined ? undefined : () => {
+      void openReportWindow('bug');
+    },
+  });
   const resourceRefused = (message: string): void => {
     notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
   };

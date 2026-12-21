@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CaptureClient, CaptureStatus, Draft, ItemView, Launch, LaunchClient, Preview, ReportClient } from './types';
+import type { ImageCodec, Picture } from './images/codec';
+import type { CaptureClient, CaptureStatus, Draft, Form, ItemView, Launch, LaunchClient, Preview, ReportClient, Support } from './types';
 import ReportWindow from './window';
 
 afterEach(cleanup);
@@ -20,7 +21,7 @@ const item = (id: string, title: string, size: number, extra: Partial<ItemView> 
 
 function draft(over: Partial<Draft> = {}): Draft {
   const items = [item('system', 'App, OS and machine', 2048), item('logs', 'Logs', 10240, { records: 12, replaced: 3 }), item('crashes', 'Recent crash reports', 0, { on: false, empty: true, note: 'no crash reports' })];
-  return { reportId: 'ovb_1', category: 'bug', plugin: '', items, totalBytes: 12288, replaced: 3, hideMore: [], plugins: [{ id: 'demo', name: 'Demo', version: '1.0.0' }], crashes: [], crashId: '', destination: 'github.com/omniviewdev/omniview', ...over };
+  return { reportId: 'ovb_1', category: 'bug', plugin: '', items, totalBytes: 12288, replaced: 3, hideMore: [], plugins: [{ id: 'demo', name: 'Demo', version: '1.0.0' }], crashes: [], crashId: '', unavailable: '', environment: 'Omniview 1.2.3 (abc123), feature-ui-next, darwin arm64', ...over };
 }
 
 const logsPreview: Preview = {
@@ -41,6 +42,21 @@ function fakeCapture() {
   return client;
 }
 
+let pictureId = 0;
+const picture = (bytes = 1000): Picture => {
+  pictureId += 1;
+  return { id: pictureId, mediaType: 'image/png', width: 10, height: 8, bytes, dataUrl: 'data:image/png;base64,AAAA' };
+};
+
+function fakeCodec(bytes = 1000) {
+  return {
+    ingest: vi.fn(async () => picture(bytes)),
+    load: vi.fn(async () => document.createElement('canvas')),
+    encode: vi.fn(async () => picture(bytes)),
+    shrink: vi.fn(async (p: Picture) => ({ ...picture(500), mediaType: p.mediaType })),
+  } satisfies ImageCodec;
+}
+
 function fakes(launch: Partial<Launch> = {}) {
   let listener: ((launch: Launch) => void) | undefined;
   const client = {
@@ -49,7 +65,9 @@ function fakes(launch: Partial<Launch> = {}) {
     setItem: vi.fn(async (id: string, on: boolean) => draft({ items: draft().items.map((candidate) => (candidate.id === id ? { ...candidate, on } : candidate)) })),
     preview: vi.fn(async () => logsPreview),
     saveBundle: vi.fn(async () => ({ saved: true, path: '/tmp/b.zip', bytes: 4096 })),
-    openIssue: vi.fn(async () => ({ url: 'https://github.com/x', destination: 'github.com/omniviewdev/omniview', prefilled: true, bodyBytes: 100, urlBytes: 200, truncated: false, opened: true, body: '' })),
+    prepare: vi.fn(async (form: Form, extra: Support) => ({ revision: 'rev1', bytes: 5000, form, extra })),
+    submit: vi.fn(async (_revision: string) => ({ reportId: 'ovr_abc123', deletionCode: 'code-xyz' })),
+    cancel: vi.fn(async () => undefined),
     discard: vi.fn(async () => undefined),
   } satisfies ReportClient;
   const launches: LaunchClient = {
@@ -67,9 +85,18 @@ function fakes(launch: Partial<Launch> = {}) {
   } };
 }
 
-async function mount(launch: Partial<Launch> = {}) {
-  const harness = fakes(launch);
-  render(<ReportWindow client={harness.client} launches={harness.launches} capture={harness.capture} />);
+/** The picker of Add image…: the last one in the window, after any Replace… of a picture. */
+const addInput = (): HTMLInputElement => [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')].at(-1)!;
+
+/** Review, then Send in the review sheet. */
+async function sendReviewed(): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Send' }));
+}
+
+async function mount(launch: Partial<Launch> = {}, codec: ImageCodec = fakeCodec()) {
+  const harness = { ...fakes(launch), codec };
+  render(<ReportWindow client={harness.client} launches={harness.launches} capture={harness.capture} images={codec} />);
   await screen.findByText('Logs');
   return harness;
 }
@@ -117,35 +144,160 @@ describe('Report a problem window', () => {
     expect(client.rebuild).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'slow' }));
   });
 
-  it('needs a description before it opens an issue or saves, then does both with the form', async () => {
+  it('needs a description before it sends or saves, then sends the frozen revision and shows the receipt', async () => {
     const { client } = await mount();
-    const issue = screen.getByRole('button', { name: /Open a GitHub issue/ });
-    expect(issue).toHaveAttribute('aria-disabled', 'true');
+    const send = screen.getByRole('button', { name: 'Review' });
+    expect(send).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveFocus();
-    await userEvent.type(screen.getByRole('textbox', { name: /Description/ }), 'it broke');
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'it broke');
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Broken');
-    await userEvent.click(issue);
-    expect(client.openIssue).toHaveBeenCalledWith(expect.objectContaining({ title: 'Broken', description: 'it broke', category: 'bug' }));
+    await userEvent.click(send);
+    expect(await screen.findByRole('heading', { name: 'Review before sending' })).toBeInTheDocument();
+    expect(client.submit).not.toHaveBeenCalled();
+    expect(screen.getByText(/Exactly 5,000 bytes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(client.prepare).toHaveBeenCalledWith(expect.objectContaining({ title: 'Broken', description: 'it broke', category: 'bug' }), expect.objectContaining({ allowAI: false, email: '', images: [] }));
+    expect(client.submit).toHaveBeenCalledWith('rev1');
+    expect(await screen.findByText('ovr_abc123')).toBeInTheDocument();
+    expect(screen.getByText('code-xyz')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+  });
+
+  it('saves a bundle with the form and the details', async () => {
+    const { client } = await mount();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'it broke');
     await userEvent.click(screen.getByRole('button', { name: /Save bundle/ }));
-    expect(client.saveBundle).toHaveBeenCalledTimes(1);
+    expect(client.saveBundle).toHaveBeenCalledWith(expect.objectContaining({ description: 'it broke' }), expect.objectContaining({ images: [] }));
     expect(await screen.findByText(/Saved 4.0 KiB to \/tmp\/b.zip/)).toBeInTheDocument();
   });
 
-  it('has no private upload: the only ways out are the issue and the saved file', async () => {
+  it('offers no external tracker and sends the e-mail only with permission', async () => {
+    const { client } = await mount();
+    expect(screen.queryByRole('button', { name: /github|issue/i })).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    await userEvent.click(screen.getByRole('checkbox', { name: /e-mail me/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reply e-mail' }), 'me@example.com');
+    await userEvent.click(screen.getByRole('checkbox', { name: /approved AI tools/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(client.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ email: 'me@example.com', allowAI: true }));
+  });
+
+  it('keeps Send unavailable with the host reason while Save bundle works', async () => {
+    const harness = fakes();
+    harness.client.begin.mockImplementation(async () => draft({ unavailable: 'Your organisation turned off report upload.' }));
+    render(<ReportWindow client={harness.client} launches={harness.launches} capture={harness.capture} images={fakeCodec()} />);
+    await screen.findByText('Logs');
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getAllByText(/turned off report upload/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Save bundle/ })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says it could not confirm delivery after a failed upload, and retries the same revision without preparing again', async () => {
+    const { client } = await mount();
+    client.submit.mockRejectedValueOnce(new Error('timed out'));
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    await sendReviewed();
+    expect(await screen.findByText('We couldn’t confirm delivery')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('ovr_abc123')).toBeInTheDocument();
+    expect(client.prepare).toHaveBeenCalledTimes(1);
+    expect(client.submit).toHaveBeenCalledTimes(2);
+    expect(client.submit.mock.calls.map((call) => call[0])).toEqual(['rev1', 'rev1']);
+  });
+
+  it('prepares again when the report was edited after a failed send', async () => {
+    const { client } = await mount();
+    client.submit.mockRejectedValueOnce(new Error('offline'));
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    await sendReviewed();
+    await screen.findByText('We couldn’t confirm delivery');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'y');
+    await sendReviewed();
+    await screen.findByText('ovr_abc123');
+    expect(client.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a send in flight through the host', async () => {
+    const { client } = await mount();
+    client.prepare.mockImplementation(async () => new Promise(() => undefined));
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(client.cancel).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Cancelled/)).toBeInTheDocument();
+    expect(client.submit).not.toHaveBeenCalled();
+  });
+
+  it('adds a picked image, sends its data URL, and removes it', async () => {
+    const { client } = await mount();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    const input = addInput();
+    await userEvent.upload(input, new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' }));
+    expect(await screen.findByText(/Image 1: 10 × 8, PNG/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(await screen.findByAltText('Image 1 as it will be sent')).toBeInTheDocument();
+    expect(client.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ images: ['data:image/png;base64,AAAA'] }));
+  });
+
+  it('removes an image', async () => {
     await mount();
-    expect(screen.queryByText(/privately/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: /send/i })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: /e-?mail/i })).toBeNull();
+    await userEvent.upload(addInput(), new File([new Uint8Array(4)], 'a.png', { type: 'image/png' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(screen.queryByText(/Image 1:/)).toBeNull();
+  });
+
+  it('holds Send back for an image over 2 MiB until it is made smaller', async () => {
+    await mount({}, fakeCodec(3 * 1024 * 1024));
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    await userEvent.upload(addInput(), new File([new Uint8Array(4)], 'a.png', { type: 'image/png' }));
+    await screen.findByText(/Image 1:/);
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Make smaller' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Review' })).not.toHaveAttribute('aria-disabled', 'true'); 
+    });
+  });
+
+  it('will not send with the flight recording on, and says it is save only', async () => {
+    const harness = fakes();
+    harness.client.begin.mockImplementation(async () => draft({ items: [item('flight', 'Flight recording', 4096)] }));
+    render(<ReportWindow client={harness.client} launches={harness.launches} capture={harness.capture} images={fakeCodec()} />);
+    await screen.findByText('Flight recording');
+    expect(screen.getByText(/Save bundle only: never sent/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'x');
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: /Save bundle/ })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows the required envelope the host names', async () => {
+    await mount();
+    expect(screen.getByText(/darwin arm64/)).toBeInTheDocument();
+    expect(screen.getByText(/identifies this installation/)).toBeInTheDocument();
+  });
+
+  it('refuses a fourth image', async () => {
+    await mount();
+    const input = () => addInput();
+    for (let index = 0; index < 4; index += 1) {
+      await userEvent.upload(input(), new File([new Uint8Array(4)], `a${index}.png`, { type: 'image/png' }));
+    }
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/^Image \d:/)).toHaveLength(3); 
+    });
+    expect(screen.getByRole('button', { name: 'Paste image' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('starts again for a new launch and keeps what was typed', async () => {
     const harness = await mount();
-    await userEvent.type(screen.getByRole('textbox', { name: /Description/ }), 'typed');
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'typed');
     await act(async () => {
       harness.launch({ requestId: 2, category: 'slow', plugin: '', crashId: '' });
     });
     expect(harness.client.begin).toHaveBeenLastCalledWith({ category: 'slow', plugin: '', crashId: '' });
-    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('typed');
+    expect(screen.getByRole('textbox', { name: /What went wrong/ })).toHaveValue('typed');
     expect(screen.getByRole('radio', { name: 'Slow' })).toBeChecked();
   });
 

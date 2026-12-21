@@ -1,28 +1,54 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"errors"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
+	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/telemetry/capture"
+	"github.com/omniviewdev/omniview/internal/telemetry/fieldgateway"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 	telemetryidentity "github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
 	"github.com/omniviewdev/omniview/internal/version"
 )
 
+// Set only in next releases after durable intake and operator access are enabled.
+var reportGateway string //nolint:gochecknoglobals // set at link time
+
 // newReportService makes the binding of the Report a problem window (plan 05 section 2.8). It reads the same
-// state directory as `omniview diagnostics bundle`, and the live settings for the settings summary. issueURL is the machine
-// policy's `reportIssueUrl`: when set, every report goes to that tracker.
+// state directory as `omniview diagnostics bundle`, and the live settings for the settings summary.
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
-func newReportService(stateRoot, channel, issueURL string, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
+func newReportService(stateRoot, channel string, svc *telemetry.Service, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
+	unavailable := func() string {
+		return reportUnavailable(telemetry.MachinePolicyPath(), channel, reportGateway)
+	}
+	client := sync.OnceValues(func() (*fieldgateway.Client, error) {
+		ids, err := svc.Identity()
+		if err != nil {
+			return nil, errors.New("local reporting identity unavailable; save a bundle instead")
+		}
+		return fieldgateway.New(reportGateway, ids, nil), nil
+	})
 	return report.New(report.Config{
-		StateDir: stateRoot,
-		IssueURL: issueURL,
-		App:      bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
+		StateDir:    stateRoot,
+		Unavailable: unavailable,
+		Send: func(ctx context.Context, upload report.Upload) (string, error) {
+			if reason := unavailable(); reason != "" {
+				return "", errors.New(reason)
+			}
+			gateway, err := client()
+			if err != nil {
+				return "", err
+			}
+			return gateway.SendBundle(ctx, upload, version.Version, channel)
+		},
+		App: bundle.AppInfo{Version: version.Version, Commit: version.GitCommit, Channel: channel},
 		Settings: &bundle.SettingsSource{
 			Categories: coresettings.Definitions(version.IsDevelopment()),
 			Values:     func(id string) (map[string]any, error) { return core.CategoryValues(id), nil },
@@ -39,22 +65,28 @@ func newReportService(stateRoot, channel, issueURL string, core *settingsservice
 				CanCreateDirectories: true,
 			})
 		},
-		// The issue address carries text, so it is longer than the page's opener allows. The same checks apply.
-		OpenURL: func(address string, maxBytes int) error {
-			result, err := app.opener.OpenExternalURLMax(address, maxBytes)
-			if err != nil {
-				return err
-			}
-			if !result.Opened {
-				return fmt.Errorf("the issue address was refused (%s)", result.Reason)
-			}
-			return nil
-		},
 		// The slowness capture the window took, and the report.created event of a report that leaves.
 		Capture:       slowness.Capture,
 		ReportCreated: slowness.ReportCreated,
 		Now:           nil,
 	})
+}
+
+// Use the feature build's pinned origin. Never forward support data or install
+// credentials to a tracker, an OTLP endpoint, or an environment override.
+func reportUnavailable(policyPath, channel, gateway string) string {
+	p, err := telemetry.LoadPolicy(policyPath)
+	if err != nil {
+		return "The machine policy could not be read. Save a bundle instead."
+	}
+	policy := p.Get()
+	if !policy.AllowReportUpload || policy.ReportIssueURL != "" || policy.Endpoint != "" {
+		return "Machine policy disables sending reports. You can still save a bundle."
+	}
+	if gateway != "https://ingest.omniview.dev" || channel != "feature-ui-next" {
+		return "Sending reports is unavailable in this build. You can still save a bundle."
+	}
+	return ""
 }
 
 // localBundleOptions gives the diagnostics endpoint's bundle route the options of the report window's bundle: the same state

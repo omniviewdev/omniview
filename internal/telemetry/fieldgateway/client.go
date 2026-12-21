@@ -32,13 +32,14 @@ type registration struct {
 
 // Client shares one registration and one in-flight request across the three signals.
 type Client struct {
-	base     string
-	ids      *identity.Store
-	register *http.Client
-	upload   map[string]*http.Client
-	gate     chan struct{}
-	last     registration
-	revoked  string
+	base        string
+	ids         *identity.Store
+	register    *http.Client
+	upload      map[string]*http.Client
+	gate        chan struct{}
+	last        registration
+	revoked     string
+	bundleRetry time.Time
 }
 
 // New performs no disk or network I/O. Registration never passes through the sent ledger.
@@ -47,13 +48,14 @@ func New(base string, ids *identity.Store, target *sent.Target) *Client {
 		target = new(sent.Target)
 	}
 	c := &Client{
-		base:     strings.TrimRight(base, "/"),
-		ids:      ids,
-		register: &http.Client{Timeout: requestTimeout, CheckRedirect: stopRedirect},
-		upload:   make(map[string]*http.Client),
-		gate:     make(chan struct{}, 1),
-		last:     registration{InstallID: "", Token: "", ExpiresAt: time.Time{}, RefreshAfter: time.Time{}},
-		revoked:  "",
+		base:        strings.TrimRight(base, "/"),
+		ids:         ids,
+		register:    &http.Client{Timeout: requestTimeout, CheckRedirect: stopRedirect},
+		upload:      make(map[string]*http.Client),
+		gate:        make(chan struct{}, 1),
+		last:        registration{InstallID: "", Token: "", ExpiresAt: time.Time{}, RefreshAfter: time.Time{}},
+		revoked:     "",
+		bundleRetry: time.Time{},
 	}
 	for _, signal := range []string{sent.SignalTraces, sent.SignalMetrics, sent.SignalLogs} {
 		client := sent.NewClient(target, signal)
