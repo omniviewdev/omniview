@@ -49,7 +49,7 @@ No migration is needed. To advise the graph, add `graph` to a declared `omniview
 }
 ```
 
-Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported.
+Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported. The [plugin author guide to graph hints](../plugins/graph-hints.md) has every field, the bounds and who wins.
 
 A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
 
@@ -62,6 +62,21 @@ Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@
 Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
 
 `CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit draws the line of an equivalent pair double (F11).
+
+## Steady placement, Tidy and Re-arrange (F5)
+
+A `flow` no longer lays itself out again for every change. It keeps the last layout and applies each change to it: a resource that stays keeps its place, a new one takes a free place beside its siblings or the frame grows to hold it, and one with no room waits. The status line counts what waits, its parent shows "+N waiting", and the list marks it "Waiting for space". Nothing else moves and no change fits the view again.
+
+- **To make room**, the person presses Tidy (closes holes and places what waits, in the current order) or Re-arrange (a full layout again). Both are in the canvas's toolbar, neither moves the camera, and the canvas never runs either by itself.
+- **A caller that relied on a fresh layout for each change** gives the canvas a new `fit` key when the picture is another one (a new centre, lens or grouping; a different direction, spine, lanes or frame arrangement also start one). A resize, a live change and opening or closing a frame never do.
+- **Fit** changes only the camera. A canvas that is drawn in rings keeps the rule it had.
+
+## Cards and the camera (F4)
+
+A `flow` draws cards in place of circles, and its detail follows the zoom (full, compact, overview) instead of dropping names above 150 resources. Pass `form: 'dot'` on a node to keep a dot, or `'pill'` where a smaller shape makes sense. Rings keep their circles and the limit of 150 labelled resources (`LABELLED_NODE_LIMIT`).
+
+- **A custom engine** reads `GraphSceneNode.box` and `form` and never assumes a circle for a flow. The baseline drawing now moves pan and zoom with one composited wrapper instead of a transform on an inner element, so that a pan commits nothing in React; the frames of a host engine still go through React.
+- **The status line** counts what shaping did (docked, stacked, collapsed, merged and over budget) and each count opens the list on what it hid.
 
 ## Connection paths in a custom engine (F3)
 

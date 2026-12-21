@@ -324,3 +324,29 @@ describe('GraphCanvas flow reductions', () => {
     expect(table.getByRole('rowheader', { name: /^East endpoint\b/i }).textContent).not.toMatch(/collapsed/i);
   });
 });
+
+describe('GraphCanvas flow cycles', () => {
+  const hosts = ['a', 'b', 'c'].map((id): CanvasNode => ({ id, kind: 'host', label: `Host ${id}`, state: 'present', step: 1 }));
+  const call = (id: string, from: string, to: string): CanvasEdge => ({ id, from, to, role: 'flow', label: 'calls', state: 'present' });
+  const chain = [call('ab', 'a', 'b'), call('bc', 'b', 'c')];
+  const props = { ...FLOW, centreId: undefined, nodes: hosts, onSelect: vi.fn() };
+
+  it('says how many connections are drawn back to close a cycle, counting each original, and nothing for a graph without one', () => {
+    const { rerender } = render(<GraphCanvas {...props} edges={chain} />);
+    expect(screen.queryByText(/loops? back/)).toBeNull();
+
+    rerender(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a')]} />);
+    const one = screen.getByText('1 connection loops back');
+    expect(one.closest('button')).toBeNull();
+
+    // Two connections from c to a share one line. It is turned back once and holds both.
+    rerender(<GraphCanvas {...props} edges={[...chain, call('ca', 'c', 'a'), call('ca-again', 'c', 'a')]} />);
+    expect(screen.getByText('2 connections loop back')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 connection merged/i })).toBeTruthy();
+  });
+
+  it('counts a connection from a resource to itself', () => {
+    render(<GraphCanvas {...props} nodes={hosts.slice(0, 1)} edges={[call('aa', 'a', 'a')]} />);
+    expect(screen.getByText('1 connection loops back')).toBeTruthy();
+  });
+});

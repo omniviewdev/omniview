@@ -109,6 +109,15 @@ The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer an
 
 Keep Rings as the default for Graph Explore and Query result graphs. Structure (`flow`) is opt-in. The first-open schema map keeps its existing Rings drawing and reads; it does not offer Structure. Remembering the last choice across sessions belongs to the placements layout store, not F8.
 
+## The status line counts the connections that loop back (F13)
+
+F8 placed a cycle and routed the connection that closes it back in its own direction, and left the count for the Kit. The status line of a flow now says it: "1 connection loops back", "3 connections loop back" (`Words.cycles`, in the caller's noun for a connection).
+
+- **What it counts.** The drawn lines that the ranker turned back to break a cycle (`FlowMetadata.reversed`: the back edges of a depth-first walk in id order, and a line from a resource to itself), counted as originals: a line that bundles several connections counts each (`ShapedGraph.bundles`). Only lines of the lens's spine are ever turned back, so the count follows the lens. Dependencies counts `flow` and `reference` lines, Traffic `flow` lines and Ownership `hierarchy` lines.
+- **Every lens that has a cycle, not only Dependencies.** The layout draws the line back in each of them, and the person is told wherever it does.
+- **A note, not a control.** The other counts open the list on what they hid. A cycle hides nothing, and the list has no mark for a returning line to open on, so the count is a static chip: not a button, no tip. It joins the row of the reductions and is not one of them (`GraphReductions` is unchanged).
+- **Tested by** `GraphCanvas.shape.test.tsx`, "GraphCanvas flow cycles": no count for a chain, one for a cycle of three, two for two parallel connections that close it (one merged line, and the merged count says the other), and one for a connection from a resource to itself. Counting each original fails the second test when `ShapedGraph.bundles` is ignored.
+
 ## Graph panel settings (F8): proposed
 
 For the composable views owner, the Smart Graph plan's `graph` panel settings proposal is the closed JSON shape below. It is not a panel API or a storage change in F8. Settings may be omitted.

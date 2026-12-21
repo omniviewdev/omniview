@@ -1,4 +1,5 @@
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
+import { countText } from '../Count/Count';
 import type { StatusRole } from '../Status';
 import type { CanvasNode, GraphChip, GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
 
@@ -35,6 +36,8 @@ export type Words = {
   readonly selected: string;
   /** What a "+N" pill stands for: "3 more connections". */
   readonly more: (count: number) => string;
+  /** The status line's count of connections that the layout draws back against its ranks to close a cycle: "2 connections loop back". */
+  readonly cycles: (count: number) => string;
   /** The label of a ring when the caller gives none: "1 step", "2 steps". */
   readonly ring: (step: number) => string;
   /** Generic names when a group cannot disclose metadata about all its members. */
@@ -122,7 +125,7 @@ const waiting = (count: number): string => `${String(count)} waiting`;
 const waitingPill = (count: number): string => `+${waiting(count)}`;
 
 /** The words that do not depend on what the things are called. */
-export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
+export const WORDS: Omit<Words, 'more' | 'cycles' | 'listResource' | 'listConnections' | 'listSummary'> = {
   tools: 'Graph tools',
   layout: 'Layout',
   layoutRings: 'Rings',
@@ -265,6 +268,7 @@ export function wordsFor({ node, edge }: GraphNouns): Words {
   return {
     ...WORDS,
     more: (count) => `${String(count)} more ${named(count, edge)}`,
+    cycles: (count) => `${countText(count)} ${named(count, edge)} ${plural(count, 'loops', 'loop')} back`,
     listResource: upperFirst(node.noun),
     listConnections: upperFirst(edge.plural),
     listSummary: (nodes, edges) => `${String(nodes)} ${named(nodes, node)} and ${String(edges)} ${named(edges, edge)}`,

@@ -2,6 +2,8 @@
 
 Status: approved by Main (extend `GraphCanvas`, layout in-house, deterministic) and built on `feat/kit-wave-b`. What was built differs from the proposal in two places, marked "Built:" below.
 
+Since then Smart Graph rebuilt the flow: `CanvasNode.rank` is `CanvasNode.tier`, the layout places by the role of each connection, keeps what stayed in place on a live change and routes every connection as one `path`, and a flow draws every label by zoom level instead of dropping them above `LABELLED_NODE_LIMIT`, which only rings keep. This page is the original proposal and is kept as it was written. What holds now is in [`docs/graph/MIGRATING.md`](../../graph/MIGRATING.md) and [`ui-next/graph/README.md`](../../../ui-next/graph/README.md).
+
 ## What the pages need
 
 | View | Shape | Needs |
