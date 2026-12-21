@@ -151,6 +151,14 @@ func TestCopyClientSetupRefusesWhatItCannotCopy(t *testing.T) {
 	notifier.setClipboard(nil)
 	require.ErrorContains(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "clipboard")
 
+	// The real Wails adapter with no application: nothing is copied, the caller gets the clipboard sentence, and an
+	// event goes nowhere.
+	h.relay.notifier = wailsNotifier{}
+	require.EqualError(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "could not write to the system clipboard")
+	require.False(t, wailsNotifier{}.CopyText("x"))
+	require.NotPanics(t, func() { wailsNotifier{}.Emit(EventToolsChanged, "") })
+	h.relay.notifier = notifier
+
 	// Before the document is loaded there is no token to copy.
 	notifier.setClipboard(func(text string) bool {
 		copied = append(copied, text)
