@@ -26,8 +26,13 @@ export function Gallery({ cards, query, onQuery, value, onValue, onGo }: Gallery
       return { ...own, lead: <BrandMark brand={brandOf(card.kind.id)} icon={card.tile.icon} tone={card.tile.tone} size={24} /> };
     }
 
+    // A type or an issuer of a plugin that is one brand's product (its manifest's icon names the brand) is drawn by the brand's mark, ahead of the glyph the type or the issuer declares.
     const mark = marks.get(card.owner) ?? NO_MARK;
-    return { ...own, visual: isIconName(card.declaredIcon) ? { icon: card.declaredIcon, tone: card.tile.tone } : { icon: mark.icon, tone: mark.tone, image: mark.image, brand: mark.brand } };
+    if (mark.brand !== undefined) {
+      return { ...own, visual: { icon: isIconName(card.declaredIcon) ? card.declaredIcon : mark.icon, tone: card.tile.tone, brand: mark.brand } };
+    }
+
+    return { ...own, visual: isIconName(card.declaredIcon) ? { icon: card.declaredIcon, tone: card.tile.tone } : { icon: mark.icon, tone: mark.tone, image: mark.image } };
   };
 
   const groups: ChoiceCardGroup[] = groupsOf(cards, query).map((group) => ({ id: group.id, title: group.title, meta: `${group.cards.length}`, visual: group.tile, options: group.cards.map(optionOf) }));

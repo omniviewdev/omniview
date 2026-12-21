@@ -160,7 +160,10 @@ function createRouter(scope: Window): Register {
       // the terminal's, and J or Alt+N is typed, whatever Next Tab was given). The terminal's own clear is the one route that is for them.
       const widgetKeys = inWidget && !isHostChord(chordFromEvent(event, platform) ?? '');
       for (const name of ordered) {
-        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear')) {
+        // Settings opens in search. Its remapped window shortcut must still work there,
+        // without claiming printable keys, editor shortcuts or a field's handled Escape.
+        const windowShortcut = name === 'settings-window' && (event.ctrlKey || event.metaKey) && target?.matches('[data-settings-part="search"]');
+        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear' && !windowShortcut)) {
           continue;
         }
 

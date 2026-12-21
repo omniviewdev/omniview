@@ -27,6 +27,7 @@ import type {
   GraphExplanation,
   GraphHistoryInfo,
   GraphKeyKind,
+  GraphKeyReason,
   GraphLeftOut,
   GraphLinked,
   GraphLinkedRoot,
@@ -146,6 +147,33 @@ describe('what a window is sent', () => {
       expect(edge.origin).toBe('keys');
       readsAs(edge.via, keysOf<NonNullable<GraphEdge['via']>>('kind', 'value', 'rule', 'strength'), keysOf<NonNullable<GraphEdge['via']>>('with'));
     }
+  });
+
+  it('reads the path, the explanation and the find that follow links as the hand-written types', () => {
+    const path = golden('pathLinks.json');
+    readsAs(path, keysOf<GraphPath>('found', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphPath>('settled'), ['next']);
+    readsAsCoverage(path.coverage);
+    const chain = listOf(path.edges) as Array<{ origin: string; via?: unknown }>;
+    expect(chain, 'a path crosses a link as it crosses an edge').toHaveLength(1);
+    expect(chain[0].origin).toBe('keys');
+    readsAs(chain[0].via, keysOf<NonNullable<GraphEdge['via']>>('kind', 'value', 'rule', 'strength'), keysOf<NonNullable<GraphEdge['via']>>('with'));
+
+    const explained = ['explainLinks.json', 'explainKeys.json'].map((name) => golden(name));
+    for (const answer of explained) {
+      readsAs(answer, keysOf<GraphExplanation>('related', 'nodes', 'edges', 'coverage', 'truncation'), keysOf<GraphExplanation>('reason', 'keys', 'settled'), ['next']);
+      for (const reason of listOf(answer.keys)) {
+        readsAs(reason, keysOf<GraphKeyReason>('reason'), keysOf<GraphKeyReason>('end', 'kind', 'rule', 'strength', 'value'));
+      }
+    }
+    expect(listOf(explained[0]?.keys), 'two resources that a rule joined say the key, the rule and its strength').toEqual([
+      { reason: 'matched', kind: 'acme.serial', rule: 'uses a serial', strength: 'strong', value: 'sn-0001' },
+    ]);
+    expect(listOf(explained[1]?.keys), 'two resources that no key links say why').toEqual([{ reason: 'noKey', end: 'to' }]);
+    expect(golden('explain.json'), 'an explanation that follows no link says nothing of keys').not.toHaveProperty('keys');
+
+    const found = golden('findIdentifier.json');
+    readsAs(found, keysOf<GraphMatches>('matches', 'next', 'coverage', 'truncation'), ['settled']);
+    expect(listOf(found.matches), 'the holder of the identifier, of another connection than the one the request names').toHaveLength(1);
   });
 
   it('reads the changes that follow links as the hand-written type', () => {

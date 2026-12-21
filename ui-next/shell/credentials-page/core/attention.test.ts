@@ -8,10 +8,10 @@ import type { CredentialFacts, StoreStatus } from './types';
 // What the rail's entry counts: only what a person can end. The lists are read the way the page reads them, so that what is held is what the host sends.
 
 const stored = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ id, type: 'core.bearer/v1', label: id, created: '2026-12-01T09:30:00.000Z', updated: '2026-12-01T09:30:00.000Z', revision: 1, status: 'ready', kind: 'stored', ...over });
-const issuedWith = (id: string, state: string, failure = 'none'): Record<string, unknown> =>
+const issuedWith = (id: string, state: string, failure = ''): Record<string, unknown> =>
   stored(id, { kind: 'issued', status: state === 'needs-attention' ? 'needs-attention' : 'ready', issued: { issuerPlugin: 'delta', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 0 }, lease: { state, failure } } });
 const read = (...wire: Array<Record<string, unknown>>): readonly CredentialFacts[] => credentialsOf(wire);
-const needing = (wire: Array<Record<string, unknown>>): string[] => read(...wire).filter(credentialNeedsPerson).map((credential) => credential.id);
+const needing = (wire: Array<Record<string, unknown>>): string[] => read(...wire).filter((credential) => credentialNeedsPerson(credential)).map((credential) => credential.id);
 
 describe('what needs a person', () => {
   it('is a stored credential that is ready: nothing, and one the service rejected: it, until its material is replaced', () => {
@@ -37,6 +37,24 @@ describe('what needs a person', () => {
 
     expect(needing([issuedWith('retrying', 'issuer-unavailable', 'unavailable')])).toEqual([]);
     expect(needing([issuedWith('later', 'expired', 'unavailable')])).toEqual([]);
+  });
+});
+
+describe('an issued credential that was never leased', () => {
+  const never = (id: string, state: string, input: string): Record<string, unknown> =>
+    stored(id, { kind: 'issued', status: 'ready', issued: { issuerPlugin: 'delta', issuer: 'tokens', parameters: { candidate: 'fixed', maxLeaseSeconds: 0 }, inputs: { login: input }, lease: { state, failure: '' } } });
+
+  it('needs a person when its input credential is no longer held by the host, as the page words it (the host parks it only when it is first asked for a lease)', () => {
+    const credentials = read(never('recipe', 'idle', 'cr-deleted'), never('away', 'issuer-unavailable', 'cr-deleted'));
+    const held = new Set(credentials.map(({ id }) => id));
+    expect(credentials.filter((credential) => credentialNeedsPerson(credential, held)).map(({ id }) => id)).toEqual(['recipe', 'away']);
+    expect(needingPerson({ credentials, revocations: [], status: { usable: true, reason: '', recovery: 'none' }, bindings: [], approvals: 0 })).toBe(2);
+  });
+
+  it('does not while its input is held, or while the host has said nothing of a lease it is making', () => {
+    const credentials = read(never('recipe', 'idle', 'cr-login'), stored('cr-login'), never('busy', 'issuing', 'cr-deleted'), never('active', 'active', 'cr-deleted'));
+    const held = new Set(credentials.map(({ id }) => id));
+    expect(credentials.filter((credential) => credentialNeedsPerson(credential, held))).toEqual([]);
   });
 });
 

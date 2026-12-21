@@ -14,8 +14,7 @@ import (
 
 // Rows reach a reader of a session through a short list of functions, and each of them runs only in a critical section that took the session's lock with the host's answers
 // (lockAdmitted), or for an empty snapshot, which carries no rows. This test lists, for each function that hands rows to a reader, every function that calls it. A new path
-// that hands rows to a reader fails here until it is added, which is the moment to say how it takes the ticket; and the two functions that copy rows out of the session into
-// a view ask the ticket before they do.
+// that hands rows to a reader fails here until it is added, which is the moment to say how it takes the ticket; and the functions that give rows to a view ask the ticket before they do.
 func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	// callee: the functions that may call it.
 	expected := map[string][]string{
@@ -31,7 +30,8 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 			"(*sourceView).changesLocked",                    // after a queue overflow, inside the ticket that admitted the changes
 			"(*sourceView).emitLoop",                         // lockAdmitted, in the catch-up
 		},
-		// A view is given a batch of changes.
+		// The worker takes a fresh ticket for the exact staged prefix before queueing a page.
+		"publishPage":   {"(*sourceView).emitLoop"},
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
 		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
 		"deliveryCurrent": {
@@ -60,6 +60,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	}
 	require.True(t, gates["(*sourceView).syncLocked"], "a view asks the ticket before it is built from the rows of the session")
 	require.True(t, gates["(*sourceView).changesLocked"], "and before it is given a batch of changes")
+	require.True(t, gates["(*sourceView).publishPage"], "and before it is given a page")
 	for _, refresher := range expected["refreshBoundLocked"] {
 		require.True(t, calls[refresher]["lockAdmitted"], "%s takes the session's lock with the host's answers (lockAdmitted) before it refreshes the session", refresher)
 	}

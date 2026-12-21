@@ -1,10 +1,15 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { focusSearch, tryFocus } from '../../shared/entry';
 import { restoreFocus } from '../../shared/restoreFocus';
 import type { IconName } from '../Icon';
 import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
+
+// Form entry excludes actions, toggles, locked controls and the editor's internal textareas.
+const EDITABLE = ':is(textarea, select, [role="combobox"], input:not([type]), input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="search"])'
+  + ':not([readonly], [aria-readonly="true"], [aria-disabled="true"], [tabindex="-1"], [data-ov-editor-input] *)';
 
 export type SheetProps = {
   /** The visible title of the sheet and its accessible name. */
@@ -43,13 +48,15 @@ export type SheetProps = {
  * with a draft, a select's open popup) never reaches the dialog. Tab wraps from the last control to the first and from the first to the last, found when the key is pressed.
  *
  * The control that opened the sheet gets the focus back when it closes, if it is still in the document and the focus is lost; the caller decides where it goes otherwise. It must hold the focus when it opens the
- * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). The part picks no field to focus: when nothing in the body takes the focus (a field that focuses itself in its own
- * effect wins, as `TextInput` does with `autoFocus`), the first control, Close, has it. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
+ * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). A search field takes focus on open. A form can instead name its current step with `data-ov-form` to enter its
+ * first editable field. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  * @category Overlays
  */
 export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const step = rest['data-ov-form'];
+  const provisionalClose = useRef(true);
   /** The element that had the focus when the sheet opened, kept once: React runs the effect again in StrictMode, and by then the dialog holds the focus. */
   const memory = useRef<{ readonly element: HTMLElement | null } | null>(null);
 
@@ -81,6 +88,33 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     };
   }, []);
 
+  // A step that replaces the focused field may enter the next one. Never redirect focus from a surviving control.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) {
+      return;
+    }
+
+    const doc = element.ownerDocument;
+    const active = doc.activeElement;
+    const initialClose = provisionalClose.current && active === element.querySelector('[data-ov-part="close"]');
+    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialClose) {
+      return;
+    }
+
+    const body = element.querySelector<HTMLElement>('[data-ov-part="body"]');
+    if (!body) {
+      return;
+    }
+
+    if (step === undefined) {
+      focusSearch(body);
+      return;
+    }
+
+    tryFocus(body, EDITABLE);
+  }, [step]);
+
   return (
     <dialog
       {...dataAttributes(rest)}
@@ -89,6 +123,12 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       aria-labelledby={titleId}
       aria-describedby={describedBy}
       data-ov-part="sheet"
+      onBlurCapture={() => {
+        provisionalClose.current = false;
+      }}
+      onPointerDownCapture={() => {
+        provisionalClose.current = false;
+      }}
       onCancel={(event) => {
         // React bubbles cancel. Only the dialog that received Escape may answer the request.
         event.stopPropagation();

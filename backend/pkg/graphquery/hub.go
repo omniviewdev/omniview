@@ -159,6 +159,9 @@ type Config struct {
 	Links LinkSource
 	// Keys supplies the kinds declared by plugins and the host's policy for storing values. Without it only the SDK's core kinds are known and no sensitive value can be hashed.
 	Keys KeyPolicy
+	// Ticks follows the sources of the populations that the history does not record, so that the watches that name them are told when they change (see [Ticks]). A hub with none follows
+	// only what the history records, and a follow of a type that it does not record is refused as one that is not covered.
+	Ticks Ticks
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -183,6 +186,7 @@ type Hub struct {
 	holders Holders
 	links   LinkSource
 	keys    KeyPolicy
+	ticks   Ticks
 	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
 	handles *handles
 	// wholePopulation is the host's proof that no object-level rule narrows a population.
@@ -194,7 +198,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, wholePopulation: config.WholePopulation, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, handles: newHandles(),
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, ticks: config.Ticks, handles: newHandles(),
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
@@ -324,7 +328,7 @@ func optionsOf(opts []Option) options {
 
 func (h *Hub) begin(operation string, principal invocation.Principal, target Target, chosen options) *call {
 	// A grant or agent policy can authorize the original read, never a cross-connection key join.
-	if !linksFor(principal.Kind()) {
+	if !windowOrHost(principal.Kind()) {
 		chosen.person, chosen.stubs = false, false
 	}
 	var grants uint64
@@ -614,6 +618,9 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	case c.operation == OperationChanges && c.principal.Kind() == invocation.KindAgent && len(targets) > 0:
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.boundedReach(ctx, c.principal, targets, &request)
+	case len(targets) == 0 && c.operation == OperationStatement && c.link != nil:
+		request, _ := invocation.FromContext(ctx)
+		reach, err = c.hub.policy.ExpandedWhere(ctx, &request, c.wholeReader(ctx))
 	case len(targets) == 0 && (c.operation == OperationStatement || windowUnion):
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)

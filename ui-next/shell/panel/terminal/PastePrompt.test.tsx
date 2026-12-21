@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PastePrompt } from './PastePrompt';
 import { createPasteGuard } from './pasteGuard';
@@ -54,6 +55,18 @@ describe('the paste question', () => {
     cleanup();
     const three = asked('a\nb\nc');
     expect(within(three.dialog).queryByText(/more line/)).toBeNull();
+  });
+
+  it('returns to the original field even when the modal effects replay', async () => {
+    const guard = createPasteGuard();
+    render(<StrictMode><input aria-label="Terminal" /><PastePrompt guard={guard} /></StrictMode>);
+    const input = screen.getByRole('textbox');
+    input.focus();
+    act(() => {
+      guard.ask({ text: 'a\nb', name: 'zsh', send: vi.fn() });
+    });
+    await userEvent.setup().keyboard('{Enter}');
+    expect(input).toHaveFocus();
   });
 
   it('has Paste, Paste as one line and Cancel, and the keyboard is on Cancel', () => {

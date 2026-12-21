@@ -15,7 +15,7 @@ const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailS
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's pure graph helpers and immutable presets. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'openResource', 'pluginData', 'telemetry'];
 
@@ -209,6 +209,19 @@ describe('the curated entry as a contributor sees it', () => {
     expect(none.copy.jsonToValue('x')).toEqual({ kind: 'string', value: 'x' });
     expect(none.copy.graphAttributes(undefined, true)).toEqual(['status', 'statusRole']);
     expect(none.copy.roleOf('owns')).toMatchObject({ role: 'hierarchy' });
+    const address = { provider: 'p', authority: 'a', type: 'thing', scope: [], id: 'local' };
+    const addressKey = real.addressKey(address);
+    if (addressKey === undefined) {
+      throw new Error('The local fixture must have a valid address');
+    }
+
+    const node: real.SceneNode = {
+      id: 'local', depth: 0, state: 'live', unresolved: false, unobserved: false,
+      resource: { pluginID: CONTRIBUTOR, route: { connection: 'c' }, reference: { address }, addressKey },
+    };
+    expect(none.copy.projectGraph([node], [{ id: 'link', source: 'local', target: 'missing', edge: { type: 'uses', to: '' } }], {
+      lens: real.graphLenses.dependencies, kindName: (type) => type, words: { relationship: (type) => type, stateLabel: (state) => state },
+    } satisfies real.GraphProjectionOptions)).toMatchObject({ nodes: [{ id: 'local' }], edges: [] });
     expect(none.calls).toMatchObject({ calls: BOUND.length, failed: BOUND.length });
     for (const backend of [true, undefined]) {
       const some = copy({ backend });

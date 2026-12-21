@@ -76,9 +76,11 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
       return;
     }
 
-    const claim = wantsFocus() ? new AbortController() : undefined;
+    // Tab panels own entry. A standalone editor may claim an idle document, but never displace an existing control.
+    const doc = element.ownerDocument;
+    const claim = wantsFocus() && doc.activeElement === doc.body && !element.closest('[role="tabpanel"]') ? new AbortController() : undefined;
     if (claim) {
-      element.ownerDocument.addEventListener('focusin', () => {
+      doc.addEventListener('focusin', () => {
         claim.abort();
       }, { signal: claim.signal, once: true });
     }

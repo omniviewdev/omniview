@@ -273,6 +273,11 @@ export type GraphHistoryFindRequest = {
   readonly labels?: Readonly<Record<string, string>>;
   /** Matches resources that hold this key or refer to it under the given relationship. The host normalizes the value and hashes it for sensitive kinds. */
   readonly key?: GraphHistoryFindKey;
+  /**
+   * Finds holders of a value in non-sensitive kinds that recognize it. Accepts a type, scope or prefix,
+   * but no name, labels, key, count or cursor. A plugin page does not forward this filter.
+   */
+  readonly identifier?: string;
   /** The recorded facts to return on each match, at most 16 names. Empty asks for none. */
   readonly attributes?: readonly string[];
   /**

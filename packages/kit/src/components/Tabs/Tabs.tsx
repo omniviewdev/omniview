@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { focusEntry, requestFocus, tryFocus } from '../../shared/entry';
 import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
 import styles from './Tabs.module.css';
@@ -37,10 +38,20 @@ type Thumb = { readonly x: number; readonly w: number };
 const tabId = (base: string, id: string) => `${base}-tab-${id}`;
 const panelId = (base: string) => `${base}-panel`;
 
+function enterPanel(panel: Element): boolean {
+  if (focusEntry(panel)) {
+    return true;
+  }
+
+  // Only an explicit activation enters a writable editor. Merely mounting the
+  // panel (including arrow navigation) must not start editing.
+  return tryFocus(panel, '[data-ov-editor-input][tabindex="-1"]');
+}
+
 /**
  * The in-page tabs of a detail page (design 14 P4): a strip of buttons that switches the sections of one object, as ONE tab stop
  * (the selected tab; the others are reached with the arrows). Left and Right move to the neighbour and wrap, Home and End go to the
- * ends, and a tab that gets the focus this way is selected (automatic activation). Enter and Space are the button's click. The strip
+ * ends, and a tab that gets the focus this way is selected (automatic activation). Enter enters the selected panel's primary control when it has one. The strip
  * does not wrap: it scrolls sideways when the tabs do not fit. Pair it with a `TabPanel` of the same `id`. With no tabs it draws
  * nothing. The segmented variant draws its selection as one thumb under the faces, placed from the selected face's layout and moved
  * with the motion tokens; before there is a layout (the first paint, an engine with none) the selected face paints itself. Props are
@@ -50,6 +61,27 @@ const panelId = (base: string) => `${base}-panel`;
  */
 export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', ...rest }: TabsProps): ReactElement | null {
   const strip = useRef<HTMLDivElement>(null);
+  // A click requests entry after the controlled selection commits. Arrows only
+  // browse: taking focus from the strip would break consecutive arrow presses.
+  const pending = useRef<HTMLButtonElement | null>(null);
+  const cancelEntry = useRef<(() => void) | undefined>(undefined);
+  const activate = useCallback((face: HTMLElement) => {
+    const panel = face.ownerDocument.getElementById(panelId(id));
+    cancelEntry.current?.();
+    cancelEntry.current = panel ? requestFocus(panel, enterPanel) : undefined;
+    return panel !== null && cancelEntry.current === undefined;
+  }, [id]);
+  useLayoutEffect(() => {
+    const face = pending.current;
+    pending.current = null;
+    if (face?.id === tabId(id, selected) && face.ownerDocument.activeElement === face) {
+      activate(face);
+    }
+
+    return () => {
+      cancelEntry.current?.();
+    };
+  }, [activate, id, selected]);
   const [thumb, setThumb] = useState<Thumb | undefined>(undefined);
   const segmented = variant === 'segmented';
   // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
@@ -104,6 +136,14 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
     }
 
     const { key } = event;
+    if (key === 'Enter' && event.target instanceof HTMLElement && event.target.id === tabId(id, selected)) {
+      if (activate(event.target)) {
+        event.preventDefault();
+      }
+
+      return;
+    }
+
     if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') {
       return;
     }
@@ -159,9 +199,14 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
             tabIndex={tab.id === stop ? 0 : -1}
             data-ov-part="tab"
             data-ov-selected={isSelected ? 'true' : undefined}
-            onClick={() => {
+            onClick={(event) => {
+              const face = event.currentTarget;
+              face.focus({ preventScroll: true });
               if (!isSelected) {
+                pending.current = face;
                 onSelect(tab.id);
+              } else {
+                activate(face);
               }
             }}
           >

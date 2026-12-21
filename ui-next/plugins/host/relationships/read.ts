@@ -1,10 +1,11 @@
 import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
+import type { GraphNeighbourhood, GraphNode } from '@omniviewdev/runtime/models';
 import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRecordingActivity } from '../../../graph/recordingActivity';
 import { line } from '../../../shell/core/notices/text';
 import { useRelationshipActivity } from './activity';
-import { relationshipsOf, type KindNames, type Relationships } from './model';
+import { relationshipsOf, type Group, type KindNames, type Relationships } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { Refreshes } from './refreshes';
 import { FAILED } from './words';
@@ -38,6 +39,15 @@ export type RelationshipsRequest = {
 /** What the host said of a read that failed: its code, its sentence, and whether asking again can change the answer. */
 export type Problem = { readonly code: string; readonly reason?: string; readonly detail: string; readonly retry: boolean };
 
+/** The exact read behind the rows. The graph projects it only while the person has that view open. */
+export type RelationshipGraphData = {
+  readonly request: RelationshipsRequest;
+  readonly answer: GraphNeighbourhood;
+  readonly centre: GraphNode;
+  readonly groups: readonly Group[];
+  readonly names: KindNames;
+};
+
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
   | { readonly kind: 'loading' }
@@ -45,7 +55,7 @@ export type RelationshipsState =
   | { readonly kind: 'missing' }
   /** The read failed. `busy`: the person asked again and the new read has not answered. */
   | { readonly kind: 'failed'; readonly problem: Problem; readonly busy: boolean }
-  | { readonly kind: 'ready'; readonly relationships: Relationships };
+  | { readonly kind: 'ready'; readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined };
 
 /** What stands in for the names of the kinds when the catalog cannot be read: the types name themselves. */
 const NO_NAMES: KindNames = new Map();
@@ -157,7 +167,18 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }, [refreshBinding]);
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
 
-  const relationships = useMemo(() => (data === undefined || names === undefined ? undefined : relationshipsOf(data, names)), [data, names]);
+  const ready = useMemo(() => {
+    if (data === undefined || names === undefined) {
+      return undefined;
+    }
+
+    const relationships = relationshipsOf(data, names);
+    const centre = data.nodes[0];
+    const graph = centre === undefined || centre.stub !== undefined || relationships.groups.length === 0
+      ? undefined
+      : { request: held, answer: data, centre, groups: relationships.groups, names };
+    return { relationships, graph };
+  }, [data, names, held]);
   const incarnation = held.reference.incarnation;
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
@@ -168,8 +189,8 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     said = { kind: 'failed', problem: { code: 'NOT_FOUND', detail: FAILED.notFound, retry: true }, busy };
   } else if (state.phase === 'failed' || state.phase === 'unavailable' || state.phase === 'denied') {
     said = { kind: 'failed', problem: problemOf(state), busy };
-  } else if (relationships !== undefined) {
-    said = { kind: 'ready', relationships };
+  } else if (ready !== undefined) {
+    said = { kind: 'ready', relationships: ready.relationships, graph: state.phase === 'ready' && state.freshness !== 'paused' ? ready.graph : undefined };
   }
 
   useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);

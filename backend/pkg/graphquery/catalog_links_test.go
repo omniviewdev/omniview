@@ -1,7 +1,6 @@
 package graphquery
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,7 +18,7 @@ func (r *ingressRig) catalogOf(kind invocation.Kind) (CatalogResult, error) {
 	r.t.Helper()
 	scope := invocation.NewScope(kind)
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationCatalog, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationCatalog, invocation.Target{
 		Provider: "kubernetes", Connection: "k1", ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(r.t, err)
@@ -38,7 +37,7 @@ func TestCatalogLinksExcludeDeniedConnectionsBeforeExpansion(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationCatalog, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationCatalog, invocation.Target{})
 	require.NoError(t, err)
 	rig.sources.observed = func(key access.Key) { assert.NotEqual(t, denied, key) }
 	read := func() CatalogResult {

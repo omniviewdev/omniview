@@ -1,5 +1,6 @@
 import { isIconName } from '@omniviewdev/kit';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { serveBodyFocus } from './bodyFocus';
 import type { SessionId } from '../core/panel';
 import { usePanel } from './context';
 import { useActiveSession, useActiveTool, useIsShown, useMounted, useOpen, usePaneActive, usePaneId, usePaneIndex, usePaneLayout, usePaneSeatOf, usePaneShare, useSession, useToolItem } from './hooks';
@@ -30,6 +31,13 @@ function BodySlot({ id, prefix }: SlotProps) {
   const pane = usePaneId(id);
   const active = usePaneActive(id);
   const seat = usePaneSeatOf(id);
+  // A kept-alive slot was still hidden when its tab was pressed. Bodies with
+  // their own keyboard (the emulator) serve the request themselves when ready.
+  useEffect(() => {
+    if (shown) {
+      serveBodyFocus(store, id);
+    }
+  }, [store, id, shown]);
   if (session === undefined) {
     return null;
   }

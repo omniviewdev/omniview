@@ -75,6 +75,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         onPointerDown={(event) => {
           // A mouse or a pen selects on the press, as a browser's tabs do; a touch selects on the click, so a swipe still scrolls the strip. Control click on a Mac is a right click: it opens the menu and selects nothing.
           if (event.button === 0 && event.pointerType !== 'touch' && !(event.ctrlKey && platformOf(navigator) === 'mac')) {
+            if (!active) {
+              event.currentTarget.focus({ preventScroll: true });
+            }
+
             store.activate(id);
           }
         }}
@@ -85,8 +89,9 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
           store.keep(id);
         }}
         onMouseDown={(event) => {
-          // The middle button would start the browser's autoscroll before it closes the tab.
-          if (event.button === 1) {
+          // Pointerdown already activated the page. Do not let the subsequent mouse
+          // default take its keyboard back. Middle clicks must not start autoscroll.
+          if (event.button === 1 || (event.button === 0 && document.activeElement?.closest('[data-page-layer="shown"]'))) {
             event.preventDefault();
           }
         }}

@@ -163,7 +163,7 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 		return Neighbourhood{}, err
 	}
 	// The walk read the connection as it is now, which no history holds: every node of it is live only, so every link of it is a pair this hub joins.
-	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+	if c.beginLinks(ctx, request.Links, request.Relationships); c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return Neighbourhood{}, err
 		}
