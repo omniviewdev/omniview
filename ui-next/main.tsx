@@ -23,6 +23,7 @@ import { PluginHostScreen } from './plugins';
 import { ConsentPrompt } from './shell/consent/ConsentPrompt';
 import { useInteractive, windowInteractive } from './shell/consent/windowInteractive';
 import { providePageTelemetry } from './plugins/loader/pageTelemetry';
+import { provideSlotFailureReporter } from './shell/settings/plugins/hostPluginViews';
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
@@ -83,6 +84,14 @@ function MainWindowConsent() {
 // A plugin's page records under its own name, and only what its manifest declares (plugins/loader/pageTelemetry.ts).
 const stopPageTelemetry = providePageTelemetry((pluginId, manifest) => windowTelemetry.telemetry.forPlugin(pluginId, manifest));
 import.meta.hot?.dispose(stopPageTelemetry);
+
+// A view of a plugin in Settings that threw is a placement error of that plugin (the host's own record of whose view it was); a view that is only missing or slow is no error and is not reported.
+const stopSlotFailures = provideSlotFailureReporter(({ pluginId, reason, error }) => {
+  if (error !== undefined && reason !== 'timeout') {
+    windowTelemetry.telemetry.boundary({ source: 'placement', pluginId })(error);
+  }
+});
+import.meta.hot?.dispose(stopSlotFailures);
 
 function InstalledParts() {
   const catalog = useThemeCatalog();
