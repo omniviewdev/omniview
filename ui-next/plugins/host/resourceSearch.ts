@@ -252,7 +252,8 @@ function readHit(value: unknown): Hit | undefined {
     : undefined;
 }
 
-type ObservedTarget = {
+/** A resource a palette row stands for, as the host has verified it: the page that shows it is found from this and from the contributions the window has admitted. */
+export type ObservedTarget = {
   readonly plugin: string;
   readonly connection: string;
   readonly address: PaletteResourceAddressV1;
@@ -339,7 +340,8 @@ export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefine
 // Strong name matches beat generic title prefixes (528), but not a whole title (600).
 // A typo beats loose title matches, not a literal substring. The index owns order within Resources.
 const RANK = { exact: scoreExactTextMatch(1), prefix: 576, phrase: 552, tokens: 540, substring: 348, typo: 324, context: 0 } as const;
-const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
+/** The kind filters that list resources: All and Go to. */
+export const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
 export function observedResourceSource(transport: ObservedResourceTransport, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
   return {
@@ -469,11 +471,19 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
   };
 }
 
+/** What a row's `openRef` names, found again just before it opens: `undefined` when it names nothing the window may open. */
+export type ResolveTarget = (ref: string, signal: AbortSignal) => Promise<ObservedTarget | undefined>;
+
 export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
+  return openResolvedResource(resolveObserved.bind(null, transport), plugins, tabs, ask, refused);
+}
+
+/** Opens the page that shows what `resolve` finds for a row's `openRef`, through the tab model with the row's own modifiers. The unsaved-changes question is asked as any open asks it, and the target is resolved again before the confirmed open. */
+export function openResolvedResource(resolve: ResolveTarget, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
   return async (handle, options, signal) => {
     const origin = navigationOrigin(tabs.getSnapshot());
     const startedWith = plugins.getSnapshot();
-    const target = await resolveObserved(transport, handle, signal);
+    const target = await resolve(handle, signal);
     if (target === undefined) {
       return undefined;
     }
@@ -495,7 +505,7 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
         ask(result, () => {
           const before = tabs.getSnapshot();
           const reopen = async (): Promise<void> => {
-            const resolved = await resolveObserved(transport, handle, new AbortController().signal);
+            const resolved = await resolve(handle, new AbortController().signal);
             const now = tabs.getSnapshot();
             // The draft may change again while the confirmed selection is being reverified.
             const changed = result.tabs.some((id) => now.tabs[id]?.flags !== before.tabs[id]?.flags || now.tabs[id]?.location !== before.tabs[id]?.location);

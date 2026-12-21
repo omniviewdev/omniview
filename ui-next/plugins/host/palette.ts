@@ -61,6 +61,7 @@ import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
+import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
@@ -160,6 +161,11 @@ export type HostPaletteDeps = {
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
+  /**
+   * The window's identifier search: a text the person pastes is read by the hub as an identifier (a security group ID, an ARN, a DNS name) and the resources that hold it are listed, in every plugin. `find` and `offered` are the window's reads, `recorded` is which connections the person records, `active` is the connection the page on screen is read in, and `open` opens a row of it. The connection the
+   * read is made through, and the names the rows say, are the window's own (`connections`, `names`). Absent: the window has no graph history, and the palette has no such source.
+   */
+  readonly identifiers?: (Pick<GraphIdentifierHost, 'find' | 'offered' | 'recorded' | 'active'> & { readonly open: NonNullable<PaletteSeam['openDeferred']> }) | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
   readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
   /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
@@ -953,7 +959,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
       return result;
     },
-    openDeferred: deps.resources?.open,
+    // A row that is a resource of the observed index and one that holds a pasted identifier are opened by their own openers: the text of an identifier row's reference says which.
+    openDeferred: deps.resources === undefined && deps.identifiers === undefined ? undefined : async (ref, options, signal) => (ref.startsWith(IDENTIFIER_REF) ? deps.identifiers : deps.resources)?.open(ref, options, signal),
     recordOpens: false,
     activate: tabs.activate,
     availability: contributions.availability,
@@ -1053,6 +1060,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
     ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
+    ...(deps.identifiers === undefined ? [] : [{ ...OWN, ...graphIdentifierSource({
+      ...deps.identifiers,
+      connections: () => deps.connections?.store.getSnapshot().connections ?? [],
+      connectionName: names?.named.bind(names),
+    }) }]),
   ];
   for (const source of sources) {
     const registration = store.registerProvider(source);
