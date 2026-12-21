@@ -203,7 +203,7 @@ func (hc *HealthChecker) recordProbe(id string, record *plugintypes.PluginRecord
 	pair := probedCrash{record: record, backend: backend}
 	streak := hc.probeFailures[id]
 	if streak.probedCrash != pair {
-		streak = probeStreak{probedCrash: pair}
+		streak = probeStreak{probedCrash: pair, count: 0}
 	}
 	streak.count++
 	hc.probeFailures[id] = streak

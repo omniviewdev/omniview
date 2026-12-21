@@ -8,19 +8,18 @@ import (
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
-	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
-	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
 
 // testNoopEmitter is a no-op EventEmitter for tests.
