@@ -6,7 +6,7 @@ import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { createActionRunner, triggerAction } from './run';
 import { createActionStore, type ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
+import { HOST_DELETE_ENTRY, type ActionItemV1 } from './types';
 
 const native = vi.hoisted(() => ({
   callHostAction: vi.fn(),
@@ -56,7 +56,7 @@ function setup() {
   const store: ActionStore = {
     current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
-    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
+    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined, readHost: () => undefined, hostItems: () => [], hostEntry: () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
     },
@@ -864,7 +864,7 @@ describe('bound action joins', () => {
   it('refuses delete as busy without replacing or sending another action draft', async () => {
     const { runner } = setup();
     const execute = vi.fn();
-    const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
     const run = runner.runAction(item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } }));
     const draft = runner.getSnapshot();
     try {
@@ -894,7 +894,7 @@ describe('bound action joins', () => {
   it('refuses delete as busy while another action awaits its native result', async () => {
     const { runner } = setup();
     const execute = vi.fn();
-    const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
     const started = Promise.withResolvers<void>();
     const answer = Promise.withResolvers<Value>();
     native.callHostAction.mockImplementation(async () => {
@@ -925,7 +925,7 @@ describe('bound action joins', () => {
 
   it('keeps reserved delete out of the generic action lanes and binds its adapter to the window', async () => {
     const { runner, current, changed } = setup();
-    const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
+    const deletion = item({ id: HOST_DELETE_ENTRY, effect: 'destructive' });
     await expect(runner.runAction(deletion)).rejects.toThrow();
     expect(native.startResourceAction).not.toHaveBeenCalled();
     const receipt: DeleteBatchResult = {

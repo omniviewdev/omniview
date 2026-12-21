@@ -42,8 +42,7 @@ func inHostNamespace(id string) bool {
 	return strings.HasPrefix(id, reservedActionNamespace)
 }
 
-// DeleteHubEntry is the host's delete as the catalog lists it. This is the descriptor of the Go side; the UI still holds a copy of its own until P9 PR 5b deletes
-// it and reads this one through Service.ListHost. It has no parameters: the review a window
+// DeleteHubEntry is the host's delete as the catalog lists it. This is the one declaration of it: the window reads it through Service.ListHost. It has no parameters: the review a window
 // shows supplies them, so the schema is closed and empty. The palette default of an instance action holds (a delete needs the verified page request that the
 // review builds), and the relay's resource lane offers a delete to an agent by its own rule, so the entry opts out of the agent list.
 func DeleteHubEntry() HubEntry {

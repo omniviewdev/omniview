@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
 import type { ActivityRecord } from '@omniviewdev/runtime';
-import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
+import type { ActionDescriptor, HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
@@ -18,6 +18,7 @@ import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
 import type { ContextV1, DetailPageV1, FilterListPageV1, ListFilterField, ListFilterSource, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
+import { hostCatalogWithDelete, hostDeleteEntry } from './actions/hostCatalogTesting';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
@@ -27,6 +28,8 @@ import type { HostRoute } from './route';
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
   ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn(),
 }));
+const listHost = vi.hoisted(() => vi.fn<() => Promise<{ revision: number; actions: ActionDescriptor[] }>>());
+vi.mock(import('../../../packages/omniviewdev-runtime/src/action/host'), async original => ({ ...await original(), GetHostActions: listHost }));
 vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper'), async original => ({
   ...await original(), CheckConnection: vi.fn().mockResolvedValue({ status: 'CONNECTED' }),
 }));
@@ -282,6 +285,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
 const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
 beforeEach(() => {
+  listHost.mockReset().mockImplementation(hostCatalogWithDelete);
   // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
   withdraw.mockReset();
@@ -375,6 +379,32 @@ describe('plugin list selection commands', () => {
     expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
     fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
     expect(await screen.findByRole('menuitem', { name: 'Copy name' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('takes the row and bulk Delete from the host catalog, never from a constant of the page', async () => {
+    installPopover();
+    listHost.mockImplementation(async () => ({ revision: 1, actions: [{ ...hostDeleteEntry, label: 'Remove' }] }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(await screen.findByRole('button', { name: 'Remove selected' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('offers no Delete while the host lists none', async () => {
+    installPopover();
+    listHost.mockImplementation(async () => ({ revision: 1, actions: [] }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { optedIn: true, selectionActions: [copyNames] });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(screen.getByRole('button', { name: 'Copy selected names' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    // With nothing else to offer, the row has no menu at all.
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
   });

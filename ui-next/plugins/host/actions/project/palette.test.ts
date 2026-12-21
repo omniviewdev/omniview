@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import type { PaletteScope } from '../../../../shell';
 import { PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './palette';
@@ -70,6 +70,33 @@ describe('action palette projection', () => {
     expect(ids(scopeOf(['type', 'fixture/item']))).toEqual([t, i]);
     expect(ids(scopeOf(['scope', 'west'], ['type', 'fixture/item'], ['resource', 'sample']))).toEqual([i]);
     expect(ids(scopeOf(['resource', 'another']))).toEqual([]);
+  });
+
+  it('adds a row for each host entry that opts in, and does no work for the host entries that do not, beside a large catalog', () => {
+    const host = { pluginID: 'omniview', route: { connection: '' } };
+    const entry = (n: number, palette: boolean | undefined): ActionItemV1 => ({
+      ref: { action: `omniview/fixture.entry${n}.v1`, target: host },
+      descriptor: { id: `omniview/fixture.entry${n}.v1`, label: `Entry ${n}`, description: '', icon: '', effect: 'read', streaming: false, scope: 'plugin',
+        ...(palette === undefined ? undefined : { presentation: { palette } }) },
+    });
+    // Plugin actions that no palette offers (an instance action keeps the default), then the host's: fifty that opt in and fifty that do not.
+    const many = Array.from({ length: 10_000 }, (_, n) => item('instance', { ...instance, reference: { ...instance.reference, incarnation: String(n) } }));
+    const hosted = Array.from({ length: 100 }, (_, n) => entry(n, n < 50 ? true : n < 75 ? false : undefined));
+    const asked = vi.fn((_item: ActionItemV1) => 1);
+    const rows = projectPalette([...many, ...hosted], everywhere, { get: asked });
+    expect(rows.map(row => row.title)).toEqual(hosted.slice(0, 50).map(({ descriptor }) => descriptor.label));
+    // A receipt is asked for only of an item the palette offers.
+    expect(asked).toHaveBeenCalledTimes(50);
+    expect(projectPalette(many, everywhere, firstReceipt)).toEqual([]);
+  });
+
+  it('draws the text of a host entry as the same string, never as markup', () => {
+    const label = '<img src=x onerror=alert(1)> &amp; Scan';
+    const rows = projectPalette([{
+      ref: { action: 'omniview/fixture.scan.v1', target: { pluginID: 'omniview', route: { connection: '' } } },
+      descriptor: { id: 'omniview/fixture.scan.v1', label, description: '<b>bold</b>', icon: '', effect: 'read', streaming: false, scope: 'plugin', presentation: { palette: true } },
+    }], everywhere, firstReceipt);
+    expect(rows).toEqual([expect.objectContaining({ title: label, keywords: '<b>bold</b>' })]);
   });
 
   it('distinguishes equal action IDs by scope, connection, plugin and incarnation while retaining row identity across refreshes', () => {

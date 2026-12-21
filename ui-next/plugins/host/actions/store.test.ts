@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { createActionStore, type ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, type ActionTargetV1 } from './types';
+import { HOST_DELETE_ENTRY, HOST_PLUGIN, type ActionTargetV1 } from './types';
 
 const a: ActionTargetV1 = {
   pluginID: 'example',
@@ -42,7 +42,7 @@ function deferredCatalog() {
     });
     return promise;
   });
-  return { store: createActionStore(load), requests };
+  return { store: createActionStore(load), requests, load };
 }
 
 const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
@@ -117,12 +117,18 @@ describe('window action store', () => {
   });
 
   it('keeps only explicitly registered native deletes current and out of plugin discovery', async () => {
-    const { store, requests } = deferredCatalog();
+    const { requests, load } = deferredCatalog();
+    const deletion = descriptor(HOST_DELETE_ENTRY, { effect: 'destructive' });
+    const store = createActionStore(load, undefined, async () => ({ revision: 1, actions: [deletion] }));
+    expect(store.registerBuiltinDelete({ ...a, reference: { ...a.reference!, incarnation: 'birth' } })).toBeUndefined();
+    store.readHost();
+    await vi.waitFor(() => {
+      expect(store.hostEntry(HOST_DELETE_ENTRY)).toBeDefined();
+    });
     const target = { ...a, reference: { ...a.reference!, incarnation: 'birth' } };
-    const deletion = descriptor(BUILTIN_DELETE_ACTION, { effect: 'destructive' });
-    expect(store.registerBuiltinDelete(a, deletion)).toBeUndefined();
-    expect(store.registerBuiltinDelete(target, descriptor('plugin-delete', { effect: 'destructive' }))).toBeUndefined();
-    const first = store.registerBuiltinDelete(target, deletion)!;
+    expect(store.registerBuiltinDelete(a)).toBeUndefined();
+    const first = store.registerBuiltinDelete(target)!;
+    expect(first.item.descriptor).toBe(store.hostEntry(HOST_DELETE_ENTRY));
     expect(store.current(first.item)).toBe(true);
     expect(store.current({ ...first.item })).toBe(false);
     expect(requests).toHaveLength(0);
@@ -136,14 +142,120 @@ describe('window action store', () => {
     store.invalidate(a.pluginID, a.route.connection);
     expect(store.current(first.item)).toBe(false);
 
-    const second = store.registerBuiltinDelete(target, deletion)!;
+    const second = store.registerBuiltinDelete(target)!;
     first.release();
     expect(store.current(second.item)).toBe(true);
     second.release();
     expect(store.current(second.item)).toBe(false);
-    const atClose = store.registerBuiltinDelete(target, deletion)!;
+    const atClose = store.registerBuiltinDelete(target)!;
     store.dispose();
     expect(store.current(atClose.item)).toBe(false);
+  });
+
+  describe('the host catalog', () => {
+    const deletion = (patch: Partial<ActionDescriptor> = {}) => descriptor(HOST_DELETE_ENTRY, { label: 'Delete', effect: 'destructive', bulk: true, ...patch });
+    const birth = { ...a, reference: { ...a.reference!, incarnation: 'birth' } };
+
+    function hostStore(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
+      const loadHost = vi.fn(async () => {
+        const next = answers.shift();
+        if (next === undefined || next instanceof Error) {
+          throw next ?? new Error('no answer');
+        }
+
+        return next;
+      });
+      const store = createActionStore(async () => [], undefined, loadHost);
+      const published = vi.fn();
+      store.subscribe(published);
+      return { store, loadHost, published };
+    }
+
+    async function settle(store: ActionStore, expected: number) {
+      await vi.waitFor(() => {
+        expect(store.hostItems()).toHaveLength(expected);
+      });
+    }
+
+    it('lists each entry as an item of the host with no connection, and offers no delete without its entry', async () => {
+      const { store } = hostStore([{ revision: 1, actions: [descriptor('omniview/fixture.scan.v1', { scope: 'plugin', effect: 'read' })] }]);
+      expect(store.hostItems()).toEqual([]);
+      store.readHost();
+      await settle(store, 1);
+      const [item] = store.hostItems();
+      expect(item.ref.target).toEqual({ pluginID: HOST_PLUGIN, route: { connection: '' } });
+      expect(item.ref.action).toBe('omniview/fixture.scan.v1');
+      expect(store.current(item)).toBe(true);
+      expect(store.registerBuiltinDelete(birth)).toBeUndefined();
+      expect(Object.isFrozen(item.descriptor)).toBe(true);
+    });
+
+    it('drops an id outside the host namespace and a repeated id', async () => {
+      const { store } = hostStore([{ revision: 1, actions: [descriptor('plugin-owned'), deletion(), deletion({ label: 'Again' })] }]);
+      store.readHost();
+      await settle(store, 1);
+      expect(store.hostEntry('plugin-owned')).toBeUndefined();
+      expect(store.hostEntry(HOST_DELETE_ENTRY)?.label).toBe('Delete');
+    });
+
+    it('reads again once for a change that arrives during a read, and publishes only a list that moved', async () => {
+      const first = Promise.withResolvers<{ revision: number; actions: ActionDescriptor[] }>();
+      const answers = [first.promise, Promise.resolve({ revision: 1, actions: [deletion()] })];
+      const loadHost = vi.fn(async () => answers.shift()!);
+      const store = createActionStore(async () => [], undefined, loadHost);
+      const published = vi.fn();
+      store.subscribe(published);
+      store.readHost();
+      store.readHost();
+      store.readHost();
+      expect(loadHost).toHaveBeenCalledTimes(1);
+      first.resolve({ revision: 1, actions: [deletion()] });
+      await vi.waitFor(() => {
+        expect(loadHost).toHaveBeenCalledTimes(2);
+      });
+      await settle(store, 1);
+      // The second answer was the same revision: one publication, not two.
+      expect(published).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps an entry the host declared again, and retires a registered delete the host changed or removed', async () => {
+      const { store, published } = hostStore([
+        { revision: 1, actions: [deletion(), descriptor('omniview/fixture.scan.v1', { scope: 'plugin' })] },
+        { revision: 2, actions: [deletion(), descriptor('omniview/fixture.scan.v1', { scope: 'plugin', label: 'Scan' })] },
+        { revision: 3, actions: [deletion({ label: 'Remove' })] },
+        { revision: 4, actions: [] },
+      ]);
+      store.readHost();
+      await settle(store, 2);
+      const [first] = store.hostItems();
+      const registered = store.registerBuiltinDelete(birth)!;
+      store.readHost();
+      await vi.waitFor(() => {
+        expect(store.hostEntry('omniview/fixture.scan.v1')?.label).toBe('Scan');
+      });
+      expect(store.hostItems()[0]).toBe(first);
+      expect(store.current(registered.item)).toBe(true);
+      store.readHost();
+      await settle(store, 1);
+      expect(store.current(registered.item)).toBe(false);
+      expect(store.registerBuiltinDelete(birth)?.item.descriptor.label).toBe('Remove');
+      store.readHost();
+      await settle(store, 0);
+      expect(store.registerBuiltinDelete(birth)).toBeUndefined();
+      expect(published).toHaveBeenCalled();
+    });
+
+    it('asks again after a failed read only when discovery is retried', async () => {
+      const { store, loadHost } = hostStore([new Error('offline'), { revision: 1, actions: [deletion()] }]);
+      store.readHost();
+      await vi.waitFor(() => {
+        expect(loadHost).toHaveBeenCalledTimes(1);
+      });
+      store.retryFailedDiscovery();
+      await settle(store, 1);
+      store.retryFailedDiscovery();
+      expect(loadHost).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('does not resurrect a released A request after switching A–B–A', async () => {

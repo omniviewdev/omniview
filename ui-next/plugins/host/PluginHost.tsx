@@ -92,6 +92,7 @@ import type { KeymapBindings } from '../../shell/chords/bindings';
 import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
+import { HOST_DELETE_ENTRY } from './actions/types';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
@@ -1243,9 +1244,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [bind]);
   const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
   const bulk = useBulkActions({ host, plugins, readIn, scope: chosen, typeTarget, recordOf, activity });
-  const deletion = useMemo(() => rowDeleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
-    deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready,
-  }), [deletes, entry, readIn, ask, rowDeleteTarget, ready]);
+  // The host's own list says what Delete is called and looks like; with no entry in it the page offers none.
+  const deleteEntry = useSyncExternalStore(actions.subscribe, () => actions.store.hostEntry(HOST_DELETE_ENTRY));
+  const deletion = useMemo(() => deleteEntry === undefined || rowDeleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
+    entry: deleteEntry, deletes, owner: entry, connection: readIn, ask, targetOf: rowDeleteTarget, ready,
+  }), [deleteEntry, deletes, entry, readIn, ask, rowDeleteTarget, ready]);
   const selectable = commands !== undefined || bulk !== undefined || deletion !== undefined;
   const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
   const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {

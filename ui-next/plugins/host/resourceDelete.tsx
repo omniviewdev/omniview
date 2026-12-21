@@ -1,4 +1,5 @@
-import { addressKey, parseAppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { isIconName } from '@omniviewdev/kit';
+import { addressKey, parseAppError, type ActionDescriptor, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
@@ -8,7 +9,6 @@ import { LIMITS } from '../../shell/core/notices';
 import { line } from '../../shell/core/notices/text';
 import type { ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { runBuiltinDelete, type DeleteActionHost } from './actions/project/delete';
-import { BUILTIN_DELETE_ACTION } from './actions/types';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 
@@ -535,9 +535,13 @@ type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'su
   readonly action: ListSelectionAction<TRow>;
 };
 
-/** Host Delete uses the same selected rows as plugin commands. Single-row menus never use the bulk selection. */
+/**
+ * Host Delete uses the same selected rows as plugin commands. Single-row menus never use the bulk selection. Its id, label, icon and effect are the host catalog's entry: the page
+ * offers no delete until the host has listed one.
+ */
 export function listDeleteActions<TRow>(
-  { deletes, owner, connection, ask, targetOf, ready }: {
+  { entry, deletes, owner, connection, ask, targetOf, ready }: {
+    readonly entry: ActionDescriptor;
     readonly deletes: ResourceDeletes;
     readonly owner: Owner;
     readonly connection: string;
@@ -559,7 +563,7 @@ export function listDeleteActions<TRow>(
 
   return {
     action: {
-      id: BUILTIN_DELETE_ACTION, label: 'Delete selected', icon: 'trash', tone: 'danger',
+      id: entry.id, label: `${entry.label} selected`, icon: isIconName(entry.icon) ? entry.icon : undefined, tone: entry.effect === 'destructive' ? 'danger' : undefined,
       limit: { max: MAX_RESOURCE_DELETE_TARGETS, reason: `Select at most ${MAX_RESOURCE_DELETE_TARGETS} resources to delete.` },
       blocked: {
         includes: identity => {
@@ -586,7 +590,7 @@ export function listDeleteActions<TRow>(
       },
     },
     capture: {
-      action: BUILTIN_DELETE_ACTION,
+      action: entry.id,
       max: MAX_RESOURCE_DELETE_TARGETS,
       reason: 'Select the rows again to verify their delete targets.',
       required: witness => !declaredWitness(witness),
@@ -623,7 +627,7 @@ export function listDeleteActions<TRow>(
       const needsCapture = !declaredWitness(pinned);
       const witness = needsCapture && target !== undefined ? RESOURCE_WITNESS + target.key : undefined;
       return [{
-        kind: 'action', id: BUILTIN_DELETE_ACTION, label: 'Delete', icon: 'trash', destructive: true, disabled,
+        kind: 'action', id: entry.id, label: entry.label, icon: isIconName(entry.icon) ? entry.icon : undefined, destructive: entry.effect === 'destructive', disabled,
         onSelect: () => {
           if (target !== undefined) {
             ask([target], { rowKeys, current, watch, clear: keys => {

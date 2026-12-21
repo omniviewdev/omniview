@@ -1258,6 +1258,9 @@ func main() {
 	hostFamilies := []actions.HostFamily{devTools.MCPTools(), graphTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
+	// A window reads the list again when it changes: the event carries nothing.
+	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
+	defer stopHostCatalogEvents()
 	if registerErr := hostCatalog.RegisterHub(actions.DeleteHubEntry()); registerErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
 		os.Exit(1)

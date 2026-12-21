@@ -529,6 +529,7 @@
     {"match": "prefix", "name": "core/exec/signal/", "decision": "deny", "reason": "terminal lifecycle and error text of every session"},
     {"match": "prefix", "name": "mcp/", "decision": "deny", "reason": "private MCP relay status, configuration and tool inventory events"},
     {"match": "prefix", "name": "action/stream/", "decision": "deny", "reason": "private action run notifications and output snapshots"},
+    {"match": "exact", "name": "action/host-catalog/changed", "decision": "deny", "reason": "the host's own action list changed; carries nothing, and an audit session cannot read that list, so it has no use for the nudge"},
     {"match": "prefix", "name": "menu/", "decision": "deny", "reason": "native menu and accelerator events from the local desktop user"},
     {"match": "prefix", "name": "extensions/", "decision": "deny", "reason": "extension diagnostics requests and inspector hand-off"},
     {"match": "prefix", "name": "windows/drag/", "decision": "deny", "reason": "tab drag payloads; every drag method is denied"},

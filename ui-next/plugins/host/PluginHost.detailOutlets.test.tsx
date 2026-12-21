@@ -31,6 +31,7 @@ const confirmation = vi.hoisted(() => vi.fn());
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GetActions: async () => [],
+  GetHostActions: async () => ({ revision: 0, actions: [] }),
   confirmExtensionCommand: confirmation,
 }));
 // A leaked desktop call (including a late cancellation) must fail this native-free fixture, never reach localhost.

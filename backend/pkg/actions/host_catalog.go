@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -53,6 +54,20 @@ const (
 	// RunnerHub is an entry the hub runs itself: a window may.
 	RunnerHub
 )
+
+// EventHostCatalogChanged says that the list a window reads through Service.ListHost changed. It carries nothing, and a window that shows the list reads it again.
+// An audit session is sent none: it cannot call ListHost.
+const EventHostCatalogChanged = "action/host-catalog/changed"
+
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
+func init() {
+	application.RegisterEvent[application.Void](EventHostCatalogChanged)
+}
+
+// AnnounceHostCatalogChanges calls emit with EventHostCatalogChanged and no data each time the catalog's list changes, and answers the function that stops it.
+func AnnounceHostCatalogChanges(c *HostCatalog, emit func(name string, data any)) func() {
+	return c.Subscribe(func() { emit(EventHostCatalogChanged, nil) })
+}
 
 // HostRevision counts the changes of a host catalog's list. It moves when an entry is added, dropped or declared differently, and never otherwise.
 type HostRevision uint64

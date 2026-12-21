@@ -16,16 +16,18 @@ const nativeRetry = vi.hoisted(() => vi.fn());
 const nativeRead = vi.hoisted(() => vi.fn());
 const nativeStart = vi.hoisted(() => vi.fn());
 const resetListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+const hostChangeListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 vi.mock('@omniviewdev/runtime/runtime', async original => {
   const runtime = await original<typeof Runtime>();
   return { ...runtime, Events: { ...runtime.Events, On: (name: string, listen: (event: { data: unknown; sender?: string }) => void) => {
-    if (name !== 'action/catalog-reset') {
+    const listeners = name === 'action/catalog-reset' ? resetListeners : name === 'action/host-catalog/changed' ? hostChangeListeners : undefined;
+    if (listeners === undefined) {
       return () => undefined;
     }
 
-    resetListeners.add(listen);
+    listeners.add(listen);
     return () => {
-      resetListeners.delete(listen);
+      listeners.delete(listen);
     };
   } } };
 });
@@ -87,6 +89,65 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const ids = () => actions.active().map(action => action.ref.action);
   return { actions, requests, tabs, plugins, connections, ids, open, stop };
 }
+
+function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] }>) {
+  const loadHost = vi.fn(async () => answers.shift() ?? { revision: 0, actions: [] });
+  const plugins = pluginSource([owner]);
+  const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
+  const actions = createActionHost({ plugins, connections: connectionStore([north]), tabs, load: async () => [], loadHost });
+  stops.push(actions.attach());
+  return { actions, loadHost };
+}
+
+const hubEntry = (id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor => ({ ...descriptor(id, 'plugin'), label: id, ...patch });
+
+it('reads the host catalog once on attach and once more for each change event, and lists its entries beside the foreground', async () => {
+  const everywhere = { kind: 'all', plugin: null, chips: [], scope: null } as const;
+  const { actions, loadHost } = hostHarness([
+    { revision: 1, actions: [
+      hubEntry('omniview/fixture.scan.v1', { label: '<img src=x onerror=alert(1)>', presentation: { palette: true } }),
+      hubEntry('omniview/resource.delete.v1', { scope: 'instance', effect: 'destructive' }),
+    ] },
+    { revision: 2, actions: [hubEntry('omniview/fixture.scan.v1', { label: 'Scan', presentation: { palette: true } })] },
+  ]);
+  await vi.waitFor(() => {
+    expect(actions.active()).toHaveLength(2);
+  });
+  expect(loadHost).toHaveBeenCalledTimes(1);
+  expect(hostChangeListeners.size).toBe(1);
+  const before = actions.active();
+  expect(actions.active()).toBe(before);
+  const receipts = { get: () => 1 };
+  // Only the entry that opts in is a row, and what its label says is data: it reaches the row as the same string, never as markup.
+  expect(projectPalette(before, { ...everywhere }, receipts).map(row => row.title)).toEqual(['<img src=x onerror=alert(1)>']);
+
+  const notified = vi.fn();
+  actions.subscribe(notified);
+  for (const listen of hostChangeListeners) {
+    listen({ data: undefined, sender: '' });
+  }
+
+  await vi.waitFor(() => {
+    expect(actions.active()).toHaveLength(1);
+  });
+  expect(loadHost).toHaveBeenCalledTimes(2);
+  expect(notified).toHaveBeenCalled();
+  expect(projectPalette(actions.active(), { ...everywhere }, receipts).map(row => row.title)).toEqual(['Scan']);
+  expect(actions.current(actions.active()[0])).toBe(true);
+});
+
+it('does not read the host catalog for an event another window sent', async () => {
+  const { loadHost } = hostHarness([{ revision: 1, actions: [] }]);
+  await vi.waitFor(() => {
+    expect(loadHost).toHaveBeenCalledTimes(1);
+  });
+  for (const listen of hostChangeListeners) {
+    listen({ data: undefined, sender: 'other' });
+  }
+
+  await nextTurn();
+  expect(loadHost).toHaveBeenCalledTimes(1);
+});
 
 it('suppresses native discovery for explicit UI-only owners, not legacy or route-less providers', async () => {
   nativeList.mockClear().mockResolvedValue([]);

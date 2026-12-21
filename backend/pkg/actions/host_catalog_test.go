@@ -196,6 +196,30 @@ func TestAFamilysChangeReadsItAgainAndMovesTheRevisionOnlyWhenTheListChanged(t *
 	require.Equal(t, 2, told)
 }
 
+func TestAChangeOfTheListIsAnnouncedWithNoDataAndOnlyWhenTheListChanged(t *testing.T) {
+	family := newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))
+	catalog := NewHostCatalog(family)
+	t.Cleanup(catalog.Close)
+	type event struct {
+		name string
+		data any
+	}
+	var heard []event
+	stop := AnnounceHostCatalogChanges(catalog, func(name string, data any) { heard = append(heard, event{name, data}) })
+	_, _ = catalog.List()
+
+	family.set(catalogTool("omniview/fixture.one.v1")) // Said changed, and declares the same.
+	require.Empty(t, heard)
+
+	family.set(catalogTool("omniview/fixture.one.v1"), catalogTool("omniview/fixture.two.v1"))
+	require.Equal(t, []event{{EventHostCatalogChanged, nil}}, heard)
+	require.Equal(t, "action/host-catalog/changed", EventHostCatalogChanged)
+
+	stop()
+	family.set(catalogTool("omniview/fixture.three.v1"))
+	require.Len(t, heard, 1)
+}
+
 func TestACatalogLeavesItsFamiliesWhenClosed(t *testing.T) {
 	family := newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.one.v1"))
 	catalog := NewHostCatalog(family)

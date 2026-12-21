@@ -1,6 +1,6 @@
 import type { ResourceReference, ScopeEntry } from '@omniviewdev/runtime/ui/v2';
 import { HOST_SOURCE, type ActivityRecordLike } from '../../../../shell/panel/activity';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from '../types';
+import { isHostActionID, type ActionItemV1, type ActionTargetV1 } from '../types';
 
 export type ProblemProposal = {
   readonly target: ActionTargetV1 & { readonly reference: ResourceReference };
@@ -131,7 +131,7 @@ export function projectProblemFixes(proposal: ProblemProposal, items: readonly A
   }
 
   return items.filter(({ descriptor, ref: { action, target } }) => descriptor.scope === 'instance' && !descriptor.hidden &&
-    !(descriptor.effect === 'read' && descriptor.confirmation) && descriptor.id === action && action !== BUILTIN_DELETE_ACTION && proposal.actions.has(action) &&
+    !(descriptor.effect === 'read' && descriptor.confirmation) && descriptor.id === action && !isHostActionID(action) && proposal.actions.has(action) &&
     target.pluginID === proposal.target.pluginID && target.route.connection === proposal.target.route.connection &&
     target.reference !== undefined && target.typeTarget === undefined && sameReference(target.reference, proposal.target.reference));
 }

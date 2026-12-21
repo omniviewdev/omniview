@@ -39,6 +39,11 @@ export function decodePinnedActionCatalog(encoded: string): { descriptor: Action
   return decodeActionJSON(encoded, pinnedCatalogLimit);
 }
 
+/** What `Service.ListHost` answers: the host's entries and the revision of the list they were read at. */
+export function decodeHostActionCatalog(encoded: string): { revision: number; entries: { descriptor: ActionDescriptor; digest: string }[] } {
+  return decodeActionJSON(encoded, pinnedCatalogLimit);
+}
+
 export function decodeActionDescriptor(encoded: string): ActionDescriptor {
   return decodeActionJSON(encoded);
 }

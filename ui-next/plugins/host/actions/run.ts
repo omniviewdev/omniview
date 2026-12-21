@@ -9,7 +9,7 @@ import {
 import type { PreviewAsk } from './ActionParameters';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, canPreview, type ActionItemV1 } from './types';
+import { canPreview, isHostActionID, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
 type LiveOptions = {
@@ -240,7 +240,7 @@ function assertBulk(items: readonly ActionItemV1[]): void {
   const anchor = first?.ref.target.reference?.address;
   const descriptor = first?.descriptor;
   if (anchor === undefined || descriptor?.scope !== 'instance' || descriptor?.bulk !== true || requiresSourceRevision(descriptor) ||
-      (descriptor.effect !== 'write' && descriptor.effect !== 'destructive') || descriptor.id === BUILTIN_DELETE_ACTION) {
+      (descriptor.effect !== 'write' && descriptor.effect !== 'destructive') || isHostActionID(descriptor.id)) {
     throw new RunIssue(invalidBatch);
   }
 
@@ -687,7 +687,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
-      if (action === BUILTIN_DELETE_ACTION || (retryOf !== undefined && (!tracked || retryOf === ''))) {
+      if (isHostActionID(action) || (retryOf !== undefined && (!tracked || retryOf === ''))) {
         throw new RunIssue(stale);
       }
 
@@ -810,7 +810,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
-      if (action !== BUILTIN_DELETE_ACTION || reference === undefined || route.connection !== request.route.connection) {
+      if (!isHostActionID(action) || reference === undefined || route.connection !== request.route.connection) {
         throw new RunIssue(stale);
       }
 

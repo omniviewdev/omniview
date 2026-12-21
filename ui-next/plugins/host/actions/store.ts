@@ -1,7 +1,7 @@
 import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason, sameReference } from './availability';
 import { requiresSourceRevision } from './parameters';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
+import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
@@ -18,8 +18,14 @@ export type ActionStore = {
   items(target: ActionTargetV1): readonly ActionItemV1[];
   /** Discover instance declarations from a retained type without inventing a reference or evaluating availability. */
   instanceDescriptors(target: ActionTargetV1): readonly ActionDescriptor[];
-  /** Only the host's verified delete path may register one. It never enters plugin discovery. */
-  registerBuiltinDelete(target: ActionTargetV1, descriptor: ActionDescriptor): BuiltinDeleteRegistration | undefined;
+  /** Only the host's verified delete path may register one. Its descriptor is the host catalog's entry, and it never enters plugin discovery. Nothing is registered while the catalog has no such entry. */
+  registerBuiltinDelete(target: ActionTargetV1): BuiltinDeleteRegistration | undefined;
+  /** Read the host's catalog now. A read that is in flight takes a second one after it, never one at once. */
+  readHost(): void;
+  /** The host's entries as items, for a window to project beside the plugins'. They are a host constant: this array changes only when the host's list does. */
+  hostItems(): readonly ActionItemV1[];
+  /** One host entry's descriptor, as the host declared it. */
+  hostEntry(id: string): ActionDescriptor | undefined;
   current(item: ActionItemV1): boolean;
   dispose(): void;
 };
@@ -30,6 +36,9 @@ export type BuiltinDeleteRegistration = {
 };
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
+/** What one read of the host's list answers: the descriptors, and the revision of the list they were read at. */
+type HostCatalogAnswer = { readonly revision: number; readonly actions: readonly ActionDescriptor[] };
+type LoadHostCatalog = () => Promise<HostCatalogAnswer>;
 type Observation = { readonly key: string; token?: string; previewSupported?: boolean | undefined };
 type Catalog = {
   readonly pluginID: string;
@@ -42,6 +51,8 @@ type Catalog = {
 
 const EMPTY: readonly never[] = Object.freeze([]);
 const noop = () => undefined;
+/** Every host entry is an item of this target: the host's own, with no connection and no resource. */
+const HOST_TARGET: ActionTargetV1 = Object.freeze({ pluginID: HOST_PLUGIN, route: Object.freeze({ connection: '' }) });
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
   const instance = reference !== undefined;
@@ -105,13 +116,21 @@ function freezeDescriptorTree(value: unknown): void {
 }
 
 /** Window-local discovery. The loader hands off admitted descriptors on each successful read. */
-export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>): ActionStore {
+export function createActionStore(
+  load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>, loadHost?: LoadHostCatalog,
+): ActionStore {
   const catalogs = new Map<string, Catalog>();
   const origins = new WeakMap<ActionItemV1, Observation>();
   const observationsByToken = new Map<string, Observation>();
   const failedDiscovery = new Set<Observation>();
   const builtinDeletes = new Set<ActionItemV1>();
   const subscriptions = new Set<{ readonly listener: () => void }>();
+  let hostEntries = new Map<string, ActionDescriptor>();
+  let hostItems: readonly ActionItemV1[] = EMPTY;
+  let hostRevision: number | undefined;
+  let hostReading = false;
+  let hostAgain = false;
+  let hostFailed = false;
   let version = 0;
   let disposed = false;
 
@@ -126,6 +145,78 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
       if (subscriptions.has(subscription)) {
         subscription.listener();
       }
+    }
+  }
+
+  /** Keep the descriptor object of an entry the host declared again unchanged, so that what holds it keeps holding. */
+  function applyHost(revision: number, descriptors: readonly ActionDescriptor[]): void {
+    if (revision === hostRevision) {
+      return;
+    }
+
+    const next = new Map<string, ActionDescriptor>();
+    const items: ActionItemV1[] = [];
+    for (const descriptor of descriptors) {
+      // Only the host's namespace is the host's: anything else in this list is not an entry.
+      if (typeof descriptor.id !== 'string' || !isHostActionID(descriptor.id) || next.has(descriptor.id)) {
+        continue;
+      }
+
+      const before = hostEntries.get(descriptor.id);
+      const kept = before !== undefined && JSON.stringify(before) === JSON.stringify(descriptor) ? before : descriptor;
+      if (kept === descriptor) {
+        freezeDescriptorTree(descriptor);
+      }
+
+      next.set(kept.id, kept);
+      const previous = hostItems.find(({ descriptor: held }) => held === kept);
+      items.push(previous ?? projectItem(HOST_TARGET, kept));
+    }
+
+    hostRevision = revision;
+    hostEntries = next;
+    hostItems = items.length === 0 ? EMPTY : Object.freeze(items);
+    // A delete registered from an entry that is gone or declared differently is no longer the host's.
+    for (const item of builtinDeletes) {
+      if (hostEntries.get(item.descriptor.id) !== item.descriptor) {
+        builtinDeletes.delete(item);
+      }
+    }
+
+    publish();
+  }
+
+  async function readHostCatalog(): Promise<void> {
+    if (loadHost === undefined || disposed) {
+      return;
+    }
+
+    if (hostReading) {
+      hostAgain = true;
+      return;
+    }
+
+    hostReading = true;
+    try {
+      do {
+        hostAgain = false;
+        let answer: HostCatalogAnswer;
+        try {
+          answer = await loadHost();
+        } catch {
+          hostFailed = true;
+          continue;
+        }
+
+        if (disposed) {
+          return;
+        }
+
+        hostFailed = false;
+        applyHost(answer.revision, answer.actions);
+      } while (hostAgain && !disposed);
+    } finally {
+      hostReading = false;
     }
   }
 
@@ -193,7 +284,7 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
       // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
-      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden === true || descriptor.effect === 'open-ui' ||
+      if (isHostActionID(descriptor.id) || descriptor.hidden === true || descriptor.effect === 'open-ui' ||
           (descriptor.effect === 'read' && descriptor.confirmation)) {
         continue;
       }
@@ -295,6 +386,10 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
       void refresh(entry, next);
     },
     retryFailedDiscovery() {
+      if (hostFailed) {
+        void readHostCatalog();
+      }
+
       if (failedDiscovery.size === 0) {
         return;
       }
@@ -371,14 +466,19 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
         return item;
       });
     },
-    registerBuiltinDelete(target, descriptor) {
-      if (disposed || descriptor.id !== BUILTIN_DELETE_ACTION || descriptor.scope !== 'instance' ||
+    readHost() {
+      void readHostCatalog();
+    },
+    hostItems: () => hostItems,
+    hostEntry: (id) => hostEntries.get(id),
+    registerBuiltinDelete(target) {
+      const descriptor = hostEntries.get(HOST_DELETE_ENTRY);
+      if (disposed || descriptor?.scope !== 'instance' ||
           descriptor.effect !== 'destructive' || descriptor.streaming || !target.reference?.incarnation ||
           target.typeTarget !== undefined || !target.pluginID || !target.route.connection) {
         return undefined;
       }
 
-      freezeDescriptorTree(descriptor);
       const route = Object.freeze({ connection: target.route.connection });
       const item = projectItem(ownTarget(target, route), descriptor);
       builtinDeletes.add(item);
@@ -392,7 +492,7 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
       };
     },
     current(item) {
-      if (builtinDeletes.has(item)) {
+      if (builtinDeletes.has(item) || hostItems.includes(item)) {
         return true;
       }
 
@@ -404,8 +504,10 @@ export function createActionStore(load: LoadCatalog, previewSupport?: (pluginID:
       }
 
       disposed = true;
-      let visible = builtinDeletes.size > 0;
+      let visible = builtinDeletes.size > 0 || hostItems.length > 0;
       builtinDeletes.clear();
+      hostEntries = new Map();
+      hostItems = EMPTY;
       for (const entry of catalogs.values()) {
         visible ||= entry.actions !== undefined;
         entry.actions = undefined;
