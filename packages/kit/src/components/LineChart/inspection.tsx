@@ -51,14 +51,19 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   }
 
   const chosen = visible.find(item => item.id === selectedId);
+  const instants = new Set<number>();
   return {
     overlay: (
       <svg className={styles.annotations} data-ov-part="annotations" viewBox={`0 0 ${String(scale)} 1`} preserveAspectRatio="none" aria-hidden="true">
         {(chosen ? [chosen] : visible).map(({ id, tone, startMs, endMs }) => {
           const x = xOf(Math.max(start, startMs));
-          return endMs === undefined
-            ? <line key={id} className={styles.series} data-ov-tone={tone} x1={x} x2={x} y2={1} vectorEffect="non-scaling-stroke" />
-            : <rect key={id} className={styles.series} data-ov-tone={tone} x={x} width={xOf(Math.min(end, endMs)) - x} height={1} vectorEffect="non-scaling-stroke" />;
+          if (endMs !== undefined) {
+            return <rect key={id} className={styles.series} data-ov-tone={tone} x={x} width={xOf(Math.min(end, endMs)) - x} height={1} vectorEffect="non-scaling-stroke" />;
+          }
+
+          const coincident = instants.has(startMs);
+          instants.add(startMs);
+          return <line key={id} className={styles.series} data-ov-tone={tone} data-ov-coincident={coincident || undefined} x1={x} x2={x} y2={1} vectorEffect="non-scaling-stroke" />;
         })}
       </svg>
     ),

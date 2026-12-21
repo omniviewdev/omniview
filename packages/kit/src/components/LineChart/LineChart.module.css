@@ -23,6 +23,11 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* Reserve a common gutter for linked charts with short units; longer ticks can still grow. */
+  .chart:has(.cursor) {
+    grid-template-columns: minmax(7ch, max-content) minmax(0, 1fr);
+  }
+
   .values {
     position: relative;
     text-align: end;
@@ -213,6 +218,10 @@
     stroke: var(--_tone);
     stroke-width: 2;
     stroke-dasharray: 4 3;
+  }
+
+  .annotations line[data-ov-coincident] {
+    stroke-dashoffset: 3.5;
   }
 
   .annotations rect {

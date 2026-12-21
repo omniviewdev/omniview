@@ -73,6 +73,26 @@ it('uses controlled, unsampled readings and no derived summary; navigation keeps
   expect(screen.queryByText('Missing')).toBeNull();
 });
 
+it('cancels queued work on a linked endpoint key and on withdrawal', () => {
+  const onChange = vi.fn();
+  const props = { inspection: { summary: 'Queue', stops, timeMs: 100, onChange } };
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame');
+  try {
+    const view = render(<>{chart(props)}{chart(props)}</>);
+    const [first, second] = screen.getAllByRole('slider');
+    fireEvent.pointerMove(first!, { clientX: 90 });
+    fireEvent.pointerMove(first!, { clientX: 100 });
+    fireEvent.keyDown(second!, { key: 'Home' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerMove(first!, { clientX: 80 });
+    view.unmount();
+    expect(cancel).toHaveBeenCalledTimes(2);
+  } finally {
+    cancel.mockRestore();
+  }
+});
+
 it('keeps stops beyond the tip sampling limit and ignores stale or unordered readings', () => {
   const onChange = vi.fn();
   const all = Array.from({ length: 1440 }, (_, i) => ({ timeMs: i, text: `Stop ${String(i)}` }));
