@@ -32,7 +32,7 @@ A plugin's tool reply, and every string of a resource read, is data. The relay r
 - **The size holds back what the SDK may add.** For a client whose initialization asked for protocol 2026-07-28 the SDK writes `,"resultType":"complete"` into a result after the relay has measured it. The relay holds those 24 bytes back in every measure, so a result is at most the size on the wire for every client.
 - **A plugin's error is the host's sentence and then the plugin's text.** The first block is the host's fixed sentence for the error code (`TIMEOUT: The operation timed out.`, or `tool invocation failed`). If the plugin said anything, one more block follows with its text, redacted and inside the envelope with its provenance, cut with one ` [cut]` marker when it is longer than the size holds. No block is empty and none is dropped silently. Before, the plugin's text was the whole reply, unquoted.
 - **A refusal never puts text of a caller, a plugin or a person in a host sentence.** An unknown connection id and a connection id that the policy blocks are said in quotes and cut to 256 bytes; the name that a person or a plugin gave a connection is said inside the envelope. Every error that the SDK writes for a request is held at the transport: the message is at most 512 bytes and its data at most 256, the cut marker inside them, and the code is the SDK's own. This includes the errors that the SDK writes before the relay sees the request, such as parameters that do not decode, which echo the whole parameters.
-- Host families (the graph tools, the development tools) are not changed by this entry. The relay frames them in a later change.
+- Host families (the graph tools, the development tools) are framed the same way: see "Host tool replies are quoted by the relay".
 
 ## Replies obey the person's size (AC1)
 
@@ -54,8 +54,21 @@ Because the text block and the structured content show the same body, **a size h
 | A resource or prompt of a provider | Refused with `the reply is larger than the relay allows` when the whole result, URI included, is over the size |
 | A completion | At most 100 values as before, and no more than the size holds, counted with the brackets, the commas and the other members; `hasMore` says that some were left out |
 | A refusal | Fixed sentence; what it echoes is cut to 256 bytes |
+| A host family's reply | The family cuts its answer by whole entries to what the size leaves after the envelope; the relay measures the whole result and refuses what is over with the notice |
 
 A list whose first entry does not fit is the notice, not an empty success.
+
+## Host tool replies are quoted by the relay (AC1)
+
+The replies of the host's own tools (`omniview_graph_*`, `omniview_dev_*`) now go through the same reply path as every other reply. A family no longer frames its own text.
+
+- **What the text is.** The family writes its answer as JSON. The relay removes the credentials from it, puts it once in one `omniview-data` envelope with `source="omniview"` and `kind="<area>.<verb>"` (for example `graph.neighbourhood`, `dev.logs`), and sends the same JSON as structured content. `_meta["dev.omniview/provenance"]` is `{"plugin":"omniview","kind":"<area>.<verb>"}`. Before, the graph tools quoted their text themselves with the same envelope, and the development tools sent their text as indented JSON, unquoted. The text of a development tool is now the compact JSON of its structured content and no longer indented. The graph tools' text is the same JSON as before, inside the same envelope.
+- **The development tools' output is data.** A log line that a plugin wrote, a problem of its build and a message of its build error are in the envelope, whatever they say. They were unquoted. A line that holds `</omniview-data>` cannot end the envelope: the JSON escapes its `<` and `>`.
+- **The size bounds them.** The reply is at most the person's size, as written, with the text and the structured content both counted. The graph tools no longer hold to a fixed 32 KiB of text: they read the person's size, cut their answer by whole entries to what the size leaves after the envelope and the provenance (the room counts each entry in both copies, escapes included), and say what they left out in `omitted`, as before. At 8 KiB a graph answer keeps fewer entries than it did at the 32 KiB it was held to before; at 256 KiB it keeps more. In the test estate, a neighbourhood of 250 nodes keeps 9 of them at 8 KiB, 39 at 32 KiB and all 250 at 256 KiB, and says how many it left out.
+- **The development tools cut their lists.** `omniview_dev_logs` keeps the newest lines when it reads the end of the output, and says in `omitted` how many older lines it left out. With `after` it keeps the first lines after the cursor, and `next` is the last line shown, with `more` true, so the next read starts at the first line that was left out. `omniview_dev_problems` and `omniview_dev_plugins` keep whole problems and whole plugins, from the start, and say how many they left out in `omitted`. An answer that has nothing to cut by (one plugin's problems that are larger than the size, an action's answer) is refused: see the next point.
+- **An answer that cannot fit is refused.** When even the cut answer is larger than the size, the reply is the notice `{"truncated":true,"budget":{"responseBytes":N},"ask":"RESOURCE_LIMIT: The answer is larger than a reply can hold. Ask for less."}`, quoted, with no structured content. The graph tools' own refusal, `RESOURCE_LIMIT: The answer is larger than a reply can hold, even cut. Ask for less.`, is an error as before.
+- **An error is the family's sentence.** It is not quoted and has no provenance, as before. Its credentials are removed, and it is cut to the size when a family wrote more.
+- **What a client does now.** A client that read the text of a graph tool keeps working. A client that read the text of a development tool as JSON reads the text between the tags.
 
 ## Catalog and collection answers report truncation (AC1)
 

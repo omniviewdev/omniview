@@ -21,6 +21,10 @@
 // never more than [MaxResponseBytes]. A context that carries none answers
 // [MinPersonBytes]. An agent can ask for less and never for more.
 //
+// A family of host tools does not size its text: the relay quotes the family's answer once and sends it twice, as a text block and as structured content, and the size bounds
+// the whole result. The relay puts in the context of the call the bytes it writes around the answer ([WithFrameBytes]), and the family cuts its answer to what is left
+// ([BodyBytesFrom]), counting each entry with [BodyCost], which is what it adds to the result in both copies.
+//
 // The limits of what one call may ask for (records, events, log lines, points) are
 // defined once, in limits.go. The package holds no policy about who may read what. It
 // imports neither Wails, nor the MCP relay, nor the plugin log package, so that a headless

@@ -1,61 +1,77 @@
 package graphtools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
-// fitted sizes an answer for a reply: the JSON of the answer, compact, whose text with the envelope of data is at most [agentout.DefaultResponseBytes]. An answer that is larger is cut by whole
-// entries (see [result.cut]) and says what it left out. It reports whether it cut.
-func fitted(ctx context.Context, source agentout.Source, answer result) (string, bool, error) {
-	budget := agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes - len(agentout.Quote(source, "")), ItemLimit: 0}
-	// A statement may be much larger than a reply. Stop sizing its rows as soon as they alone exceed the budget.
+// copies is how many times the body of an answer is in the result of a call: as the text block and as the structured content. The room that [agentout.BodyBytesFrom] says is in the
+// bytes of the result, so a size that an answer holds in its own bytes is paid for in both.
+const copies = 2
+
+// fitted sizes an answer for a reply: the compact JSON of the answer, whose cost in the result of the call (see [agentout.BodyCost]) is at most the room that the person's size leaves
+// after the frame that the relay writes around it ([agentout.BodyBytesFrom]). An answer that is larger is cut by whole entries (see [result.cut]) and says what it left out. The text
+// is the body only: the relay quotes it, once. It reports whether it cut.
+func fitted(ctx context.Context, answer result) (string, bool, error) {
+	room := agentout.BodyBytesFrom(ctx)
+	// A statement may be much larger than a reply. Stop sizing its rows as soon as they alone exceed the room.
 	statement, ok := answer.(*statementResult)
-	if !ok || statement.measure(ctx, budget.ResponseBytes) {
-		shown, truncation := agentout.Fit(answer, budget)
-		if !truncation.Truncated {
-			return shown.Text, false, ctx.Err()
+	if !ok || statement.measure(ctx, room) {
+		text, err := encoded(answer)
+		if err != nil {
+			return "", false, err
+		}
+		if agentout.BodyCost([]byte(text)) <= room {
+			return text, false, ctx.Err()
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
 	if changes, following := answer.(*changesResult); following && changes.resume != nil {
-		if err := changes.cutFollow(budget.ResponseBytes); err != nil {
+		if err := changes.cutFollow(room); err != nil {
 			return "", false, err
 		}
 	} else {
-		answer.cut(budget.ResponseBytes)
+		answer.cut(room)
 	}
-	shown, truncation := agentout.Fit(answer, budget)
+	text, err := encoded(answer)
+	if err != nil {
+		return "", false, err
+	}
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	if truncation.Truncated || shown.Structured == nil {
+	if agentout.BodyCost([]byte(text)) > room {
 		return "", false, refused("RESOURCE_LIMIT", "The answer is larger than a reply can hold, even cut. Ask for less.")
 	}
-	return shown.Text, true, nil
+	return text, true, nil
 }
 
-// counter counts what is written to it.
-type counter struct{ n int }
-
-func (c *counter) Write(p []byte) (int, error) {
-	c.n += len(p)
-	return len(p), nil
+// encoded is the compact JSON of an answer, written without the escapes of HTML so that a value of <none> reads as <none>. The text and the structured content of a reply are these bytes.
+func encoded(answer result) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(answer); err != nil {
+		return "", err
+	}
+	return string(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil // Encode ends what it writes with a newline
 }
 
-// sizeOf is how many bytes a value takes in a list of an answer: its JSON, and the comma or the newline that follows it. It encodes as [agentout.Fit] does.
+// sizeOf is how many bytes a value takes in the result of a call when it is an entry of a list of an answer: what its JSON costs ([agentout.BodyCost]) and the comma that follows
+// it in each copy.
 func sizeOf(v any) int {
-	var c counter
-	enc := json.NewEncoder(&c)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if enc.Encode(v) != nil {
 		return 0
 	}
-	return c.n
+	return agentout.BodyCost(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))) + copies*len(",")
 }
 
 // sizesOf is what each entry of a list takes in an answer.
@@ -72,7 +88,7 @@ func sizesOf[T any](entries []T) []int {
 func optionalSizes[T any](name string, entries []T) []int {
 	sizes := sizesOf(entries)
 	if len(sizes) > 0 {
-		sizes[0] += len(name) + len(`"":[]`)
+		sizes[0] += agentout.BodyCost([]byte(`"` + name + `":[]`))
 	}
 	return sizes
 }

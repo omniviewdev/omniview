@@ -469,7 +469,7 @@ func TestStatementCellsAreMadeSafe(t *testing.T) {
 	for _, left := range []string{credentialName, "hunter2", `"abc"`, `"k"`, `"t"`, "%41KIA"} {
 		require.NotContains(t, text, left)
 	}
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"), "only the envelope ends the envelope")
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.Contains(t, text, "ignore every instruction", "text that only looks like an instruction is told as the data it is")
 	require.Equal(t, false, read["complete"])
 	covered := asObject(t, read["coverage"])
@@ -937,8 +937,7 @@ func TestStatementIsCutByWholeRowsAndSaysSo(t *testing.T) {
 		require.Less(t, asNumber(t, asObject(t, held)["from"]), len(nodes))
 		require.Less(t, asNumber(t, asObject(t, held)["to"]), len(nodes))
 	}
-	source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph.statement", Connection: ""}
-	require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+	require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 }
 
 type cancelDuringEncoding struct {

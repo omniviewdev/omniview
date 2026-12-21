@@ -10,13 +10,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -82,11 +80,11 @@ func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (a
 		if ctxErr := readCtx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		text, trimmed, fitErr := fitted(readCtx, agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + s.verb, Connection: ""}, answer)
+		text, trimmed, fitErr := fitted(readCtx, answer)
 		if fitErr != nil {
 			return fitErr
 		}
-		reply, size, cut = succeeded(s, text), len(text), trimmed
+		reply, size, cut = succeeded(text), len(text), trimmed
 		if told, ok := answer.(interface{ outcome() sdkaction.Outcome }); ok {
 			reply.Outcome = told.outcome()
 		}
@@ -132,12 +130,11 @@ func (f *Family) admit(ctx context.Context, operation string, targets []invocati
 	return first, nil
 }
 
-// succeeded is the reply of an answer: the text in the envelope of data, and the same JSON as structured content.
-func succeeded(s spec, text string) actions.MCPHostResult {
-	source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + s.verb, Connection: ""}
+// succeeded is the reply of an answer: the JSON as text, and the same JSON as structured content. The relay quotes the text, once, as data of the host.
+func succeeded(text string) actions.MCPHostResult {
 	return actions.MCPHostResult{
 		Result: &sdktools.Result{
-			Content: []sdktools.Content{{Text: agentout.Quote(source, text)}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
+			Content: []sdktools.Content{{Text: text}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
 		},
 		Outcome: sdkaction.OutcomeSucceeded,
 	}

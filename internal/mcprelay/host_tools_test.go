@@ -142,7 +142,7 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 
 	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "hello"})
 	require.False(t, isError, text)
-	require.JSONEq(t, `{"said":"hello"}`, text)
+	require.JSONEq(t, `{"said":"hello"}`, dataIn(t, text), "the relay frames a host family's reply")
 
 	text, isError = callText(t, session, fakeEchoName, map[string]any{"word": ""})
 	require.True(t, isError)
@@ -171,7 +171,7 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	call := receiveRelay(t, done)
 	text, failed := toolText(t, call.result, call.err)
 	require.False(t, failed)
-	require.Equal(t, "wiped", text)
+	require.Equal(t, "wiped", dataIn(t, text))
 	family.mu.Lock()
 	writes = family.writes
 	family.mu.Unlock()
@@ -265,7 +265,7 @@ func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	session := h.connect(t, nil)
 	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "mine"})
 	require.False(t, isError, text)
-	require.JSONEq(t, `{"said":"mine"}`, text, "the host's tool answers, not the plugin's")
+	require.JSONEq(t, `{"said":"mine"}`, dataIn(t, text), "the host's tool answers, not the plugin's")
 	require.Empty(t, h.tools.calls, "the plugin's tool of the same name is never called")
 	require.NotContains(t, toolNames(t, session), "omniview_other", "the family's ID is its policy switch's key: a plugin that bears it shares none of it")
 }

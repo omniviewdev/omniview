@@ -1,3 +1,1 @@
-<omniview-data source="omniview" kind="graph.coverage">
 {"populations":[{"connection_id":"c1","type":"pods","first_observed":"2023-11-14T22:13:20.000006Z","observed_since":"2023-11-14T22:13:20.000006Z","gaps":[]}],"coverage":{"partial":false,"history_start":"2023-11-14T22:13:20.000001Z"},"truncation":{"truncated":false,"causes":[]},"settled":"MASKED"}
-</omniview-data>

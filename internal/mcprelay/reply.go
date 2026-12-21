@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -36,6 +37,9 @@ import (
 // The text block and the structured content show the same body, because the protocol asks a tool that returns structured
 // content to write it also as text and because the reply of every kind has a text block. Both count. That halves what a size
 // holds, and it is the cost of the text block.
+//
+// A host family's answer goes through the same path (see [hostToolResult]): the family writes JSON and cuts its lists to the room that the relay tells it of, and the relay
+// redacts, quotes once and measures the whole result against the same size.
 //
 // Host words are not data. A fixed sentence of the host is never quoted. A string that a caller, a plugin or a person wrote
 // is never put in a host sentence: it is put in an envelope, cut to a small bound.
@@ -805,6 +809,86 @@ func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, res
 		return refusal, nil
 	}
 	return out, nil
+}
+
+// askHostTooLarge is the sentence of a host tool's reply that the relay refuses because it is larger than the size, and that the answer's cut could not make smaller:
+// the one that the graph tools gave for an answer that does not fit even cut.
+const askHostTooLarge = "RESOURCE_LIMIT: The answer is larger than a reply can hold. Ask for less."
+
+// hostFrame is the frame of a reply of a tool of a host family: the host is its source, and the kind is the area and the verb of the tool's id, which name no plugin and
+// no connection.
+func hostFrame(ctx context.Context, tool ToolInfo) replyFrame {
+	kind := tool.MCPName
+	if id, err := ident.ParseHostActionID(tool.Name); err == nil {
+		kind = id.Area + "." + id.Verb
+	}
+	return newReplyFrame(ctx, ident.HostPlugin, kind, "")
+}
+
+// hostFrameBytes is the bytes that the result of a host tool holds around the body of its answer: the whole result of the empty body, with the member of the structured
+// content that the body is written in. The family reads it, with the size, from its context (see [agentout.BodyBytesFrom]) and cuts its answer to what is left, measured
+// with [agentout.BodyCost]: the two are the bytes of the result, and a test holds them to it.
+func hostFrameBytes(ctx context.Context, tool ToolInfo) int {
+	const placeholder = "0" // the shortest value of the member
+	frame := hostFrame(ctx, tool)
+	size, err := encodedSize(frame.result(agentout.Quote(frame.source, ""), json.RawMessage(placeholder)))
+	if err != nil {
+		return 0 // the result holds a string and a RawMessage of a digit: it always encodes
+	}
+	return size - len(placeholder)
+}
+
+// hostToolResult makes the reply of a tool of a host family. A family writes its answer as the JSON of a value, with the same JSON as structured content, or as text. The
+// relay frames it, once: the body is redacted (the credentials that the family did not remove are removed, and what it removed stays removed), and is written as the text
+// block, in the envelope with the host as its source, and as the structured content. The two copies and the provenance are the size of the reply; an answer that is larger
+// than the size is the refusal of [replyFrame.tooLarge], with no structured content, because the family cut it by whole entries as far as it could and a reply is never
+// shortened into another fact. An error is the family's sentence: not quoted, and cut to the size.
+func hostToolResult(ctx context.Context, tool ToolInfo, result *sdktools.Result) (*mcp.CallToolResult, error) {
+	frame := hostFrame(ctx, tool)
+	if result.IsError {
+		return hostErrorResult(frame, result), nil
+	}
+	var structured json.RawMessage
+	var text string
+	if len(result.StructuredContent) > 0 {
+		structured = redactDocument(result.StructuredContent, false)
+		text = string(structured)
+	} else {
+		said := make([]string, 0, len(result.Content))
+		for _, content := range result.Content {
+			said = append(said, redactText(content.Text))
+		}
+		text = strings.Join(said, "\n")
+	}
+	out := frame.result(agentout.Quote(frame.source, text), structured)
+	size, err := encodedSize(out)
+	if err != nil {
+		return nil, err
+	}
+	if size > frame.size {
+		refusal := frame.tooLarge(askHostTooLarge)
+		// A client that checks the output schema of a tool throws on a success that has no structured content: the refusal is an error.
+		refusal.IsError = len(tool.OutputSchema) > 0
+		return refusal, nil
+	}
+	return out, nil
+}
+
+// hostErrorResult is the reply to a host tool that failed: the sentence that the family wrote, with its credentials removed, at most the size.
+func hostErrorResult(f replyFrame, result *sdktools.Result) *mcp.CallToolResult {
+	said := make([]string, 0, len(result.Content))
+	blocks := make([]mcp.Content, 0, len(result.Content))
+	for _, content := range result.Content {
+		sentence := redactText(content.Text)
+		said = append(said, sentence)
+		blocks = append(blocks, &mcp.TextContent{Text: sentence, Meta: nil, Annotations: nil})
+	}
+	out := new(mcp.CallToolResult)
+	out.IsError, out.Content = true, blocks
+	if size, err := encodedSize(out); err != nil || size > f.size {
+		return errorFitting(strings.Join(said, "\n"), f.size)
+	}
+	return out
 }
 
 // errorCut ends a text that was cut to fit.

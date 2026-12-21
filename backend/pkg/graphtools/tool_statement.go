@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -291,18 +292,18 @@ func (r *statementResult) measure(ctx context.Context, budget int) bool {
 }
 
 func statementRowBytes(ctx context.Context, row []graphquery.Cell, budget int) int {
-	used := len("[],")
+	used := copies * len("[],")
 	for j, cell := range row {
 		if ctx.Err() != nil || used > budget {
 			break
 		}
 		if j > 0 {
-			used++
+			used += copies * len(",")
 		}
 		if cell.Tag == "" {
-			used += len("null")
+			used += copies * len("null")
 		} else {
-			used += len(`{"":}`) + len(cell.Tag) + len(cell.Value)
+			used += copies*(len(`{"":}`)+len(cell.Tag)) + agentout.BodyCost(cell.Value)
 		}
 	}
 	return used

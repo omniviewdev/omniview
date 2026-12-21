@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
@@ -380,8 +381,10 @@ func (w *world) addCrowd(pods, versions int) {
 	}
 }
 
-// agent is the context of a call of the session of an agent: the relay's authority admitted it.
-func agent() context.Context { return invocation.ForAgent(session).Context(context.Background()) }
+// agent is the context of a call of the session of an agent: the relay's authority admitted it, and the person's size is the one that a person has until they set another.
+func agent() context.Context {
+	return agentout.WithResponseBytes(invocation.ForAgent(session).Context(context.Background()), agentout.DefaultResponseBytes)
+}
 
 func (w *world) tool(verb string) actions.MCPHostTool {
 	w.t.Helper()

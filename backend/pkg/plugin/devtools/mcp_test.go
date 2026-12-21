@@ -32,7 +32,8 @@ func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostRes
 	t.Helper()
 	tool, ok := toolsByName(tools)[name]
 	require.True(t, ok, "no tool %s", name)
-	result, err := tool.Handler(context.Background(), json.RawMessage(arguments))
+	// The person's size at the most: what these tests read is the answers whole. The tests of the size are in fit_test.go.
+	result, err := tool.Handler(agentout.WithResponseBytes(context.Background(), agentout.MaxResponseBytes), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
 	require.NotNil(t, result.Result)
 	return result

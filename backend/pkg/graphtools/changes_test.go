@@ -629,7 +629,7 @@ func TestAFollowAroundAResourceTellsWhatChangedAroundIt(t *testing.T) {
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, read))
 	require.NotContains(t, read, "runs", "a follow around a resource tells no runs")
 	text := quoted(w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"))
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.NotContains(t, text, credentialName)
 }
 
@@ -911,8 +911,7 @@ func TestActionRunsListTheRunsOfConnections(t *testing.T) {
 		require.NotContains(t, quoted(reply), left)
 	}
 	require.Equal(t, sdkaction.OutcomeSucceeded, reply.Outcome)
-	source := agentout.Source{Plugin: "omniview", Kind: "graph.action_runs", Connection: ""}
-	require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+	require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 
 	later := answer(t, w.call("action_runs", map[string]any{"connections": connectionsArg(readable), "from": read["settled"]}))
 	require.Empty(t, asList(t, later["runs"]), "a window that begins where another settled holds no run twice")

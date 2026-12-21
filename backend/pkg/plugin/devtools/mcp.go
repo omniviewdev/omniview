@@ -226,7 +226,7 @@ func decode(arguments json.RawMessage) (pluginRequest, error) {
 	return request, nil
 }
 
-func (t *Tools) list(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) list(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
 	snapshot := t.service.List()
 	plugins := make([]Plugin, 0, len(snapshot.Plugins))
 	for _, plugin := range snapshot.Plugins {
@@ -235,7 +235,11 @@ func (t *Tools) list(context.Context, json.RawMessage) (actions.MCPHostResult, e
 		}
 	}
 	snapshot.Plugins, snapshot.Worst = plugins, order(plugins)
-	return toolAnswer(snapshot, sdkaction.OutcomeSucceeded)
+	answer, err := listAnswer(ctx, snapshot)
+	if err != nil {
+		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+	}
+	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
 
 // actionResult is the answer of an action: whether it did what it was asked,
@@ -296,7 +300,7 @@ func toolFailure(format string, args ...any) actions.MCPHostResult {
 	return actions.MCPHostResult{Result: sdktools.ErrorResult(format, args...), Outcome: sdkaction.OutcomeFailed}
 }
 
-func (t *Tools) logs(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
 		return toolFailure("%s", err.Error()), nil
@@ -317,7 +321,11 @@ func (t *Tools) logs(_ context.Context, arguments json.RawMessage) (actions.MCPH
 	if err != nil {
 		return toolFailure("%s", summary(err.Error())), nil
 	}
-	return toolAnswer(page, sdkaction.OutcomeSucceeded)
+	answer, err := logsAnswer(ctx, page, request.After == nil)
+	if err != nil {
+		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+	}
+	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
 
 // problemsResult is what the problems tool answers.
@@ -325,9 +333,11 @@ type problemsResult struct {
 	Phase    Phase               `json:"phase"`
 	Error    string              `json:"error,omitempty"`
 	Problems []devserver.Problem `json:"problems"`
+	// Omitted is how many problems the answer left out to fit the size of a reply.
+	Omitted int `json:"omitted,omitempty"`
 }
 
-func (t *Tools) problems(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
 		return toolFailure("%s", err.Error()), nil
@@ -339,5 +349,9 @@ func (t *Tools) problems(_ context.Context, arguments json.RawMessage) (actions.
 	if err != nil {
 		return toolFailure("%s", summary(err.Error())), nil
 	}
-	return toolAnswer(problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems}, sdkaction.OutcomeSucceeded)
+	answer, err := problemsAnswer(ctx, problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems, Omitted: 0})
+	if err != nil {
+		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, err
+	}
+	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }

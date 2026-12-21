@@ -389,7 +389,7 @@ func (r *changesResult) cutFollow(budget int) error {
 		edgeList
 		runList
 	)
-	available := room(budget, r) - r.reserve - framing
+	available := room(budget, r) - copies*(r.reserve+framing)
 	var kept, complete [3]int
 	var last, previous string
 	for {
