@@ -82,11 +82,15 @@ func listWith(t *testing.T, service resource.Service, list ToolInfo, arguments m
 	return collection, nil
 }
 
-var (
-	eventsRefusal  = refusalOf(resourcev2.NewError(codeInvalidRequest, "Event limit must be between 1 and 256."))
-	listRefusal    = refusalOf(errors.New("resource limit exceeds 500"))
-	metricsRefusal = refusalOf(resourcev2.NewError(codeInvalidRequest, "The time range has too many points for this step."))
-)
+func eventsRefusal() refusal {
+	return refusalOf(resourcev2.NewError(codeInvalidRequest, "Event limit must be between 1 and 256."))
+}
+
+func listRefusal() refusal { return refusalOf(errors.New("resource limit exceeds 500")) }
+
+func metricsRefusal() refusal {
+	return refusalOf(resourcev2.NewError(codeInvalidRequest, "The time range has too many points for this step."))
+}
 
 func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 	ctrl, source := generatedController(t)
@@ -129,7 +133,7 @@ func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 			return int(service.eventLimit)
 		}},
 		{"events, the most (eventLimitMax), at the call", 256, func(t *testing.T) int {
-			return acceptedUpTo(t, 256, eventsRefusal, func(n int) error { return eventsWith(map[string]any{"limit": n}) })
+			return acceptedUpTo(t, 256, eventsRefusal(), func(n int) error { return eventsWith(map[string]any{"limit": n}) })
 		}},
 		{"events, the most (eventLimitMax), in the schema", 256, schemaMaximum(events, "limit")},
 		{"list, no limit (the literal 200 of collectResources)", 200, func(t *testing.T) int {
@@ -138,7 +142,7 @@ func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 			return len(collection.Records)
 		}},
 		{"list, the most (resourceCollectionLimit), at the call", 500, func(t *testing.T) int {
-			return acceptedUpTo(t, 500, listRefusal, func(n int) error {
+			return acceptedUpTo(t, 500, listRefusal(), func(n int) error {
 				_, err := listWith(t, ctrl, list, map[string]any{"limit": n})
 				return err
 			})
@@ -146,7 +150,7 @@ func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 		{"list, the most (resourceCollectionLimit), in the schema", 500, schemaMaximum(list, "limit")},
 		{"logs, the most (resourceLogTailMax), in the schema", 5000, schemaMaximum(logsTool, "tailLines")},
 		{"metrics, the most points (metricMaxPoints)", 10000, func(t *testing.T) int {
-			return acceptedUpTo(t, 10000, metricsRefusal, metricWindow)
+			return acceptedUpTo(t, 10000, metricsRefusal(), metricWindow)
 		}},
 	}
 	for _, site := range sites {
@@ -165,10 +169,10 @@ func TestTheRefusalsOfTheLimitsKeepTheirSentences(t *testing.T) {
 
 	_, err := laneCall(t, service, events, map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 257})
 	require.Equal(t, codeInvalidRequest, resourcev2.ErrorCode(err))
-	require.EqualError(t, err, eventsRefusal.message)
+	require.EqualError(t, err, eventsRefusal().message)
 
 	_, err = listWith(t, ctrl, list, map[string]any{"limit": 501})
-	require.EqualError(t, err, listRefusal.message)
+	require.EqualError(t, err, listRefusal().message)
 }
 
 // The signature of collectResources has no integer parameter, and the integer fields of the
