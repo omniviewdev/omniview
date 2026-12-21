@@ -126,6 +126,7 @@ describe('the settings navigation', () => {
     for (const group of results.slice(1)) {
       await m.user.click(group);
     }
+
     expect(m.onResult).toHaveBeenCalledWith('network', 'n.b', expect.anything());
   });
 
