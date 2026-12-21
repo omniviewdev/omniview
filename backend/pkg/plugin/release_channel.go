@@ -147,7 +147,8 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 // to the same installed revision as the update, not to the registry listing.
 func (plugin hostChannelCandidate) selection(current *plugintypes.PluginRecord, version registry.VersionInfo) (RegistryRelease, bool) {
 	if !followsHostChannel(current) || current.Revision != plugin.revision || current.Metadata.Version != plugin.version {
-		return RegistryRelease{}, false
+		var none RegistryRelease
+		return none, false
 	}
 	return RegistryRelease{
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
