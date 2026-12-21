@@ -38,6 +38,14 @@ const page = (given: DetailSource) => <DetailPage definition={definition} params
 
 const REPORT = 'Couldn\'t refresh lathe-4: The read timed out.';
 
+it('keeps the failed refresh trace with retained details until the next answer', () => {
+  const traceId = '1234567890abcdef1234567890abcdef';
+  const { rerender } = render(page(source({ kind: 'failed', traceId })));
+  expect(screen.getByText(traceId)).toBeVisible();
+  rerender(page(source({ kind: 'ready' })));
+  expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+});
+
 const popoverRule = document.createElement('style');
 beforeAll(() => {
   // jsdom does not apply the browser's :popover-open display rule.

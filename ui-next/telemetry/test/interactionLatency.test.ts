@@ -165,6 +165,27 @@ test('unsampled interactions keep their span only when slow', () => {
   assert.equal(rec.spans[0].attrs[ATTR.SAMPLING_REASON], 'slow');
 });
 
+test('failed reads retain a fast unsampled interaction exactly once, before or after paint', () => {
+  for (const beforePaint of [true, false]) {
+    const { time, env, rec, contexts, il } = setup({ sampled: false });
+    env.emit('window', 'pointerdown');
+    const input = contexts.active()!.ctx;
+    if (beforePaint) {
+      il.retainOnError(input);
+    }
+
+    env.frame(20);
+    time.advance(1100);
+    il.retainOnError(input);
+    il.retainOnError(input);
+    assert.equal(lat(rec).length, 1);
+    assert.equal(rec.spans.length, 1);
+    assert.equal(rec.spans[0].spanId, input.spanId);
+    assert.equal(rec.spans[0].attrs[ATTR.SAMPLING_REASON], 'error');
+    il.stop();
+  }
+});
+
 test('stop removes listeners and pending work', () => {
   const { env, il } = setup({ types: ['event'] });
   env.emit('window', 'pointerdown');

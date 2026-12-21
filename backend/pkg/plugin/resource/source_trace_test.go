@@ -1,0 +1,108 @@
+package resource
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exporter := recordResourceSpans(t)
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan struct{})
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			close(retired)
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		service, request := pageViews(t, ctrl, realm, target)
+		window := &graphPageWindow{id: 1, client: "document"}
+		pages.set(window.client, window)
+		page := invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
+		call, cancel := context.WithCancel(page)
+		call, binding := tracer.Start(call, telemetrykeys.SpanBindingHandle)
+		opened, err := service.Open(call, request)
+		require.NoError(t, err)
+		defer func() {
+			pages.set(window.client, nil)
+			<-retired
+		}()
+		binding.End()
+		cancel()
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, first.ctx.Err())
+		providerParent := trace.SpanContextFromContext(first.ctx)
+		require.Equal(t, binding.SpanContext().TraceID(), providerParent.TraceID())
+		sourceSend(first.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "private provider detail"}})
+		synctest.Wait()
+		syncCtx, syncBinding := tracer.Start(page, telemetrykeys.SpanBindingHandle)
+		require.NoError(t, service.Sync(syncCtx, opened.ViewID))
+		syncBinding.End()
+
+		parents := make(map[string]trace.SpanID)
+		ids := make(map[string]trace.SpanID)
+		for _, span := range exporter.GetSpans() {
+			switch span.Name {
+			case telemetrykeys.SpanViewdataOpen, telemetrykeys.SpanResourceSourceOpen,
+				telemetrykeys.SpanResourceSourceSnapshot, telemetrykeys.SpanViewdataSync:
+			default:
+				continue
+			}
+			parents[span.Name], ids[span.Name] = span.Parent.SpanID(), span.SpanContext.SpanID()
+			attrs := make(map[string]string)
+			for _, attr := range span.Attributes {
+				attrs[string(attr.Key)] = attr.Value.AsString()
+			}
+			require.Equal(t, "pod", attrs["omniview.resource.kind"])
+			require.NotContains(t, attrs, "plugin_id")
+			require.NotContains(t, attrs, "resource_type")
+			require.NotContains(t, fmt.Sprint(span.Attributes, span.Events, span.Status), "private provider detail")
+			if span.Name == telemetrykeys.SpanResourceSourceSnapshot || span.Name == telemetrykeys.SpanViewdataSync {
+				require.Equal(t, codes.Error, span.Status.Code)
+				require.Equal(t, "FORBIDDEN", attrs["omniview.error.code"])
+				require.Equal(t, "forbidden", attrs["error.type"])
+				require.Equal(t, "error", attrs["omniview.outcome"])
+			}
+		}
+		require.Len(t, ids, 4)
+		require.Equal(t, binding.SpanContext().SpanID(), parents[telemetrykeys.SpanViewdataOpen])
+		require.Equal(t, ids[telemetrykeys.SpanViewdataOpen], parents[telemetrykeys.SpanResourceSourceSnapshot])
+		require.Equal(t, ids[telemetrykeys.SpanResourceSourceSnapshot], parents[telemetrykeys.SpanResourceSourceOpen])
+		require.Equal(t, providerParent.SpanID(), ids[telemetrykeys.SpanResourceSourceOpen])
+		require.Equal(t, syncBinding.SpanContext().SpanID(), parents[telemetrykeys.SpanViewdataSync])
+
+		refresh, refreshBinding := tracer.Start(page, telemetrykeys.SpanBindingHandle)
+		require.NoError(t, service.Refresh(refresh, opened.ViewID))
+		refreshBinding.End()
+		second := sourceNextOpen(t, provider)
+		require.Equal(t, refreshBinding.SpanContext().TraceID(), trace.SpanContextFromContext(second.ctx).TraceID())
+		require.NoError(t, service.Close(page, opened.ViewID))
+	})
+}
+
+func TestSourceTraceRejectsProviderDimensions(t *testing.T) {
+	exporter := recordResourceSpans(t)
+	_, span := startSourceSpan(t.Context(), telemetrykeys.SpanResourceSourceOpen, "private-plugin", "private::v1::PrivateKind")
+	endSourceCall(span, resourcev2.NewError("private-code", "private-message"), "")
+	got := exporter.GetSpans()[0]
+	require.Equal(t, codes.Error, got.Status.Code)
+	require.NotContains(t, fmt.Sprint(got.Attributes, got.Events, got.Status), "private")
+	attrs := make(map[string]string)
+	for _, attr := range got.Attributes {
+		attrs[string(attr.Key)] = attr.Value.AsString()
+	}
+	require.Equal(t, "other", attrs["omniview.resource.kind"])
+	require.Equal(t, "UNKNOWN", attrs["omniview.error.code"])
+}

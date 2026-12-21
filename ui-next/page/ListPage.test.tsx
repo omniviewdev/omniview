@@ -75,6 +75,27 @@ afterEach(() => {
 });
 
 describe('ListPage: the composition', () => {
+  it('copies only a valid failure trace, keeps Retry and removes diagnostics on recovery', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const traceId = '0123456789abcdef0123456789abcdef';
+    const retry = vi.fn();
+    const failed = (id: string) => page({ rows: [], state: { kind: 'failed', traceId: id, retry } });
+    const { rerender } = render(failed(traceId));
+    await user.click(screen.getByRole('button', { name: 'Copy trace ID' }));
+    expect(await navigator.clipboard.readText()).toBe(traceId);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+    for (const invalid of [traceId + 'private', '0'.repeat(32), traceId.toUpperCase()]) {
+      rerender(failed(invalid));
+      expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
+      expect(screen.queryByText(invalid)).toBeNull();
+    }
+    rerender(page({ state: { kind: 'failed', traceId, message: 'Reconnect to refresh.' } }));
+    expect(screen.getByText('Reconnect to refresh.')).toBeVisible();
+    rerender(page());
+    expect(screen.queryByText(traceId)).toBeNull();
+  });
+
   it('draws the heading, the Refresh command, the quick filters, the search, the table and the count, in one pane', () => {
     const { container } = render(page());
     expect(screen.getByRole('heading', { level: 1, name: 'Items' })).toBeInTheDocument();

@@ -13,12 +13,14 @@ import (
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -938,15 +940,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 // (or opens it), and the view is the caller's own, and no other window's. A view joins a session only when the session's key and the audience of the caller match, and only if the
 // host admits the caller for the session as it is when the view is published (lockAdmitted).
 func (c *controller) openView(ctx context.Context, pluginID string, request HostSourceViewRequest) (viewdata.Opened, error) {
-	ctx, end := h3StartOperation(
-		ctx,
-		viewdata.OperationOpen,
-		attribute.String("plugin_id", pluginID),
-		telemetryutil.ConnectionID(request.Target.Route.Connection),
-		attribute.String("resource_type", request.Target.Type),
-	)
+	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataOpen, pluginID, request.Target.Type)
 	var err error
-	defer func() { end(&err) }()
+	defer func() { endSourceCall(span, err, "") }()
 	ctx, err = c.admit(ctx, viewdata.OperationOpen, readTarget(pluginID, request.Target))
 	if err != nil {
 		return viewdata.Opened{}, err
@@ -1122,8 +1118,9 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr error) {
-	ctx, end := h3StartOperation(ctx, viewdata.OperationSync, attribute.String("plugin_id", pluginID))
-	defer end(&retErr)
+	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataSync, pluginID, "")
+	var failure string
+	defer func() { endSourceCall(span, retErr, failure) }()
 	v, err := c.sourceView(ctx, pluginID, id, viewdata.OperationSync)
 	if err != nil {
 		return err
@@ -1142,12 +1139,23 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
+	if span.IsRecording() {
+		span.SetAttributes(telemetrykeys.AttrResourceKindSafe.String(sourceTraceKind(s.target.Type)))
+	}
+	v.mu.Lock()
+	v.syncParent = trace.SpanContextFromContext(ctx)
+	v.mu.Unlock()
 	v.awaitListener = false
 	if v.firstPage && !s.hasSnapshot {
 		v.firstPage, v.waitingPage = false, true
 		v.offerPageLocked()
 	}
 	v.syncLocked("resync")
+	// Sync may successfully queue a failed snapshot. Report that status
+	// without changing the RPC result or retrying the read.
+	if s.status.State == sourceStateFailed && s.status.Error != nil {
+		failure = s.status.Error.Code
+	}
 	return ctx.Err()
 }
 
@@ -1161,8 +1169,8 @@ func (c *controller) refreshView(ctx context.Context, pluginID, id string) error
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (retErr error) {
-	ctx, end := h3StartOperation(ctx, viewdata.OperationRefresh, attribute.String("plugin_id", pluginID))
-	defer end(&retErr)
+	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataRefresh, pluginID, "")
+	defer func() { endSourceCall(span, retErr, "") }()
 	for range sourceRefreshAdmissions {
 		v, target, err := c.admitSourceView(ctx, pluginID, id, viewdata.OperationRefresh)
 		if err != nil {
@@ -1170,6 +1178,9 @@ func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, sh
 		}
 		if v == nil {
 			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		}
+		if span.IsRecording() {
+			span.SetAttributes(telemetrykeys.AttrResourceKindSafe.String(sourceTraceKind(target.Type)))
 		}
 		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
 			return err

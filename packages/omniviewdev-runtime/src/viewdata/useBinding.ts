@@ -17,6 +17,7 @@ import { acquireView, holdBinding, refreshView, registryFor, releaseView, useVie
 import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, ownState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
+import { openingTraces, tracedState } from './trace';
 import { useGraphBinding } from './useGraphBinding';
 
 /**
@@ -174,7 +175,8 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
       }, (error: unknown) => {
         if (!current()) return;
         const problem = parseAppError(error);
-        publish({ data: source === 'resources' ? emptyRecords : undefined, state: failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail), answers: 0 });
+        const state = failedState(openSourceDenial(error)?.cause.code ?? problem.code, loadingState, problem.detail);
+        publish({ data: source === 'resources' ? emptyRecords : undefined, state: tracedState(state, openingTraces.get(attempt.client)), answers: 0 });
       });
     };
     entry.listeners.add(observe);

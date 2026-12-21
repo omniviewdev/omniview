@@ -6,13 +6,13 @@ import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import { classifyFrontendError, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
 import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
@@ -80,8 +80,6 @@ export interface SourceViewClient {
    */
   close(): Promise<void>;
 }
-
-type SyncReason = 'initial' | 'sequence_gap' | 'reset_required' | 'binding_changed' | 'reconnect' | 'exhausted' | 'other';
 
 // Private to the host event stream. The provider only controls its status.
 type NativeSourceViewEvent = ViewDataEvent & { viewSyncFailed?: true };
@@ -474,8 +472,8 @@ export interface ViewOpen {
  * open for another provider or authority than the reader resolved (`RESET_REQUIRED`), and the reply is checked as well, so that a view of another authority's target, which would give the page that authority's rows under the
  * label of the target it holds, is closed and refused the same way before any row of it is read.
  */
-async function openViewOf(request: ViewData.OpenRequest): Promise<ViewDataOpened> {
-  const opened = await ViewData.Open(request);
+async function openViewOf(request: ViewData.OpenRequest, span: SyncSpan): Promise<ViewDataOpened> {
+  const opened = await span.call('Open', () => ViewData.Open(request));
   const { expectedProvider, expectedAuthority } = request;
   if ((expectedProvider !== undefined || expectedAuthority !== undefined)
     && (opened.target.provider !== expectedProvider || opened.target.authority !== expectedAuthority)) {
@@ -485,15 +483,21 @@ async function openViewOf(request: ViewData.OpenRequest): Promise<ViewDataOpened
   return opened;
 }
 
-export async function openView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen): Promise<SourceViewClient> {
-  const openStart = Date.now();
+export function openView(spec: ViewOpen): Promise<SourceViewClient> {
+  const initial = sourceSpan(spec.pluginID, spec.resourceType, 'snapshot', 'initial');
+  const opening = startView(spec, initial);
+  if (initial.traceId) openingTraces.set(opening, initial.traceId);
+  return opening;
+}
+
+async function startView({ request: asked, pluginID, resourceType, connection, readAction }: ViewOpen, initial: SyncSpan): Promise<SourceViewClient> {
   // Reconnects preserve a resolved target's pin. Only the host's admitted replacement of this view can renew it.
   let request = asked;
   let opened: ViewDataOpened;
   try {
-    opened = await openViewOf(request);
+    opened = await openViewOf(request, initial);
   } catch (error) {
-    recordSync('snapshot', 'initial', openStart, error);
+    initial.end('open', rejection(error));
     throw openSourceDenial(error) ?? error;
   }
   let roots: CollectionRootSource | undefined;
@@ -503,26 +507,13 @@ export async function openView({ request: asked, pluginID, resourceType, connect
    */
   let common: { readonly route: AccessRoute; readonly targetId: string };
   /** The synchronization in flight: a snapshot, resync or reset ends at the next snapshotEnd. */
-  let pending: { mode: 'snapshot' | 'resync' | 'reset'; reason: SyncReason; start: number; attempt?: number } | undefined =
-    { mode: 'snapshot', reason: 'initial', start: openStart };
-  function recordSync(mode: 'snapshot' | 'resync' | 'reset', reason: SyncReason, start: number, error?: unknown, extra: { records?: number; attempt?: number } = {}) {
-    const failedWith = error === undefined ? undefined : classifyFrontendError(error);
-    const outcome = failedWith === undefined ? 'success' : failedWith === 'canceled' ? 'canceled' : 'failure';
-    recordFrontendSpan('frontend.source_view.sync', {
-      mode, reason, plugin_id: pluginID, resource_type: resourceType, outcome,
-      ...(failedWith === undefined ? {} : { error_class: failedWith }),
-      ...(extra.records === undefined ? {} : { records: extra.records }),
-      ...(extra.attempt === undefined ? {} : { attempt: extra.attempt }),
-    }, start, Date.now(), outcome === 'failure');
-  }
-  function beginSync(mode: 'resync' | 'reset', reason: SyncReason, attempt?: number) {
-    pending = { mode, reason, start: Date.now(), attempt };
-  }
-  function endSync(error?: unknown, records?: number) {
-    if (!pending) return;
-    const { mode, reason, start, attempt } = pending;
-    pending = undefined;
-    recordSync(mode, reason, start, error, { records, attempt });
+  let pending: SyncSpan | undefined = initial;
+  let terminal: { traceId?: string } | undefined;
+  function beginSync(mode: SyncMode, reason: SyncReason, attempt = 1) {
+    // Continue the same trace across recovery attempts. Keep distinct attempt
+    // handles so a late rejection cannot fail its replacement.
+    pending = pending ? { ...pending, mode, reason, attempt, operation: mode } : sourceSpan(pluginID, resourceType, mode, reason, attempt);
+    return pending;
   }
   let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
   const fresh = freshAnswers();
@@ -596,10 +587,9 @@ export async function openView({ request: asked, pluginID, resourceType, connect
    */
   function stateNow(status: HostSourceStatus | undefined): DataState {
     const held = hostState ?? loadingState;
-    const state = membershipFailure ? failedState(membershipFailure.statusError.code, held)
+    return membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
         : paged ? held : awaitingGeneration ? ownState('loading', held) : held;
-    return Object.freeze(replaceEqualDeep(snapshot.state, state));
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
@@ -609,7 +599,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     const status = patch.status;
     const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
     const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
-    const healthyBoundary = kind === 'snapshotEnd' && (following || finished);
+    const healthyBoundary = kind === 'snapshotEnd' && !viewSyncFailed && (following || finished);
     if (healthyBoundary) membershipFailure = undefined;
     if (status && hostState?.phase === 'not-found') patch.read = undefined;
     if (membershipFailure) {
@@ -633,7 +623,30 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       ? { readableGeneration: healthyBoundary ? generation : undefined }
       : kind === 'reset' || membershipFailure || (status && !following && !finished) ? { readableGeneration: undefined } : undefined;
     const next = { ...snapshot, ...patch, ...receipt, ...(kind ? { event: { kind, revision: ++revision } } : {}) };
-    const state = stateNow(next.status);
+    let state = stateNow(next.status);
+    if (viewSyncFailed && !state.error) state = failedState(next.status?.error?.code ?? sourceSyncFailure, state);
+    const broken = (!awaitingGeneration && next.status?.state === 'failed') || state.phase === 'failed' || state.phase === 'denied' || state.phase === 'unavailable';
+    const initialDelivery = pending?.reason === 'initial';
+    if (broken) {
+      // A terminal status can arrive after the RPC resolved or after a healthy snapshot.
+      // Repeated status updates and retained membership errors are not new failures.
+      const failedAttempt = pending && (kind === 'snapshotEnd' || status?.state === 'failed');
+      if (failedAttempt || (!terminal && (status || kind === 'changes'))) {
+        const span = pending ?? beginSync('snapshot', 'other');
+        pending = undefined;
+        span.end(undefined, { code: state.error?.code ?? next.status?.error?.code });
+        terminal = { traceId: span.traceId };
+      }
+      if (!state.error && next.status?.state === 'failed' && !withdraws(state)) state = failedState(next.status.error?.code, state);
+      state = tracedState(state, terminal?.traceId);
+    } else if (status || kind === 'changes') {
+      terminal = undefined;
+      if (pending && !paged && (following || finished || state.phase === 'ready' || state.phase === 'not-found' || state.phase === 'replaced')) {
+        pending.end(undefined, undefined, next.records.size);
+        pending = undefined;
+      }
+    }
+    state = Object.freeze(replaceEqualDeep(snapshot.state, state));
     const edited = recordsEdited;
     recordsEdited = false;
     const answers = fresh.applied({ accepted: answered && !membershipFailure, changed: edited || next.records !== snapshot.records || next.read !== snapshot.read, phase: state.phase });
@@ -647,15 +660,18 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     // A withdrawal, a replacement's stale status and the removal of a closed page cannot wait for a later frame.
     const urgent = (membershipFailure !== undefined && membershipFailure !== priorFailure) ||
       (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers)));
-    notify(urgent, healthyBoundary && pending?.reason === 'initial' && snapshot.records.size === 1);
+    notify(urgent, healthyBoundary && initialDelivery && snapshot.records.size === 1);
   }
 
-  function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {
+  function fail(message: string, cause?: unknown, code = sourceSyncFailure) {
     if (closed || failed) return;
     failed = true;
     paged = false;
     staging = undefined;
-    endSync(cause);
+    const span = pending ?? beginSync('snapshot', 'other');
+    pending = undefined;
+    span.end(undefined, cause === undefined ? { code } : rejection(cause));
+    terminal = { traceId: span.traceId };
     update({ status: {
       ...snapshot.status,
       state: 'failed',
@@ -675,17 +691,13 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     const now = Date.now();
     attempts = attempts.filter(time => now - time < 10_000);
     if (attempts.length >= 3) {
-      recordFrontendSpan('frontend.source_view.sync', {
-        mode: 'resync', reason: 'exhausted', plugin_id: pluginID, resource_type: resourceType,
-        outcome: 'failure', error_class: 'other', attempt: attempts.length,
-      }, now, now, true);
+      beginSync('resync', 'exhausted', attempts.length);
       fail('Source view could not maintain a contiguous event sequence.');
       return;
     }
     attempts.push(now);
-    beginSync('resync', reason, attempts.length);
-    const sync = pending;
-    void ViewData.Sync(opened.viewId).catch(error => {
+    const sync = beginSync('resync', reason, attempts.length);
+    void sync.call('Sync', () => ViewData.Sync(opened.viewId)).catch(error => {
       if (pending !== sync) return;
       if (parseAppError(error).code === 'NOT_FOUND') void reopen().catch(() => {});
       else fail('Could not synchronize this source view.', error);
@@ -849,7 +861,6 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       staging = undefined;
       hostState = event.state;
       update({ status: event.status });
-      endSync(undefined, 0);
       return;
     }
     if (awaitingGeneration) {
@@ -895,7 +906,6 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         }
         writable = staging;
         releaseAbsent(staging);
-        const recordCount = staging.size;
         const records = staging;
         staging = undefined;
         paged = false;
@@ -906,7 +916,6 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         update({
           records, read, viewGeneration: generation, status: replaceEqualDeep(snapshot.status, event.status), complete: true,
         }, 'snapshotEnd', event.viewSyncFailed === true, !withdraws(event.state));
-        endSync(undefined, recordCount);
         break;
       }
       case 'changes':
@@ -922,7 +931,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         if (staging || !event.status) { resync(); return; }
         const status = replaceEqualDeep(snapshot.status, event.status);
         const state = event.state ? replaceEqualDeep(hostState, event.state) : hostState;
-        if (status !== snapshot.status || state !== hostState) {
+        if (status !== snapshot.status || state !== hostState || (pending && status.state === 'failed')) {
           hostState = state;
           update({ status });
         }
@@ -958,7 +967,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     return closeHostView(opened);
   }
 
-  function resetForReopen() {
+  function resetForReopen(attempt = 1) {
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
@@ -967,7 +976,7 @@ export async function openView({ request: asked, pluginID, resourceType, connect
     awaitingGeneration = true;
     failed = false;
     attempts = [];
-    beginSync('reset', 'reconnect');
+    beginSync('reset', 'reconnect', attempt);
     update({ viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
   }
 
@@ -978,7 +987,9 @@ export async function openView({ request: asked, pluginID, resourceType, connect
         let replacement: ViewDataOpened | undefined;
         try {
           // The replacement must admit the original read, not adopt an old handle.
-          replacement = await openViewOf(request);
+          const sync = pending ?? beginSync('reset', 'reconnect', attempt + 1);
+          const view = await openViewOf(request, sync);
+          replacement = view;
           if (closed || version !== reconnectVersion) {
             void closeHostView(replacement);
             break;
@@ -986,10 +997,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
           listen(replacement);
           // Sync alone can replay another reader's old answer forever. Only the host knows whether the shared action ran within its five-second refresh gate.
           if (readAction && replacement.mode === 'snapshot') {
-            await ViewData.Refresh(replacement.viewId);
+            await sync.call('Refresh', () => ViewData.Refresh(view.viewId));
             if (closed || version !== reconnectVersion) break;
           }
-          await ViewData.Sync(replacement.viewId);
+          await sync.call('Sync', () => ViewData.Sync(view.viewId));
           if (closed || version !== reconnectVersion) break;
           visibility.attach(replacement.viewId);
           return;
@@ -999,12 +1010,12 @@ export async function openView({ request: asked, pluginID, resourceType, connect
           const delay = reopenDelays[attempt];
           if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && !(replacement && code === 'NOT_FOUND'))) {
             void stopView();
+            if (delay === undefined && pending) pending.reason = 'exhausted';
             fail('Could not reopen this source view.', error, openSourceDenial(error)?.cause.code);
             throw error;
           }
-          endSync(error);
-          if (replacement) resetForReopen();
-          else beginSync('reset', 'reconnect');
+          if (replacement) resetForReopen(attempt + 2);
+          else beginSync('reset', 'reconnect', attempt + 2);
           // The runtime targets ES2020, which does not have Promise.withResolvers.
           await new Promise<void>((resolve) => {
             const wake = () => {
@@ -1055,14 +1066,27 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       roots?.publish();
       failed = false;
       attempts = [];
+      const refresh = sourceSpan(pluginID, resourceType, 'snapshot', 'other');
+      refresh.operation = 'refresh';
+      pending = refresh;
       try {
-        await ViewData.Refresh(view.viewId);
+        await refresh.call('Refresh', () => ViewData.Refresh(view.viewId));
         // A view whose pull the host refused is read again once the host has accepted its refresh.
         resumePulling(view.viewId);
       } catch (error) {
         if (closed || view !== opened || recovery) return recovery;
         if (parseAppError(error).code === 'NOT_FOUND') return reopen('refresh');
         failed = wasFailed;
+        if (pending === refresh) {
+          pending = undefined;
+          refresh.end('refresh', rejection(error));
+          // Keep the last rows and the host's verdict. A retry that was itself
+          // refused gives an existing error a new trace, not a new membership.
+          if (terminal && snapshot.state.error && terminal.traceId !== refresh.traceId) {
+            terminal = { traceId: refresh.traceId };
+            update({});
+          }
+        }
         throw error;
       }
     },
@@ -1085,14 +1109,14 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   };
   openViews.add(client);
   try {
-    await ViewData.Sync(opened.viewId);
+    await initial.call('Sync', () => ViewData.Sync(opened.viewId));
   } catch (error) {
     try {
       if (reconnectVersion !== 0) await recovery;
       else if (parseAppError(error).code === 'NOT_FOUND') await reopen();
       else throw error;
     } catch (cause) {
-      endSync(cause);
+      pending?.end('sync', rejection(cause));
       client.close();
       throw cause;
     }
