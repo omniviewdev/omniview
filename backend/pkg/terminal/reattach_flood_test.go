@@ -449,7 +449,8 @@ func jitter(rng *rand.Rand) {
 // bytes of the stream between its offsets, and the terminal belongs to one of them, attached, not held.
 func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 	m, sink := newPageManager(t)
-	rng := rand.New(rand.NewPCG(5, 8))
+	withFakeClock(m)
+	tee := teePty(m)
 	// Prepare the numbered lines once, including the CRs normally added by
 	// the tty. Let the real pty transfer blocks rather than process each LF.
 	burst := make([]byte, 0, 100000*7)
@@ -461,21 +462,30 @@ func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, burst, 0o600))
 	for i := range 40 {
 		id := "aa-" + strconv.Itoa(i)
-		info, err := m.Start(Options{
+		first := make(chan struct{})
+		sink.setHook(func(_ string, offset uint64, _ []byte) {
+			if offset == 0 {
+				close(first)
+			}
+		})
+		_, err := m.Start(Options{
 			ID: id, PageKey: testKey,
-			Command: []string{sh(t), "-c", `stty -opost && cat "$1" && read x`, "burst", path},
+			Command: []string{sh(t), "-c", `set +m; stty -opost -echo && cat "$1" && read x && test "$x" = go`, "burst", path},
 		}, owner(0))
 		require.NoError(t, err)
-		// Race at startup and with a nonempty replay, not just against
-		// the time it takes the shell to launch the producer.
+		s := m.session(t, id)
+		awaitOutput := func() {
+			select {
+			case <-first:
+			case <-s.done:
+				t.Fatalf("iteration %d: shell ended before the burst: %v", i, sink.closes(id))
+			}
+		}
+		// Race at startup and with a nonempty replay.
 		if i%2 == 0 {
-			s := m.session(t, id)
-			require.Eventually(t, func() bool { return s.next() > 0 }, 30*time.Second, time.Millisecond)
+			awaitOutput()
 		}
 		m.ReleaseOwned(owner(0), ClosedByWindow)
-		if i%2 == 0 {
-			time.Sleep(time.Duration(rng.IntN(4)) * time.Millisecond)
-		}
 		var wg sync.WaitGroup
 		replies := make([]*Attached, 2)
 		errs := make([]error, 2)
@@ -497,15 +507,25 @@ func TestAttachAgainstAttachNeverLosesOrRepeatsAByte(t *testing.T) {
 		}
 		// The shell waits for a line after its burst, so it is alive here: the terminal belongs to one of the two
 		// callers, attached, and its flow is not held. Then the shell is let go.
-		s := m.session(t, id)
 		stillDetached, who, _, _ := s.state()
 		assert.False(t, stillDetached, "iteration %d", i)
 		assert.Contains(t, []Owner{owner(10), owner(11)}, who, "iteration %d: the terminal belongs to one of the two", i)
 		assert.False(t, s.flow.isHeld(), "iteration %d", i)
-		require.NoError(t, m.Write(id, 0, []byte("go\n")))
-		end := sink.waitEnd(t, info.ID)
+		// The first output proves echo is off. The shell can exit before the input queue
+		// answers the write, so check that it read the right line by its exit status.
+		awaitOutput()
+		m.endTheShellWith(id, 0, "go\n")
+		<-s.done
+		ends := sink.closes(id)
+		require.Len(t, ends, 1)
+		end := ends[0]
+		require.Equal(t, EndExited, end.Reason)
+		require.NotNil(t, end.ExitCode)
+		require.Zero(t, *end.ExitCode)
 		truth := sink.stream(t, id)
+		// An interactive shell can write diagnostics too. Every byte from the pty counts.
 		require.GreaterOrEqual(t, len(truth), len(burst), "iteration %d: the shell wrote its burst", i)
+		requireSame(t, tee.stream(id), truth, "iteration "+strconv.Itoa(i)+": the pty stream")
 		assert.Equal(t, uint64(len(truth)), end.LastOffset)
 		for k, rep := range replies {
 			assert.Zero(t, rep.Replay.Start, "the whole output is in the ring")
