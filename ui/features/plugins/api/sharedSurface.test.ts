@@ -22,6 +22,7 @@ import { SHARED_PACKAGES } from '../../../../packages/omniviewdev-vite-plugin/sr
  * also private host calls. Legacy clients retain only their resource actions.
  */
 const HOST_ONLY_NAMES = [
+  'useBindingAs',
   'McpRelayClient',
   'ResolveConfirmation',
   'ListPendingConfirmations',
