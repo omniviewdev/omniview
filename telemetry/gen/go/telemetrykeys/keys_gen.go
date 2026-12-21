@@ -210,6 +210,8 @@ const (
 	AttrActionStage = attribute.Key("omniview.action.stage")
 	// AttrAppState is enum, class technical. Note: app state during a CPU sample (plans/06 section 2.1).
 	AttrAppState = attribute.Key("omniview.app.state")
+	// AttrBuildCommit is string, class local. Note: build revision retained on local host metrics for performance comparisons.
+	AttrBuildCommit = attribute.Key("omniview.build.commit")
 	// AttrBuildDate is string, class public.
 	AttrBuildDate = attribute.Key("omniview.build_date")
 	// AttrClientID is string, class pseudonymous.

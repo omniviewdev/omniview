@@ -414,6 +414,11 @@ attributes:
     type: string
     class: technical
     owner: core
+  omniview.build.commit:
+    type: string
+    class: local
+    owner: core
+    note: build revision retained on local host metrics for performance comparisons
   omniview.build_date:
     type: string
     class: public

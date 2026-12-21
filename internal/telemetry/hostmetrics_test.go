@@ -58,8 +58,10 @@ func (r *hostMetricSink) metrics(t *testing.T, name string) []*metricspb.Metric 
 	defer r.mu.Unlock()
 	var result []*metricspb.Metric
 	for _, batch := range r.batches {
-		require.NotContains(t, batch.String(), identity.SessionID())
-		require.NotContains(t, batch.String(), "fixture-private")
+		payload := batch.String()
+		require.NotContains(t, payload, identity.SessionID())
+		require.NotContains(t, payload, "fixture-private")
+		require.NotContains(t, payload, "omniview.build.commit")
 		for _, scope := range batch.GetScopeMetrics() {
 			for _, m := range scope.GetMetrics() {
 				if m.GetName() == name {

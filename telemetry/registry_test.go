@@ -9,6 +9,15 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
 
+func TestHostMetricBuildCommitStaysLocal(t *testing.T) {
+	policy, err := hostregistry.Policy()
+	require.NoError(t, err)
+	const key = "omniview.build.commit"
+	_, declared := policy.Attribute(key)
+	require.True(t, declared)
+	require.False(t, policy.Uploadable(key))
+}
+
 func TestTheEmbeddedRegistryDeclaresTheHostSpans(t *testing.T) {
 	policy, err := hostregistry.Policy()
 	require.NoError(t, err)

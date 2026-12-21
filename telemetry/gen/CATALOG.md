@@ -659,6 +659,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.action.outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.action.stage` | string | - | technical | yes, at the consented level | core |  |
 | `omniview.app.state` | enum | active, idle, background | technical | yes, at the consented level | core | app state during a CPU sample (plans/06 section 2.1) |
+| `omniview.build.commit` | string | - | local | no (local only) | core | build revision retained on local host metrics for performance comparisons |
 | `omniview.build_date` | string | - | public | yes, at the consented level | core |  |
 | `omniview.client.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.connection.id` | string | - | local | no (local only) | core | legacy, connection id; migrate to omniview.connection.ref |
