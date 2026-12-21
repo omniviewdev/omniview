@@ -184,7 +184,7 @@ func (s *sourceSession) AdmitDelivery(owner string) bool {
 		return false
 	}
 	defer s.mu.Unlock()
-	return !s.closed && ticket.admits(owner)
+	return !s.closed && ticket.admits(owner) && s.objectDeliversLocked()
 }
 
 func (s *sourceSession) lockReaderTicket(rows, searchable bool, selection readerSelection) (readerTicket, bool) {
@@ -230,7 +230,13 @@ func (s *sourceSession) unlockAdmitted() {
 // that a view asks before it copies rows out of the session (sourceView.syncLocked, sourceView.changesLocked), so a path that gives rows to a reader without the host's
 // answers gives it nothing.
 func (s *sourceSession) admitsLocked(owner string) bool {
-	return s.ticket.admits(owner)
+	return s.ticket.admits(owner) && s.objectDeliversLocked()
+}
+
+// objectDeliversLocked says that the session may give its readers what it holds: anything but an object session that a catalog commit fenced and that is not retired
+// yet (objectReadCurrentLocked). A retired one holds no row, and tells its readers that it failed. The caller holds the session's lock.
+func (s *sourceSession) objectDeliversLocked() bool {
+	return s.objectRetired || s.objectReadCurrentLocked()
 }
 
 // deliverChangesLocked gives a batch of changes to the views of the session.

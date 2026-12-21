@@ -434,6 +434,11 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	if !s.admitPointOpen(attempt, request.Generation) {
 		return
 	}
+	// The last check before the plugin is asked: a catalog committed since the session read its own may have changed how its object reads.
+	if !s.objectReadCurrent() {
+		s.retireObjectRead(request.Generation)
+		return
+	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
 	openCtx, openSpan := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
 	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
@@ -532,14 +537,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			s.unlockAdmitted()
 			return
 		}
-		if !s.objectReadCurrentLocked() {
-			// A catalog committed since the session read its own changed how its object reads: the frame is not applied, and the session is retired.
-			s.coordinator.mu.Lock()
-			s.retireObjectReadLocked()
-			s.coordinator.mu.Unlock()
-			s.unlockAdmitted()
-			return
-		}
 		if tap != nil && tap.tap.fenced {
 			// This row was already being decoded or admitted at Begin.
 			s.unlockAdmitted()
@@ -596,6 +593,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				failure = sourceTraceError(applyErr)
 				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
+				}
+				if errors.Is(applyErr, errObjectReadChanged) {
+					// A catalog committed since the session read its own changed how its object reads: the frame applied nothing, and the session is retired.
+					s.coordinator.mu.Lock()
+					s.retireObjectReadLocked()
+					s.coordinator.mu.Unlock()
+					return true, false
 				}
 				s.statusLocked("failed", applyErr)
 				return true, false
@@ -1121,6 +1125,11 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		provenance.release()
 		return err
 	}
+	if !s.objectReadFencedLocked() {
+		c.pluginsMu.RUnlock()
+		provenance.release()
+		return errObjectReadChanged
+	}
 	var upserts []sourceMember
 	var removes []resourcev2.ResourceReference
 	if handover {
@@ -1632,6 +1641,13 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				provenance.release()
 			}
 			return true, err
+		}
+		if !s.objectReadFencedLocked() {
+			c.pluginsMu.RUnlock()
+			if provenance != previous {
+				provenance.release()
+			}
+			return true, errObjectReadChanged
 		}
 		if s.object != nil {
 			nextBytes -= s.object.selectChanges(touched)

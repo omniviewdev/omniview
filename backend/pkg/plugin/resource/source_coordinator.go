@@ -247,7 +247,7 @@ type sourceBinding struct {
 	Descriptor      resourcev2.ResourceType
 	CatalogRevision string
 	Epoch           sourceEpochSnapshot
-	// ObjectReads is the count of the commits that changed how the type of an object session reads (catalogBindingState.objectFlips), taken before its catalog was read.
+	// ObjectReads is the count of the commits that changed how a type reads (catalogBindingState.objectChanges), taken before an object session's catalog was read.
 	ObjectReads uint64
 }
 
@@ -259,7 +259,12 @@ func boundSourceKey(pluginID string, audience access.Audience, target resourcev2
 	if object != nil && object.window != "" {
 		selection = [2]string{object.window, viewKey.String()}
 	}
-	b, err := json.Marshal([]any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selection})
+	parts := []any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selection}
+	if object != nil {
+		// An object session is of the catalog it read (sourceBinding.ObjectReads): a reader that read a later one never joins it.
+		parts = append(parts, binding.ObjectReads)
+	}
+	b, err := json.Marshal(parts)
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -300,11 +305,11 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 		cleanup()
 		return nil, nil, nil, nil, "", err
 	}
-	// Taken before the catalog is read: a commit that changes how the object reads after this is seen by the session (objectReadCurrentLocked).
+	// Taken before the catalog is read: a commit that changes how the object reads after this is seen by the session (objectReadFencedLocked).
 	var objectReads uint64
 	if object != nil {
 		c.pluginsMu.RLock()
-		objectReads = generation.catalogBindings[target.Route.Connection].objectFlips[target.Type]
+		objectReads = generation.catalogBindings[target.Route.Connection].objectChanges
 		c.pluginsMu.RUnlock()
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
@@ -524,6 +529,12 @@ retry:
 		sc.mu.Unlock()
 		cancel()
 		return resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached.")
+	}
+	// An object read prepared before a catalog that changed how its type reads registers nothing: neither a session of its own nor a join.
+	if object != nil && !sc.ctrl.objectReadCurrent(generation, target, binding.ObjectReads) {
+		sc.mu.Unlock()
+		cancel()
+		return errObjectReadChanged
 	}
 	if existing := sc.sessions[key]; existing != nil {
 		// A snapshot-only list may have the same native key. Do not

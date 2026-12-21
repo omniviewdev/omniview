@@ -157,18 +157,33 @@ func (s *sourceSession) retireObjectReadLocked() {
 	}
 }
 
-// objectReadCurrentLocked says that no catalog committed since the object session read its catalog changed how its type reads (catalogBindingState.objectFlips):
-// the commit of such a catalog fences the session at once, and it reads nothing more, even when a later commit changes the type back. A session of no object is
-// always current. The caller holds the session's lock.
-func (s *sourceSession) objectReadCurrentLocked() bool {
+// objectReadFencedLocked says that no catalog committed since the object session read its catalog changed how its type reads (catalogBindingState.objectReadCurrent):
+// the commit of such a catalog fences the session at once, and it applies, opens and delivers nothing more, even when a later commit changes the type back. A session
+// of no object is always current. The caller holds the session's lock and pluginsMu, so no commit can come between this answer and what the caller does under it.
+func (s *sourceSession) objectReadFencedLocked() bool {
 	if s.object == nil {
 		return true
 	}
 	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectReadCurrent(s.target.Type, binding.ObjectReads)
+}
+
+// objectReadCurrent is catalogBindingState.objectReadCurrent for an object read of target that took captured, under pluginsMu.
+func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, captured uint64) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, captured)
+}
+
+// objectReadCurrentLocked is objectReadFencedLocked for a caller that holds the session's lock and not pluginsMu.
+func (s *sourceSession) objectReadCurrentLocked() bool {
+	if s.object == nil {
+		return true
+	}
 	c := s.coordinator.ctrl
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectFlips[s.target.Type] == binding.ObjectReads
+	return s.objectReadFencedLocked()
 }
 
 // objectReadCurrent is objectReadCurrentLocked under the session's lock.
