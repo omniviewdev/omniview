@@ -16,13 +16,13 @@ const MEMORY: readonly TreemapGroup[] = [
   ] },
 ];
 
-/** Overview memory by namespace. Choose a rectangle or its row to keep the same entry highlighted in both places. */
+/** Overview memory by workload. Choose a rectangle or its row to keep the same entry highlighted in both places. */
 export function Overview() {
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <div className={styles.frame}>
-      <SectionCard title="Namespace memory" meta="20 GiB in use" pad>
-        <Treemap label="Memory by namespace" groups={MEMORY} selectedId={selected} onSelect={setSelected} />
+      <SectionCard title="Memory by workload" meta="20 GiB in use" pad>
+        <Treemap label="Memory by workload" groups={MEMORY} selectedId={selected} onSelect={setSelected} />
       </SectionCard>
     </div>
   );
