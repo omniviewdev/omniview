@@ -123,7 +123,9 @@ describe('the settings navigation', () => {
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'netw');
     const results = screen.getAllByRole('button').filter((button) => button.hasAttribute('data-settings-result-page'));
     expect(results).toHaveLength(2);
-    await m.user.click(results[1]!);
+    for (const group of results.slice(1)) {
+      await m.user.click(group);
+    }
     expect(m.onResult).toHaveBeenCalledWith('network', 'n.b', expect.anything());
   });
 

@@ -142,8 +142,10 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       }
     }
 
+    // What nests under what is declared with the page's sections, not in the form's state of them.
+    const parentOf = new Map((page.sections ?? []).map((section) => [section.id, section.parent]));
     const membersOf = (sectionId: string): string[] => {
-      const members = sections.filter((section) => section.id === sectionId || section.parent === sectionId).flatMap((section) => section.id === sectionId ? section.fields : membersOf(section.id));
+      const members = sections.filter((section) => section.id === sectionId || parentOf.get(section.id) === sectionId).flatMap((section) => section.id === sectionId ? section.fields : membersOf(section.id));
       return members.filter((id) => own.has(id));
     };
 
@@ -153,15 +155,15 @@ function candidatesOf(pages: readonly PageView[], matcher: Matcher | undefined):
       const owner = ownerOf.get(id);
       // The group the field is in and the ones above it, outermost first, so that a group with nothing of its own is still found by its name.
       const chain: string[] = [];
-      for (let up = owner === undefined ? undefined : sectionOf.get(owner); up !== undefined && !chain.includes(up.id); up = up.parent === undefined ? undefined : sectionOf.get(up.parent)) {
-        chain.unshift(up.id);
+      for (let up = owner; up !== undefined && sectionOf.has(up) && !chain.includes(up); up = parentOf.get(up)) {
+        chain.unshift(up);
       }
 
       for (const sectionId of chain) {
-        const section = sectionOf.get(sectionId);
-        if (section !== undefined && !groups.has(sectionId) && matcher.test(section.label ?? '')) {
+        const label = sectionOf.get(sectionId)?.label ?? '';
+        if (!groups.has(sectionId) && matcher.test(label)) {
           groups.add(sectionId);
-          hits.push({ page, title: section.label ?? '', path, needs: membersOf(sectionId) });
+          hits.push({ page, title: label, path, needs: membersOf(sectionId) });
         }
       }
 
