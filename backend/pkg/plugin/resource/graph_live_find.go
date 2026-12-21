@@ -36,15 +36,7 @@ func (l *GraphLive) Find(ctx context.Context, request graphquery.LiveRequest, qu
 // rather than revalidating every unrelated type for every row of a sidebar.
 // Keep the full catalog for the observation digest and delivery checks.
 func (w *liveWalk) typeCatalog(typ string) resourcev2.Catalog {
-	catalog := w.catalog
-	for i := range catalog.Types {
-		if catalog.Types[i].Type == typ {
-			catalog.Types = catalog.Types[i : i+1 : i+1]
-			return catalog
-		}
-	}
-	catalog.Types = nil
-	return catalog
+	return validatedTypeCatalog(w.catalog, typ)
 }
 
 func (w *liveWalk) descriptor(typ string) *resourcev2.ResourceType {

@@ -280,8 +280,14 @@ describe('source views', () => {
     expect([...view.getSnapshot().records.keys()]).toEqual(['b']);
     expect(view.getSnapshot().event?.kind).toBe('changes');
     expect(listener).not.toHaveBeenCalled();
-    frame?.(0);
+    await Promise.resolve();
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(frame).toBeUndefined();
+    event('one', '4', 'changes', { upserts: [record('c')] });
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledTimes(1);
+    frame?.(0);
+    expect(listener).toHaveBeenCalledTimes(2);
     view.close();
   });
 
@@ -605,7 +611,7 @@ describe('source views', () => {
     view.subscribe(() => { seen.push([...view.getSnapshot().records.keys()]); });
     event('initial', '1', 'snapshot', { records: [record('protected')] });
     event('initial', '2', 'snapshotEnd', { status });
-    frame?.(0);
+    await Promise.resolve();
 
     event('initial', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source reset' } });
     event('denied', '1', 'snapshotEnd', { status: {
@@ -922,6 +928,16 @@ describe('source views', () => {
       frame = undefined;
       callback?.(0);
     };
+
+    it('does not publish a single record after its view closes in the same turn', async () => {
+      const view = await openSourceView('plugin', request);
+      const listener = vi.fn();
+      view.subscribe(listener);
+      event('one', '1', 'snapshot', { records: [record('a')] });
+      event('one', '2', 'snapshotEnd', { status });
+      await view.close();
+      expect(listener).not.toHaveBeenCalled();
+    });
 
     it('delivers the first event on the next frame', async () => {
       useTimers();

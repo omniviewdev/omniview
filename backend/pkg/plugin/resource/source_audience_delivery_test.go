@@ -543,8 +543,8 @@ func TestDeliveryTablePageCell(t *testing.T) {
 		synctest.Wait()
 		require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global)
 		d.clock.advance(d.interval)
-		require.Equal(t, []string{viewdata.EventViewData, viewdata.EventViewData}, page.named)
-		require.Equal(t, [][]any{{viewdata.Batch{}}, {viewdata.Batch{}}}, page.global)
+		require.Equal(t, []string{viewdata.EventViewData}, page.named, "the row and completion need one wakeup")
+		require.Equal(t, [][]any{{viewdata.Batch{}}}, page.global)
 		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
 		foreign, err := rig.ctrl.pullViewEvents(other, ids, since)
 		require.NoError(t, err)

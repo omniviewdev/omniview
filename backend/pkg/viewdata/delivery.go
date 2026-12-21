@@ -258,6 +258,12 @@ func (d *Delivery) Add(given Item) {
 	for !q.dead && q.paused == nil && epoch == q.expiryEpoch && item.deliveryCurrent(false) {
 		if item.bytes <= pendingBytes-q.bytes {
 			tell := q.enqueueLocked(&item)
+			if tell && given.AwaitImmediate && !item.immediate {
+				// A snapshot row alone is not displayable. Let its completion
+				// take this timer over instead of making two trips to the page.
+				q.timer = q.d.afterFunc(min(q.interval(), 16*time.Millisecond), q.due)
+				tell = false
+			}
 			q.mu.Unlock()
 			if tell {
 				q.flush()
@@ -524,7 +530,7 @@ func (q *windowQueue) wakePage() {
 
 func (q *windowQueue) notifyPage() {
 	if window, err := q.d.resolve(q.owner); err == nil && invocation.IsBrowserPage(window) {
-		q.d.notify(window)
+		q.d.notify(window, false)
 	}
 }
 
@@ -563,16 +569,23 @@ func (q *windowQueue) replyLocked(requested map[string]string, replay uint64) Ba
 }
 
 // notify tells the pages that events are held for them, which they ask for: the one bare event of the topic, through the page, since a page cannot be told alone and what any page is
-// sent every page hears, at most once in an interval whatever the number of pages and of events. It holds a timer only while one is due.
-func (d *Delivery) notify(page application.Window) {
+// sent every page hears. A completed initial snapshot can advance the shared notice to the next frame, never bypassing the pull budget.
+func (d *Delivery) notify(page application.Window, snapshotReady bool) {
 	d.mu.Lock()
 	d.noticePage = page
+	interval := d.interval
+	if snapshotReady {
+		interval = min(interval, 16*time.Millisecond)
+	}
 	if d.notice != nil {
-		d.mu.Unlock()
-		return
+		if !snapshotReady || !d.notice() {
+			d.mu.Unlock()
+			return
+		}
+		d.notice = nil
 	}
 	now := d.now()
-	if wait := d.interval - now.Sub(d.noticed); wait > 0 {
+	if wait := interval - now.Sub(d.noticed); wait > 0 {
 		d.notice = d.afterFunc(wait, d.noticeDue)
 		d.mu.Unlock()
 		return
@@ -1092,6 +1105,9 @@ func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64, window applic
 		return
 	}
 	if page {
+		snapshotReady := slices.ContainsFunc(batch, func(item pendingViewEvent) bool {
+			return item.immediate && item.event.Kind == "snapshotEnd"
+		})
 		if len(q.outbox) == 0 {
 			q.outbox = batch
 			q.watchOutboxLocked()
@@ -1100,7 +1116,7 @@ func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64, window applic
 			clear(batch)
 		}
 		q.mu.Unlock()
-		q.d.notify(window)
+		q.d.notify(window, snapshotReady)
 		return
 	}
 	events := make([]Event, len(batch))

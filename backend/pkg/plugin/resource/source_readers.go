@@ -226,6 +226,12 @@ func (s *sourceSession) deliverChangesLocked(upserts []sourceMember, removes []r
 // deliverSnapshotLocked builds the views of the session from the snapshot it holds.
 func (s *sourceSession) deliverSnapshotLocked(reason string) {
 	for _, v := range s.views {
+		// A fast source can finish before Open returns. Publishing then would
+		// make the first Sync reset and replay the same snapshot a batch later.
+		// Sync rechecks admission and reads the latest membership under this lock.
+		if v.awaitListener && s.hasSnapshot && s.status.Error == nil {
+			continue
+		}
 		v.syncLocked(reason)
 	}
 }

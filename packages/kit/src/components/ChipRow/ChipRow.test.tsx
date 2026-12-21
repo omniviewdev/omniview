@@ -26,6 +26,20 @@ afterEach(() => {
 });
 
 describe('a row that fits', () => {
+  it('fits the returning group with the new widths after showing a single chip', () => {
+    layout(200, 90);
+    const group = items('alpha', 'beta', 'gamma');
+    const { rerender } = render(<ChipRow items={group} />);
+    expect(screen.getByRole('button').textContent).toBe('+2');
+    rerender(<ChipRow items={items('alpha')} />);
+    expect(screen.queryByText('alpha')).not.toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    layout(200, 50);
+    rerender(<ChipRow items={group} />);
+    expect(screen.queryByText('gamma')).not.toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('draws every item, and no +N chip, where the box has no width to measure', () => {
     render(<ChipRow items={items('alpha', 'beta', 'gamma')} />);
     expect(['alpha', 'beta', 'gamma'].every((name) => screen.queryByText(name) !== null)).toBe(true);

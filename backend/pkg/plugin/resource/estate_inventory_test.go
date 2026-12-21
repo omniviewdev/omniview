@@ -234,6 +234,35 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryWindowYieldsOnlyPendingPagesWithoutStarvation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lane := &estateInventoryLane{}
+		s := &EstateInventory{lanes: map[observedSearchRouteKey]*estateInventoryLane{{"plugin", "route"}: lane}}
+		batch := &estateInventoryBatch{lane: lane}
+		page := &estateInventoryJob{state: estateInventoryPending}
+		batch.planner.state = estateInventoryPending
+		s.yieldToWindow("plugin", "other")
+		var other estateInventoryPick
+		other.consider(batch, page, time.Now())
+		require.Same(t, page, other.job)
+
+		s.yieldToWindow("plugin", "route")
+		var pick estateInventoryPick
+		pick.consider(batch, page, time.Now())
+		require.Nil(t, pick.job)
+		require.Equal(t, 100*time.Millisecond, time.Until(pick.next))
+		pick.consider(batch, &batch.planner, time.Now())
+		require.Same(t, &batch.planner, pick.job)
+
+		time.Sleep(90 * time.Millisecond)
+		s.yieldToWindow("plugin", "route")
+		time.Sleep(10 * time.Millisecond)
+		var resumed estateInventoryPick
+		resumed.consider(batch, page, time.Now())
+		require.Same(t, page, resumed.job)
+	})
+}
+
 func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "a", "b", "c", "d")

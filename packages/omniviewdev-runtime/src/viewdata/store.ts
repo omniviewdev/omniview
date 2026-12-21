@@ -547,9 +547,10 @@ export async function openView({ request: asked, pluginID, resourceType, connect
   let wakeRetry: (() => void) | undefined;
   const visibility = viewVisibility(() => reopen().catch(() => {}));
 
-  function notify(immediate: boolean) {
+  let microtaskPending = false;
+  function notify(immediate: boolean, firstRecord = false) {
     // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
-    if (closed || listeners.size === 0 || (!immediate && (frame !== undefined || timer !== undefined))) return;
+    if (closed || listeners.size === 0 || (!immediate && (microtaskPending || frame !== undefined || timer !== undefined))) return;
     const deliver = () => {
       frame = undefined;
       timer = undefined;
@@ -557,9 +558,21 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       for (const listener of listeners) listener();
     };
     if (immediate) {
+      microtaskPending = false;
       if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       clearTimeout(timer);
       deliver();
+      return;
+    }
+    // A one-record initial snapshot can start rendering as soon as the batch
+    // drains. Fold any changes in the same batch into that first publication.
+    if (firstRecord) {
+      microtaskPending = true;
+      queueMicrotask(() => {
+        if (!microtaskPending) return;
+        microtaskPending = false;
+        deliver();
+      });
       return;
     }
     if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(deliver);
@@ -617,8 +630,9 @@ export async function openView({ request: asked, pluginID, resourceType, connect
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
     // A withdrawal, a replacement's stale status and the removal of a closed page cannot wait for a later frame.
-    notify((membershipFailure !== undefined && membershipFailure !== priorFailure) ||
-      (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers))));
+    const urgent = (membershipFailure !== undefined && membershipFailure !== priorFailure) ||
+      (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers)));
+    notify(urgent, healthyBoundary && pending?.reason === 'initial' && snapshot.records.size === 1);
   }
 
   function fail(message: string, cause: unknown = new Error('source view sync failed'), code = sourceSyncFailure) {

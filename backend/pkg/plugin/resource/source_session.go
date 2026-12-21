@@ -335,7 +335,8 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
-	if err := resourcev2.CheckSourceCatalog(accepted, catalog, request, binding.Descriptor); err != nil {
+	selected := validatedTypeCatalog(catalog, target.Type)
+	if err := resourcev2.CheckSourceCatalog(accepted, selected, request, binding.Descriptor); err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
 	authority, err := c.resolveAuthority(ctx, s.pluginID, target.Route, catalog, admission, target.Type)
@@ -349,7 +350,7 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if request.Mode == resourcev2.SourceModeSnapshotAndUpdates {
 		operation = target
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, operation)
+	descriptor, err := resourcev2.AdmitCatalogOperation(selected, operation)
 	return catalog, descriptor, err
 }
 

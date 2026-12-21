@@ -140,6 +140,7 @@ type estateInventoryLane struct {
 	batches        map[string]*estateInventoryBatch
 	active         *estateInventoryJob
 	ready          time.Time
+	yieldUntil     time.Time
 	backoff        time.Duration
 	created, turn  uint64
 	start          uint64
@@ -413,6 +414,25 @@ func (s *EstateInventory) retireRoute(pluginID, connection string) bool {
 	s.mu.Unlock()
 	signalEstateInventory(s.discover)
 	return stopped
+}
+
+// Give a window resolving a target a head start over the next background
+// enumeration on that connection. Never interrupt an active page or delay
+// catalog checks. Repeated navigation cannot keep extending the pause.
+func (s *EstateInventory) yieldToWindow(pluginID, connection string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lane := s.lanes[observedSearchRouteKey{pluginID, connection}]
+	if lane == nil {
+		return
+	}
+	now := time.Now()
+	if now.Sub(lane.yieldUntil) >= 400*time.Millisecond {
+		lane.yieldUntil = now.Add(100 * time.Millisecond)
+	}
 }
 
 // Called at the host's successful start commit, under the native route fence.
@@ -761,6 +781,9 @@ func (pick *estateInventoryPick) consider(batch *estateInventoryBatch, candidate
 	}
 	lane := batch.lane
 	ready := lane.ready
+	if candidate != &batch.planner && lane.yieldUntil.After(ready) {
+		ready = lane.yieldUntil
+	}
 	if candidate.ready.After(ready) {
 		ready = candidate.ready
 	}

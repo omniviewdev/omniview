@@ -123,6 +123,31 @@ func TestFirstPageComesOnlyFromTheStagedSnapshot(t *testing.T) {
 	})
 }
 
+func TestFirstSyncAfterSourceCompletionDeliversOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPageRig(t)
+		_, ctx := rig.window(t)
+		arm := rig.ctrl.ViewArm()
+		view, err := arm.Open(ctx, resourcesBindingOf(rig.target), viewdata.Reader{})
+		require.NoError(t, err)
+		snapshot(rig.upstream(t), "pod")
+		synctest.Wait()
+		require.Empty(t, rig.eventsOf(t, view))
+
+		require.NoError(t, arm.Sync(ctx, view.ViewID))
+		synctest.Wait()
+		events := rig.eventsOf(t, view)
+		require.Len(t, events, 2)
+		require.Equal(t, "snapshot", events[0].Kind)
+		require.Equal(t, "pod", events[0].Records[0].Record.Reference.Address.ID)
+		require.Equal(t, "snapshotEnd", events[1].Kind)
+		require.Equal(t, events[0].ViewGeneration, events[1].ViewGeneration)
+		time.Sleep(2 * viewdata.BatchInterval)
+		synctest.Wait()
+		require.Len(t, rig.eventsOf(t, view), 2)
+	})
+}
+
 func TestFirstPageWaitsForSyncEvenWhenJoiningMidSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newPageRig(t)
