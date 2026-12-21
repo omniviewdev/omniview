@@ -1,7 +1,7 @@
 import { addressKey } from '@omniviewdev/runtime/api';
 import type { GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
 import type { ContributionV1, DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPaletteStore, type PaletteStore, type TabsStore } from '../../shell';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { acme } from '../testing';
@@ -53,7 +53,7 @@ function window(options: { readonly connections?: readonly HostConnection[]; rea
     onError: () => undefined,
   });
   const source = graphIdentifierSource({ find: graph.reads.find, offered: () => offered, connections: () => connections, connectionName: (plugin, key) => (plugin === 'other' ? `Other ${key}` : undefined) });
-  expect(store.registerProvider(source)).toMatchObject({ ok: true });
+  expect(store.registerProvider({ plugin: 'host', pluginName: 'Omniview', ...source })).toMatchObject({ ok: true });
   return { graph, store, open, refused };
 }
 
@@ -64,6 +64,11 @@ const type = async (store: PaletteStore, text: string): Promise<void> => {
 };
 
 const rows = (store: PaletteStore) => store.getSnapshot().rows.filter((row) => row.section.endsWith('identifiers'));
+
+// The search is read when the first identifier is searched; a test that runs on fake timers has it read before, so that reading it waits on nothing.
+beforeAll(async () => {
+  await import('./graphIdentifierSearch');
+});
 
 beforeEach(() => {
   vi.useFakeTimers();

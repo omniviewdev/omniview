@@ -340,7 +340,8 @@ export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefine
 // Strong name matches beat generic title prefixes (528), but not a whole title (600).
 // A typo beats loose title matches, not a literal substring. The index owns order within Resources.
 const RANK = { exact: scoreExactTextMatch(1), prefix: 576, phrase: 552, tokens: 540, substring: 348, typo: 324, context: 0 } as const;
-const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
+/** The kind filters that list resources: All and Go to. */
+export const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
 export function observedResourceSource(transport: ObservedResourceTransport, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
   return {
@@ -474,7 +475,7 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
 export type ResolveTarget = (ref: string, signal: AbortSignal) => Promise<ObservedTarget | undefined>;
 
 export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
-  return openResolvedResource(async (handle, signal) => resolveObserved(transport, handle, signal), plugins, tabs, ask, refused);
+  return openResolvedResource(resolveObserved.bind(null, transport), plugins, tabs, ask, refused);
 }
 
 /** Opens the page that shows what `resolve` finds for a row's `openRef`, through the tab model with the row's own modifiers. The unsaved-changes question is asked as any open asks it, and the target is resolved again before the confirmed open. */

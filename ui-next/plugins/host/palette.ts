@@ -61,7 +61,7 @@ import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
-import { graphIdentifierSource, isIdentifierRef, type GraphIdentifierHost } from './graphIdentifierSource';
+import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
@@ -196,8 +196,6 @@ export type HostPalette = PaletteBindings & {
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
 const OWN = { plugin: 'host', pluginName: 'Omniview' } as const;
-
-const NO_CONNECTIONS: readonly HostConnection[] = [];
 
 const UNSAVED = 'This tab has unsaved changes.';
 const CHANGE_THEME = 'Change theme';
@@ -962,7 +960,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       return result;
     },
     // A row that is a resource of the observed index and one that holds a pasted identifier are opened by their own openers: the text of an identifier row's reference says which.
-    openDeferred: deps.resources === undefined && deps.identifiers === undefined ? undefined : async (ref, options, signal) => (isIdentifierRef(ref) ? deps.identifiers : deps.resources)?.open(ref, options, signal),
+    openDeferred: deps.resources === undefined && deps.identifiers === undefined ? undefined : async (ref, options, signal) => (ref.startsWith(IDENTIFIER_REF) ? deps.identifiers : deps.resources)?.open(ref, options, signal),
     recordOpens: false,
     activate: tabs.activate,
     availability: contributions.availability,
@@ -1062,12 +1060,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
     ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
-    ...(deps.identifiers === undefined ? [] : [graphIdentifierSource({
-      find: deps.identifiers.find,
-      offered: deps.identifiers.offered,
-      connections: () => deps.connections?.store.getSnapshot().connections ?? NO_CONNECTIONS,
+    ...(deps.identifiers === undefined ? [] : [{ ...OWN, ...graphIdentifierSource({
+      ...deps.identifiers,
+      connections: () => deps.connections?.store.getSnapshot().connections ?? [],
       connectionName: names?.named.bind(names),
-    })]),
+    }) }]),
   ];
   for (const source of sources) {
     const registration = store.registerProvider(source);
