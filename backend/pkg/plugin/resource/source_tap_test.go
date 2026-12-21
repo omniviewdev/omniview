@@ -107,8 +107,8 @@ func checkTapReaderRevokedAtSink(t *testing.T, page bool) {
 		d.windows.reach(owner.Principal().Owner(), window)
 	}
 	list, open, detail := openedBeside(ctx, t, rig, "a", "", "a")
-	d.clock.advance(d.interval)
-	synctest.Wait()
+	// The detail snapshot completes immediately. Keep the clock inside its
+	// batch interval so the change below is still pending at revocation.
 	require.Empty(t, rig.provider.opens)
 	cursor := detail.PullCursor
 	if page {

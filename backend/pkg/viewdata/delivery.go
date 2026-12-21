@@ -260,7 +260,7 @@ func (d *Delivery) Add(given Item) {
 	for !q.dead && q.paused == nil && epoch == q.expiryEpoch && item.deliveryCurrent(false) {
 		if item.bytes <= pendingBytes-q.bytes {
 			tell := q.enqueueLocked(&item)
-			if tell && given.AwaitImmediate && !item.immediate {
+			if tell && given.AwaitImmediate && !item.immediate && q.interval() > 0 {
 				// A snapshot row alone is not displayable. Let its completion
 				// take this timer over instead of making two trips to the page.
 				q.timer = q.d.afterFunc(min(q.interval(), firstSnapshotInterval), q.due)
