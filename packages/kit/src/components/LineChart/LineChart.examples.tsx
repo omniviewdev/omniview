@@ -1,4 +1,5 @@
-import { LineChart, type LineChartPoint } from '@omniviewdev/kit';
+import { useMemo, useState } from 'react';
+import { LineChart, type ChartAnnotation, type LineChartPoint } from '@omniviewdev/kit';
 import styles from './LineChart.examples.module.css';
 
 const MINUTE = 60_000;
@@ -10,6 +11,45 @@ const samples = (count: number, step: number, value: (index: number) => number |
   Array.from({ length: count }, (_, index) => ({ timeMs: END - (count - 1 - index) * step, value: value(index) }));
 const wave = (index: number, base: number, swing: number, period: number) => Math.round((base + swing * Math.sin((index / period) * Math.PI * 2)) * 10) / 10;
 const megabytes = (value: number) => `${String(value)} MB/s`;
+
+const windowMs = { startMs: END - HOUR, endMs: END };
+const events: readonly ChartAnnotation[] = [
+  { id: 'maint', startMs: END - 65 * MINUTE, endMs: END - 50 * MINUTE, label: '10:55–11:10 Maintenance', tone: 'info' },
+  { id: 'roll', startMs: END - 24 * MINUTE, label: '11:36 Rollout', tone: 'warning' },
+  { id: 'alert', startMs: END - 24 * MINUTE, label: '11:36 Latency alert', tone: 'error' },
+];
+const requests = [{ id: 'api', label: 'Requests', tone: 'cyan', area: true, points: samples(61, MINUTE, i => i >= 21 && i < 25 ? null : wave(i, i < 36 ? 128 : 88, 12, 15)) }] as const;
+const latency = [{ id: 'p95', label: 'p95', tone: 'purple', area: true, points: samples(61, MINUTE, i => wave(i, i < 36 ? 48 : i < 46 ? 155 : 70, 8, 11)) }] as const;
+const rate = (value: number) => `${String(value)}/s`;
+const ms = (value: number) => `${String(value)} ms`;
+
+// The example stands in for two prepared payloads with the same timestamps.
+function readings(points: readonly LineChartPoint[], label: string, format: (value: number) => string) {
+  return points.map(({ timeMs, value }) => ({
+    timeMs,
+    text: `${new Date(timeMs).toISOString().slice(11, 16)} · ${label} ${value === null ? 'not recorded' : format(value)}`,
+  }));
+}
+
+const trafficStops = readings(requests[0].points, 'Requests', rate);
+const latencyStops = readings(latency[0].points, 'p95', ms);
+
+/** Inspect the same instant on two independent scales. Select a deployment or alert to isolate it. */
+export function Linked() {
+  const [timeMs, onChange] = useState(END - 19 * MINUTE);
+  const [selectedId, onSelect] = useState<string | null>(null);
+  const annotations = useMemo(() => ({ items: events, selectedId, onSelect }), [selectedId]);
+  return (
+    <div className={styles.frame}>
+      <div className={styles.pair}>
+        <LineChart label="Request rate" range={windowMs} series={requests} zone="utc" format={rate} annotations={annotations}
+          inspection={{ summary: 'Requests per second with a four-minute gap', stops: trafficStops, timeMs, onChange }} />
+        <LineChart label="Latency" range={windowMs} series={latency} zone="utc" format={ms}
+          inspection={{ summary: '95th percentile response time in milliseconds', stops: latencyStops, timeMs, onChange }} />
+      </div>
+    </div>
+  );
+}
 
 /** A day at five-minute resolution: the series the chart is about with an area, and a second reading dashed. */
 export const Default = () => (

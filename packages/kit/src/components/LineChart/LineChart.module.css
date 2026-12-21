@@ -196,6 +196,108 @@
     opacity: 1;
   }
 
+  .annotations,
+  .cursor {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .annotations {
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .annotations line {
+    stroke: var(--_tone);
+    stroke-width: 2;
+    stroke-dasharray: 4 3;
+  }
+
+  .annotations rect {
+    fill: var(--_tone);
+    fill-opacity: 0.12;
+    stroke: var(--_tone);
+  }
+
+  .annotation {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    min-block-size: 24px;
+    gap: var(--ov-spacing-6);
+    padding: var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .annotation::before {
+    flex: none;
+    block-size: 12px;
+    border-inline-start: 2px dashed var(--_tone);
+    content: '';
+  }
+
+  .annotation[data-ov-band]::before {
+    inline-size: 10px;
+    block-size: 10px;
+    border: 1px solid var(--_tone);
+  }
+
+  .annotation:hover {
+    text-decoration: underline;
+  }
+
+  .annotation[aria-pressed='true'] {
+    background-color: var(--ov-bg-island);
+    outline: 1px solid var(--_tone);
+  }
+
+  .cursor {
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+
+  .cursor:focus-visible,
+  .annotation:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .guide {
+    position: absolute;
+    inset-block: 0;
+    left: clamp(0px, calc(var(--_at, 0) * 100%), 100% - 1px);
+    width: 1px;
+    background-color: var(--ov-fg);
+  }
+
+  .reading {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-4);
+    inset-inline-start: var(--ov-spacing-4);
+    max-inline-size: calc(100% - var(--ov-spacing-8));
+    box-sizing: border-box;
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg);
+    overflow-wrap: anywhere;
+  }
+
+  .reading[data-ov-edge='end'] {
+    inset-inline: auto var(--ov-spacing-4);
+  }
+
   .empty {
     position: absolute;
     inset: 0;

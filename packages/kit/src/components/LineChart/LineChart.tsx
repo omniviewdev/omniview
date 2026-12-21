@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
@@ -5,6 +6,7 @@ import { Legend, type LegendItem } from '../Legend';
 import { MONTHS } from '../TimeAxis/format';
 import { civilMillis, civilOf, resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { tip } from '../TooltipHost';
+import { annotationLayers, Cursor, type ChartAnnotations, type ChartInspection } from './inspection';
 import styles from './LineChart.module.css';
 
 export type LineChartPoint = {
@@ -61,6 +63,10 @@ export type LineChartProps = {
   readonly legend?: boolean | undefined;
   /** The zone of the time labels. Default: `local`. */
   readonly zone?: TimeZoneMode | undefined;
+  /** Time points or intervals on this plot, with independently selectable labels. */
+  readonly annotations?: ChartAnnotations | undefined;
+  /** Controlled readings replace the sampled hover tips and the automatic series summary. */
+  readonly inspection?: ChartInspection | undefined;
 } & DataAttributes;
 
 const NUMBER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -256,7 +262,31 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
  * @category Charts & metrics
  * @icon activity
  */
-export function LineChart({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local', ...rest }: LineChartProps) {
+export function LineChart({ label, series, range, format, min, max, thresholds, height = 160, legend, zone, annotations, inspection, ...rest }: LineChartProps) {
+  const summary = inspection?.summary;
+  const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, legend, zone }, summary),
+    [label, series, range, format, min, max, thresholds, legend, zone, summary]);
+  const marks = useMemo(() => annotations && annotationLayers(label, annotations, plot), [label, annotations, plot]);
+
+  return (
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="line-chart">
+      <div className={styles.chart} role={inspection ? undefined : 'img'} aria-label={inspection ? undefined : plot.name} data-ov-part="chart">
+        {plot.values}
+        <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
+          {plot.drawing}
+          {marks?.overlay}
+          {inspection && <Cursor label={label} plot={plot} inspection={inspection} />}
+        </div>
+        {plot.times}
+      </div>
+      {marks?.key}
+      {plot.legend}
+    </div>
+  );
+}
+
+// Keep the series scan, ticks, traces and legend independent of both controlled selections.
+function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, legend, zone = 'local' }: LineChartProps, summary: string | undefined) {
   const timeZone = resolveZone(zone, undefined);
   let first = Infinity;
   let last = -Infinity;
@@ -296,68 +326,74 @@ export function LineChart({ label, series, range, format = plain, min, max, thre
   const base = round(yOf(Math.min(Math.max(0, axis.bottom), axis.top)));
   const valueTexts = tickTexts(axis.ticks, format);
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
-  const name = `${label}: ${[...(hasData ? series.map((one) => summaryOf(one, format)) : ['no data']), ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
+  const name = `${label}: ${summary ?? [...(hasData ? series.map((one) => summaryOf(one, format)) : ['no data']), ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
   const showLegend = legend ?? (series.length > 1 || thresholds.length > 0);
   const keyItems: LegendItem[] = [
     ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: one.dashed === true ? 'dashed' : 'line' })),
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
   ];
 
-  return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="line-chart">
-      <div className={styles.chart} role="img" aria-label={name} data-ov-part="chart">
-        <div className={styles.values} data-ov-part="value-axis">
-          <span className={styles.sizer}>{widest}</span>
+  return {
+    name, start, end, xOf, scale: SCALE,
+    values: (
+      <div className={styles.values} data-ov-part="value-axis" aria-hidden="true">
+        <span className={styles.sizer}>{widest}</span>
+        {axis.ticks.map((tick, index) => (
+          <span key={tick} className={styles.valueTick} style={{ '--_at': at(tick) }} data-ov-part="value-tick">
+            {valueTexts[index]}
+          </span>
+        ))}
+      </div>
+    ),
+    drawing: (
+      <>
+        <svg className={styles.drawing} viewBox={`0 0 ${String(SCALE)} ${String(SCALE)}`} preserveAspectRatio="none"
+          aria-hidden={summary === undefined ? true : undefined} role={summary === undefined ? undefined : 'img'} aria-label={summary === undefined ? undefined : name}>
           {axis.ticks.map((tick, index) => (
-            <span key={tick} className={styles.valueTick} style={{ '--_at': at(tick) }} data-ov-part="value-tick">
-              {valueTexts[index]}
-            </span>
+            <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
           ))}
-        </div>
-        <div className={styles.plot} data-ov-part="plot" data-ov-height={height}>
-          <svg className={styles.drawing} viewBox={`0 0 ${String(SCALE)} ${String(SCALE)}`} preserveAspectRatio="none" aria-hidden="true">
-            {axis.ticks.map((tick, index) => (
-              <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
-            ))}
-            {series.map((one) => {
-              const trace = traceOf(one, xOf, yOf, base);
-              return (
-                <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
-                  {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
-                  <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
-                </g>
-              );
-            })}
-            {thresholds.map((threshold) => (
-              <g key={threshold.label} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
-                <line className={styles.threshold} x1={0} x2={SCALE} y1={round(yOf(threshold.value))} y2={round(yOf(threshold.value))} vectorEffect="non-scaling-stroke" data-ov-part="threshold" />
+          {series.map((one) => {
+            const trace = traceOf(one.points, xOf, yOf, base);
+            return (
+              <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
+                {one.area === true && trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
+                <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
               </g>
-            ))}
-          </svg>
+            );
+          })}
           {thresholds.map((threshold) => (
-            <span key={threshold.label} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label">
-              {threshold.label}
-            </span>
+            <g key={threshold.label} className={styles.series} data-ov-tone={threshold.tone ?? 'warning'}>
+              <line className={styles.threshold} x1={0} x2={SCALE} y1={round(yOf(threshold.value))} y2={round(yOf(threshold.value))} vectorEffect="non-scaling-stroke" data-ov-part="threshold" />
+            </g>
           ))}
-          {hasData
+        </svg>
+        {thresholds.map((threshold) => (
+          <span key={threshold.label} className={styles.thresholdLabel} style={{ '--_at': at(threshold.value) }} data-ov-part="threshold-label">
+            {threshold.label}
+          </span>
+        ))}
+        {hasData
+          ? summary === undefined
             ? columnsOf(series, start, end, format, timeZone).map((column, index) => (
               <span key={index} {...dataAttributes(tip(column.text))} className={styles.column} style={{ '--_left': column.left, '--_width': column.width, '--_guide': column.guide }} data-ov-part="column" />
             ))
-            : (
-              <span className={styles.empty} data-ov-part="empty">
-                No data
-              </span>
-            )}
-        </div>
-        <div className={styles.times} data-ov-part="time-axis">
-          {timeTicks(start, end, timeZone).map((tick) => (
-            <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
-              {tick.text}
+            : null
+          : (
+            <span className={styles.empty} data-ov-part="empty">
+              No data
             </span>
-          ))}
-        </div>
+          )}
+      </>
+    ),
+    times: (
+      <div className={styles.times} data-ov-part="time-axis" aria-hidden="true">
+        {timeTicks(start, end, timeZone).map((tick) => (
+          <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
+            {tick.text}
+          </span>
+        ))}
       </div>
-      {showLegend ? <Legend items={keyItems} /> : null}
-    </div>
-  );
+    ),
+    legend: showLegend ? <Legend items={keyItems} /> : null,
+  };
 }

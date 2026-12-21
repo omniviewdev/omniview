@@ -157,7 +157,9 @@ export const entries = {
       'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
       'Put your unit in format; a unit every tick repeats is printed on the top tick only, and the same words are used in the tips and the name. The value axis starts at zero unless min says otherwise; use max for a percent.',
       'Use area for the series the chart is about and dashed for a second reading of the same quantity. Add thresholds for an alarm, a budget or an objective, with words that carry their figure. The key shows for two series or a threshold; set legend to change that.',
-      'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
+      'By default the chart is one image with a tip for each displayed instant. For a trend in a table cell use Sparkline.',
+      'For linked inspection, pass each chart a prepared summary and increasing stops with times and spoken readings. Share timeMs and onChange. Include a stop for each missing reading, with words such as “11:22 · Requests not recorded”. Arrow keys step through readings; Home and End reach the extremes.',
+      'Give annotations distinct IDs and labels with their times. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Provide at most 32 per chart.',
     ],
   },
   Treemap: {
