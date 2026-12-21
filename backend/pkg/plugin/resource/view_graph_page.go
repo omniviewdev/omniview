@@ -1,6 +1,9 @@
 package resource
 
 import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -29,6 +32,24 @@ func graphPageVerb(read string) bool {
 
 func pageRefusal() error {
 	return resourcev2.NewError("INVALID_REQUEST", "A page reads only the connections of its own plugin.")
+}
+
+// pageRequest is the request of a narrowed page read, written the way every binding of the same read writes it.
+func pageRequest(read graphRead) (json.RawMessage, error) {
+	var request any
+	switch r := read.(type) {
+	case neighbourhoodRead:
+		request = r.request
+	case findRead:
+		request = r.request
+	case coverageRead:
+		request = r.request
+	case infoRead:
+		request = r.request
+	default:
+		return nil, resourcev2.NewError("UNSUPPORTED", "Binding field \"read\" names a read that a page does not have.")
+	}
+	return jsonv2.Marshal(request, jsonv2.OmitZeroStructFields(true))
 }
 
 // narrowToPage holds the read of a page-shaped binding to the plugin it names. It refuses before any admission, so that no read and no watch is taken for what it refuses.

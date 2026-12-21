@@ -146,6 +146,10 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 		if read, err = narrowToPage(b.Plugin, b.Read, read); err != nil {
 			return viewdata.Opened{}, err
 		}
+		// Key the narrowed request: bindings that differ only in what the page overrides read the same, and share one upstream.
+		if b.Request, err = pageRequest(read); err != nil {
+			return viewdata.Opened{}, err
+		}
 	}
 	admitted, err := a.admitReader(ctx, read.targets())
 	if err != nil {

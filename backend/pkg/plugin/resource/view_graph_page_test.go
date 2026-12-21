@@ -161,3 +161,25 @@ func TestRetiringAWindowReleasesTheSlotUpstreamAndWatchOfItsPages(t *testing.T) 
 		assert.Len(t, rig.upstreamsOf(stays), 1, "another window's page is untouched")
 	})
 }
+
+// Page bindings that differ only in the field that the page narrows away (the links) are one read: they share one upstream, one read and one watch, and each view holds its own slot.
+func TestPageBindingsDifferingOnlyInLinksShareOneUpstream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newGraphArmRig(t)
+		reader := rig.reader(11)
+		target := rig.podTarget("busy")
+		var views []string
+		for _, links := range []any{nil, "strong", "all", "off"} {
+			request := map[string]any{"target": target, "up": 1, "down": 1}
+			if links != nil {
+				request["links"] = links
+			}
+			views = append(views, rig.open(reader, asPage(graphBindingText("neighbourhood", request), "p1")).ViewID)
+		}
+		require.Len(t, views, 4)
+		require.Len(t, rig.upstreamsOf(reader), 1, "the links are narrowed away before the key is made")
+		assert.Equal(t, 1, rig.reads(graphquery.OperationNeighbourhood), "one read")
+		assert.NotEmpty(t, rig.upstreamOf(reader).token(), "and the one upstream holds the one watch")
+		assert.Equal(t, len(views), rig.slotsHeld(reader.owner), "each view holds its own slot, as views of one upstream do")
+	})
+}
