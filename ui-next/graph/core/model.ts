@@ -2389,13 +2389,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     adopt(setupFor());
     const view = setupFor();
     // A connection that is lost takes what was read with it at once, not when the host says so: it may be back before it does, under the same key.
-    const current = view.kind === 'ready' ? view.current : undefined;
-    if (current !== undefined) {
-      if (reached && !(current.connected && current.recorded)) {
+    // The connection that is no longer in a list that is read is lost too, and so is the window's switch of recording being turned off, which `recorded` does not say.
+    if (view.kind === 'ready') {
+      const current = view.current;
+      const now = current !== undefined && current.connected && current.recorded && recorded.getSnapshot().on;
+      if (reached && !now) {
         lostAccess();
       }
 
-      reached = current.connected && current.recorded;
+      reached = now;
     }
 
     syncInfo(view);

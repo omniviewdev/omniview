@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { answerRows, catalogOf, CONNECTION, connection, info, opened, PLUGIN, recording, refusal, REQUEST, settle, type World } from '../testing';
+import { recordedState } from '../../shell/settings/model/testing';
 import { statementNotesOf } from './query';
 import { LIVE_STATE } from '../../testing/graphDouble';
 import { createCheck } from './language/check';
@@ -247,6 +248,44 @@ describe('what a connection that drops for a moment leaves behind', () => {
     expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined, ran: false });
     made.model.selectStatementTab('1');
     expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
+  });
+});
+
+describe('what a connection that goes from the list, or a recording that is switched off, leaves behind', () => {
+  const started = async (): Promise<World & { readonly detach: () => void }> => {
+    const made = await inQuery();
+    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+    made.model.openStatementTab();
+    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+    made.model.runStatement();
+    return made;
+  };
+
+  const gone = (made: World) => {
+    expect(made.host.calls.statement[1]?.cancelled()).toBe(true);
+    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined, ran: false });
+    made.model.selectStatementTab('1');
+    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
+  };
+
+  it('end the runs and the answers when the connection is taken out of the list, though it is put back before the host has said anything', async () => {
+    const made = await started();
+    made.connections.set({ connections: [] });
+    made.connections.set({ connections: [connection(CONNECTION)] });
+    made.host.calls.statement[1]?.resolve(OTHERS);
+    await settle();
+
+    gone(made);
+  });
+
+  it('end them when the switch of recording is turned off, though it is turned on again before the host has said anything', async () => {
+    const made = await started();
+    made.recorded.set(recordedState([{ plugin: PLUGIN, connection: CONNECTION }], { on: false }));
+    made.recorded.set(recordedState([{ plugin: PLUGIN, connection: CONNECTION }], { on: true }));
+    made.host.calls.statement[1]?.resolve(OTHERS);
+    await settle();
+
+    gone(made);
   });
 });
 
