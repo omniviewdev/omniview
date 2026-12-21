@@ -7,25 +7,19 @@ export type MountCard = Pick<GraphSceneNode, 'id' | 'x' | 'y' | 'box'>;
 
 /** When the next slice of cards mounts, and the clock that sizes it. A test passes its own; nothing here reads the wall clock directly. */
 export type MountScheduler = {
-  /** Runs `slice` once, after the browser has had a chance to paint. Returns a cancel. */
-  readonly frame: (slice: () => void) => () => void;
+  /** Runs `slice` once, in a task of its own: input and a frame the browser has waiting go first. Returns a cancel. */
+  readonly task: (slice: () => void) => () => void;
   readonly now: () => number;
-  /** Has the browser style and lay out what a slice added, so that its cost counts in the slice's time. The frame would do it next anyway. */
+  /** Has the browser style and lay out what a slice added, so that its cost counts in the slice's time and the next frame has only to paint it. */
   readonly settle: () => void;
 };
 
 const browserScheduler: MountScheduler = {
-  frame: (slice) => {
-    if (typeof requestAnimationFrame !== 'function') {
-      const timer = setTimeout(slice, 0);
-      return () => {
-        clearTimeout(timer);
-      };
-    }
-
-    const id = requestAnimationFrame(slice);
+  // Not a frame each: a busy page gets few frames, and the slices would wait for them. Each slice styles and lays out what it added itself.
+  task: (slice) => {
+    const timer = setTimeout(slice, 0);
     return () => {
-      cancelAnimationFrame(id);
+      clearTimeout(timer);
     };
   },
   now: () => performance.now(),
@@ -38,7 +32,7 @@ const browserScheduler: MountScheduler = {
 
 export const MountSchedulerContext = createContext<MountScheduler>(browserScheduler);
 
-/** Cards a drawing mounts with its first commit. More than this many new cards arrive over later frames, nearest the middle of the screen first. */
+/** Cards a drawing mounts with its first commit. More than this many new cards arrive in later tasks, nearest the middle of the screen first. */
 export const FIRST_SLICE = 32;
 /** The page-thread time a later slice aims at, with the browser's style and layout of what it added. */
 export const SLICE_MS = 5;
@@ -121,7 +115,7 @@ function arrive(previous: Queue | undefined, cards: readonly MountCard[], centre
 }
 
 /**
- * The cards of a drawing that are mounted now: every card (`undefined`), or a set that grows over later frames until it holds them all.
+ * The cards of a drawing that are mounted now: every card (`undefined`), or a set that grows over later tasks until it holds them all.
  * Only the cards are sliced: the list, navigation, hit testing, fit and hover read the scene, never the mounted cards.
  * `all` mounts every card of a change at once: a change that animates plays from and to cards that are drawn. A first drawing has nothing to animate from.
  */
@@ -141,7 +135,7 @@ export function useMountedCards(cards: readonly MountCard[], centre: GraphPoint,
       return undefined;
     }
 
-    return scheduler.frame(() => {
+    return scheduler.task(() => {
       const count = size.current;
       const start = scheduler.now();
       flushSync(() => {

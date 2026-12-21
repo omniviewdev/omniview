@@ -56,7 +56,7 @@ export type GraphSceneViewProps = {
 type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'> & {
   /** The width of a line's stroke for the pointer, in the scene's units: the camera scales it, so it is what keeps the reach of the hit test (`EDGE_SLOP` screen pixels each side) at any zoom. */
   readonly reach: number | undefined;
-  /** The cards mounted so far, while a large drawing mounts over several frames; every card when absent. */
+  /** The cards mounted so far, while a large drawing mounts over several tasks; every card when absent. */
   readonly mounted: ReadonlySet<string> | undefined;
 };
 
