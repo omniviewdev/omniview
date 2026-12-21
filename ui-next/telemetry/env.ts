@@ -60,6 +60,7 @@ export function browserEnv(): PageEnv {
       if (screen instanceof EventTarget) {
         screen.addEventListener('change', cb);
       }
+
       return () => {
         if (screen instanceof EventTarget) {
           screen.removeEventListener('change', cb);
