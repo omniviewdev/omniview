@@ -49,6 +49,7 @@ runs:
 
     # Only PRs fall back across rollover. The primer starts a clean snapshot each week.
     - id: restore
+      if: ${{ github.event_name != 'pull_request' }}
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.paths }}
