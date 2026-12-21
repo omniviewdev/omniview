@@ -56,6 +56,17 @@ func TestAC1Proof(t *testing.T) {
 		require.Contains(t, listed, form, "%s is not a tool of the session", match[1])
 	}
 	require.Equal(t, 5, checked, "every concrete form in the instructions was checked")
+	// The size paragraph says what the code does: the default size, what a cut reply says, and how to ask for less.
+	require.Contains(t, instructions, "32 KiB by default", "the default size is the one of the code")
+	require.Contains(t, instructions, "`truncated`")
+	require.Contains(t, instructions, "`omitted`")
+	require.Contains(t, instructions, "`resource_type`")
+	require.Contains(t, instructions, `{"after":"<next>"}`)
+	require.Contains(t, instructions, `{"action":"<id>"}`)
+	require.Contains(t, instructions, "`limit`")
+	require.Contains(t, instructions, "`cut`")
+	require.Equal(t, 32<<10, agentout.DefaultResponseBytes, "the number that the paragraph gives")
+	require.LessOrEqual(t, len(instructions), hostTextMax)
 
 	// 2. One tool of each kind, at the default size: one envelope, within the size, valid against its output schema.
 	require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, agentout.DefaultResponseBytes))
