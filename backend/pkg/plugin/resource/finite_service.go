@@ -122,6 +122,9 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 		return _result, err
 	}
 	defer finishResource(ctx, &retErr)
+	if caller, ok := invocation.FromContext(ctx); ok && caller.Principal().Kind() == invocation.KindWindow {
+		c.estateInventory.Load().yieldToWindow(pluginID, request.Route.Connection)
+	}
 	generation, catalog, err := c.routeCatalog(ctx, pluginID, request.Route)
 	if err != nil {
 		return _result, err

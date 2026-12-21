@@ -78,6 +78,21 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 	return captureCatalogAdmission(ctx, generation), catalog, nil
 }
 
+// validatedTypeCatalog narrows an already validated catalog for SDK checks
+// that only consult a single descriptor but revalidate every supplied type.
+// Keep all catalog-wide declarations. Authority and observation checks still
+// use the original catalog.
+func validatedTypeCatalog(catalog resourcev2.Catalog, typ string) resourcev2.Catalog {
+	for i := range catalog.Types {
+		if catalog.Types[i].Type == typ {
+			catalog.Types = catalog.Types[i : i+1 : i+1]
+			return catalog
+		}
+	}
+	catalog.Types = nil
+	return catalog
+}
+
 func (c *controller) resolveAuthority(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, resourceType string) (AuthorityResolution, error) {
 	found := false
 	for _, descriptor := range catalog.Types {

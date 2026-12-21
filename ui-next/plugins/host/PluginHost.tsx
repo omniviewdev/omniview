@@ -1497,15 +1497,14 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const face = useMemo(() => describeDetail(pluginName, route, definition, name), [pluginName, route, definition, name]);
   // The key of the object's visual, from the first time the page shows the object: the tab keeps it through a refresh or a failed read, as the page keeps the object.
   const visual = state.kind === 'ready' ? view?.visual : undefined;
-  const [shownVisual, setShownVisual] = useState(visual);
-  if (visual !== undefined && visual !== shownVisual) {
-    setShownVisual(visual);
-  }
+  const lastVisual = useRef(visual);
 
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing. What the page is about is read off the record its view displays, once it displays one, and stays what it was while it displays none.
   const lastAbout = useRef<PageAbout | undefined>(undefined);
   const { record: displayedRecord } = evidence;
   useLayoutEffect(() => {
+    const shownVisual = visual ?? lastVisual.current;
+    lastVisual.current = shownVisual;
     lastAbout.current = detailAbout(displayedRecord) ?? lastAbout.current;
     frames.publish(routeKey(route), {
       tab: { title: face.title, icon: definition.tile.icon, ...(shownVisual === undefined ? {} : { visual: shownVisual }) },
@@ -1513,7 +1512,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       scope,
       ...(lastAbout.current === undefined ? {} : { about: lastAbout.current }),
     });
-  }, [frames, route, face, definition.tile.icon, shownVisual, scope, displayedRecord]);
+  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord]);
 
   return (
     <DetailPage

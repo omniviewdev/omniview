@@ -43,17 +43,25 @@ export function chipRowRun(items: ReadonlyArray<Pick<ChipRowItem, 'label' | 'chr
 export function ChipRow({ items, ...rest }: ChipRowProps) {
   // What the measure is of: the items and their words, and how many times their sizes went stale.
   const [stale, setStale] = useState(0);
-  const measure = `${String(stale)}:${items.map((item) => `${item.key}\u0001${item.label}`).join('\u0000')}`;
+  // The last chip can shrink, and the first never goes into overflow. A lone chip needs no layout read.
+  const needsFit = items.length > 1;
+  const measure = needsFit ? `${String(stale)}:${items.map((item) => `${item.key}\u0001${item.label}`).join('\u0000')}` : '';
   const box = useRef<HTMLDivElement>(null);
   const measured = useRef<{ readonly measure: string; readonly widths: readonly number[] }>({ measure: '', widths: [] });
   const [fit, setFit] = useState<{ readonly measure: string; readonly shown: number }>({ measure: '', shown: 0 });
+  // A previous group can return after a font change while no observer was attached.
+  if (!needsFit && fit.measure !== '') {
+    setFit({ measure: '', shown: 0 });
+    setStale(stale + 1);
+  }
+
   // Until the items of this measure are measured, all of them are drawn, so each has its natural width to measure.
-  const measuring = fit.measure !== measure;
-  const shown = measuring ? items.length : fit.shown;
+  const measuring = needsFit && fit.measure !== measure;
+  const shown = !needsFit || measuring ? items.length : fit.shown;
 
   useLayoutEffect(() => {
     const element = box.current;
-    if (element === null) {
+    if (!needsFit || element === null) {
       return undefined;
     }
 
@@ -79,13 +87,13 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
     return () => {
       observer.disconnect();
     };
-  }, [measure, items.length]);
+  }, [measure, items.length, needsFit]);
 
   // A face that arrives after the first layout changes every width: the sizes are measured again once the fonts have loaded.
   useLayoutEffect(() => {
     // An engine with no font set (a test) has none to wait for.
     const fonts: EventTarget | undefined = document.fonts;
-    if (fonts === undefined) {
+    if (!needsFit || fonts === undefined) {
       return undefined;
     }
 
@@ -97,12 +105,12 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
     return () => {
       fonts.removeEventListener('loadingdone', refresh);
     };
-  }, []);
+  }, [needsFit]);
 
   // An item that shows and changes its size by itself (the size of the text was changed) says the sizes of the others went stale too. The last item that shows is cut to the line, so it says so only by growing past its natural width.
   useLayoutEffect(() => {
     const element = box.current;
-    if (measuring || element === null || typeof ResizeObserver === 'undefined') {
+    if (!needsFit || measuring || element === null || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
 
@@ -126,10 +134,10 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
     return () => {
       observer.disconnect();
     };
-  }, [measure, fit.shown, measuring]);
+  }, [measure, fit.shown, measuring, needsFit]);
 
   const handler = useLinkHandler();
-  const hidden = useMemo(() => (measuring ? [] : items.slice(shown)), [measuring, items, shown]);
+  const hidden = useMemo(() => items.slice(shown), [items, shown]);
   const card = useMemo<HoverCardContent | undefined>(() => {
     if (hidden.length === 0) {
       return undefined;

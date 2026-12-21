@@ -514,7 +514,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 		}
 		got, err := service.Pull(ctx, ids, since)
 		require.NoError(t, err)
-		require.Equal(t, []string{view.ViewID + "/snapshot/1"}, eventsOf(got.Events))
+		require.Equal(t, []string{view.ViewID + "/snapshot/1", view.ViewID + "/snapshotEnd/2"}, eventsOf(got.Events))
 		require.True(t, got.Cursors[view.ViewID] != "" && got.Cursors[view.ViewID] != view.PullCursor)
 		require.NoError(t, service.Close(ctx, view.ViewID))
 		synctest.Wait()

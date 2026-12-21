@@ -317,6 +317,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if authority.Authority != target.Authority {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Target authority is not current for this route."))
 	}
+	catalog = validatedTypeCatalog(catalog, target.Type)
 	mode := resourcev2.SourceModeSnapshot
 	var descriptor resourcev2.ResourceType
 	if updates != "none" && nativeSource {
@@ -1030,6 +1031,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	s := interest.session
 	id := uuid.NewString()
 	v := newSourceView(s, id, interest.owner, request.TargetID)
+	v.awaitListener = request.binding != nil
 	v.projection, v.fields = request.projection, sourceFields(request.projection.Fields)
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
 		v.firstPage = resources.First == viewdata.FirstPage
@@ -1140,6 +1142,7 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
+	v.awaitListener = false
 	if v.firstPage && !s.hasSnapshot {
 		v.firstPage, v.waitingPage = false, true
 		v.offerPageLocked()

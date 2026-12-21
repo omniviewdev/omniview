@@ -101,6 +101,9 @@ type sourceView struct {
 	hidden *viewdata.Hidden
 	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
 	quiet bool
+	// A binding's listener is installed between Open and Sync. Under session.mu,
+	// hold its first successful delivery until the listener is ready.
+	awaitListener bool
 	// Under session.mu, the first Sync consumes firstPage and waits for staged rows.
 	// Once both exist the worker takes pagePending under the view's own lock.
 	firstPage   bool
@@ -1317,6 +1320,9 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
+	// A one-record snapshot cannot display its row until snapshotEnd, even
+	// for a collection. Keep larger snapshots, resyncs and live changes paced.
+	firstSnapshot := true
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -1342,6 +1348,7 @@ func (v *sourceView) emitLoop() {
 			v.mu.Lock()
 			var item queuedSourceViewEvent
 			var retirement *sourceViewSnapshotStatus
+			immediate, awaitEnd := false, false
 			switch {
 			case v.control != nil:
 				item.event = *v.control
@@ -1354,6 +1361,7 @@ func (v *sourceView) emitLoop() {
 						continue
 					}
 					item.event.Kind = "snapshot"
+					awaitEnd = firstSnapshot && len(v.snapshot) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
 					item.sensitive = v.snapshotSensitive
@@ -1366,6 +1374,8 @@ func (v *sourceView) emitLoop() {
 					v.snapshotChunks = v.snapshotChunks[1:]
 				} else {
 					item.event.Kind = "snapshotEnd"
+					immediate = firstSnapshot && len(v.snapshot) == 1
+					firstSnapshot = false
 					item.bytes = v.snapshotStatus.bytes
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.State = v.snapshotStatus.state
@@ -1456,7 +1466,7 @@ func (v *sourceView) emitLoop() {
 				}
 				v.session.coordinator.delivery.Add(viewdata.Item{
 					View: recipient, Revision: revision, Event: event, Bytes: bytes,
-					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: false, Done: release,
+					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: immediate, AwaitImmediate: awaitEnd && err == nil, Done: release,
 				})
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
