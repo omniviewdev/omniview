@@ -111,12 +111,15 @@ func TestARefusedAnswerThatDoesNotFitAsTextIsTheSentenceAlone(t *testing.T) {
 		require.True(t, reply.IsError, name)
 		require.Nil(t, reply.StructuredContent, name)
 		require.Len(t, reply.Content, 1, name)
-		require.Equal(t, askOutputChanged, blockText(t, reply.Content[0]), name)
+		require.Equal(t, askOutputChangedTooLarge, blockText(t, reply.Content[0]), "%s: the sentence for an answer that cannot be shown does not say that it is shown", name)
+		require.NotContains(t, blockText(t, reply.Content[0]), "shown as text only", name)
 		require.LessOrEqual(t, wireSize(t, reply)+resultTypeReserve, agentout.MinPersonBytes, name)
 		require.NotContains(t, wireTextOf(t, reply), "pppp", name)
 
 		fits := replyOf(t, tool, agentout.MaxResponseBytes, answerOf(body))
 		require.Len(t, fits.Content, 2, "%s: at a size that holds it, the answer follows the sentence", name)
+		require.Equal(t, askOutputChanged, blockText(t, fits.Content[0]), name)
+		require.Contains(t, askOutputChanged, "shown as text only")
 	}
 }
 

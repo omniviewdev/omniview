@@ -50,7 +50,9 @@ type hostCall struct {
 	output  *sdkaction.Validator
 }
 
-func compileHostCall(tool actions.MCPHostTool, digest string) (hostCall, bool) {
+// compileHostCall binds the handler of tool to what was compiled when its descriptor was admitted: its input schema here, and output, the validator that [toolInfo] made of the output
+// schema (nil for a tool that declares none). The output schema is compiled once.
+func compileHostCall(tool actions.MCPHostTool, digest string, output *sdkaction.Validator) (hostCall, bool) {
 	var unavailable hostCall
 	if tool.Handler == nil {
 		return unavailable, false
@@ -58,13 +60,6 @@ func compileHostCall(tool actions.MCPHostTool, digest string) (hostCall, bool) {
 	input, err := sdkaction.CompileSchema(*tool.ParamsSchema)
 	if err != nil {
 		return unavailable, false
-	}
-	var output *sdkaction.Validator
-	if tool.OutputSchema != nil {
-		output, err = sdkaction.CompileSchema(*tool.OutputSchema)
-		if err != nil {
-			return unavailable, false
-		}
 	}
 	return hostCall{handler: tool.Handler, digest: digest, input: input, output: output}, true
 }
@@ -88,7 +83,7 @@ func hostCatalog(families []actions.HostFamily) ([]ToolInfo, map[string]hostCall
 			info.Host = true
 			info.nativeOperations = slices.Clone(tool.NativeOperations)
 			if info.Status == StatusOK {
-				if call, ok := compileHostCall(tool, info.descriptorDigest); ok {
+				if call, ok := compileHostCall(tool, info.descriptorDigest, info.outputValidator); ok {
 					calls[info.MCPName] = call
 				} else {
 					info.Status = StatusInvalidSchema

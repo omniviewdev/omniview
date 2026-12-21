@@ -219,7 +219,7 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 			reply, err := sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
 			return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
-	}, tool.descriptorDigest)
+	}, tool.descriptorDigest, tool.outputValidator)
 	require.True(t, ok)
 	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}}
 	// Editing the family's declaration must not change an admitted call.

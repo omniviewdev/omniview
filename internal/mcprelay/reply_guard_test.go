@@ -70,11 +70,20 @@ func contentBuilders(t testing.TB, files map[string]string, allowed func(file, f
 	for i, file := range parsed {
 		for _, declaration := range file.Decls {
 			name := ""
-			if function, ok := declaration.(*ast.FuncDecl); ok {
+			function, isFunction := declaration.(*ast.FuncDecl)
+			if isFunction {
 				name = function.Name.Name
 			}
-			if !allowed(names[i], name) {
-				found = append(found, buildsIn(declaration, names[i]+":"+name, fset, info, isContent)...)
+			if allowed(names[i], name) {
+				continue
+			}
+			found = append(found, buildsIn(declaration, names[i]+":"+name, fset, info, isContent)...)
+			if isFunction && function.Type.Results != nil {
+				for _, result := range function.Type.Results.List {
+					if isContent(info.TypeOf(result.Type)) {
+						found = append(found, fmt.Sprintf("%s:%s: a result of a type of content at %s", names[i], name, fset.Position(result.Pos())))
+					}
+				}
 			}
 		}
 	}
@@ -93,6 +102,8 @@ func buildsIn(declaration ast.Decl, where string, fset *token.FileSet, info *typ
 		case *ast.CallExpr:
 			if function, ok := n.Fun.(*ast.Ident); ok && function.Name == "new" && isContent(info.TypeOf(n)) {
 				found = append(found, fmt.Sprintf("%s: new at %s", where, fset.Position(n.Pos())))
+			} else if isContent(info.TypeOf(n)) && !isTypeExpression(info, n.Fun) {
+				found = append(found, fmt.Sprintf("%s: a call that answers a block of content at %s", where, fset.Position(n.Pos())))
 			}
 		case *ast.ValueSpec:
 			for _, id := range n.Names {
@@ -104,6 +115,11 @@ func buildsIn(declaration ast.Decl, where string, fset *token.FileSet, info *typ
 		return true
 	})
 	return found
+}
+
+// isTypeExpression says whether e names a type, so that a call of it is a conversion.
+func isTypeExpression(info *types.Info, e ast.Expr) bool {
+	return info.Types[e].IsType()
 }
 
 // typedFiles parses the files and checks them against the SDK. It answers the files in order, their names, what the checker knew, and the test of a type: is it a block of content.
@@ -136,12 +152,13 @@ func typedFiles(t testing.TB, files map[string]string) (*token.FileSet, []string
 			return false
 		}
 		typ = types.Unalias(typ)
+		if slice, ok := typ.(*types.Slice); ok {
+			typ = types.Unalias(slice.Elem()) // a list of blocks is built where its blocks are
+		}
 		if pointer, ok := typ.(*types.Pointer); ok {
 			typ = types.Unalias(pointer.Elem())
 		}
-		if _, isInterfaceType := typ.Underlying().(*types.Interface); isInterfaceType {
-			return false // a variable of the interface holds a block that something else built
-		}
+		// The interface itself counts: a value that is typed as mcp.Content, a helper that returns one, a list of them, is a block built by something, and the guard asks where.
 		// A type of a stand-in package is not known to have a method, and a struct that embeds one is not known to have the SDK's: only the SDK's own types, and a type of the package that embeds one, count.
 		return implementsContent(typ, content, true)
 	}
@@ -206,16 +223,20 @@ func TestNoReplyIsBuiltOutsideTheReplyPath(t *testing.T) {
 func TestTheGuardFindsABlockWhateverItsSpelling(t *testing.T) {
 	const header = "package p\n\n"
 	for name, source := range map[string]string{
-		"a literal":            header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.TextContent{Text: \"x\"} }\n",
-		"a value literal":      header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return mcp.TextContent{Text: \"x\"} }\n",
-		"new":                  header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return new(mcp.TextContent) }\n",
-		"a variable":           header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { var b mcp.TextContent; return &b }\n",
-		"an import alias":      header + "import m \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &m.TextContent{} }\n",
-		"a dot import":         header + "import . \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &TextContent{} }\n",
-		"a type alias":         header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\ntype text = mcp.TextContent\nfunc f() any { return &text{} }\n",
-		"a package level var":  header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nvar block = mcp.TextContent{}\n",
-		"an image":             header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.ImageContent{} }\n",
-		"an embedded resource": header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.EmbeddedResource{} }\n",
+		"a literal":                           header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.TextContent{Text: \"x\"} }\n",
+		"a value literal":                     header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return mcp.TextContent{Text: \"x\"} }\n",
+		"new":                                 header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return new(mcp.TextContent) }\n",
+		"a variable":                          header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { var b mcp.TextContent; return &b }\n",
+		"an import alias":                     header + "import m \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &m.TextContent{} }\n",
+		"a dot import":                        header + "import . \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &TextContent{} }\n",
+		"a type alias":                        header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\ntype text = mcp.TextContent\nfunc f() any { return &text{} }\n",
+		"a package level var":                 header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nvar block = mcp.TextContent{}\n",
+		"an image":                            header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.ImageContent{} }\n",
+		"an embedded resource":                header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return &mcp.EmbeddedResource{} }\n",
+		"a helper that returns the interface": header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc helper() mcp.Content { return nil }\n",
+		"a call of such a helper":             header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f(g func() mcp.Content) any { return g() }\n",
+		"a variable of the interface":         header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nvar c mcp.Content\n",
+		"a slice of the interface":            header + "import \"github.com/modelcontextprotocol/go-sdk/mcp\"\nfunc f() any { return []mcp.Content{nil} }\n",
 	} {
 		found := contentBuilders(t, map[string]string{"x.go": source}, func(string, string) bool { return false })
 		require.NotEmpty(t, found, name)
