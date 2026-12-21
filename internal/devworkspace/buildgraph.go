@@ -268,11 +268,11 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if source == "" {
 			return nil, fmt.Errorf("plugin %s has no selected source", plugin.ID)
 		}
-		themeOnly, metadataErr := archiveSourceThemeOnly(source)
+		dataOnly, metadataErr := workspaceSourceDataOnly(source)
 		if metadataErr != nil {
 			return nil, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
-		if themeOnly {
+		if dataOnly {
 			continue
 		}
 		frontend := source

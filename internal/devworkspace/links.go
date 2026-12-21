@@ -276,7 +276,7 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 			continue
 		}
 		seen[root] = true
-		only, metadataErr := archiveSourceThemeOnly(root)
+		only, metadataErr := workspaceSourceDataOnly(root)
 		if metadataErr != nil {
 			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}

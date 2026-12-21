@@ -5,8 +5,8 @@
 import { ConnectionStatusCode as Generated } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { withLegacyNames } from './legacyEnum';
 
+export { Capability as PluginCapability } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/capability/models';
 export {
-  Capability as PluginCapability,
   Connection,
   ConnectionAutoConnect,
   ConnectionAutoConnectRetry,

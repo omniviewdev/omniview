@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"gopkg.in/yaml.v3"
@@ -352,7 +351,7 @@ func workspaceOwner(dir string, configs map[string]map[string]any) string {
 	}
 }
 
-func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
+func dataOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
 	path := filepath.Join(repo, "plugin.yaml")
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -372,11 +371,11 @@ func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, re
 	if decodeErr := projection.Load(bytes.NewReader(data)); decodeErr != nil {
 		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), decodeErr)
 	}
-	if !themepack.IsDataOnly(projection) {
+	if !projection.IsDataOnly() {
 		return false, nil
 	}
-	// Track the classification, not branding or family edits that do not affect pnpm.
-	sources.hashes[relative(w.Root, path)] = "theme-only"
+	// Track the classification, not data edits that do not affect pnpm.
+	sources.hashes[relative(w.Root, path)] = "data-only"
 	return true, nil
 }
 
@@ -413,7 +412,7 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 		if err != nil {
 			return sources, err
 		}
-		only, err := themeOnlyRepository(w, &sources, repo)
+		only, err := dataOnlyRepository(w, &sources, repo)
 		if err != nil {
 			return sources, err
 		}
@@ -430,7 +429,7 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 			return sources, err
 		}
 		if dataOnlyRepos[repo] {
-			return sources, refusal("selected JavaScript root belongs to a theme-only plugin")
+			return sources, refusal("selected JavaScript root belongs to a data-only plugin")
 		}
 		if root.Version != Version {
 			return sources, refusal("selected roots require exact pnpm@%s", Version)

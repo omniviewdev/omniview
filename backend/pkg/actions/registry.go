@@ -826,6 +826,12 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 		if reservedActionID(list[i].ID) {
 			return nil, false, resourcev2.NewError("PROVIDER_ERROR", "A provider advertised an action ID reserved for the host.")
 		}
+		// The SDK admits a connection action that names an owner for a host that delegates. The
+		// resource lane has no delegator, so an action that could only run delegated is refused
+		// with its catalog, as it was before the SDK admitted it.
+		if list[i].ConnectionOwner != "" {
+			return nil, false, resourcev2.NewError("INVALID_REQUEST", "A provider advertised an action that borrows another plugin's connection, which this lane does not run.")
+		}
 	}
 	if err = verifyActionCatalog(ctx, source, route, catalog); err != nil {
 		return nil, false, err

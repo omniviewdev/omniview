@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // The bindings (credential_binding.go) with a real plugin process and the real resource controller: the plugin of
@@ -166,7 +167,7 @@ func (c *bindingChain) wire(pm *pluginManager, store *credentialstore.Store, cus
 		}
 	})
 	c.ctrl = ctrl
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 	pm.configureCredentialSources(ctrl)
 	if source, ok := ctrl.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))

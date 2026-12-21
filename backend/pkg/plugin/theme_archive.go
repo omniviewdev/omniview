@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
@@ -24,15 +26,21 @@ const (
 // duplicate entries and special files skipped by the general extractor.
 // Retain only a bounded set of names until we know the staged capabilities.
 type themeArchiveEntries struct {
-	members map[string]bool // true for directories
-	folded  map[string]bool
-	err     error
-	size    int64
-	strict  bool
-	visuals bool
+	members       map[string]bool // true for directories
+	folded        map[string]bool
+	err           error
+	executableErr error
+	size          int64
+	strict        bool
+	visuals       bool
 }
 
 func (entries *themeArchiveEntries) observe(header *tar.Header) {
+	// Only the extracted manifest decides which policy applies. A valid check
+	// pack can fail the theme allowlist before a later executable is seen.
+	if !entries.strict && entries.executableErr == nil {
+		entries.executableErr = executableMemberError(header)
+	}
 	if entries.err != nil {
 		return
 	}
@@ -71,6 +79,18 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 		entries.members = make(map[string]bool)
 	}
 	entries.members[name] = header.Typeflag == tar.TypeDir
+}
+
+func executableMemberError(header *tar.Header) error {
+	name := filepath.ToSlash(filepath.Clean(header.Name))
+	top, rest, _ := strings.Cut(strings.TrimLeft(name, "/"), "/")
+	sub, _, _ := strings.Cut(rest, "/")
+	if strings.EqualFold(top, "bin") || (strings.EqualFold(top, "backend") && strings.EqualFold(sub, "bin")) ||
+		(header.Typeflag == tar.TypeReg && (header.Mode&^archiveDataPermissions != 0 ||
+			strings.EqualFold(path.Base(name), plugintypes.BinaryName()))) {
+		return fmt.Errorf("data-only archive disallows executable member %q", header.Name)
+	}
+	return nil
 }
 
 func (entries *themeArchiveEntries) validateFile(header *tar.Header, name string) error {

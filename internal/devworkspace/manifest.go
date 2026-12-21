@@ -15,7 +15,10 @@ import (
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-const invalidPluginMetadataExitCode = 2
+const (
+	invalidPluginMetadataExitCode = 2
+	invalidPluginMetadata         = "invalid_plugin_metadata"
+)
 
 type Options struct {
 	Home string
@@ -139,6 +142,15 @@ func sameManifest(a, b devcontract.WorkspaceManifest) bool {
 	return string(x) == string(y)
 }
 
+func committedPluginID(name, raw string) (string, *devcontract.Error) {
+	var meta sdkconfig.PluginMeta
+	if err := meta.Load(strings.NewReader(raw)); err != nil {
+		return "", devcontract.Fail(invalidPluginMetadataExitCode, invalidPluginMetadata,
+			"cannot decode committed plugin.yaml for "+name+": "+err.Error())
+	}
+	return meta.ID, nil
+}
+
 func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (devcontract.WorkspaceManifest, error) {
 	id := opts.workspaceID
 	if id == "" {
@@ -216,14 +228,17 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 			}
 			continue
 		}
-		var meta sdkconfig.PluginMeta
-		if meta.Load(strings.NewReader(raw)) != nil || !safeID(meta.ID) {
-			return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "registered plugin has invalid committed plugin.yaml")
+		pluginID, refusal := committedPluginID(s.ID, raw)
+		if refusal != nil {
+			return manifest, refusal
 		}
-		if previous, ok := pluginSources[meta.ID]; ok && previous != s.ID {
+		if !safeID(pluginID) {
+			return manifest, devcontract.Fail(invalidPluginMetadataExitCode, invalidPluginMetadata, s.ID+" has an invalid plugin ID in committed plugin.yaml")
+		}
+		if previous, ok := pluginSources[pluginID]; ok && previous != s.ID {
 			return manifest, devcontract.Fail(3, "ambiguous_plugin", "plugin ID belongs to multiple registered sources")
 		}
-		pluginSources[meta.ID] = s.ID
+		pluginSources[pluginID] = s.ID
 	}
 	pluginIDs := make([]string, 0, len(plugins))
 	for id := range plugins {
@@ -248,9 +263,12 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 				}
 				return manifest, devcontract.Fail(3, "missing_plugin", "selected source no longer contains committed plugin metadata")
 			}
-			var meta sdkconfig.PluginMeta
-			if meta.Load(strings.NewReader(raw)) != nil || meta.ID != id {
-				return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "selected source changed committed plugin identity")
+			pluginID, refusal := committedPluginID(id, raw)
+			if refusal != nil {
+				return manifest, refusal
+			}
+			if pluginID != id {
+				return manifest, devcontract.Fail(invalidPluginMetadataExitCode, invalidPluginMetadata, "selected source changed committed plugin identity for "+id)
 			}
 			commits[repositoryID] = commit
 		}

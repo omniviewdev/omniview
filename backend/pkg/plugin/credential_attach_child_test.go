@@ -28,6 +28,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // The whole chain with a real plugin process: the resource controller of the host, the plugin manager that hooks it, and the
@@ -141,7 +142,7 @@ func newUnloadedAttachChain(t *testing.T, declared ...string) *attachChain {
 			_ = service.ServiceShutdown()
 		}
 	})
-	pm.connfullControllers[sdktypes.CapabilityResource] = c.ctrl
+	pm.connfullControllers[capability.Resource] = c.ctrl
 	// What NewManager does for the controller it is given.
 	pm.configureCredentialSources(c.ctrl)
 	if source, ok := c.ctrl.(interface {

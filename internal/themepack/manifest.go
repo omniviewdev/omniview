@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 
@@ -99,28 +100,30 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 // mappingPair is the number of nodes of one key and its value in a YAML mapping.
 const mappingPair = 2
 
-// withoutTelemetry re-encodes a single-document manifest without its top-level
-// telemetry key. It reports false when there is no such key to remove (a block
-// reached only through a YAML merge stays, and so does its error).
+// Retry only when removing exactly one telemetry key from a single document.
+// Otherwise the first SDK refusal stands.
 func withoutTelemetry(raw []byte) ([]byte, bool) {
-	var document yaml.Node
-	if yaml.Unmarshal(raw, &document) != nil || len(document.Content) != 1 ||
-		document.Content[0].Kind != yaml.MappingNode {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	var document, extra yaml.Node
+	if decoder.Decode(&document) != nil || len(document.Content) != 1 ||
+		document.Content[0].Kind != yaml.MappingNode || !errors.Is(decoder.Decode(&extra), io.EOF) {
 		return nil, false
 	}
 	mapping := document.Content[0]
-	removed := false
-	for i := 0; i+1 < len(mapping.Content); {
-		if mapping.Content[i].Value == "telemetry" {
-			mapping.Content = slices.Delete(mapping.Content, i, i+mappingPair)
-			removed = true
-			continue
+	index := -1
+	for i := 0; i < len(mapping.Content); i += mappingPair {
+		key := mapping.Content[i]
+		if key.Kind == yaml.ScalarNode && key.Value == "telemetry" {
+			if index >= 0 {
+				return nil, false
+			}
+			index = i
 		}
-		i += mappingPair
 	}
-	if !removed {
+	if index < 0 {
 		return nil, false
 	}
+	mapping.Content = slices.Delete(mapping.Content, index, index+mappingPair)
 	out, err := yaml.Marshal(&document)
 	return out, err == nil
 }

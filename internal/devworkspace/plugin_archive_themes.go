@@ -50,7 +50,7 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	if meta.ID != pluginID {
 		return meta, pack, fmt.Errorf("source metadata declares %q", meta.ID)
 	}
-	pack.only = themepack.IsDataOnly(meta)
+	pack.only = themepack.IsThemeBundle(meta)
 	if _, err = themepack.Validate(meta, func(name string) ([]byte, error) {
 		data, readErr := readArchiveThemeFile(root, name, pack.only)
 		if readErr != nil {
@@ -122,7 +122,9 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 	return meta, raw, nil
 }
 
-func archiveSourceThemeOnly(source string) (bool, error) {
+// Tooling in a data-only repository is not a host build input. Archive
+// membership is a separate decision made by readArchiveSource.
+func workspaceSourceDataOnly(source string) (bool, error) {
 	root, err := openArchiveRoot(source)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -136,7 +138,7 @@ func archiveSourceThemeOnly(source string) (bool, error) {
 		// Planning also supports source skeletons without plugin.yaml.
 		return false, nil
 	}
-	return themepack.IsDataOnly(meta), err
+	return meta.IsDataOnly(), err
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {

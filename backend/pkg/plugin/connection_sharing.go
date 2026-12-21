@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	sdklifecycle "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 )
@@ -86,7 +87,7 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 				} else {
 					owner, err = pm.installedMetadata(requirement.Plugin)
 				}
-				if err != nil || !slices.Contains(owner.Capabilities, string(types.CapabilityResource)) {
+				if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
 					return ownerUnavailable()
 				}
 				if _, err := config.GrantConnections(meta, owner); err != nil {
@@ -131,7 +132,7 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 		}
 		pm.recordsMu.RLock()
 		owner := pm.records[req.Plugin]
-		ready := owner != nil && owner.Phase == lifecycle.PhaseRunning && slices.Contains(owner.Capabilities, types.CapabilityResource)
+		ready := owner != nil && owner.Phase == lifecycle.PhaseRunning && slices.Contains(owner.Capabilities, capability.Resource)
 		var grantErr error
 		if ready {
 			_, grantErr = config.GrantConnections(meta, owner.Metadata)

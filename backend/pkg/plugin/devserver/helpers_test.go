@@ -170,6 +170,23 @@ func managedSourceFixture(t *testing.T, id string) string {
 	return directory
 }
 
+// installFixtureOf gives a linked plugin the installation that a saved development link
+// refers to: a link whose installation is gone is refused, not treated as a new source.
+func installFixtureOf(t *testing.T, mgr *DevServerManager, id, source string) {
+	t.Helper()
+	metadata, err := os.ReadFile(filepath.Join(source, "plugin.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := mgr.pluginsRoot.ResolvePath(id)
+	if err = os.MkdirAll(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(directory, "plugin.yaml"), metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func startFixtureWatcher(t *testing.T, gw *goWatcherProcess) error {
 	t.Helper()
 	metadata := fmt.Sprintf("id: %s\nname: Watch fixture\nversion: 1.0.0\ncapabilities:\n  - resource\n", gw.pluginID)

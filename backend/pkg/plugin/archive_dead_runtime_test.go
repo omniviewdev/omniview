@@ -10,7 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdksettings "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/assert"
@@ -148,7 +148,7 @@ func TestInstallPluginFromPath_ShutdownRefusalAfterBackendExit(t *testing.T) {
 				}
 				shutdownErr := errors.New("settings shutdown refused")
 				controller := &archiveDeadRuntimeShutdownController{shutdownErr: shutdownErr}
-				pm.connlessControllers[sdktypes.CapabilitySettings] = controller
+				pm.connlessControllers[capability.Settings] = controller
 				var opts *LoadPluginOptions
 				servers := &transactionDevServers{}
 				var source string

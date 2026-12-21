@@ -1117,6 +1117,9 @@ func printWorkspaceUpdatePlan(out io.Writer, plan devworkspace.UpdatePlan) {
 		if repo.BlockedReason != "" {
 			fmt.Fprintf(out, "  Blocked: %s\n", repo.BlockedReason)
 		}
+		if repo.BlockedDetail != "" {
+			fmt.Fprintf(out, "  %s\n", repo.BlockedDetail)
+		}
 		for _, path := range repo.BlockerPaths {
 			fmt.Fprintf(out, "  Blocker path: %s\n", path)
 		}

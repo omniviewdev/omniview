@@ -2580,7 +2580,7 @@ export class RegistryRelease {
     "channel": string;
     "registrySource": string;
     "artifactChecksum": string;
-    "dataOnlyTheme"?: boolean;
+    "requireDataOnly"?: boolean;
     "previousChannel": string;
     "previousRevision": string;
     "pinChannel": boolean;

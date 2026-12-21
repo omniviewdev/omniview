@@ -18,7 +18,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -152,7 +152,7 @@ func TestInstallDevPluginFromPath_RebindFailureDoesNotReplaceSource(t *testing.T
 			if failure == "server-stop" {
 				servers.stopErr = errors.New("server refuses stop")
 			} else {
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			}
 
 			_, err = pm.InstallDevPluginFromPath(b)
@@ -753,7 +753,7 @@ func TestInstallPluginFromPath_UnloadConflictPreservesInstallationAndArchive(t *
 	require.NoError(t, os.MkdirAll(filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "assets"), 0755))
 	_, err := pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
-	pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+	pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 	installedPath := filepath.Join(pm.pluginsRoot.ResolvePath("flux"), "plugin.yaml")
 	before, err := os.ReadFile(installedPath)
 	require.NoError(t, err)
@@ -939,7 +939,7 @@ func TestUninstallPlugin_DoesNotPublishInventorySuccessOnFailure(t *testing.T) {
 			}}
 			switch failure {
 			case "unload":
-				pm.connlessControllers[sdktypes.CapabilitySettings] = &transactionStopFailure{}
+				pm.connlessControllers[capability.Settings] = &transactionStopFailure{}
 			case "remove":
 				if runtime.GOOS == "windows" {
 					t.Skip("moving the plugins directory the service holds open is refused by Windows (os.Root is opened without FILE_SHARE_DELETE); the host never does this")
@@ -1469,7 +1469,7 @@ func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testin
 func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ncustom-field: preserved\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ndescription: preserved\n"},
 		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
@@ -1482,7 +1482,7 @@ func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testin
 	assert.Equal(t, "0.14.0", metadata.Version)
 	data, err := pm.pluginsRoot.ReadFile("flux/plugin.yaml")
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "custom-field: preserved")
+	assert.Contains(t, string(data), "description: preserved")
 	archiveAfter, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	assert.Equal(t, archiveBefore, archiveAfter, "signed archive must remain unchanged")

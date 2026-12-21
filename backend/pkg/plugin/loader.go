@@ -34,7 +34,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // pluginProcessLogOutput is where go-plugin writes the log of a plugin process: the
@@ -208,7 +208,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 			info := existing.ToInfo()
 			pm.recordsMu.RUnlock()
 			if opts == nil || !opts.dependencyOwner {
-				if ctrl, ok := pm.connfullControllers[sdktypes.CapabilityResource].(interface{ PromoteDependencyStart(string) }); ok {
+				if ctrl, promotable := pm.connfullControllers[capability.Resource].(interface{ PromoteDependencyStart(string) }); promotable {
 					ctrl.PromoteDependencyStart(id)
 				}
 			}
@@ -328,7 +328,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 	pm.records[id] = record
 	pm.setExtensionLocked(record, linked)
 	pm.recordsMu.Unlock()
-	if ctrl, ok := pm.connlessControllers[sdktypes.CapabilityTools].(interface{ Refresh() }); ok {
+	if ctrl, ok := pm.connlessControllers[capability.Tools].(interface{ Refresh() }); ok {
 		ctrl.Refresh()
 	}
 
@@ -906,18 +906,18 @@ func (pm *pluginManager) initPlugin(record *plugintypes.PluginRecord) (resultErr
 		}
 	}
 
-	if ctrl := pm.connlessControllers[sdktypes.CapabilitySettings]; ctrl != nil {
+	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
 		ctrl.OnPluginInit(pluginID, record.Metadata)
 	}
 
 	for cap, ctrl := range pm.connfullControllers {
-		if ctrl == nil || cap == sdktypes.CapabilitySettings {
+		if ctrl == nil || cap == capability.Settings {
 			continue
 		}
 		ctrl.OnPluginInit(pluginID, record.Metadata)
 	}
 	for cap, ctrl := range pm.connlessControllers {
-		if ctrl == nil || cap == sdktypes.CapabilitySettings {
+		if ctrl == nil || cap == capability.Settings {
 			continue
 		}
 		ctrl.OnPluginInit(pluginID, record.Metadata)
@@ -941,7 +941,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 	pluginID := record.ID
 	// Retire the previous process advertisement before any replacement startup
 	// can fail, including capability detection and manager initialization.
-	if ctrl := pm.connlessControllers[sdktypes.CapabilityTools]; ctrl != nil {
+	if ctrl := pm.connlessControllers[capability.Tools]; ctrl != nil {
 		if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 			return fmt.Errorf("retire previous tools controller: %w", err)
 		}
@@ -977,7 +977,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 	}
 
 	// Detect capabilities via the backend.
-	var detectedCaps []sdktypes.Capability
+	var detectedCaps []capability.Capability
 	if detector, ok := backend.(plugintypes.CapabilityDetector); ok {
 		capStrings, err := detector.DetectCapabilities()
 		if err != nil {
@@ -990,11 +990,11 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 	record.Capabilities = detectedCaps
 	// Settings hydration must precede other declared providers, but settings is
 	// optional like every other capability. Never dispense an undeclared provider.
-	for _, capability := range detectedCaps {
-		if capability != sdktypes.CapabilitySettings {
+	for _, detected := range detectedCaps {
+		if detected != capability.Settings {
 			continue
 		}
-		if ctrl := pm.connlessControllers[sdktypes.CapabilitySettings]; ctrl != nil {
+		if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
 			started = append(started, ctrl)
 			if err := ctrl.OnPluginStart(pluginID, record.Metadata, backend); err != nil {
 				return startFailure("settings", err)
@@ -1005,7 +1005,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 
 	// Start controllers for detected capabilities.
 	for _, cap := range detectedCaps {
-		if cap == sdktypes.CapabilitySettings {
+		if cap == capability.Settings {
 			continue
 		}
 		ctrl := pm.controllerFor(cap)
@@ -1013,7 +1013,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 			continue
 		}
 		started = append(started, ctrl)
-		if cap == sdktypes.CapabilityResource && len(dependencyOwner) != 0 && dependencyOwner[0] {
+		if cap == capability.Resource && len(dependencyOwner) != 0 && dependencyOwner[0] {
 			if noAuto, ok := ctrl.(interface {
 				OnPluginStartWithoutAutoConnect(string, config.PluginMeta, plugintypes.PluginBackend) error
 			}); ok {
@@ -1039,10 +1039,10 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 }
 
 // capStringsToCapabilities converts raw capability strings to Capability values.
-func capStringsToCapabilities(caps []string) []sdktypes.Capability {
-	var result []sdktypes.Capability
+func capStringsToCapabilities(caps []string) []capability.Capability {
+	var result []capability.Capability
 	for _, capStr := range caps {
-		c, ok := sdktypes.ParseCapability(capStr)
+		c, ok := capability.Parse(capStr)
 		if !ok {
 			continue
 		}
@@ -1069,7 +1069,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.detachTelemetryConfig(pluginID)
 
 	// The data-only load path never initializes runtime managers or controllers.
-	if record.Origin != builtinPluginOrigin && sdktypes.HasOnlyDataCapabilities(record.Metadata.Capabilities) {
+	if record.Origin != builtinPluginOrigin && record.Metadata.IsDataOnly() {
 		return nil
 	}
 	var errs []error
@@ -1078,13 +1078,13 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 			errs = append(errs, fmt.Errorf("stop plugin manager %s: %w", name, err))
 		}
 	}
-	if ctrl := pm.connlessControllers[sdktypes.CapabilitySettings]; ctrl != nil {
+	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
 		if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("stop settings: %w", err))
 		}
 	}
 	for _, cap := range record.Capabilities {
-		if cap == sdktypes.CapabilitySettings {
+		if cap == capability.Settings {
 			continue
 		}
 		if ctrl := pm.controllerFor(cap); ctrl != nil {
@@ -1116,7 +1116,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	_, endShutdown := pm.lifecycleScope("plugin.Shutdown", pluginID)
 
 	var result error
-	if record.Origin == builtinPluginOrigin || !sdktypes.HasOnlyDataCapabilities(record.Metadata.Capabilities) {
+	if record.Origin == builtinPluginOrigin || !record.Metadata.IsDataOnly() {
 		result = pm.shutdownPluginRuntime(ctx, pluginID, record)
 	}
 	phase := lifecycle.PhaseStopped
@@ -1165,14 +1165,14 @@ func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID str
 		}
 	}
 	for cap, ctrl := range pm.connlessControllers {
-		if cap == sdktypes.CapabilitySettings || ctrl == nil {
+		if cap == capability.Settings || ctrl == nil {
 			continue
 		}
 		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown %s: %w", cap, err))
 		}
 	}
-	if ctrl := pm.connlessControllers[sdktypes.CapabilitySettings]; ctrl != nil {
+	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
 		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown settings: %w", err))
 		}
@@ -1204,8 +1204,8 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 
 // controllerFor returns the controller registered for capability c, or nil.
 // Resource controllers are connection-full; all others are connection-less.
-func (pm *pluginManager) controllerFor(c sdktypes.Capability) plugintypes.LifecycleController {
-	if c == sdktypes.CapabilityResource {
+func (pm *pluginManager) controllerFor(c capability.Capability) plugintypes.LifecycleController {
+	if c == capability.Resource {
 		return pm.connfullControllers[c]
 	}
 	return pm.connlessControllers[c]

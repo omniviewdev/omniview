@@ -133,7 +133,7 @@ export const credentialsClient: CredentialsClient = {
       .filter(({ metadata }) => {
         // A list Go sent as `null` is empty.
         const capabilities = metadata.capabilities as readonly string[] | null | undefined;
-        return capabilities?.includes(PluginCapability.CapabilityCredential) === true;
+        return capabilities?.includes(PluginCapability.Credential) === true;
       })
       .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));
   },

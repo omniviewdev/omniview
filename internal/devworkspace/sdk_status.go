@@ -11,7 +11,6 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -56,7 +55,7 @@ type SDKStatus struct {
 	// RepositoryID is the selected SDK repository in source mode.
 	RepositoryID string `json:"repositoryID,omitempty"`
 	// Consumers lists the published mode's Go consumers: the host and every
-	// selected plugin repository with a Go module.
+	// selected non-data-only plugin repository with a Go module.
 	Consumers []SDKConsumer `json:"consumers,omitempty"`
 }
 
@@ -99,7 +98,7 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 			}
 			root := filepath.Join(w.Root, repository.Directory)
 			if id != hostRepositoryID {
-				only, err := archiveSourceThemeOnly(root)
+				only, err := workspaceSourceDataOnly(root)
 				if err != nil || only {
 					return files, false, err
 				}
@@ -157,7 +156,7 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 				if decodeErr := meta.Load(strings.NewReader(data)); decodeErr != nil {
 					return files, false, fmt.Errorf("%s plugin.yaml: %w", id, decodeErr)
 				}
-				if themepack.IsDataOnly(meta) {
+				if meta.IsDataOnly() {
 					return files, false, nil
 				}
 			}

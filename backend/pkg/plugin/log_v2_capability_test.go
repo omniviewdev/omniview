@@ -11,7 +11,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklogsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -40,8 +40,8 @@ func startedAndStopped(t *testing.T, registered []string) (*trackingController, 
 	pm := newTestManager(t)
 	pm.ctx = context.Background()
 	v1, v2 := &trackingController{}, &trackingController{}
-	pm.connlessControllers[sdktypes.CapabilityLog] = v1
-	pm.connlessControllers[sdktypes.CapabilityLogV2] = v2
+	pm.connlessControllers[capability.Log] = v1
+	pm.connlessControllers[capability.LogV2] = v2
 
 	record := &plugintypes.PluginRecord{
 		ID: "logs", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "logs", Name: "logs"},
@@ -99,6 +99,6 @@ func TestTheManagerGivesTheV2LogControllerTheCapabilityItServes(t *testing.T) {
 
 	pm, ok := manager.(*pluginManager)
 	require.True(t, ok)
-	assert.Same(t, v2, pm.controllerFor(sdktypes.CapabilityLogV2))
-	assert.Nil(t, pm.controllerFor(sdktypes.CapabilityLog), "no controller was given for contract v1 here, and none is made up")
+	assert.Same(t, v2, pm.controllerFor(capability.LogV2))
+	assert.Nil(t, pm.controllerFor(capability.Log), "no controller was given for contract v1 here, and none is made up")
 }

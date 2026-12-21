@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -22,6 +23,64 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
+
+func TestArchiveUpdateCodeConsentMatrix(t *testing.T) {
+	shapes := []struct {
+		name     string
+		caps     []string
+		dataOnly bool
+	}{
+		{"T", []string{"themes"}, true},
+		{"TV", []string{"themes", "visuals"}, true},
+		{"C", []string{"checks"}, true},
+		{"TC", []string{"themes", "checks"}, true},
+		{"V", []string{"visuals"}, true},
+		{"B", []string{"resource"}, false},
+		{"TB", []string{"themes", "resource"}, false},
+		{"N", nil, false},
+	}
+	for _, from := range shapes {
+		record := plugintypes.NewPluginRecord("sample", config.PluginMeta{
+			ID: "sample", Version: "1.0.0", Capabilities: from.caps,
+		}, lifecycle.PhaseRunning)
+		current := hostChannelCandidate{id: record.ID, version: record.Metadata.Version, revision: record.Revision}
+		release, eligible := current.selection(record, registry.VersionInfo{Version: "2.0.0"})
+		require.True(t, eligible)
+		for _, to := range shapes {
+			t.Run(from.name+"-to-"+to.name, func(t *testing.T) {
+				next := &config.PluginMeta{ID: record.ID, Version: release.Version, Capabilities: to.caps}
+				check := func(err error, refused bool) {
+					t.Helper()
+					if !refused {
+						require.NoError(t, err)
+						return
+					}
+					var problem *apperror.AppError
+					require.ErrorAs(t, err, &problem)
+					require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
+				}
+				needsConsent := from.dataOnly && !to.dataOnly
+				check(keepUnreviewedUpdateDataOnly(record, next), needsConsent)
+				check(checkCodeConsent(release.RequireDataOnly, next), needsConsent)
+				check(checkCodeConsent(true, next), !to.dataOnly)
+				check(checkCodeConsent(false, next), false)
+			})
+		}
+	}
+}
+
+// The window that asks for an unselected update may have no release review, so its
+// refusal says what happened to the plugin and names no place to go.
+func TestUnreviewedCodeUpdateSentenceNamesNoScreen(t *testing.T) {
+	record := plugintypes.NewPluginRecord("sample", config.PluginMeta{
+		ID: "sample", Version: "1.0.0", Capabilities: []string{"checks"},
+	}, lifecycle.PhaseRunning)
+	err := keepUnreviewedUpdateDataOnly(record, &config.PluginMeta{ID: "sample", Version: "2.0.0", Capabilities: []string{"resource"}})
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
+	require.Equal(t, "This release adds plugin code to a plugin that had none, so the installed version was kept.", problem.Detail)
+}
 
 func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 	pm := newTestManager(t)

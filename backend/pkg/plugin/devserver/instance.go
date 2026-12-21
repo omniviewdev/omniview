@@ -133,7 +133,7 @@ func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.logger.Infow(context.Background(), "starting dev server instance")
 
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
-	if themepack.DeclaresThemes(metadata) {
+	if metadata.DeclaresThemes() {
 		if _, err := themepack.LoadLinked(inst.devPath, metadata); err != nil {
 			return fmt.Errorf("invalid theme source: %w", err)
 		}

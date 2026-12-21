@@ -1,5 +1,5 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TabsStore } from '../core/tabs';
@@ -88,6 +88,26 @@ const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
   'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
 
+// An automatic update that would add plugin code to a data-only plugin waits for a person.
+const HELD_BACK_UPDATE: ReleaseFailure = {
+  title: 'Automatic update held back',
+  detail: 'An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+};
+
+// Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
+function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
+  if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
+    return undefined;
+  }
+
+  const location = /plugin\.yaml: (line \d+): .* \(at ([\w.$[\]…\\-]+)\)$/u.exec(problem.detail);
+  const where = location === null ? '' : `plugin.yaml: ${location[1]} (at ${location[2]}). `;
+  return {
+    title: 'The plugin’s manifest is not valid for this version of Omniview',
+    detail: where + (installed ? 'The installed version was kept.' : 'Nothing was installed.'),
+  };
+}
+
 type ReleaseResult = { readonly change: ReleaseChange; readonly failure: ReleaseFailure; readonly retryable: boolean; readonly settings: boolean };
 type ReleaseSnapshot = { readonly running: ReleaseChange | null; readonly failed: ReleaseResult | null };
 
@@ -126,8 +146,10 @@ function releaseOperations(client: RegistryClient) {
           publish({ running: null, failed: null });
         },
         (error: unknown) => {
-          const { type } = parseAppError(error);
-          const refusal = Object.hasOwn(RELEASE_REFUSALS, type) ? RELEASE_REFUSALS[type] : undefined;
+          const problem = parseAppError(error);
+          const { type } = problem;
+          const refusal = manifestRefusal(problem, change.from !== undefined) ??
+            (Object.hasOwn(RELEASE_REFUSALS, type) ? RELEASE_REFUSALS[type] : undefined);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
           publish({ running: null, failed: { change, failure, settings: type === 'omniview:settings/invalid-config', retryable: refusal === undefined } });
         },
@@ -192,6 +214,25 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const entry = id === null ? undefined : catalog.entries.get(id);
   const [requested, setRequested] = useState<ReleaseChange | null>(null);
   const { running, failed } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
+  useEffect(() => deps.events.On('plugin/update_error', ({ data }) => {
+    // An automatic update has no release dialog to report its refusal.
+    if (typeof data !== 'object' || data === null || !('pluginID' in data) || !('error' in data)) {
+      return;
+    }
+
+    const { pluginID, error } = data;
+    const snapshot = operations.getSnapshot();
+    if (typeof pluginID !== 'string' || snapshot.running?.id === pluginID || snapshot.failed?.change.id === pluginID) {
+      return;
+    }
+
+    const plugin = model.row(pluginID)?.plugin;
+    const problem = parseAppError(error);
+    const refusal = problem.type === 'omniview:plugin/theme-consent-mismatch' ? HELD_BACK_UPDATE : manifestRefusal(problem, true);
+    if (plugin !== undefined && refusal !== undefined) {
+      store.notify({ severity: 'error', title: refusal.title, detail: `${plugin.name}: ${refusal.detail}` });
+    }
+  }), [deps.events, model, operations, store]);
   const previousRunning = useRef(running);
   const [staleSelection, setStaleSelection] = useState<string | null>(null);
   useEffect(() => {
@@ -204,8 +245,15 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const [confirming, setConfirming] = useState<string | null>(null);
   const [localPreview, setLocalPreview] = useState<LocalPluginPreview | null>(null);
   const localError = (error: unknown) => {
-    const { type } = parseAppError(error);
+    const problem = parseAppError(error);
+    const { type } = problem;
     if (type === 'omniview:cancelled') {
+      return;
+    }
+
+    const refusal = manifestRefusal(problem, false);
+    if (refusal !== undefined) {
+      store.notify({ severity: 'error', title: refusal.title, detail: refusal.detail, initiator: 'user' });
       return;
     }
 

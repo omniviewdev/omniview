@@ -98,7 +98,7 @@ func validateRuntimeUIContracts(w Workspace, plan linkPlan) error {
 		if err != nil {
 			return err
 		}
-		only, err := archiveSourceThemeOnly(root)
+		only, err := workspaceSourceDataOnly(root)
 		if err != nil {
 			return fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
 		}
