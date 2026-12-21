@@ -82,6 +82,30 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
 ];
 
 const getRowKey = (row: Job) => row.key;
+
+it('reads only replaced immutable keys and keeps the current sorted record as the activation target', () => {
+  const rows = jobs(1500);
+  const key = vi.fn(getRowKey);
+  const activate = vi.fn();
+  const draw = (data: Job[]) => (
+    <DataTable label="Jobs" rows={data} columns={columns} rowsAreImmutable getRowKey={key}
+      sort={{ column: 'name', direction: 'ascending' }} onRowActivate={activate} />
+  );
+  const view = render(draw(rows));
+  key.mockClear();
+  const changed = { ...rows[1499]!, name: 'aaa-new-first' };
+  const next = rows.slice();
+  next[1499] = changed;
+  view.rerender(draw(next));
+  fireEvent.click(view.getByText('aaa-new'));
+  expect(activate.mock.calls[0]?.[0]).toBe(changed);
+  expect(key).toHaveBeenCalledTimes(1);
+  view.rerender(draw([]));
+  expect(view.queryByText('aaa-new')).toBeNull();
+  view.rerender(draw([rows[1499]!, rows[0]!]));
+  expect(view.queryByText('aaa-new')).toBeNull();
+  expect(view.getByText('render-1499')).toBeTruthy();
+});
 const selection = {
   selected: new Set<string>(),
   onToggle: () => undefined,
