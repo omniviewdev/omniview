@@ -270,6 +270,8 @@ type GraphCanvasShared = {
 /** The graph, ready to draw. */
 export type GraphCanvasReady = {
   readonly state: 'ready';
+  /** Embedded flows use compact controls and kind-tinted cards. Show the selected relationship beside the drawing rather than on its path. The list keeps the full labels. */
+  readonly presentation?: 'panel' | undefined;
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   /** The kinds the nodes name, by key. */

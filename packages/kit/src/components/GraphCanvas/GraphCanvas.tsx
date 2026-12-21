@@ -780,7 +780,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   }
 
   const labels: GraphEngineFrame['labels'] = (stays ? crowded || viewport.k < LABEL_MIN_SCALE : zoom === 'overview') ? 'emphasised' : 'all';
-  const edgeLabels = stays ? !crowded && !compact && viewport.k >= EDGE_LABEL_MIN_SCALE : zoom === 'full';
+  const panel = layout === 'flow' && canvas.presentation === 'panel';
+  const edgeLabels = stays ? !crowded && !compact && viewport.k >= EDGE_LABEL_MIN_SCALE : !panel && zoom === 'full';
   const sublabels = stays ? !crowded && viewport.k >= SUBLABEL_MIN_SCALE : zoom === 'full';
   const detail = stays ? !crowded || viewport.k >= DETAIL_MIN_SCALE : zoom !== 'overview';
 
@@ -2070,7 +2071,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 
   const picker = view === 'graph' && !engineOn && decoration !== undefined && decoration.choices.length > 0 ? decoration : undefined;
   const toolWidth = canvas.onLayoutChange !== undefined && canvas.onDirectionChange !== undefined ? FULL_TOOLS_WIDTH : COMPACT_WIDTH;
-  const toolsCompact = measured && size.width < toolWidth + (picker === undefined ? 0 : BOUNDARY_TOOL_WIDTH);
+  const toolsCompact = panel || (measured && size.width < toolWidth + (picker === undefined ? 0 : BOUNDARY_TOOL_WIDTH));
   const tools = (
     <div className={styles.tools}>
       {canvas.overlay && canvas.overlayAt !== 'bottom' ? <div className={styles.banner} data-ov-at="top">{canvas.overlay}</div> : null}
@@ -2422,7 +2423,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const legend = props.state === 'ready' && props.legend !== undefined;
   const root = useRef<HTMLDivElement>(null);
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}>
+    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}
+      data-ov-presentation={props.state === 'ready' && props.layout === 'flow' ? props.presentation : undefined}>
       {props.state === 'loading' ? <LoadingBody label={label} /> : null}
       {props.state === 'empty' ? (
         <div className={styles.centred}>

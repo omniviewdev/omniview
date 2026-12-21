@@ -31,6 +31,10 @@
     pointer-events: auto;
   }
 
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item:where([data-ov-state='present']:not([data-ov-mark], [data-ov-status], [data-ov-selected], [data-ov-block])) {
+    background-color: var(--_tint);
+  }
+
   .item[data-ov-hue='blue'] {
     --_hue: var(--ov-data-blue);
     --_tint: var(--ov-tint-blue);
@@ -98,6 +102,12 @@
     border-radius: var(--ov-radius-control);
     background-color: var(--_tint);
     color: var(--_hue);
+  }
+
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item[data-ov-full-card] .art {
+    width: 32px;
+    height: 32px;
+    background-color: var(--ov-bg-popup);
   }
 
   .sign {
