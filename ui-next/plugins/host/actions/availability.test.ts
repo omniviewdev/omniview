@@ -98,4 +98,11 @@ describe('action availability evidence', () => {
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body, coverage: partial } })).toMatch(/unavailable/i);
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body } })).toBeUndefined();
   });
+
+  it('treats a provider-arm-only availability as unavailable evidence, with or without a record', () => {
+    // The SDK omits `representation` and `when` on the wire when only `provider` is declared. The host reads no provider arm yet, so the item stays disabled.
+    const providerOnly = { reason: failure, provider: { operations: ['widgets:update'] } } as unknown as ActionAvailability;
+    expect(actionDisabledReason(providerOnly, target)).toMatch(/unavailable/i);
+    expect(actionDisabledReason(providerOnly, { ...target, record })).toMatch(/unavailable/i);
+  });
 });

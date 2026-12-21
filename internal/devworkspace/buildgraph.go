@@ -292,7 +292,7 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if metadataErr != nil {
 			return nil, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
-		if themeOnly {
+		if dataOnly {
 			continue
 		}
 		if includeUI {

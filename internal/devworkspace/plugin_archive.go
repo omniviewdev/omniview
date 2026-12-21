@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -389,17 +390,17 @@ func archivePluginReady(info sdktypes.PluginInfo) (bool, error) {
 		return false, nil
 	}
 	negotiated := map[string]bool{}
-	for _, capability := range info.Capabilities {
-		negotiated[strings.ToLower(string(capability))] = true
+	for _, negotiatedCapability := range info.Capabilities {
+		negotiated[strings.ToLower(string(negotiatedCapability))] = true
 	}
-	for _, capability := range info.Metadata.Capabilities {
-		if archiveBackendCapability(capability) && !negotiated[strings.ToLower(capability)] {
+	for _, declared := range info.Metadata.Capabilities {
+		if archiveBackendCapability(declared) && !negotiated[strings.ToLower(declared)] {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func archiveBackendCapability(capability string) bool {
-	return sdktypes.Capability(capability).IsBackend()
+func archiveBackendCapability(name string) bool {
+	return capability.Capability(name).IsBackend()
 }

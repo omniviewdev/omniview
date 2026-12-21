@@ -10,7 +10,7 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
+import * as capability$0 from "../../../../../plugin-sdk/pkg/types/capability/models.js";
 
 /**
  * ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
@@ -119,7 +119,7 @@ export class PluginInfo {
     "enabled": boolean;
     "devMode": boolean;
     "devPath"?: string;
-    "capabilities": types$0.Capability[];
+    "capabilities": capability$0.Capability[];
     "lastError"?: string;
     "origin": string;
     "frontendModule": string;

@@ -29,6 +29,10 @@ func (c *call) liveHolders(ctx context.Context, request *FindRequest, unit graph
 			}
 		}
 	}
+	// A list that nothing was added to is empty and not nil: a nil list is sent as null.
+	if result.matches == nil {
+		result.matches = []Match{}
+	}
 	return result.matches, result.scan, ctx.Err()
 }
 

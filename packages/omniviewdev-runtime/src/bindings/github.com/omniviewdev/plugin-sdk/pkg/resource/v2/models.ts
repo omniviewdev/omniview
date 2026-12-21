@@ -802,7 +802,10 @@ export enum Feature {
     FeatureSchemaDocuments = "schemaDocuments",
 
     /**
-     * FeatureRelationships enables scoped relationship resolution.
+     * FeatureRelationships announces that the provider declares relationships
+     * (GetRelationships). The name is kept for hosts that already read it. A
+     * provider no longer resolves links: a host that sent the removed
+     * resolveRelationships operation gets UNSUPPORTED.
      */
     FeatureRelationships = "relationships",
 
@@ -901,6 +904,18 @@ export enum Feature {
      * answer a dry run, and the descriptor says which actions it answers for.
      */
     FeatureActionPreview = "actionPreview",
+
+    /**
+     * FeatureActionAccess is stated by a plugin whose SDK answers the provider arm of
+     * availability: whether the person's own credential allows an action. A host that
+     * reads the answers announces it with every call, and a plugin states it only to a
+     * host that announced it, so a host that predates it is never told. A host asks, with
+     * the actionAccess ancillary operation, only a plugin that states it, and only about
+     * actions whose descriptor declares Availability.Provider. A plugin that declares the
+     * arm and does not implement ActionAccessor fails registration, and the trait is
+     * withdrawn from one that lists it without implementing the interface.
+     */
+    FeatureActionAccess = "actionAccess",
 
     /**
      * FeatureLinkKeys is announced by a host that reads key declarations:

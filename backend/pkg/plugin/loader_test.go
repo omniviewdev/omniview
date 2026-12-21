@@ -15,7 +15,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // newTestManager creates a pluginManager suitable for unit tests with
@@ -39,8 +39,8 @@ func newTestManagerWithState(t *testing.T) (*pluginManager, *appstate.Service) {
 		pluginsRoot:         svc.Plugins(),
 		records:             make(map[string]*plugintypes.PluginRecord),
 		extensionsOff:       extensionStartupDisabled(),
-		connlessControllers: make(map[sdktypes.Capability]plugintypes.Controller),
-		connfullControllers: make(map[sdktypes.Capability]plugintypes.LifecycleController),
+		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
+		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		pluginOpsLocks:      make(map[string]*sync.Mutex),
@@ -444,8 +444,8 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 		stateRoot:           svc.RootDir(),
 		pluginsRoot:         svc.Plugins(),
 		records:             make(map[string]*plugintypes.PluginRecord),
-		connlessControllers: make(map[sdktypes.Capability]plugintypes.Controller),
-		connfullControllers: make(map[sdktypes.Capability]plugintypes.LifecycleController),
+		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
+		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		pluginOpsLocks:      make(map[string]*sync.Mutex),
@@ -470,8 +470,8 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 		stateRoot:           svc.RootDir(),
 		pluginsRoot:         svc.Plugins(),
 		records:             make(map[string]*plugintypes.PluginRecord),
-		connlessControllers: make(map[sdktypes.Capability]plugintypes.Controller),
-		connfullControllers: make(map[sdktypes.Capability]plugintypes.LifecycleController),
+		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
+		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		pluginOpsLocks:      make(map[string]*sync.Mutex),
@@ -613,8 +613,8 @@ func TestStartPlugin_SettingsNotCalledTwice(t *testing.T) {
 
 	settingsCtrl := &trackingController{}
 	execCtrl := &trackingController{}
-	pm.connlessControllers[sdktypes.CapabilitySettings] = settingsCtrl
-	pm.connlessControllers[sdktypes.CapabilityExec] = execCtrl
+	pm.connlessControllers[capability.Settings] = settingsCtrl
+	pm.connlessControllers[capability.Exec] = execCtrl
 
 	// Settings is declared after exec but must be hydrated first and only once.
 	backend := &capDetectingBackend{
@@ -645,8 +645,8 @@ func TestStartPlugin_DoesNotStartUndeclaredSettings(t *testing.T) {
 	pm.ctx = context.Background()
 	settings := &trackingController{}
 	exec := &trackingController{}
-	pm.connlessControllers[sdktypes.CapabilitySettings] = settings
-	pm.connlessControllers[sdktypes.CapabilityExec] = exec
+	pm.connlessControllers[capability.Settings] = settings
+	pm.connlessControllers[capability.Exec] = exec
 	backend := &capDetectingBackend{version: plugintypes.CurrentProtocolVersion, caps: []string{"exec"}}
 	record := &plugintypes.PluginRecord{ID: "test", Phase: lifecycle.PhaseStarting, Metadata: config.PluginMeta{ID: "test"}}
 	require.NoError(t, pm.startPlugin(record, backend))
@@ -662,14 +662,14 @@ func TestStopPlugin_SettingsNotCalledTwice(t *testing.T) {
 	pm := newTestManager(t)
 
 	settingsCtrl := &trackingController{}
-	pm.connlessControllers[sdktypes.CapabilitySettings] = settingsCtrl
-	pm.connlessControllers[sdktypes.CapabilityExec] = &trackingController{}
+	pm.connlessControllers[capability.Settings] = settingsCtrl
+	pm.connlessControllers[capability.Exec] = &trackingController{}
 
 	record := &plugintypes.PluginRecord{
 		ID:           "test",
 		Phase:        lifecycle.PhaseRunning,
 		Metadata:     config.PluginMeta{ID: "test"},
-		Capabilities: []sdktypes.Capability{sdktypes.CapabilityExec, sdktypes.CapabilitySettings},
+		Capabilities: []capability.Capability{capability.Exec, capability.Settings},
 	}
 
 	err := pm.stopPlugin(record)
@@ -684,7 +684,7 @@ func TestShutdownPlugin_SettingsNotCalledTwice(t *testing.T) {
 	pm := newTestManager(t)
 
 	settingsCtrl := &trackingController{}
-	pm.connlessControllers[sdktypes.CapabilitySettings] = settingsCtrl
+	pm.connlessControllers[capability.Settings] = settingsCtrl
 
 	backend := &mockBackend{version: plugintypes.CurrentProtocolVersion}
 	record := &plugintypes.PluginRecord{
@@ -692,7 +692,7 @@ func TestShutdownPlugin_SettingsNotCalledTwice(t *testing.T) {
 		Phase:        lifecycle.PhaseRunning,
 		Metadata:     config.PluginMeta{ID: "test", Capabilities: []string{"settings"}},
 		Backend:      backend,
-		Capabilities: []sdktypes.Capability{sdktypes.CapabilitySettings},
+		Capabilities: []capability.Capability{capability.Settings},
 	}
 
 	err := pm.shutdownPlugin("test", record)
@@ -850,22 +850,22 @@ func TestCapStringsToCapabilities_TableDriven(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    []string
-		expected []sdktypes.Capability
+		expected []capability.Capability
 	}{
 		{
 			name:     "known capabilities",
 			input:    []string{"resource", "exec", "log"},
-			expected: []sdktypes.Capability{sdktypes.CapabilityResource, sdktypes.CapabilityExec, sdktypes.CapabilityLog},
+			expected: []capability.Capability{capability.Resource, capability.Exec, capability.Log},
 		},
 		{
 			name:     "declared settings preserved",
 			input:    []string{"resource", "settings"},
-			expected: []sdktypes.Capability{sdktypes.CapabilityResource, sdktypes.CapabilitySettings},
+			expected: []capability.Capability{capability.Resource, capability.Settings},
 		},
 		{
 			name:     "unknown ignored",
 			input:    []string{"resource", "unknown_cap"},
-			expected: []sdktypes.Capability{sdktypes.CapabilityResource},
+			expected: []capability.Capability{capability.Resource},
 		},
 		{
 			name:     "empty input",
@@ -875,13 +875,13 @@ func TestCapStringsToCapabilities_TableDriven(t *testing.T) {
 		{
 			name:  "all known",
 			input: []string{"resource", "exec", "networker", "log", "metric", "ui"},
-			expected: []sdktypes.Capability{
-				sdktypes.CapabilityResource,
-				sdktypes.CapabilityExec,
-				sdktypes.CapabilityNetworker,
-				sdktypes.CapabilityLog,
-				sdktypes.CapabilityMetric,
-				sdktypes.CapabilityUI,
+			expected: []capability.Capability{
+				capability.Resource,
+				capability.Exec,
+				capability.Networker,
+				capability.Log,
+				capability.Metric,
+				capability.UI,
 			},
 		},
 	}

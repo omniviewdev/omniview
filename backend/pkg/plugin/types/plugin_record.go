@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
@@ -85,7 +86,7 @@ type PluginRecord struct {
 	Revision        string                        `json:"-"` // Identity of the inventory snapshot's package record.
 	StateMachine    *lifecycle.PluginStateMachine `json:"-"`
 	Backend         PluginBackend                 `json:"-"`
-	Capabilities    []sdktypes.Capability         `json:"-"`
+	Capabilities    []capability.Capability       `json:"-"`
 	ProtocolVersion int                           `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`

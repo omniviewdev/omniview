@@ -1,6 +1,6 @@
 export * from './bindings/github.com/omniviewdev/omniview/models';
+export { Capability as PluginCapability } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/types/capability/models';
 export {
-  Capability as PluginCapability,
   Connection,
   ConnectionAutoConnect,
   ConnectionAutoConnectRetry,

@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // Family preserves the admitted author document for the window compiler.
@@ -61,7 +62,7 @@ func LoadRoot(root *os.Root, meta config.PluginMeta) (Pack, error) {
 // Validate admits the families named by metadata already validated by the SDK.
 // readFamily must confine and bound reads to the originating bundle.
 func Validate(meta config.PluginMeta, readFamily func(path string) ([]byte, error)) (Pack, error) {
-	pack := Pack{Families: nil, Documents: nil, Only: IsDataOnly(meta)}
+	pack := Pack{Families: nil, Documents: nil, Only: IsThemeBundle(meta)}
 	if meta.Themes == nil {
 		return pack, nil
 	}
@@ -113,15 +114,15 @@ func familySource(path string, data []byte, family theme.Family) Family {
 	return document
 }
 
-// DeclaresThemes reports whether metadata includes the themes capability.
-func DeclaresThemes(meta config.PluginMeta) bool {
-	return slices.Contains(meta.Capabilities, theme.Capability)
-}
-
-// IsDataOnly reports whether a theme manifest declares only data capabilities.
-func IsDataOnly(meta config.PluginMeta) bool {
-	return DeclaresThemes(meta) && !slices.ContainsFunc(meta.Capabilities, func(name string) bool {
-		return name != theme.Capability && name != "visuals"
+// IsThemeBundle reports whether metadata declares themes and nothing but themes
+// or visuals. It is a rule about theme files, which a bundle of this shape reads
+// and extracts under strict member rules, and not about whether a plugin has a
+// process or a UI: that is config.PluginMeta.IsDataOnly. A plugin that declares
+// themes beside check packs is not a theme bundle, so its check packs are never
+// refused as unknown theme members.
+func IsThemeBundle(meta config.PluginMeta) bool {
+	return meta.DeclaresThemes() && !slices.ContainsFunc(meta.Capabilities, func(name string) bool {
+		return name != string(capability.Themes) && name != string(capability.Visuals)
 	})
 }
 

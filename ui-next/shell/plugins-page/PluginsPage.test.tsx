@@ -58,6 +58,12 @@ const wails = (type: string, detail: string): Error => {
   return Object.assign(new Error(JSON.stringify(body)), { cause: body });
 };
 
+const manifestTitle = 'The plugin’s manifest is not valid for this version of Omniview';
+const manifestError = JSON.stringify({
+  type: 'omniview:validation', code: 'INVALID_PLUGIN_MANIFEST', title: 'Incompatible plugin manifest', status: 422,
+  detail: `invalid plugin.yaml: plugin.yaml: line 6: ${CANARY} (at requires.connections[0].type)`,
+});
+
 const ALPHA_ENTRY: PluginEntry = { id: 'alpha', name: 'Alpha plugin', phase: 'ready', contribution: acme() };
 const GAMMA_ENTRY: PluginEntry = { id: 'gamma', name: 'Gamma plugin', phase: 'failed', failure: { kind: 'missing', message: 'The plugin\'s interface could not be read.' } };
 
@@ -860,6 +866,55 @@ describe('registry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Recently updated', hidden: true }));
     expect(names()).toEqual(['Plum', 'Berry', 'Apple']);
+  });
+
+  it('keeps the installed release and shows only the manifest location, without Retry', async () => {
+    const { user } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha')],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+      install: vi.fn<RegistryClient['install']>().mockRejectedValue(new Error(manifestError)),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText(manifestTitle)).toBeInTheDocument();
+    expect(detail()).toHaveTextContent('plugin.yaml: line 6 (at requires.connections[0].type). The installed version was kept.');
+    expect(detail()).not.toHaveTextContent(CANARY);
+    expect(within(detail()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('reports a refused automatic update for the installed plugin', async () => {
+    const { notices, h } = await mount(four);
+    act(() => {
+      h.events.emit('plugin/update_error', { pluginID: 'alpha', error: manifestError });
+    });
+    expect(toastsOf(notices)[0]?.record).toMatchObject({
+      title: manifestTitle, text: 'Alpha: plugin.yaml: line 6 (at requires.connections[0].type). The installed version was kept.',
+    });
+  });
+
+  it('reports an automatic update held back because the release adds plugin code', async () => {
+    const { notices, h } = await mount(four);
+    const held = JSON.stringify({ type: 'omniview:plugin/theme-consent-mismatch', title: CANARY, status: 422, detail: CANARY });
+    act(() => {
+      h.events.emit('plugin/update_error', { pluginID: 'alpha', error: held });
+    });
+    expect(toastsOf(notices)[0]?.record).toMatchObject({
+      title: 'Automatic update held back',
+      text: 'Alpha: An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+    });
+    expect(JSON.stringify(toastsOf(notices))).not.toContain(CANARY);
+  });
+
+  it('shows a refused local manifest without claiming that a previous installation exists', async () => {
+    const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>().mockRejectedValue(new Error(manifestError));
+    const { notices } = await mount([], { entries: [], local: { pick, install: vi.fn() } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a plugin' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Install from file…', hidden: true }));
+    await waitFor(() => {
+      expect(toastsOf(notices)[0]?.record).toMatchObject({
+        title: manifestTitle, text: 'plugin.yaml: line 6 (at requires.connections[0].type). Nothing was installed.',
+      });
+    });
   });
 
   it('shows the selected local package before confirming its one-use receipt', async () => {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 func TestNewPluginRecord_Defaults(t *testing.T) {
@@ -31,9 +31,9 @@ func TestPluginRecord_ToInfo_BasicFields(t *testing.T) {
 		Enabled:  true,
 		DevMode:  true,
 		DevPath:  "/dev/path",
-		Capabilities: []sdktypes.Capability{
-			sdktypes.CapabilityResource,
-			sdktypes.CapabilityExec,
+		Capabilities: []capability.Capability{
+			capability.Resource,
+			capability.Exec,
 		},
 		LastError: "some error",
 	}
@@ -104,14 +104,14 @@ func TestPluginRecord_ToStateRecord_RoundTrip(t *testing.T) {
 func TestPluginRecord_Capabilities(t *testing.T) {
 	record := &PluginRecord{
 		ID: "caps-test",
-		Capabilities: []sdktypes.Capability{
-			sdktypes.CapabilityResource,
-			sdktypes.CapabilityLog,
+		Capabilities: []capability.Capability{
+			capability.Resource,
+			capability.Log,
 		},
 	}
 
 	info := record.ToInfo()
 	require.Len(t, info.Capabilities, 2)
-	assert.Equal(t, sdktypes.CapabilityResource, info.Capabilities[0])
-	assert.Equal(t, sdktypes.CapabilityLog, info.Capabilities[1])
+	assert.Equal(t, capability.Resource, info.Capabilities[0])
+	assert.Equal(t, capability.Log, info.Capabilities[1])
 }

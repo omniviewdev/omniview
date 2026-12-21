@@ -14,7 +14,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // Every class of failed load the host produces, with the cause the window is told and the title the host words the failure with (docs/ui-next/status/S4.md, "Every class of failed load"). A refusal by protocol
@@ -126,7 +126,7 @@ func failedLoadClasses() []failedLoadClass {
 				installPluginFixture(t, pm, "acme", []string{"exec"}, true)
 				backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"exec": struct{}{}}})
 				pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-				pm.connlessControllers[sdktypes.CapabilityExec] = &lifecycleFailureController{start: errors.New("the controller's start failed")}
+				pm.connlessControllers[capability.Exec] = &lifecycleFailureController{start: errors.New("the controller's start failed")}
 			},
 			cause: "failed", title: "Failed to start plugin", says: "start exec controller: the controller's start failed",
 		},

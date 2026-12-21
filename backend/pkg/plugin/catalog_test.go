@@ -13,7 +13,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/stretchr/testify/require"
 )
 
@@ -412,9 +412,9 @@ func TestBuiltinPreferenceWriteFailureLeavesRunningLifetime(t *testing.T) {
 	require.NoError(t, pm.UnloadPlugin("native"))
 }
 
-func TestCatalogSnapshotsNestedMetadataWithoutDroppingMarkdown(t *testing.T) {
+func TestCatalogSnapshotsNestedMetadata(t *testing.T) {
 	entry := CatalogEntry{Metadata: config.PluginMeta{
-		ID: "owned", Version: "1.0.0", Markdown: "Host documentation",
+		ID: "owned", Version: "1.0.0",
 		Author:       &config.PluginAuthor{Name: "Host"},
 		Capabilities: []string{"ui"},
 		Components:   config.PluginComponents{Resource: []config.PluginResourceComponent{{Resources: []string{"original"}}}},
@@ -437,7 +437,6 @@ func TestCatalogSnapshotsNestedMetadataWithoutDroppingMarkdown(t *testing.T) {
 	require.NoError(t, pm.Initialize(context.Background()))
 	info, err := pm.GetPlugin("owned")
 	require.NoError(t, err)
-	require.Equal(t, "Host documentation", info.Metadata.Markdown)
 	require.Equal(t, "Host", info.Metadata.Author.Name)
 	require.Equal(t, []string{"ui"}, info.Metadata.Capabilities)
 	require.Equal(t, []string{"original"}, info.Metadata.Components.Resource[0].Resources)
@@ -542,7 +541,7 @@ func TestBuiltinConnectionOwnerUsesCatalogAndDependencyAdmission(t *testing.T) {
 	require.NoError(t, pm.Initialize(context.Background()))
 	pm.sharing = &sharingState{}
 	ctrl := &dependencyTrackingController{}
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 
 	require.NoError(t, pm.validateDependencies(consumer))
 	require.Zero(t, starts, "metadata validation must not activate the owner")

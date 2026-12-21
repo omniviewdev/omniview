@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
-	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -624,15 +623,21 @@ func validateCapturedUpstream(ctx context.Context, r *resource, p RepositoryUpda
 	return nil
 }
 
-func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p RepositoryUpdatePlan) error {
+func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p RepositoryUpdatePlan) *devcontract.Error {
 	for _, plugin := range w.Manifest.Plugins {
 		if plugin.RepositoryID != p.ID {
 			continue
 		}
 		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta sdkconfig.PluginMeta
-		if err != nil || meta.Load(strings.NewReader(raw)) != nil || meta.ID != plugin.ID {
-			return sourceUpdateFailure("plugin_identity_changed", "captured target changes selected plugin identity")
+		if err != nil {
+			return devcontract.Fail(sourceUpdateConflictExitCode, "plugin_identity_changed", "captured target lacks plugin.yaml for "+plugin.ID)
+		}
+		id, refusal := committedPluginID(plugin.ID, raw)
+		if refusal != nil {
+			return refusal
+		}
+		if id != plugin.ID {
+			return devcontract.Fail(sourceUpdateConflictExitCode, "plugin_identity_changed", "captured target changes selected plugin identity for "+plugin.ID)
 		}
 	}
 	return nil

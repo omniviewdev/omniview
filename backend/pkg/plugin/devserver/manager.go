@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -43,8 +42,7 @@ type PluginReloader interface {
 // developable reports whether a source declares anything development serves:
 // a UI (Vite), a backend (the Go watcher), or declarative data read by the host.
 func developable(metadata *config.PluginMeta) bool {
-	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() ||
-		slices.Contains(metadata.Capabilities, "themes") || (metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0)
+	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() || metadata.IsDataOnly()
 }
 
 // DevServerManager manages dev server instances for plugins in development mode.
@@ -224,8 +222,12 @@ func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevS
 	return m.startDevServer(pluginID, devPath)
 }
 
-// startupMetadata pins theme links to their installed capability declaration.
-// The source may supply new family files, but cannot grant itself a producer.
+// errLinkedInstallationMissing is what a saved development link answers once its
+// installation is gone: the source cannot stand in for it, so the plugin is linked again.
+var errLinkedInstallationMissing = errors.New("the installation of this linked plugin is missing; link the plugin's source folder again")
+
+// Pin theme links and all data-only links to their installed declarations.
+// Edits to source data must not grant permission to start a producer.
 func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta, error) {
 	root, err := m.pluginsRoot.OpenRoot(id)
 	if err == nil {
@@ -234,11 +236,16 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 		if loadErr != nil {
 			return config.PluginMeta{}, loadErr
 		}
-		if themepack.DeclaresThemes(installed) {
+		if installed.DeclaresThemes() || installed.IsDataOnly() {
 			return installed, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return config.PluginMeta{}, err
+	} else if m.pluginRef != nil {
+		// A saved link whose installation disappeared is not a new source.
+		if linked, _, _ := m.pluginRef.GetDevPluginInfo(id); linked {
+			return config.PluginMeta{}, errLinkedInstallationMissing
+		}
 	}
 	return themepack.LoadPluginMetadata(source)
 }
@@ -258,6 +265,16 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if err != nil {
 		return DevServerState{}, err
 	}
+	// A running dev server reports its state whatever became of its installation.
+	m.mu.Lock()
+	if inst, exists := m.instances[pluginID]; exists {
+		m.mu.Unlock()
+		if inst.devPath != devPath {
+			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
+		}
+		return inst.State(), nil
+	}
+	m.mu.Unlock()
 	metadata, err := m.startupMetadata(pluginID, devPath)
 	if err != nil {
 		return DevServerState{}, fmt.Errorf("load development metadata: %w", err)
@@ -273,6 +290,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	}
 	m.mu.Lock()
 	if inst, exists := m.instances[pluginID]; exists {
+		// A stop that failed put its instance back while the source was validated.
 		m.mu.Unlock()
 		if inst.devPath != devPath {
 			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)

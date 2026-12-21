@@ -519,6 +519,35 @@ func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
 	}
 }
 
+// The resource lane has no delegator: the request the host dispatches never carries a
+// delegation token, and a catalog that names a connection owner, even on a connection
+// action that the SDK admits for a delegating host, is refused whole.
+func TestResourceLaneCarriesNoDelegationTokenAndRefusesOwnerDescriptors(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var dispatched []resource.ActionRequest
+	provider := &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}),
+		ActionFunc: func(_ context.Context, request resource.ActionRequest) (resource.Value, error) {
+			dispatched = append(dispatched, request)
+			return resource.Value{Kind: "null"}, nil
+		},
+	}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "inspect")
+	require.False(t, request.Delegated())
+	_, err := ctrl.Action(testInvocationContext(), "p1", request)
+	require.NoError(t, err)
+	require.Len(t, dispatched, 1)
+	require.False(t, dispatched[0].Delegated(), "the host built a delegated request in the resource lane")
+	require.Empty(t, dispatched[0].DelegationToken)
+
+	owned := sdkaction.Descriptor{ID: "borrow", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ConnectionOwner: "private-owner"}
+	provider.GetActionsFunc = advertiseTestActions(owned)
+	_, err = ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "")
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+	require.NotContains(t, err.Error(), "private-owner")
+}
+
 func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)

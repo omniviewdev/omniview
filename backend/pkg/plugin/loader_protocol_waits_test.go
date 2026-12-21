@@ -14,6 +14,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	sdknetworker "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
@@ -99,7 +100,7 @@ func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 			meta := config.PluginMeta{ID: "acme", Capabilities: []string{"networker"}}
 			pm.records["acme"] = &plugintypes.PluginRecord{ID: "acme", Metadata: meta, Phase: lifecycle.PhaseRunning, Backend: backend}
 			ctrl := networker.NewController(pm.logger, nil, nil)
-			pm.connlessControllers[sdktypes.CapabilityNetworker] = ctrl
+			pm.connlessControllers[capability.Networker] = ctrl
 			ctrl.OnPluginInit("acme", meta)
 			require.NoError(t, ctrl.OnPluginStart("acme", meta, backend))
 			require.Contains(t, strings.Join(sessionFiles(t, pm, "acme"), " "), ".running")

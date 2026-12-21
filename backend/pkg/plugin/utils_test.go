@@ -176,6 +176,22 @@ func truncatedManifestTarball(t *testing.T) string {
 	return path
 }
 
+func TestLocalInstallManifestRefusal(t *testing.T) {
+	pm := newTestManager(t)
+	const invalid = "id: flux\nauthor:\n  nick: private-value\n"
+	folder := devSourceFixture(t, invalid)
+	archive := writeTestTarball(t, []tarEntry{{name: pluginMetaFile, mode: 0644, body: invalid}})
+	for _, path := range []string{folder, archive} {
+		_, err := pm.previewLocalPlugin(path, path == folder)
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem)
+		require.Equal(t, "INVALID_PLUGIN_MANIFEST", problem.Code)
+		require.Contains(t, problem.Detail, "line 3")
+		require.Contains(t, problem.Detail, "author.nick")
+		require.NotContains(t, problem.Detail, "private-value")
+	}
+}
+
 func TestInstallPluginFromPath_ManifestErrorIsNotCorruption(t *testing.T) {
 	retiredKey := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml + "theme:\n  colors:\n    primary: \"#112233\"\n"},

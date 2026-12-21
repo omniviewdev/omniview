@@ -431,7 +431,11 @@ func planTrackingRepository(
 	p.TreesEqual = refValue(ctx, r.CommonDir, p.ActualHEAD+"^{tree}") ==
 		refValue(ctx, r.CommonDir, p.TargetSHA+"^{tree}")
 	classifyUpstreamAncestry(ctx, r, &p)
-	validatePlannedPlugins(ctx, w, r, repository.ID, &p)
+	if refusal := validateCapturedPlugins(ctx, w, &r, p); refusal != nil {
+		p.BlockedReason = refusal.Code
+		p.BlockedDetail = refusal.Message
+		p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
+	}
 	return p
 }
 
