@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,6 +24,12 @@ type subjectFixture struct {
 		Name    string          `json:"name"`
 		Subject json.RawMessage `json:"subject"`
 	} `json:"valid"`
+	// Unsorted holds subjects as a peer may write them, with a scope that is not in dimension order, and the bytes Go writes for each: Go sorts the scope of an address when it reads and when it writes.
+	Unsorted []struct {
+		Name    string          `json:"name"`
+		Subject json.RawMessage `json:"subject"`
+		Written json.RawMessage `json:"written"`
+	} `json:"unsorted"`
 	Invalid []struct {
 		Name    string          `json:"name"`
 		Subject json.RawMessage `json:"subject"`
@@ -60,7 +67,7 @@ func validSubjects() []subjectCase {
 		{"resource with incarnation and part", goSubject("c1", &plain, new("uid-1"), &resourcev2.Part{Kind: "container", Name: "main"})},
 		{"connection", goSubject("c1", nil, nil, nil)},
 		{"scope out of order", goSubject("c1", &scoped, new("uid-2"), nil)},
-		{"text Go escapes", goSubject("c<1>&", &escaped, new("u\"1\""), &resourcev2.Part{Kind: "k<>&", Name: "n\u2028\u2029"})},
+		{"text Go escapes", goSubject("c<1>&", &escaped, new("u\"1\""), &resourcev2.Part{Kind: "k<>&\b\f\n\r\t\u0001", Name: "n\u2028\u2029"})},
 		{"part texts of 256 bytes", goSubject("c1", &plain, nil, &resourcev2.Part{Kind: strings.Repeat("k", 256), Name: strings.Repeat("é", 128)})},
 		{"astral text", goSubject("c1", &plain, nil, &resourcev2.Part{Kind: "container", Name: "😀"})},
 	}
@@ -112,6 +119,35 @@ func compacted(t *testing.T, raw json.RawMessage) string {
 	return out.String()
 }
 
+// TestSubjectAddressLimitsAreTheOnesTheRuntimeCopies pins the two ceilings the runtime's subjectKey and subjectFromJSON copy from Go: the text of an address (provider, authority, type, scope and ID) is at most
+// MaxMessageBytes in UTF-8 and the scope has at most 1,048,576 entries. The runtime tests build the same two edges.
+func TestSubjectAddressLimitsAreTheOnesTheRuntimeCopies(t *testing.T) {
+	require.Equal(t, 32<<20, resourcev2.MaxMessageBytes)
+
+	base := goAddress("")
+	fixed := len(base.Provider) + len(base.Authority) + len(base.Type)
+
+	atLimit := goAddress(strings.Repeat("a", resourcev2.MaxMessageBytes-fixed))
+	require.NoError(t, resourcev2.ValidateSubject(goSubject("c1", &atLimit, nil, nil)))
+
+	over := goAddress(strings.Repeat("a", resourcev2.MaxMessageBytes-fixed+1))
+	require.Error(t, resourcev2.ValidateSubject(goSubject("c1", &over, nil, nil)))
+
+	// The count is bytes, not characters: 16 Mi + 1 two-byte characters are over.
+	wide := goAddress(strings.Repeat("é", resourcev2.MaxMessageBytes/2-fixed/2+1))
+	require.Error(t, resourcev2.ValidateSubject(goSubject("c1", &wide, nil, nil)))
+
+	const maxScope = 1048576
+	scope := make([]resourcev2.ScopeEntry, maxScope+1)
+	for index := range scope {
+		scope[index] = resourcev2.ScopeEntry{Dimension: strconv.Itoa(index + 1), Value: "v"}
+	}
+	full := goAddress("g-1", scope[:maxScope]...)
+	require.NoError(t, resourcev2.ValidateSubject(goSubject("c1", &full, nil, nil)))
+	long := goAddress("g-1", scope...)
+	require.Error(t, resourcev2.ValidateSubject(goSubject("c1", &long, nil, nil)))
+}
+
 // TestSubjectGoldenIsTheJSONGoWrites holds the one source of truth of the subject JSON: what Go marshals for a resourcev2.Subject. The runtime decodes the same file.
 func TestSubjectGoldenIsTheJSONGoWrites(t *testing.T) {
 	fixture := loadSubjectFixture(t)
@@ -132,6 +168,17 @@ func TestSubjectGoldenIsTheJSONGoWrites(t *testing.T) {
 		var back resourcev2.Subject
 		require.NoError(t, json.Unmarshal(written, &back), want.name)
 		require.NoError(t, resourcev2.ValidateSubject(back), want.name)
+	}
+
+	// A scope that is out of order is written in dimension order, by the bytes of the text (an astral character sorts after a full-width one, which UTF-16 order puts the other way).
+	require.Len(t, fixture.Unsorted, 2)
+	for _, got := range fixture.Unsorted {
+		var read resourcev2.Subject
+		require.NoError(t, json.Unmarshal(got.Subject, &read), got.Name)
+		written, err := json.Marshal(read)
+		require.NoError(t, err, got.Name)
+		require.Equal(t, string(written), compacted(t, got.Written), "%s: the fixture is not the JSON Go writes", got.Name)
+		require.NotEqual(t, compacted(t, got.Subject), compacted(t, got.Written), "%s: the scope is already in order", got.Name)
 	}
 
 	invalid := invalidSubjects()

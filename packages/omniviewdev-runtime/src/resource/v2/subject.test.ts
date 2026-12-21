@@ -9,10 +9,33 @@ import { boundedLabel, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, 
 type Golden = {
   readonly version: string;
   readonly valid: ReadonlyArray<{ readonly name: string; readonly subject: Record<string, unknown> }>;
+  readonly unsorted: ReadonlyArray<{ readonly name: string; readonly subject: Record<string, unknown>; readonly written: Record<string, unknown> }>;
   readonly invalid: ReadonlyArray<{ readonly name: string; readonly subject: Record<string, unknown> }>;
 };
 
-const golden = JSON.parse(readFileSync(resolve(__dirname, 'testdata/subject.json'), 'utf8')) as Golden;
+const goldenText = readFileSync(resolve(__dirname, 'testdata/subject.json'), 'utf8');
+const golden = JSON.parse(goldenText) as Golden;
+
+/**
+ * The bytes of each case as the file holds them, which are the bytes Go writes: parsing and writing them again would hide Go's escapes (`<`, `>`, `&`, U+2028 and U+2029 are written as `\u` escapes). Each case of a section is one line.
+ */
+function rawCases(section: 'valid' | 'unsorted'): Map<string, { readonly subject: string; readonly written: string | undefined }> {
+  const lines = goldenText.split('\n');
+  const cases = new Map<string, { readonly subject: string; readonly written: string | undefined }>();
+  for (let at = lines.indexOf(`  "${section}": [`) + 1; !lines[at].startsWith('  ]'); at += 1) {
+    const match = /^ {4}\{"name":"([^"]+)","subject":(.*?)(?:,"written":(.*))?\},?$/.exec(lines[at]);
+    if (match === null) {
+      throw new Error(`line ${at + 1} of subject.json is not one case`);
+    }
+
+    cases.set(match[1], { subject: match[2], written: match[3] });
+  }
+
+  return cases;
+}
+
+/** An input that is only structurally a subject, as a spread, a parse or a plugin's object can be: the type cannot rule out members of another arm. */
+const loose = (members: object): SubjectV1 => members as SubjectV1;
 
 const scopeOf = (...pairs: ReadonlyArray<readonly [string, string]>): ScopeEntry[] => pairs.map(([dimension, value]) => ({ dimension, value }));
 const addressOf = (id = 'g-1', scope: readonly ScopeEntry[] = []): ResourceAddress => ({ provider: 'widgets', authority: 'acme', type: 'gadgets', scope, id });
@@ -33,13 +56,33 @@ describe('subjectFromJSON, against the golden file of the SDK subject', () => {
     );
   });
 
-  it('decodes every subject Go writes, and writes the JSON Go writes for it', () => {
+  it('decodes every subject Go writes, and writes the exact bytes Go writes for it', () => {
+    const raw = rawCases('valid');
+    expect(raw.size).toBe(golden.valid.length);
     for (const { name, subject } of golden.valid) {
       const decoded = subjectFromJSON(subject);
       expect(decoded, name).toBeDefined();
       expect(decoded?.kind, name).toBe(subject.reference === undefined ? 'connection' : 'resource');
       if (decoded?.kind === 'resource' || decoded?.kind === 'connection') {
-        expect(JSON.stringify(subjectToJSON(decoded)), name).toBe(JSON.stringify(subject));
+        expect(subjectToJSON(decoded), name).toBe(raw.get(name)?.subject);
+      }
+    }
+
+    // The file does hold the escapes the bytes are compared with.
+    expect(raw.get('text Go escapes')?.subject).toContain('\\u003c');
+    expect(raw.get('text Go escapes')?.subject).toContain('\\u2028');
+  });
+
+  it('writes a scope in the order of the bytes of its dimensions, as Go does', () => {
+    const raw = rawCases('unsorted');
+    expect(raw.size).toBe(golden.unsorted.length);
+    for (const { name, subject } of golden.unsorted) {
+      const decoded = subjectFromJSON(subject);
+      expect(decoded?.kind, name).toBe('resource');
+      if (decoded?.kind === 'resource') {
+        expect(subjectToJSON(decoded), name).toBe(raw.get(name)?.written);
+        expect(subjectToJSON(decoded), name).not.toBe(raw.get(name)?.subject);
+        expect(subjectKey(decoded), name).toBe(subjectKey(subjectFromJSON(golden.unsorted.find((entry) => entry.name === name)?.written) as SubjectV1));
       }
     }
   });
@@ -139,10 +182,184 @@ describe('subjectToJSON', () => {
   it('writes the members of the Go subject in its order and no label', () => {
     const subject = resource({ address: addressOf(), incarnation: 'uid-1' }, { part: { kind: 'container', name: 'main' }, label: 'Gadget one' });
 
-    expect(JSON.stringify(subjectToJSON(subject as Extract<SubjectV1, { kind: 'resource' }>))).toBe(
+    expect(subject.kind === 'resource' ? subjectToJSON(subject) : undefined).toBe(
       '{"route":{"connection":"c1"},"reference":{"address":{"provider":"widgets","authority":"acme","type":"gadgets","scope":[],"id":"g-1"},"incarnation":"uid-1"},"part":{"kind":"container","name":"main"}}',
     );
-    expect(JSON.stringify(subjectToJSON({ kind: 'connection', route: { connection: 'c1' }, label: 'Production' }))).toBe('{"route":{"connection":"c1"}}');
+    expect(subjectToJSON({ kind: 'connection', route: { connection: 'c1' }, label: 'Production' })).toBe('{"route":{"connection":"c1"}}');
+  });
+
+  it('sorts the scope it is given without changing the scope', () => {
+    const scope = scopeOf(['zone', 'north'], ['account', 'a-1'], ['😀', '1'], ['Ａ', '2']);
+    const subject = resource({ address: addressOf('g-1', scope) });
+    const written = subject.kind === 'resource' ? subjectToJSON(subject) : undefined;
+
+    expect(written).toContain('"scope":[{"dimension":"account","value":"a-1"},{"dimension":"zone","value":"north"},{"dimension":"Ａ","value":"2"},{"dimension":"😀","value":"1"}]');
+    expect(scope.map((entry) => entry.dimension)).toEqual(['zone', 'account', '😀', 'Ａ']);
+  });
+
+  it('writes no text for a subject Go refuses', () => {
+    expect(subjectToJSON({ kind: 'connection', route: { connection: '' } })).toBeUndefined();
+    const refused = resource({ address: addressOf('') });
+    expect(refused.kind === 'resource' ? subjectToJSON(refused) : 'not a resource').toBeUndefined();
+    const repeated = resource({ address: addressOf('g-1', scopeOf(['zone', 'a'], ['zone', 'b'])) });
+    expect(repeated.kind === 'resource' ? subjectToJSON(repeated) : 'not a resource').toBeUndefined();
+  });
+
+  it('writes no text for a subject of another arm', () => {
+    expect(subjectToJSON(loose({ kind: 'connection', route: { connection: 'c1' }, reference: { address: addressOf() } }) as Extract<SubjectV1, { kind: 'connection' }>)).toBeUndefined();
+  });
+});
+
+describe('subjectFromJSON, against a subject that is of one arm and says another', () => {
+  const route = { connection: 'c1' };
+  const reference = { address: addressOf() };
+
+  it('refuses a type subject and an unknown tag, which have a route and no reference', () => {
+    const refused = [
+      { kind: 'type', route, plugin: 'widgets', provider: 'widgets', type: 'gadgets' },
+      { kind: 'bogus', route },
+      { kind: 7, route },
+      { route, plugin: 'widgets', provider: 'widgets', type: 'gadgets' },
+      { route, type: 'gadgets' },
+    ];
+    for (const value of refused) {
+      expect(subjectFromJSON(value), JSON.stringify(value)).toBeUndefined();
+    }
+  });
+
+  it('refuses a tag that disagrees with the members', () => {
+    for (const value of [{ kind: 'resource', route }, { kind: 'connection', route, reference }, { kind: 'bogus', route, reference }, { kind: 'type', route, reference }]) {
+      expect(subjectFromJSON(value), JSON.stringify(value)).toBeUndefined();
+    }
+  });
+
+  it('keeps a tag that agrees and the metadata of the hub', () => {
+    expect(subjectFromJSON({ kind: 'connection', route })?.kind).toBe('connection');
+    expect(subjectFromJSON({ kind: 'resource', route, reference })?.kind).toBe('resource');
+    expect(subjectFromJSON({ kind: null, route })?.kind).toBe('connection');
+    expect(subjectFromJSON({ pluginID: 'widgets', addressKey: 'widgets/acme/gadgets/g-1', route, reference })?.kind).toBe('resource');
+    expect(subjectFromJSON({ pluginID: 'widgets', route })?.kind).toBe('connection');
+  });
+});
+
+describe('subjectFromJSON, against input that is not plain data', () => {
+  const route = { connection: 'c1' };
+  const reference = { address: addressOf('g-1', scopeOf(['zone', 'north'])), incarnation: 'uid-1' };
+
+  it('reads no inherited member', () => {
+    expect(subjectFromJSON(Object.create({ route, reference }))).toBeUndefined();
+    expect(subjectFromJSON(Object.assign(Object.create({ reference }), { route }))).toBeUndefined();
+    expect(subjectFromJSON({ route: Object.create({ connection: 'c1' }) })).toBeUndefined();
+    expect(subjectFromJSON({ route, reference: Object.create({ address: addressOf() }) })).toBeUndefined();
+    expect(subjectFromJSON({ route, reference: { address: Object.assign(Object.create({ id: 'g-1' }), { provider: 'widgets', authority: 'acme', type: 'gadgets', scope: [] }) } })).toBeUndefined();
+    expect(subjectFromJSON({ route, reference, part: Object.create({ kind: 'container', name: 'main' }) })).toBeUndefined();
+  });
+
+  it('refuses an accessor at every level and runs none', () => {
+    let calls = 0;
+    const read = <T>(value: T) => () => {
+      calls += 1;
+      return value;
+    };
+    const address = addressOf('g-1', scopeOf(['zone', 'north']));
+    const accessor = (target: object, key: string, value: unknown) => Object.defineProperty(target, key, { get: read(value), enumerable: true });
+    const attempts: unknown[] = [
+      accessor({}, 'route', route),
+      accessor({ route }, 'reference', reference),
+      accessor({ route, reference }, 'part', { kind: 'container', name: 'main' }),
+      accessor({ route: {} }, 'route', route),
+      { route: accessor({}, 'connection', 'c1') },
+      { route, reference: accessor({}, 'address', address) },
+      { route, reference: accessor({ address }, 'incarnation', 'uid-1') },
+      { route, reference: { address: accessor({ ...address }, 'id', 'g-1') } },
+      { route, reference: { address: accessor({ ...address }, 'scope', []) } },
+      { route, reference: { address: { ...address, scope: [accessor({ dimension: 'zone' }, 'value', 'north')] } } },
+      { route, reference: { address: { ...address, scope: accessor([], '0', { dimension: 'zone', value: 'north' }) } } },
+      { route, reference, part: accessor({ kind: 'container' }, 'name', 'main') },
+      accessor({ route, reference }, 'kind', 'resource'),
+    ];
+
+    for (const value of attempts) {
+      expect(() => subjectFromJSON(value)).not.toThrow();
+    }
+    expect(attempts.map((value) => subjectFromJSON(value))).toEqual(attempts.map(() => undefined));
+    expect(calls).toBe(0);
+  });
+
+  it('refuses a scope that is sparse or holds an accessor, and does not use its iterator', () => {
+    const address = addressOf();
+    const sparse = new Array<ScopeEntry>(2);
+    sparse[1] = { dimension: 'zone', value: 'north' };
+    const hooked = [{ dimension: 'zone', value: 'north' }];
+    let hooks = 0;
+    Object.defineProperty(hooked, Symbol.iterator, {
+      value: () => {
+        hooks += 1;
+        throw new Error('iterator used');
+      },
+    });
+    const accessorElement = [{ dimension: 'zone', value: 'north' }];
+    Object.defineProperty(accessorElement, 0, { get: () => ({ dimension: 'zone', value: 'north' }), enumerable: true });
+
+    expect(subjectFromJSON({ route, reference: { address: { ...address, scope: sparse } } })).toBeUndefined();
+    expect(subjectFromJSON({ route, reference: { address: { ...address, scope: accessorElement } } })).toBeUndefined();
+    expect(subjectFromJSON({ route, reference: { address: { ...address, scope: hooked } } })?.kind).toBe('resource');
+    expect(hooks).toBe(0);
+    expect(subjectFromJSON({ route, reference: { address: { ...address, scope: { length: 1, 0: { dimension: 'zone', value: 'north' } } } } })).toBeUndefined();
+  });
+
+  it('does not throw for an object whose traps throw', () => {
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const hostile = new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap, ownKeys: trap, getPrototypeOf: trap });
+    const nested = { route, reference: new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap }) };
+    const scoped = { route, reference: { address: { ...addressOf(), scope: new Proxy([], { get: trap, getOwnPropertyDescriptor: trap, has: trap }) } } };
+
+    for (const value of [hostile, nested, scoped]) {
+      expect(() => subjectFromJSON(value)).not.toThrow();
+      expect(subjectFromJSON(value)).toBeUndefined();
+    }
+  });
+});
+
+describe('subject limits, as Go holds them', () => {
+  // Go admits an address of at most 32 MiB of UTF-8 (provider, authority, type, scope and ID together) and a scope of at most 1,048,576 entries
+  // (`backend/internal/goldens/subject_test.go` pins both numbers). A subject over either has no key, and is refused before its scope is copied or sorted.
+  const FIXED = 'widgets'.length + 'acme'.length + 'gadgets'.length;
+  const LIMIT = 32 * 1024 * 1024;
+
+  it('refuses a scope past 1,048,576 entries without reading an entry', () => {
+    let reads = 0;
+    const scope = new Array<ScopeEntry>(1_048_577);
+    Object.defineProperty(scope, 0, { get: () => (reads += 1), enumerable: true });
+
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
+    expect(subjectKey(resource({ address: addressOf('g-1', scope) }))).toBeUndefined();
+    expect(reads).toBe(0);
+  });
+
+  it('holds a scope of 1,048,576 entries', () => {
+    const scope = Array.from({ length: 1_048_576 }, (_, at): ScopeEntry => ({ dimension: String(at).padStart(7, '0'), value: 'v' }));
+    const decoded = subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
+
+    expect(decoded?.kind).toBe('resource');
+    expect(decoded && subjectKey(decoded)).toBeDefined();
+  });
+
+  it('refuses an address of more than 32 MiB of UTF-8, counting bytes and not units', () => {
+    expect(subjectKey(resource({ address: addressOf('a'.repeat(LIMIT - FIXED)) }))).toBeDefined();
+    expect(subjectKey(resource({ address: addressOf('a'.repeat(LIMIT - FIXED + 1)) }))).toBeUndefined();
+    expect(subjectKey(resource({ address: addressOf('é'.repeat(LIMIT / 2 - Math.floor(FIXED / 2) + 1)) }))).toBeUndefined();
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: addressOf('a'.repeat(LIMIT - FIXED + 1)) } })).toBeUndefined();
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: addressOf('a'.repeat(LIMIT - FIXED)) } })?.kind).toBe('resource');
+  });
+
+  it('counts the text of the scope in the same 32 MiB', () => {
+    const scope = scopeOf(['zone', 'z'.repeat(LIMIT - FIXED - 'zone'.length - 'g-1'.length + 1)]);
+
+    expect(subjectKey(resource({ address: addressOf('g-1', scope) }))).toBeUndefined();
+    expect(subjectKey(resource({ address: addressOf('g-1', [{ dimension: 'zone', value: scope[0].value.slice(1) }]) }))).toBeDefined();
   });
 });
 
@@ -210,6 +427,34 @@ describe('subjectKey', () => {
     expect(subjectKey(resource(base, { part: { kind: 'container', name: 'n'.repeat(257) } }))).toBeUndefined();
     expect(subjectKey({ kind: 'connection', route: { connection: '' } })).toBeUndefined();
     expect(subjectKey({ kind: 'type', route: { connection: 'c1' }, plugin: 'widgets', provider: '', type: 'gadgets' })).toBeUndefined();
+  });
+
+  it('refuses a subject that holds the members of another arm, rather than dropping them', () => {
+    const route = { connection: 'c1' };
+    const reference = { address: addressOf() };
+    const part = { kind: 'container', name: 'main' };
+    const type = { plugin: 'widgets', provider: 'widgets', type: 'gadgets' };
+    const refused = [
+      loose({ kind: 'connection', route, reference }),
+      loose({ kind: 'connection', route, part }),
+      loose({ kind: 'connection', route, ...type }),
+      loose({ kind: 'resource', route, reference, ...type }),
+      loose({ kind: 'resource', route }),
+      loose({ kind: 'resource', route, reference: null }),
+      loose({ kind: 'type', route, ...type, reference }),
+      loose({ kind: 'type', route, ...type, part }),
+      loose({ kind: 'bogus', route }),
+      loose({ kind: 'bogus', route, reference }),
+      loose({ route, reference }),
+    ];
+
+    for (const subject of refused) {
+      expect(subjectKey(subject), JSON.stringify(subject)).toBeUndefined();
+      expect(sameSubject(subject, { kind: 'connection', route })).toBe(false);
+    }
+
+    // Members that are present and undefined are absent, as a spread of an optional member leaves them.
+    expect(subjectKey(loose({ kind: 'connection', route, reference: undefined, part: undefined }))).toBeDefined();
   });
 
   it('refuses two subjects that have no key, rather than calling them the same', () => {

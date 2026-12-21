@@ -101,6 +101,27 @@ it('is a connection target when the subject names no resource', () => {
   expect(targetOfSubject('widgets', { kind: 'connection', route: { connection: 'c1' }, label: 'Production' })).toEqual({ pluginID: 'widgets', route: { connection: 'c1' } });
 });
 
+it('has no target for a subject that holds the members of another arm, rather than a wider one', () => {
+  const { reference } = resource();
+  const route = { connection: 'c1' };
+  const withReference = { kind: 'connection', route, reference: { address: reference.address } } as SubjectV1;
+  const withPart = { kind: 'connection', route, part: { kind: 'container', name: 'main' } } as SubjectV1;
+  const typed = { kind: 'resource', route, reference: { address: reference.address }, plugin: 'widgets', provider: 'widgets', type: 'gadgets' } as SubjectV1;
+  const unknown = { kind: 'bogus', route } as unknown as SubjectV1;
+
+  // Each of these would otherwise be the connection's target, which is a wider one than the person pointed at.
+  for (const subject of [withReference, withPart, typed, unknown]) {
+    expect(targetOfSubject('widgets', subject), JSON.stringify(subject)).toBeUndefined();
+  }
+});
+
+it('has no target for what is tagged as a type or an unknown arm when it is decoded', () => {
+  const route = { connection: 'c1' };
+
+  expect(targetOfJSON('widgets', { kind: 'type', route, plugin: 'widgets', provider: 'widgets', type: 'gadgets' })).toBeUndefined();
+  expect(targetOfJSON('widgets', { kind: 'bogus', route })).toBeUndefined();
+});
+
 it('has no action target for a type', () => {
   expect(targetOfSubject('widgets', { kind: 'type', route: { connection: 'c1' }, plugin: 'widgets', provider: 'widgets', type: 'gadgets' })).toBeUndefined();
 });
