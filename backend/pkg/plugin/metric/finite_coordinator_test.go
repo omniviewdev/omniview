@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -17,6 +18,12 @@ import (
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/stretchr/testify/require"
 )
+
+// Each case needs its own clock: synctest does not permit t.Run inside a bubble.
+func runFiniteCase(t *testing.T, name string, test func(*testing.T)) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+}
 
 type finiteTestConnections struct{}
 
@@ -135,6 +142,10 @@ func finiteTestWaiters(t *testing.T, f *finiteCoordinator, count int) {
 }
 
 func TestFiniteSubsetJoinProjectsTokensAndOwnsDeliveredValues(t *testing.T) {
+	synctest.Test(t, testFiniteSubsetJoinProjectsTokensAndOwnsDeliveredValues)
+}
+
+func testFiniteSubsetJoinProjectsTokensAndOwnsDeliveredValues(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	table := finiteTestRead(c, ctx, finiteTestSpec("table-row", "pod-a", "cpu", "memory"))
 	finiteTestReceive(t, p.calls)
@@ -157,6 +168,10 @@ func TestFiniteSubsetJoinProjectsTokensAndOwnsDeliveredValues(t *testing.T) {
 	require.Equal(t, int32(1), p.queries.Load())
 }
 func TestFiniteCancellationWaitsForFinalInterestedReader(t *testing.T) {
+	synctest.Test(t, testFiniteCancellationWaitsForFinalInterestedReader)
+}
+
+func testFiniteCancellationWaitsForFinalInterestedReader(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	firstCtx, cancelFirst := context.WithCancel(ctx)
 	defer cancelFirst()
@@ -179,6 +194,10 @@ func TestFiniteCancellationWaitsForFinalInterestedReader(t *testing.T) {
 	finiteTestReceive(t, p.cancelled)
 }
 func TestFiniteRetirementIsConnectionScopedAndFencesLateResults(t *testing.T) {
+	synctest.Test(t, testFiniteRetirementIsConnectionScopedAndFencesLateResults)
+}
+
+func testFiniteRetirementIsConnectionScopedAndFencesLateResults(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	old := finiteTestRead(c, ctx, finiteTestSpec("old", "pod-a", "cpu"))
 	finiteTestReceive(t, p.calls)
@@ -196,6 +215,10 @@ func TestFiniteRetirementIsConnectionScopedAndFencesLateResults(t *testing.T) {
 	require.Equal(t, "fresh", fresh.data.Results[0].ResourceToken)
 }
 func TestFiniteCacheDeliveryReadmitsEverySubscriber(t *testing.T) {
+	synctest.Test(t, testFiniteCacheDeliveryReadmitsEverySubscriber)
+}
+
+func testFiniteCacheDeliveryReadmitsEverySubscriber(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, finiteTestSpec("initial", "pod-a", "cpu"))).err)
@@ -213,6 +236,10 @@ func TestFiniteCacheDeliveryReadmitsEverySubscriber(t *testing.T) {
 	require.Equal(t, int32(1), p.queries.Load())
 }
 func TestFiniteObservationCloseBeforeOpenAndSessionOwnership(t *testing.T) {
+	synctest.Test(t, testFiniteObservationCloseBeforeOpenAndSessionOwnership)
+}
+
+func testFiniteObservationCloseBeforeOpenAndSessionOwnership(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	require.NoError(t, c.CloseMetricsObservation(ctx, "late"))
 	_, err := c.OpenMetricsObservation(ctx, OpenMetricsObservationRequest{ClientToken: "late", Spec: finiteTestSpec("row", "pod-a", "cpu")}, nil)
@@ -237,6 +264,10 @@ func TestFiniteObservationCloseBeforeOpenAndSessionOwnership(t *testing.T) {
 }
 
 func TestFinitePendingUnionDoesNotCreateUnrequestedCartesianPairs(t *testing.T) {
+	synctest.Test(t, testFinitePendingUnionDoesNotCreateUnrequestedCartesianPairs)
+}
+
+func testFinitePendingUnionDoesNotCreateUnrequestedCartesianPairs(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	// Warm discovery, then hold sample admission until all interests queue.
 	_, err := c.GetResourceMetricsCatalog(ctx, ResourceMetricsCatalogRequest{OwnerPluginID: "kubernetes", OwnerConnectionID: "cluster", ResourceKey: "core::v1::Pod"})
@@ -280,6 +311,10 @@ func TestFinitePendingUnionDoesNotCreateUnrequestedCartesianPairs(t *testing.T) 
 }
 
 func TestFiniteManualRefreshJoinsFlightAndKeepsPollingDeadline(t *testing.T) {
+	synctest.Test(t, testFiniteManualRefreshJoinsFlightAndKeepsPollingDeadline)
+}
+
+func testFiniteManualRefreshJoinsFlightAndKeepsPollingDeadline(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	events := make(chan MetricsObservationSnapshot, 16)
 	spec := finiteTestSpec("row", "pod-a", "cpu")
@@ -329,6 +364,10 @@ func TestFiniteManualRefreshJoinsFlightAndKeepsPollingDeadline(t *testing.T) {
 }
 
 func TestFiniteManualRefreshUpgradesCachedPairsWithoutRepeatingActivePairs(t *testing.T) {
+	synctest.Test(t, testFiniteManualRefreshUpgradesCachedPairsWithoutRepeatingActivePairs)
+}
+
+func testFiniteManualRefreshUpgradesCachedPairsWithoutRepeatingActivePairs(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, finiteTestSpec("warm", "pod-a", "cpu"))).err)
@@ -356,6 +395,10 @@ func TestFiniteManualRefreshUpgradesCachedPairsWithoutRepeatingActivePairs(t *te
 }
 
 func TestFiniteManualRefreshCompletesPartiallyCoveredRangeWithFreshCachedSpan(t *testing.T) {
+	synctest.Test(t, testFiniteManualRefreshCompletesPartiallyCoveredRangeWithFreshCachedSpan)
+}
+
+func testFiniteManualRefreshCompletesPartiallyCoveredRangeWithFreshCachedSpan(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	seed := finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(3, 7)))
 	require.NoError(t, seed.err)
@@ -413,6 +456,10 @@ func TestFiniteManualRefreshCompletesPartiallyCoveredRangeWithFreshCachedSpan(t 
 }
 
 func TestFiniteCloseCancelsOpenBeforeAcknowledgement(t *testing.T) {
+	synctest.Test(t, testFiniteCloseCancelsOpenBeforeAcknowledgement)
+}
+
+func testFiniteCloseCancelsOpenBeforeAcknowledgement(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	entered := make(chan struct{})
 	c.referenceAdmitter = func(work context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
@@ -451,7 +498,7 @@ func TestFiniteAssembledResponseEnforcesAggregateLimits(t *testing.T) {
 		{name: "byte boundary", message: finiteMaxBytes/2 - 1024},
 		{name: "byte overflow", message: finiteMaxBytes / 2, wantLimit: true},
 	} {
-		t.Run(test.name, func(t *testing.T) {
+		runFiniteCase(t, test.name, func(t *testing.T) {
 			c, p, ctx := finiteTestController(t)
 			spec := finiteTestSpec("aggregate", "pod-a", "cpu", "memory")
 			if test.points > 0 {
@@ -515,6 +562,10 @@ func TestFiniteAssembledResponseEnforcesAggregateLimits(t *testing.T) {
 }
 
 func TestFiniteProjectedResponseEnforcesCallerTokenByteBudget(t *testing.T) {
+	synctest.Test(t, testFiniteProjectedResponseEnforcesCallerTokenByteBudget)
+}
+
+func testFiniteProjectedResponseEnforcesCallerTokenByteBudget(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	p.response = func(q sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
 		response := &sdk.ResourceMetricsResponse{Complete: true, Results: []sdk.ResourceMetricResult{{
@@ -540,6 +591,10 @@ func TestFiniteProjectedResponseEnforcesCallerTokenByteBudget(t *testing.T) {
 }
 
 func TestFiniteAssembledResponsePreservesDeduplicatedCacheAndJobWarnings(t *testing.T) {
+	synctest.Test(t, testFiniteAssembledResponsePreservesDeduplicatedCacheAndJobWarnings)
+}
+
+func testFiniteAssembledResponsePreservesDeduplicatedCacheAndJobWarnings(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	p.response = func(q sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
 		response := &sdk.ResourceMetricsResponse{Complete: true, Warnings: []string{"shared"}}
@@ -582,6 +637,10 @@ func TestFiniteAssembledResponsePreservesDeduplicatedCacheAndJobWarnings(t *test
 }
 
 func TestFiniteDiscoveryCatalogRemainsFullAfterSubsetCollection(t *testing.T) {
+	synctest.Test(t, testFiniteDiscoveryCatalogRemainsFullAfterSubsetCollection)
+}
+
+func testFiniteDiscoveryCatalogRemainsFullAfterSubsetCollection(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	events := make(chan MetricsObservationSnapshot, 16)
@@ -603,7 +662,7 @@ func TestFiniteDiscoveryCatalogRemainsFullAfterSubsetCollection(t *testing.T) {
 
 func TestFiniteObservationRetainsOperationalFailureButClearsAuthorityFailure(t *testing.T) {
 	for _, code := range []string{"RESOURCE_LIMIT", "TIMEOUT", "UNAVAILABLE", "PROVIDER_ERROR", "INTERNAL", "DENIED", "FORBIDDEN", "RESET_REQUIRED", "INVALID_REQUEST"} {
-		t.Run(code, func(t *testing.T) {
+		runFiniteCase(t, code, func(t *testing.T) {
 			c, p, ctx := finiteTestController(t)
 			close(p.release)
 			var fail atomic.Bool
@@ -653,7 +712,7 @@ func TestFiniteObservationRetainsOperationalFailureButClearsAuthorityFailure(t *
 
 func TestFiniteMixedRangeRefreshRetainsCompleteSnapshotThroughLaterSourceFailure(t *testing.T) {
 	for _, code := range []string{"UNAVAILABLE", "DENIED"} {
-		t.Run(code, func(t *testing.T) { testFiniteMixedRangeRefresh(t, code) })
+		runFiniteCase(t, code, func(t *testing.T) { testFiniteMixedRangeRefresh(t, code) })
 	}
 }
 
@@ -753,7 +812,7 @@ func testFiniteMixedRangeRefresh(t *testing.T, code string) {
 
 func TestFiniteObservationAdmissionFailureClearsRetainedSamples(t *testing.T) {
 	for _, code := range []string{"DENIED", "TIMEOUT", "UNAVAILABLE"} {
-		t.Run(code, func(t *testing.T) {
+		runFiniteCase(t, code, func(t *testing.T) {
 			c, p, ctx := finiteTestController(t)
 			close(p.release)
 			var denied atomic.Bool
@@ -781,6 +840,10 @@ func TestFiniteObservationAdmissionFailureClearsRetainedSamples(t *testing.T) {
 }
 
 func TestFiniteViewportDemandReusesCompletedPairsAcrossTwentyThousandTargetInventory(t *testing.T) {
+	synctest.Test(t, testFiniteViewportDemandReusesCompletedPairsAcrossTwentyThousandTargetInventory)
+}
+
+func testFiniteViewportDemandReusesCompletedPairsAcrossTwentyThousandTargetInventory(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	inventory := make([]sdk.ResourceMetricTarget, 20000)
@@ -833,6 +896,10 @@ func TestFiniteViewportDemandReusesCompletedPairsAcrossTwentyThousandTargetInven
 }
 
 func TestFiniteCompletedReuseHonorsKnownSampleAgeAndRetentionExpiry(t *testing.T) {
+	synctest.Test(t, testFiniteCompletedReuseHonorsKnownSampleAgeAndRetentionExpiry)
+}
+
+func testFiniteCompletedReuseHonorsKnownSampleAgeAndRetentionExpiry(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	p.maxAge = time.Second
@@ -875,6 +942,10 @@ func finiteTestPausedCoordinator(t *testing.T) (*controller, *finiteTestProvider
 }
 
 func TestFiniteDispatchCoalescesChurnAndOldestCPUAndCatalogMakeProgress(t *testing.T) {
+	synctest.Test(t, testFiniteDispatchCoalescesChurnAndOldestCPUAndCatalogMakeProgress)
+}
+
+func testFiniteDispatchCoalescesChurnAndOldestCPUAndCatalogMakeProgress(t *testing.T) {
 	c, p, ctx, f, now := finiteTestPausedCoordinator(t)
 	old := finiteTestRead(c, ctx, finiteTestSpec("old", "old-cpu", "cpu"))
 	finiteTestWaiters(t, f, 1)
@@ -927,6 +998,10 @@ func TestFiniteDispatchCoalescesChurnAndOldestCPUAndCatalogMakeProgress(t *testi
 }
 
 func TestFiniteCatalogWaitsForCapacityAndQueuedCancellationDoesNotStartProvider(t *testing.T) {
+	synctest.Test(t, testFiniteCatalogWaitsForCapacityAndQueuedCancellationDoesNotStartProvider)
+}
+
+func testFiniteCatalogWaitsForCapacityAndQueuedCancellationDoesNotStartProvider(t *testing.T) {
 	c, p, ctx, f, now := finiteTestPausedCoordinator(t)
 	reads := make([]<-chan finiteReply, finiteMaxJobs)
 	cancels := make([]context.CancelFunc, finiteMaxJobs)
@@ -982,6 +1057,10 @@ func TestFiniteCatalogWaitsForCapacityAndQueuedCancellationDoesNotStartProvider(
 }
 
 func TestFiniteObservationCloseReopenReusesSamplesWithoutExtendingExpiry(t *testing.T) {
+	synctest.Test(t, testFiniteObservationCloseReopenReusesSamplesWithoutExtendingExpiry)
+}
+
+func testFiniteObservationCloseReopenReusesSamplesWithoutExtendingExpiry(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	close(p.release)
 	open := func(token string) <-chan MetricsObservationSnapshot {
@@ -1019,6 +1098,10 @@ func TestFiniteObservationCloseReopenReusesSamplesWithoutExtendingExpiry(t *test
 }
 
 func TestFiniteCanceledProvidersKeepSlotsAndCannotPopulateCompletedReuse(t *testing.T) {
+	synctest.Test(t, testFiniteCanceledProvidersKeepSlotsAndCannotPopulateCompletedReuse)
+}
+
+func testFiniteCanceledProvidersKeepSlotsAndCannotPopulateCompletedReuse(t *testing.T) {
 	c, p, ctx, f, now := finiteTestPausedCoordinator(t)
 	returnProvider := make(chan struct{})
 	p.query = func(_ *types.PluginContext, q sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -1073,6 +1156,10 @@ func TestFiniteCanceledProvidersKeepSlotsAndCannotPopulateCompletedReuse(t *test
 }
 
 func TestFiniteCatalogFloodHasBoundedQueueAndCancellationFreesAdmission(t *testing.T) {
+	synctest.Test(t, testFiniteCatalogFloodHasBoundedQueueAndCancellationFreesAdmission)
+}
+
+func testFiniteCatalogFloodHasBoundedQueueAndCancellationFreesAdmission(t *testing.T) {
 	c, _, ctx, f, now := finiteTestPausedCoordinator(t)
 	type reader struct {
 		reply  <-chan error
@@ -1119,6 +1206,10 @@ func TestFiniteCatalogFloodHasBoundedQueueAndCancellationFreesAdmission(t *testi
 }
 
 func TestFiniteMixedDiscoveryRemainsFullAfterParticipatingLaneCollection(t *testing.T) {
+	synctest.Test(t, testFiniteMixedDiscoveryRemainsFullAfterParticipatingLaneCollection)
+}
+
+func testFiniteMixedDiscoveryRemainsFullAfterParticipatingLaneCollection(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -1146,6 +1237,10 @@ func TestFiniteMixedDiscoveryRemainsFullAfterParticipatingLaneCollection(t *test
 }
 
 func TestFinitePartiallyAbandonedJobCachesOnlyStillRequestedPairs(t *testing.T) {
+	synctest.Test(t, testFinitePartiallyAbandonedJobCachesOnlyStillRequestedPairs)
+}
+
+func testFinitePartiallyAbandonedJobCachesOnlyStillRequestedPairs(t *testing.T) {
 	c, p, ctx := finiteTestController(t)
 	broadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -1171,6 +1266,10 @@ func TestFinitePartiallyAbandonedJobCachesOnlyStillRequestedPairs(t *testing.T) 
 }
 
 func TestFiniteCoalescingDeadlineProducesOneExactViewportJob(t *testing.T) {
+	synctest.Test(t, testFiniteCoalescingDeadlineProducesOneExactViewportJob)
+}
+
+func testFiniteCoalescingDeadlineProducesOneExactViewportJob(t *testing.T) {
 	c, p, ctx, f, now := finiteTestPausedCoordinator(t)
 	reads := make([]<-chan finiteReply, 8)
 	for i := range reads {
@@ -1205,6 +1304,10 @@ func TestFiniteCoalescingDeadlineProducesOneExactViewportJob(t *testing.T) {
 }
 
 func TestFiniteConfigurationInvalidationReleasesQueuedCatalogReadersImmediately(t *testing.T) {
+	synctest.Test(t, testFiniteConfigurationInvalidationReleasesQueuedCatalogReadersImmediately)
+}
+
+func testFiniteConfigurationInvalidationReleasesQueuedCatalogReadersImmediately(t *testing.T) {
 	c, _, ctx, f, _ := finiteTestPausedCoordinator(t)
 	result := make(chan error, 1)
 	go func() {
@@ -1253,6 +1356,10 @@ func (p *finiteAvailabilityProvider) GetResourceMetricsCatalog(pc *types.PluginC
 }
 
 func TestFiniteCollectionMetadataDoesNotDependOnUnrequestedSourceHealth(t *testing.T) {
+	synctest.Test(t, testFiniteCollectionMetadataDoesNotDependOnUnrequestedSourceHealth)
+}
+
+func testFiniteCollectionMetadataDoesNotDependOnUnrequestedSourceHealth(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	close(private.release)
@@ -1295,6 +1402,10 @@ func TestFiniteCollectionMetadataDoesNotDependOnUnrequestedSourceHealth(t *testi
 }
 
 func TestFiniteCanceledReplyDetachesWaiterFromAllProviderJobs(t *testing.T) {
+	synctest.Test(t, testFiniteCanceledReplyDetachesWaiterFromAllProviderJobs)
+}
+
+func testFiniteCanceledReplyDetachesWaiterFromAllProviderJobs(t *testing.T) {
 	c, p, ctx, f, now := finiteTestPausedCoordinator(t)
 	returnCPU := make(chan struct{})
 	returnMemory := make(chan struct{})
@@ -1360,6 +1471,10 @@ func TestFiniteCanceledReplyDetachesWaiterFromAllProviderJobs(t *testing.T) {
 }
 
 func TestFiniteNativeMetadataReadmitsAfterInvalidationWithoutUnrelatedProviderIO(t *testing.T) {
+	synctest.Test(t, testFiniteNativeMetadataReadmitsAfterInvalidationWithoutUnrelatedProviderIO)
+}
+
+func testFiniteNativeMetadataReadmitsAfterInvalidationWithoutUnrelatedProviderIO(t *testing.T) {
 	c, native, ctx := finiteTestController(t)
 	native.maxAge = 45 * time.Second
 	close(native.release)

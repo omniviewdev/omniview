@@ -38,7 +38,6 @@ const (
 	protocolChildEnv = "OMNIVIEW_PROTOCOL_TEST_CHILD"
 	// protocolChildPIDEnv names the file the child appends its process id to (a line each), so that a test can see that the host did not keep the process of a plugin it refused.
 	protocolChildPIDEnv = "OMNIVIEW_PROTOCOL_TEST_PID_FILE"
-	protocolChildBinary = "OMNIVIEW_PROTOCOL_TEST_BINARY"
 	// protocolChildModeEnv is how the child misbehaves (the modes below); none is a plugin that answers everything.
 	protocolChildModeEnv = "OMNIVIEW_PROTOCOL_TEST_MODE"
 	// protocolChildHeardEnv names the file the child appends what the host said to it to, a line each.
@@ -214,17 +213,41 @@ type protocolFixture struct {
 // installProtocolPlugin installs a plugin whose process is the child of this file, serving only `protocol` and misbehaving as `mode` says.
 func installProtocolPlugin(t *testing.T, pm *pluginManager, id string, protocol int, mode string) protocolFixture {
 	t.Helper()
+	// Refusal cleanup validates the socket against the host's own temp root.
+	return installProtocolPluginAt(t, pm, id, protocol, mode, shortSocketRoot(t, "pr-"))
+}
+
+func installShutdownPlugin(t *testing.T, pm *pluginManager, mode string) protocolFixture {
+	t.Helper()
+	return installProtocolPluginAt(t, pm, "acme", 1, mode, newSocketDir(t, "pr-"))
+}
+
+func installProtocolPluginAt(t *testing.T, pm *pluginManager, id string, protocol int, mode, socketDir string) protocolFixture {
+	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
 	dir := t.TempDir()
-	fixture := protocolFixture{pids: filepath.Join(dir, "pids"), heard: filepath.Join(dir, "heard"), sockets: shortSocketRoot(t, "pr-")}
-	t.Setenv(protocolChildBinary, binary)
-	t.Setenv(protocolChildEnv, strconv.Itoa(protocol))
-	t.Setenv(protocolChildPIDEnv, fixture.pids)
-	t.Setenv(protocolChildModeEnv, mode)
-	t.Setenv(protocolChildHeardEnv, fixture.heard)
-	installPluginFixture(t, pm, id, []string{"resource"}, true)
-	writePluginFixture(t, filepath.Join(pm.pluginsRoot.ResolvePath(id), "bin"), pluginFixtureRunsTestBinary(protocolChildBinary, "TestProtocolChildProcess"))
+	fixture := protocolFixture{pids: filepath.Join(dir, "pids"), heard: filepath.Join(dir, "heard"), sockets: socketDir}
+	// Keep each child's environment local to its launcher so real shutdown
+	// deadlines can overlap without sharing sockets, PIDs or request logs.
+	literal := func(value string) *string {
+		escaped := strings.ReplaceAll(value, "$", "$$")
+		return &escaped
+	}
+	sockets := literal(fixture.sockets)
+	installPluginFixture(t, pm, id, []string{"resource"}, false)
+	writePluginFixture(t, filepath.Join(pm.pluginsRoot.ResolvePath(id), "bin"), &pluginFixtureBehaviour{
+		Run: []string{*literal(binary), "-test.run=^TestProtocolChildProcess$"},
+		Env: map[string]*string{
+			protocolChildEnv:      literal(strconv.Itoa(protocol)),
+			protocolChildPIDEnv:   literal(fixture.pids),
+			protocolChildModeEnv:  literal(mode),
+			protocolChildHeardEnv: literal(fixture.heard),
+			"TMPDIR":              sockets,
+			"TMP":                 sockets,
+			"TEMP":                sockets,
+		},
+	})
 	return fixture
 }
 

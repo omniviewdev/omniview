@@ -50,6 +50,7 @@ const (
 	keepAliveInterval = 30 * time.Second
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
+	discoveryTimeout  = 10 * time.Second
 
 	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
 		"Omniview's own are `omniview_<area>_<verb>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
@@ -130,6 +131,7 @@ type Relay struct {
 	refresh              listRefresh    // runs the passes that read the providers' lists
 	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
 	readTimeout          time.Duration
+	discoveryTimeout     time.Duration
 	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
@@ -177,13 +179,14 @@ type Relay struct {
 // before serving.
 func New(o Options) *Relay {
 	r := &Relay{
-		log:         o.Log.Named("MCPRelay"),
-		store:       o.Store,
-		tools:       o.Tools,
-		connections: o.Connections,
-		registered:  map[string]bool{},
-		drain:       drainHTTPServer,
-		readTimeout: defaultReadTimeout,
+		log:              o.Log.Named("MCPRelay"),
+		store:            o.Store,
+		tools:            o.Tools,
+		connections:      o.Connections,
+		registered:       map[string]bool{},
+		drain:            drainHTTPServer,
+		readTimeout:      defaultReadTimeout,
+		discoveryTimeout: discoveryTimeout,
 	}
 	r.authority = o.Authority
 	if r.authority == nil {
@@ -663,7 +666,7 @@ func (r *Relay) discover(revision uint64) {
 	catalog := BuildCatalog(declared)
 	catalog = append(catalog, hosted...)
 	listingCtx := invocation.HostContext(r.lifecycleCtx)
-	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, 10*time.Second)
+	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
 	defer discoveryCancel()
 	connected := map[string][]string{}
 	configured := map[string][]string{}

@@ -272,6 +272,8 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
 			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+			// Keep the cap beyond a full idle timeout so ticking must sustain the drain.
+			m.drainCap = drainWait + 250*time.Millisecond
 			info, startErr := m.Start(Options{Command: []string{bash}}, nil)
 			require.NoError(t, startErr)
 			send(t, m, info.ID, job+" echo $! > "+pidFile)

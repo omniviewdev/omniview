@@ -771,8 +771,11 @@ objects when dependencies change. Successfully restored/produced Go payloads
 are saved independently of browser assertions; an assertion failure must not
 discard dependency/compiler work. Cancellation does not publish a new cache.
 
-The PR Go and bindings jobs capture `go env GOCACHE` after `actions/setup-go`
-restores its cache and pass that absolute path as `GO_BUILD_CACHE_DIRECTORY`
+PR Go jobs restore the default branch's native Go snapshot without publishing
+PR-local copies. The nightly build can refresh the snapshot after build and vet,
+independently of the full test results. Bindings use a fresh, authenticated Wails
+installation from the same job, never a cached executable or receipt.
+The jobs capture `go env GOCACHE` and pass that absolute path as `GO_BUILD_CACHE_DIRECTORY`
 to every Task invocation. `task check:go-cache` verifies the effective Go cache
 matches before verification starts. Standalone and workspace defaults remain
 unchanged; an explicit cache override must be nonempty and absolute.

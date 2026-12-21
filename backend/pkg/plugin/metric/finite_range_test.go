@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -108,6 +109,10 @@ func finiteRangePausedCoordinator(t *testing.T, metrics ...string) (*controller,
 }
 
 func TestFiniteRangeReuseClipsDomainOwnsValuesAndPreservesGaps(t *testing.T) {
+	synctest.Test(t, testFiniteRangeReuseClipsDomainOwnsValuesAndPreservesGaps)
+}
+
+func testFiniteRangeReuseClipsDomainOwnsValuesAndPreservesGaps(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	first := finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(0, 10)))
 	require.NoError(t, first.err)
@@ -128,6 +133,10 @@ func TestFiniteRangeReuseClipsDomainOwnsValuesAndPreservesGaps(t *testing.T) {
 }
 
 func TestFiniteRangeFetchesHolesAndPublishesImmutableRequestedDomain(t *testing.T) {
+	synctest.Test(t, testFiniteRangeFetchesHolesAndPublishesImmutableRequestedDomain)
+}
+
+func testFiniteRangeFetchesHolesAndPublishesImmutableRequestedDomain(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	seed := finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(3, 7)))
 	require.NoError(t, seed.err)
@@ -184,7 +193,7 @@ func TestFiniteRangeFetchesHolesAndPublishesImmutableRequestedDomain(t *testing.
 
 func TestFiniteRangeReuseKeepsResolutionGridExpiryAndIncarnationFences(t *testing.T) {
 	for _, name := range []string{"no declaration", "resolution", "phase", "expiry", "incarnation"} {
-		t.Run(name, func(t *testing.T) {
+		runFiniteCase(t, name, func(t *testing.T) {
 			c, provider, ctx := finiteRangeProvider(t, name != "no declaration")
 			require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(0, 10))).err)
 			spec := finiteRangeSpec(2, 8)
@@ -214,6 +223,10 @@ func TestFiniteRangeReuseKeepsResolutionGridExpiryAndIncarnationFences(t *testin
 }
 
 func TestFiniteRangeInflightOverlapSurvivesOriginalReaderCancellation(t *testing.T) {
+	synctest.Test(t, testFiniteRangeInflightOverlapSurvivesOriginalReaderCancellation)
+}
+
+func testFiniteRangeInflightOverlapSurvivesOriginalReaderCancellation(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	release := make(chan struct{})
 	var cancellations atomic.Int32
@@ -250,6 +263,10 @@ func TestFiniteRangeInflightOverlapSurvivesOriginalReaderCancellation(t *testing
 }
 
 func TestFiniteRangeReaderJoinsRunningWorkBeforeOriginalReaderCancels(t *testing.T) {
+	synctest.Test(t, testFiniteRangeReaderJoinsRunningWorkBeforeOriginalReaderCancels)
+}
+
+func testFiniteRangeReaderJoinsRunningWorkBeforeOriginalReaderCancels(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	release := make(chan struct{})
 	provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -283,6 +300,10 @@ func TestFiniteRangeReaderJoinsRunningWorkBeforeOriginalReaderCancels(t *testing
 }
 
 func TestFiniteRangeSharedWorkStopsWhenItsLastJoinedReaderCancels(t *testing.T) {
+	synctest.Test(t, testFiniteRangeSharedWorkStopsWhenItsLastJoinedReaderCancels)
+}
+
+func testFiniteRangeSharedWorkStopsWhenItsLastJoinedReaderCancels(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	provider.query = func(pc *types.PluginContext, _ sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
 		<-pc.Context.Done()
@@ -313,7 +334,7 @@ func TestFiniteRangeNegativeAndIncompleteCacheEntriesStayExact(t *testing.T) {
 			if offGrid {
 				name += " with off-grid end"
 			}
-			t.Run(name, func(t *testing.T) {
+			runFiniteCase(t, name, func(t *testing.T) {
 				c, provider, ctx := finiteRangeProvider(t, true)
 				provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
 					response := finiteRangeResponse(query)
@@ -354,6 +375,10 @@ func TestFiniteRangeNegativeAndIncompleteCacheEntriesStayExact(t *testing.T) {
 }
 
 func TestFiniteRangeOffGridEndEvaluatesWholeStepsAndSharesItsGridDomain(t *testing.T) {
+	synctest.Test(t, testFiniteRangeOffGridEndEvaluatesWholeStepsAndSharesItsGridDomain)
+}
+
+func testFiniteRangeOffGridEndEvaluatesWholeStepsAndSharesItsGridDomain(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	spec := finiteRangeSpec(0, 10)
 	spec.EndTime = spec.EndTime.Add(900 * time.Millisecond)
@@ -371,6 +396,10 @@ func TestFiniteRangeOffGridEndEvaluatesWholeStepsAndSharesItsGridDomain(t *testi
 }
 
 func TestFiniteRangeFragmentsStayOnGridWhileWholeDomainsKeepWireBounds(t *testing.T) {
+	synctest.Test(t, testFiniteRangeFragmentsStayOnGridWhileWholeDomainsKeepWireBounds)
+}
+
+func testFiniteRangeFragmentsStayOnGridWhileWholeDomainsKeepWireBounds(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	require.NoError(t, finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(3, 7))).err)
 	seed := finiteTestReceive(t, provider.calls)
@@ -411,7 +440,7 @@ func TestFiniteRangeOmittedPointInRefreshedCoverageIsNotRestoredFromOlderEntries
 		name string
 		got  finiteReply
 	}{{"assembled from running work", fresh}, {"assembled from cache", cached}} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			require.NoError(t, tc.got.err)
 			require.True(t, tc.got.data.Complete)
 			points := tc.got.data.Results[0].Points
@@ -427,6 +456,10 @@ func TestFiniteRangeOmittedPointInRefreshedCoverageIsNotRestoredFromOlderEntries
 }
 
 func TestFiniteRangeOffGridDeclarationFailureDoesNotEnterReuse(t *testing.T) {
+	synctest.Test(t, testFiniteRangeOffGridDeclarationFailureDoesNotEnterReuse)
+}
+
+func testFiniteRangeOffGridDeclarationFailureDoesNotEnterReuse(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
 		response := finiteRangeResponse(query)
@@ -444,6 +477,10 @@ func TestFiniteRangeOffGridDeclarationFailureDoesNotEnterReuse(t *testing.T) {
 }
 
 func TestFiniteRangeSubStepDomainNeverReadsOutsideDemand(t *testing.T) {
+	synctest.Test(t, testFiniteRangeSubStepDomainNeverReadsOutsideDemand)
+}
+
+func testFiniteRangeSubStepDomainNeverReadsOutsideDemand(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	spec := finiteRangeSpec(3, 4)
 	spec.EndTime = spec.StartTime.Add(500 * time.Millisecond)
@@ -467,6 +504,10 @@ func (p finiteRangeOwner) GetMetricOwnerCatalog(pc *types.PluginContext) (*sdk.M
 }
 
 func TestFiniteRangeOwnerDeclarationDoesNotSurviveBoundSensitiveOverride(t *testing.T) {
+	synctest.Test(t, testFiniteRangeOwnerDeclarationDoesNotSurviveBoundSensitiveOverride)
+}
+
+func testFiniteRangeOwnerDeclarationDoesNotSurviveBoundSensitiveOverride(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	c.clients["kubernetes"] = finiteRangeOwner{owner}
 	provider := addFinitePrivateProvider(t, c)
@@ -517,6 +558,10 @@ func TestFiniteRangeOwnerDeclarationDoesNotSurviveBoundSensitiveOverride(t *test
 }
 
 func TestFiniteFinishedRangeReaderDoesNotKeepRemainderAlive(t *testing.T) {
+	synctest.Test(t, testFiniteFinishedRangeReaderDoesNotKeepRemainderAlive)
+}
+
+func testFiniteFinishedRangeReaderDoesNotKeepRemainderAlive(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	leftRelease, rightRelease := make(chan struct{}), make(chan struct{})
 	provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -556,7 +601,7 @@ func TestFiniteFinishedRangeReaderDoesNotKeepRemainderAlive(t *testing.T) {
 
 func TestFiniteRangeBorrowedNonReusableAnswerDoesNotFinishContainedReader(t *testing.T) {
 	for _, variant := range []string{"failed", "missing", "incomplete", "absent"} {
-		t.Run(variant, func(t *testing.T) {
+		runFiniteCase(t, variant, func(t *testing.T) {
 			c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 			release := make(chan struct{})
 			provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -615,6 +660,10 @@ func TestFiniteRangeBorrowedNonReusableAnswerDoesNotFinishContainedReader(t *tes
 }
 
 func TestFiniteRangeBorrowedFailureWithSameGridButDifferentWireBoundsRetries(t *testing.T) {
+	synctest.Test(t, testFiniteRangeBorrowedFailureWithSameGridButDifferentWireBoundsRetries)
+}
+
+func testFiniteRangeBorrowedFailureWithSameGridButDifferentWireBoundsRetries(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	firstSpec, secondSpec := finiteRangeSpec(0, 10), finiteRangeSpec(0, 10)
 	firstSpec.EndTime = firstSpec.EndTime.Add(250 * time.Millisecond)
@@ -664,6 +713,10 @@ func TestFiniteRangeBorrowedFailureWithSameGridButDifferentWireBoundsRetries(t *
 }
 
 func TestFiniteRangeReaderOfTheSameDomainSharesItsFailure(t *testing.T) {
+	synctest.Test(t, testFiniteRangeReaderOfTheSameDomainSharesItsFailure)
+}
+
+func testFiniteRangeReaderOfTheSameDomainSharesItsFailure(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	release := make(chan struct{})
 	provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -698,6 +751,10 @@ func TestFiniteRangeReaderOfTheSameDomainSharesItsFailure(t *testing.T) {
 }
 
 func TestFiniteRangeContainedReaderFinishesOnFailureOfItsOwnDomain(t *testing.T) {
+	synctest.Test(t, testFiniteRangeContainedReaderFinishesOnFailureOfItsOwnDomain)
+}
+
+func testFiniteRangeContainedReaderFinishesOnFailureOfItsOwnDomain(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	release := make(chan struct{})
 	provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -738,6 +795,10 @@ func TestFiniteRangeContainedReaderFinishesOnFailureOfItsOwnDomain(t *testing.T)
 }
 
 func TestFiniteRangeFailureOfAnyFragmentTheReaderStillNeedsIsItsOwn(t *testing.T) {
+	synctest.Test(t, testFiniteRangeFailureOfAnyFragmentTheReaderStillNeedsIsItsOwn)
+}
+
+func testFiniteRangeFailureOfAnyFragmentTheReaderStillNeedsIsItsOwn(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 	seed := finiteTestRead(c, ctx, finiteRangeSpec(3, 7))
 	finiteTestWaiters(t, f, 1)
@@ -795,7 +856,7 @@ func TestFiniteRangeBorrowedProviderFailureRetriesOnlyOperationalFailures(t *tes
 			return response, nil
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx, f, now := finiteRangePausedCoordinator(t)
 			release := make(chan struct{})
 			provider.query = func(pc *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -844,14 +905,14 @@ func TestFiniteRangeMetadataBearingResultsNeedNoReuseDeclaration(t *testing.T) {
 		response.Results[0].Window = 15 * time.Second
 		return response
 	}
-	t.Run("declared pure series reject range-wide metadata", func(t *testing.T) {
+	runFiniteCase(t, "declared pure series reject range-wide metadata", func(t *testing.T) {
 		c, provider, ctx := finiteRangeProvider(t, true)
 		provider.response = withMetadata
 		got := finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(0, 10)))
 		require.Error(t, got.err)
 		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(got.err))
 	})
-	t.Run("undeclared results keep their metadata for their exact domain only", func(t *testing.T) {
+	runFiniteCase(t, "undeclared results keep their metadata for their exact domain only", func(t *testing.T) {
 		c, provider, ctx := finiteRangeProvider(t, false)
 		provider.response = withMetadata
 		first := finiteTestReceive(t, finiteTestRead(c, ctx, finiteRangeSpec(0, 10)))
@@ -869,6 +930,10 @@ func TestFiniteRangeMetadataBearingResultsNeedNoReuseDeclaration(t *testing.T) {
 // together even though their raw text is not. The reader reports no progress
 // and a third pair is still in flight: only its own assembly can notice.
 func TestFiniteRangeReaderOverEncodedBudgetFailsWhileOtherWorkPends(t *testing.T) {
+	synctest.Test(t, testFiniteRangeReaderOverEncodedBudgetFailsWhileOtherWorkPends)
+}
+
+func testFiniteRangeReaderOverEncodedBudgetFailsWhileOtherWorkPends(t *testing.T) {
 	message := strings.Repeat(`"`, 3<<19)
 	require.Less(t, 2*len(message), finiteMaxBytes, "the raw text of both contributions fits the budget")
 	require.Greater(t, 4*len(message), finiteMaxBytes, "their JSON encoding does not")
@@ -944,7 +1009,7 @@ func TestFiniteRangeReaderOverBudgetFailsBeforeFetchingItsOtherPairs(t *testing.
 		{name: "bytes", last: 10, message: 3 << 20},
 		{name: "warnings", last: 10, warning: 3 << 20},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx := finiteRangeProvider(t, true)
 			finiteRangeMetrics(provider, "cpu", "disk", "memory")
 			provider.response = func(query sdk.ResourceMetricsQuery) *sdk.ResourceMetricsResponse {
@@ -979,6 +1044,10 @@ func TestFiniteRangeReaderOverBudgetFailsBeforeFetchingItsOtherPairs(t *testing.
 // the fragment that just landed took it over budget. Its other in-flight work
 // must then be retired instead of finishing for nobody.
 func TestFiniteRangeReaderOverBudgetRetiresItsOtherWorkWhenItsFragmentLands(t *testing.T) {
+	synctest.Test(t, testFiniteRangeReaderOverBudgetRetiresItsOtherWorkWhenItsFragmentLands)
+}
+
+func testFiniteRangeReaderOverBudgetRetiresItsOtherWorkWhenItsFragmentLands(t *testing.T) {
 	c, provider, ctx, f, now := finiteRangePausedCoordinator(t, "cpu", "disk", "memory")
 	last := sdk.MaxFinitePoints/2 + 999
 	seed := func(step int, id string, through int) {
@@ -1028,7 +1097,7 @@ func TestFiniteRangeReaderOverBudgetRetiresItsOtherWorkWhenItsFragmentLands(t *t
 
 func TestFiniteRangeOlderExactAnswerDoesNotReplaceNewerCoverage(t *testing.T) {
 	for _, variant := range []string{"incomplete", "missing", "failed"} {
-		t.Run(variant, func(t *testing.T) {
+		runFiniteCase(t, variant, func(t *testing.T) {
 			c, provider, ctx := finiteRangeProvider(t, true)
 			omitted := finiteRangeTestStart.Add(5 * time.Second)
 			provider.query = func(_ *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
@@ -1086,7 +1155,7 @@ func TestFiniteRangeMissingFragmentNeverClaimsCoverageBeyondItsBounds(t *testing
 		{name: "first fragment", from: 0, to: 3, fetches: 2, points: 5},
 		{name: "last fragment", from: 7, to: 10, fetches: 3, points: 8},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		runFiniteCase(t, tc.name, func(t *testing.T) {
 			c, provider, ctx := finiteRangeProvider(t, true)
 			provider.query = func(_ *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
 				response := finiteRangeResponse(query)
@@ -1107,6 +1176,10 @@ func TestFiniteRangeMissingFragmentNeverClaimsCoverageBeyondItsBounds(t *testing
 }
 
 func TestFiniteRangeMissingAnswerForTheWholeDomainStaysComplete(t *testing.T) {
+	synctest.Test(t, testFiniteRangeMissingAnswerForTheWholeDomainStaysComplete)
+}
+
+func testFiniteRangeMissingAnswerForTheWholeDomainStaysComplete(t *testing.T) {
 	c, provider, ctx := finiteRangeProvider(t, true)
 	provider.query = func(_ *types.PluginContext, query sdk.ResourceMetricsQuery) (*sdk.ResourceMetricsResponse, error) {
 		response := finiteRangeResponse(query)

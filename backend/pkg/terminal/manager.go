@@ -91,6 +91,8 @@ type Manager struct {
 	// closeWait is how long a close waits for the sessions to be gone (the const closeWait): a field, so that a
 	// test can state a short one. Nothing else changes it, and a test sets it before it starts a terminal.
 	closeWait time.Duration
+	// drainCap bounds the post-exit drain. Tests may shorten it before starting a session.
+	drainCap time.Duration
 	// replayBytes is how much of a terminal's output its replay ring keeps (ReplayBytes): a field, so that a test
 	// can state it.
 	replayBytes int
@@ -155,7 +157,7 @@ func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
 	detachments, _ := sink.(DetachmentSink)
 	m := &Manager{
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
-		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait,
+		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap,
 		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
 		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil,
 	}
@@ -826,7 +828,7 @@ func (m *Manager) wait(s *session) {
 		s.decide(fate{set: true, closedBy: "", failure: nil})
 	}
 	now := time.Now()
-	s.drainEnd.Store(now.Add(drainCap).UnixNano())
+	s.drainEnd.Store(now.Add(m.drainCap).UnixNano())
 	s.ending.Store(true)
 	close(s.exited)
 	// What the shell wrote before it exited is still in the pty: the reader gets drainWait to read it.

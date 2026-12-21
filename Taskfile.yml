@@ -402,11 +402,15 @@ tasks:
       - |
         set -e
         HOST_MODFILE="$({{.HOST_BOOTSTRAP}})"
-        set --
+        # Go starts test binaries in package order. Start expensive process suites
+        # early and let ./... include the rest (Go deduplicates overlapping patterns).
         if [ "${CI:-}" = "true" ]; then
-          set -- -json
+          GOWORK=off GOFLAGS= go test -json {{.CLI_ARGS}} -modfile="$HOST_MODFILE" \
+            ./backend/pkg/plugin ./backend/pkg/terminal ./internal/devworkspace \
+            ./backend/pkg/plugin/resource ./internal/devsdk ./internal/mcprelay ./...
+        else
+          GOWORK=off GOFLAGS= go test {{.CLI_ARGS}} -modfile="$HOST_MODFILE" ./...
         fi
-        GOWORK=off GOFLAGS= go test "$@" {{.CLI_ARGS}} -modfile="$HOST_MODFILE" ./...
 
   check:go-test-devcontrol:
     summary: Run the development-control host tests that only build with the devcontrol tag

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -23,6 +24,10 @@ func nextFiniteSnapshot(t *testing.T, events <-chan MetricsObservationSnapshot, 
 	}
 }
 func TestFiniteRelativeRangeUsesOneAlignedImmutableDomain(t *testing.T) {
+	synctest.Test(t, testFiniteRelativeRangeUsesOneAlignedImmutableDomain)
+}
+
+func testFiniteRelativeRangeUsesOneAlignedImmutableDomain(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 34, 56, 789000000, time.FixedZone("offset", 3600))
 	spec := finiteTestSpec("row", "pod-a", "cpu")
 	spec.Shape = "range"
@@ -64,6 +69,10 @@ func TestFiniteRelativeRangeUsesOneAlignedImmutableDomain(t *testing.T) {
 }
 
 func TestFiniteRelativeObservationAdvancesDomainOnlyWithNewData(t *testing.T) {
+	synctest.Test(t, testFiniteRelativeObservationAdvancesDomainOnlyWithNewData)
+}
+
+func testFiniteRelativeObservationAdvancesDomainOnlyWithNewData(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -110,6 +119,10 @@ func TestFiniteRelativeObservationAdvancesDomainOnlyWithNewData(t *testing.T) {
 }
 
 func TestFiniteUnrelatedOwnerAndSourceEditsPreserveFlightAndCache(t *testing.T) {
+	synctest.Test(t, testFiniteUnrelatedOwnerAndSourceEditsPreserveFlightAndCache)
+}
+
+func testFiniteUnrelatedOwnerAndSourceEditsPreserveFlightAndCache(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	one := finitePrivateSource("one")
@@ -154,6 +167,10 @@ func TestFiniteUnrelatedOwnerAndSourceEditsPreserveFlightAndCache(t *testing.T) 
 }
 
 func TestFiniteNativeCacheIgnoresUnusedExternalDefinitions(t *testing.T) {
+	synctest.Test(t, testFiniteNativeCacheIgnoresUnusedExternalDefinitions)
+}
+
+func testFiniteNativeCacheIgnoresUnusedExternalDefinitions(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(owner.release)
@@ -254,6 +271,10 @@ func (p *finiteRecoveringPrivateProvider) SaveProviderConnection(_ *types.Plugin
 	return &input.Connection, nil
 }
 func TestFiniteObservationRecoversSelectedSourceWithoutReopening(t *testing.T) {
+	synctest.Test(t, testFiniteObservationRecoversSelectedSourceWithoutReopening)
+}
+
+func testFiniteObservationRecoversSelectedSourceWithoutReopening(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	close(private.release)
@@ -290,6 +311,10 @@ func TestFiniteObservationRecoversSelectedSourceWithoutReopening(t *testing.T) {
 }
 
 func TestFiniteUnrelatedDefinitionPreservesExternalCache(t *testing.T) {
+	synctest.Test(t, testFiniteUnrelatedDefinitionPreservesExternalCache)
+}
+
+func testFiniteUnrelatedDefinitionPreservesExternalCache(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -317,6 +342,10 @@ func (p *finiteCreatingPrivateProvider) SaveProviderConnection(_ *types.PluginCo
 	return &input.Connection, nil
 }
 func TestFiniteCreatingAnotherSourcePreservesSelectedCache(t *testing.T) {
+	synctest.Test(t, testFiniteCreatingAnotherSourcePreservesSelectedCache)
+}
+
+func testFiniteCreatingAnotherSourcePreservesSelectedCache(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	close(private.release)
@@ -361,6 +390,10 @@ func (p *finitePodOnlyPrivateCatalog) GetResourceMetricsCatalog(pc *types.Plugin
 	return p.finiteTestProvider.GetResourceMetricsCatalog(pc, request)
 }
 func TestFiniteOwnerOverridesApplyOnlyToTheirResourceTypes(t *testing.T) {
+	synctest.Test(t, testFiniteOwnerOverridesApplyOnlyToTheirResourceTypes)
+}
+
+func testFiniteOwnerOverridesApplyOnlyToTheirResourceTypes(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	c.clients["external"] = &finitePodOnlyPrivateCatalog{finitePrivateProvider: private}
@@ -405,6 +438,10 @@ func (p *finiteDynamicPrivateCatalog) GetResourceMetricsCatalog(_ *types.PluginC
 	return catalog, nil
 }
 func TestFiniteDeletedDefinitionCanRecoverWithoutReopening(t *testing.T) {
+	synctest.Test(t, testFiniteDeletedDefinitionCanRecoverWithoutReopening)
+}
+
+func testFiniteDeletedDefinitionCanRecoverWithoutReopening(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	close(private.release)

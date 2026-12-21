@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -83,6 +84,7 @@ func TestBorrowedToolRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
 		}},
 	}
 	h.tools.mu.Unlock()
+	h.relay.discoveryTimeout = 10 * time.Millisecond
 	h.relay.connections = &stalledNativeDiscovery{fakeConnections: &fakeConnections{}}
 	h.relay.borrowedConnections = func(ctx context.Context, _, _ string, startedOnly bool) ([]sdktypes.Connection, error) {
 		if err := ctx.Err(); err != nil {

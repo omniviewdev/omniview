@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -121,6 +122,10 @@ func TestMetricConfigurationPersistsSparseOverridesAndResets(t *testing.T) {
 }
 
 func TestFiniteSelectedSourceDispatchesWithoutOwnerConnectionCredentials(t *testing.T) {
+	synctest.Test(t, testFiniteSelectedSourceDispatchesWithoutOwnerConnectionCredentials)
+}
+
+func testFiniteSelectedSourceDispatchesWithoutOwnerConnectionCredentials(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -149,6 +154,10 @@ func TestFiniteSelectedSourceDispatchesWithoutOwnerConnectionCredentials(t *test
 }
 
 func TestFiniteMixedSourceLanesPreserveRangeAndProvenance(t *testing.T) {
+	synctest.Test(t, testFiniteMixedSourceLanesPreserveRangeAndProvenance)
+}
+
+func testFiniteMixedSourceLanesPreserveRangeAndProvenance(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -201,7 +210,7 @@ func TestFiniteMixedSourceLanesPreserveRangeAndProvenance(t *testing.T) {
 
 func TestFiniteSourceRetirementAndMappingSaveCancelPrivateWork(t *testing.T) {
 	for _, change := range []string{"source", "mapping"} {
-		t.Run(change, func(t *testing.T) {
+		runFiniteCase(t, change, func(t *testing.T) {
 			c, _, ctx := finiteTestController(t)
 			external := addFinitePrivateProvider(t, c)
 			source := finitePrivateSource("one")
@@ -227,6 +236,10 @@ func TestFiniteSourceRetirementAndMappingSaveCancelPrivateWork(t *testing.T) {
 }
 
 func TestFiniteCachedProjectionStillChecksOriginalOwner(t *testing.T) {
+	synctest.Test(t, testFiniteCachedProjectionStillChecksOriginalOwner)
+}
+
+func testFiniteCachedProjectionStillChecksOriginalOwner(t *testing.T) {
 	var deliveryChecks atomic.Int32
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
@@ -288,6 +301,10 @@ func (p *finiteCatalogGateProvider) GetResourceMetricsCatalog(pc *types.PluginCo
 	return p.finiteTestProvider.GetResourceMetricsCatalog(pc, request)
 }
 func TestFiniteConfigurationEditFencesLateCatalogResponse(t *testing.T) {
+	synctest.Test(t, testFiniteConfigurationEditFencesLateCatalogResponse)
+}
+
+func testFiniteConfigurationEditFencesLateCatalogResponse(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	private := addFinitePrivateProvider(t, c)
 	gate := &finiteCatalogGateProvider{finitePrivateProvider: private, started: make(chan struct{}), releaseCatalog: make(chan struct{})}
@@ -334,6 +351,10 @@ func TestFiniteMetricProjectionSubsetKeysShareOnlyCompatiblePairs(t *testing.T) 
 }
 
 func TestFiniteDefaultMappingsBatchTwentyFourTargetsTogether(t *testing.T) {
+	synctest.Test(t, testFiniteDefaultMappingsBatchTwentyFourTargetsTogether)
+}
+
+func testFiniteDefaultMappingsBatchTwentyFourTargetsTogether(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -355,6 +376,10 @@ func TestFiniteDefaultMappingsBatchTwentyFourTargetsTogether(t *testing.T) {
 }
 
 func TestFinitePreviewUsesDraftAndOwnerScopeWithoutSaving(t *testing.T) {
+	synctest.Test(t, testFinitePreviewUsesDraftAndOwnerScopeWithoutSaving)
+}
+
+func testFinitePreviewUsesDraftAndOwnerScopeWithoutSaving(t *testing.T) {
 	c, _, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -385,6 +410,10 @@ func TestFinitePreviewUsesDraftAndOwnerScopeWithoutSaving(t *testing.T) {
 }
 
 func TestFiniteMixedUnsupportedShapeFailsBeforeAnySampleQuery(t *testing.T) {
+	synctest.Test(t, testFiniteMixedUnsupportedShapeFailsBeforeAnySampleQuery)
+}
+
+func testFiniteMixedUnsupportedShapeFailsBeforeAnySampleQuery(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(external.release)
@@ -406,6 +435,10 @@ func TestFiniteMixedUnsupportedShapeFailsBeforeAnySampleQuery(t *testing.T) {
 }
 
 func TestFiniteNativeSourceDoesNotReadExternalMappingFields(t *testing.T) {
+	synctest.Test(t, testFiniteNativeSourceDoesNotReadExternalMappingFields)
+}
+
+func testFiniteNativeSourceDoesNotReadExternalMappingFields(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(owner.release)
@@ -425,6 +458,10 @@ func TestFiniteNativeSourceDoesNotReadExternalMappingFields(t *testing.T) {
 }
 
 func TestFiniteMixedNativeAndExternalResultsKeepExactProvenance(t *testing.T) {
+	synctest.Test(t, testFiniteMixedNativeAndExternalResultsKeepExactProvenance)
+}
+
+func testFiniteMixedNativeAndExternalResultsKeepExactProvenance(t *testing.T) {
 	c, owner, ctx := finiteTestController(t)
 	external := addFinitePrivateProvider(t, c)
 	close(owner.release)

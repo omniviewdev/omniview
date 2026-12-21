@@ -31,6 +31,50 @@ after(() => {
 const jobOf = (file, id) => workflow[file].jobs[id];
 const stepsOf = (file, id) => jobOf(file, id).steps ?? [];
 const needsOf = (job) => (Array.isArray(job.needs) ? job.needs : job.needs === undefined ? [] : [job.needs]);
+
+test('PR host checks can restore but not replace the default branch native snapshot', () => {
+  const action = './.github/actions/host-go';
+  const setup = parse(readFileSync(path.join(repo, action, 'action.yml'), 'utf8')).runs.steps;
+  assert.equal(setup.find((step) => step.uses?.startsWith('actions/setup-go@')).with.cache, false);
+  assert.ok(setup.some((step) => step.uses?.startsWith('actions/cache/restore@')));
+  const primer = stepsOf('pr.yml', 'cache-primer-go');
+  for (const id of ['go-checks', 'go-lint', 'c02-corpus']) {
+    const steps = stepsOf('pr-checks.yml', id);
+    assert.ok(steps.some((step) => step.uses === action), id);
+    assert.equal([...steps, ...setup].some((step) => /^actions\/(?:cache(?:\/save)?|setup-go)@/.test(step.uses) && step.with?.cache !== false), false, id);
+  }
+  assert.ok(primer.some((step) => step.uses === action));
+  const guard = primer.findIndex((step) => step.id === 'snapshot');
+  const save = primer.findIndex((step) => step.uses?.startsWith('actions/cache/save@'));
+  const vet = primer.findIndex((step) => step.run?.includes('task check:go-vet'));
+  const full = primer.findIndex((step) => step.run?.includes('task check:go-test ') && step.run.includes('-count=1'));
+  assert.ok(vet >= 0 && vet < guard && guard < save && save < full);
+  assert.match(primer[guard].if, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+  assert.match(primer[save].if, /steps\.snapshot\.outputs\.publish == 'true'/);
+  assert.equal(primer[full]['continue-on-error'], undefined);
+});
+
+test('native cache budget counts both trees and rejects oversized snapshots before upload', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'native cache-'));
+  roots.push(root);
+  const paths = ['build', 'downloads'].map((name) => path.join(root, name));
+  for (const dir of paths) mkdirSync(dir);
+  const output = path.join(root, 'output');
+  const { run } = stepsOf('pr.yml', 'cache-primer-go').find((step) => step.id === 'snapshot');
+  function decision() {
+    writeFileSync(output, '');
+    const child = spawnSync('bash', ['-eo', 'pipefail', '-c', run], {
+      env: { ...process.env, CACHE_PATHS: paths.join('\n'), GITHUB_OUTPUT: output, LIMIT_KIB: '1024' }, encoding: 'utf8',
+    });
+    assert.equal(child.status, 0, child.stderr);
+    return readFileSync(output, 'utf8').trim();
+  }
+  const payload = Buffer.alloc(640 * 1024, 1);
+  writeFileSync(path.join(paths[0], 'object'), payload);
+  assert.equal(decision(), 'publish=true');
+  writeFileSync(path.join(paths[1], 'archive'), payload);
+  assert.equal(decision(), '');
+});
 const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}" };
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
