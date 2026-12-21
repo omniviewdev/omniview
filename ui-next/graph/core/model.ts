@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, formatUnit, instantFromMillis, instantOf, isRangePresetValue, isSeverity, isStatusRole, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type GraphChip, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
+import type { GraphActionRunsRequest, GraphCatalogRequest, GraphChanges, GraphChangesRequest, GraphHistoryDetails, GraphFindRequest, GraphHistoryInfo, GraphHistoryRecording, GraphMatches, GraphNeighbourhoodRequest, GraphHistoryRequest, GraphResource, GraphStatementRequest, GraphStatementResult, GraphHistoryTypeState, GraphVersion, GraphHistoryResult } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf, type DataState, type GraphLens, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import {
   axisChangesOf,
@@ -137,6 +137,13 @@ const NO_VALUES: ReadonlyMap<string, readonly GraphChip[]> = new Map();
 const NO_FOLLOWS: Follows = Object.freeze({ info: undefined, feed: undefined });
 /** The most changes the first page of the feed holds: what came after the graph was read, which is few. A page that is cut is not applied, and the graph is read again. */
 const FEED_PAGE = 250;
+
+/**
+ * What the host records of a connection that decides what it can say of the graph, as a word to compare: whether it is connected and has named its environment, whether its history was cleared, and what it records of each type. What stands of the older details of a type is the host's
+ * record of the connection, and it moves with every step of a removal: it is no part of this.
+ */
+const recordingStampOf = (recording: GraphHistoryRecording | undefined): unknown =>
+  recording === undefined ? null : [recording.connected, recording.environment, recording.cleared ?? '', recording.clearing ?? false, recording.types.map(({ type, state, partial, details }) => [type, state, partial, details ?? null]), recording.unrecordedRelationships];
 
 /** What the page has heard of the feed it follows: which feed, its first page and the deltas it has counted and applied, and whether the host kept it current when it was last told. */
 type FeedHeld = {
@@ -2397,6 +2404,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Whether the host keeps current what a binding answers: it answered, and it follows what the answer depends on. A hidden window is not told, and nobody sees it not told. */
   const keptCurrent = (state: DataState | undefined): boolean => state?.phase === 'ready' && state.freshness !== 'stale';
 
+  /** Whether the host withholds what a binding answers: the page lost its access to what it follows, or what it follows is gone. */
+  const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
+
+  /** What the host withholds of what the page follows is no longer the page's to show: the graph that was drawn of it is let go of, and read again, which the host refuses or answers as it says now. Whether it was let go of. */
+  const letGoOfGraph = (): boolean => {
+    if (graph.kind !== 'ready' || request.at !== undefined || request.compare !== undefined) {
+      return false;
+    }
+
+    graph = { kind: 'loading' };
+    retries.graph += 1;
+    return true;
+  };
+
   /** Whether the page is told of changes: what the binding that carries what the page shows says, and true when it follows nothing. */
   const retell = (): void => {
     const carried = followed.feed === undefined ? heardState.info : heardState.feed;
@@ -2436,9 +2457,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const was = told;
     heardState.info = heard.state;
+    if (withholds(heard.state)) {
+      const letGo = letGoOfGraph();
+      recordingHeard = undefined;
+      retell();
+      follow();
+      if (letGo || told !== was) {
+        sync();
+        emit();
+      }
+
+      return;
+    }
+
     const { data } = heard;
-    // What it records, and not how much: the size of the history moves with every change, and is no word of what the host records.
-    const stamp = data === undefined ? undefined : JSON.stringify([data.available, data.reason, data.recording ?? null, data.promptness]);
+    // What it records, and not how much: the size of the history moves with every change, and is no word of what the host records. What the host's record says of the connection (the questions about older details, how far their removal has gone) is no word of what it records either, and
+    // moves with every step of a removal: nothing of the graph depends on it.
+    const stamp = data === undefined ? undefined : JSON.stringify([data.available, data.reason, recordingStampOf(data.recording), data.promptness]);
     let changed = false;
     if (stamp !== undefined) {
       if (recordingHeard !== undefined && recordingHeard !== stamp) {
@@ -2481,6 +2516,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     let again = held.live === false && live;
     held.live = live;
     heardState.feed = heard.state;
+    if (withholds(heard.state)) {
+      const letGo = letGoOfGraph();
+      follow();
+      retell();
+      if (letGo || told !== was) {
+        sync();
+        emit();
+      }
+
+      return;
+    }
+
     let news = false;
     const { data } = heard;
     if (data !== undefined) {
@@ -2540,7 +2587,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const { data } = graph;
-    const done = applyChanges(data.read, pages, { after: parseInstant(baseSettled), steps: depthOf(accessOf(setupFor())), most: MAX_NODES });
+    // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it.
+    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())), most: MAX_NODES });
     if (done.kind === 'again') {
       graphOwed = true;
       return false;

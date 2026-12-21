@@ -1526,6 +1526,51 @@ describe('a graph that shows now, and the changes the host tells of the resource
     expect(made.model.getSnapshot().scene?.read).toEqual({ resources: 2, relationships: 1 });
   });
 
+  it('reads the graph again, once, when a relationship goes and a resource that stays stands farther from the centre: it is not drawn at the step it had', async () => {
+    const made = await followed();
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'g1')], edges: [edgeChange('added', instant(2_000), CENTRE_END, ['gadgets', 'g1']), edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
+    expect(drawnOf(made).find((entry) => entry.label === 'g1')?.step, 'by the centre it is one step away').toBe(1);
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ edges: [edgeChange('removed', instant(3_000), CENTRE_END, ['gadgets', 'g1'])] }));
+
+    expect(counts(made).neighbourhood, 'only a read says where it stands now').toBe(reads + 1);
+  });
+
+  it('does not apply again what the host tells at or before the instant the changes it applied are complete up to: a change that comes after what replaced it is not what is there', async () => {
+    const made = await followed();
+    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('added', instant(2_000), 'sprockets', 'late')], edges: [edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', 'late'])] }));
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('removed', instant(2_500), 'sprockets', 'late')] }));
+
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['late', 's1', 's2', 'w1']);
+    expect(counts(made).neighbourhood).toBe(reads);
+  });
+
+  it.each([
+    {
+      name: 'a feed that the host refuses',
+      refuse: (made: World): void => {
+        made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, { ...LIVE_STATE, phase: 'denied' });
+      },
+    },
+    {
+      name: 'an info that the host refuses',
+      refuse: (made: World): void => {
+        made.bindings.say('info', info(), { ...LIVE_STATE, phase: 'not-found' });
+      },
+    },
+  ])('lets go of the graph it drew when it is told $name, and reads it again: what the host withholds is no longer its to show', async ({ refuse }) => {
+    const made = await followed();
+    const reads = counts(made).neighbourhood;
+
+    refuse(made);
+
+    expect(made.model.getSnapshot().graph.kind, 'what was drawn is not drawn').toBe('loading');
+    expect(counts(made).neighbourhood, 'and the host is asked').toBe(reads + 1);
+  });
+
   it('leaves out what the walk does not reach: a resource that would stand past the steps, and one that no relationship places', async () => {
     const made = await followed({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), depth: 1 } });
     made.bindings.more(deltaOf({ nodes: [nodeChange('added', instant(2_000), 'gadgets', 'far'), nodeChange('added', instant(2_000), 'gadgets', 'lost')], edges: [edgeChange('added', instant(2_000), ['sprockets', 's1'], ['gadgets', 'far'])] }));
@@ -1647,6 +1692,26 @@ describe('a graph that shows now, and the changes the host tells of the resource
     await settle();
     made.advance(FACTS_GAP_MS);
     expect(counts(made).neighbourhood).toBe(reads);
+  });
+});
+
+describe('what the page takes for a change of what the host records', () => {
+  /** The types of a recording, with what stands of the older details of the widgets as the host's record says it: a removal that has taken `removed` versions so far. */
+  const removing = (removed: number) => recording({ types: recording().types.map((held) => (held.type === 'widgets' ? { ...held, olderDetails: { type: 'widgets', name: 'Widget', state: 'removing' as const, stopped: '', decided: '1', before: '2', removed, finished: '', compacted: false, also: [], previous: false } } : held)) });
+
+  it('reads the graph again for what the host says it records of a connection, and not for how far the removal of older details has gone', async () => {
+    const made = await followed();
+    made.bindings.say('info', info());
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    const before = counts(made);
+
+    made.bindings.say('info', info({ recording: removing(1) }));
+    made.bindings.say('info', info({ recording: removing(2) }));
+    expect(counts(made), 'a removal that goes on reads nothing').toEqual(before);
+
+    made.bindings.say('info', info({ recording: recording({ environment: false }) }));
+    expect(counts(made).neighbourhood, 'a connection that records no more is read').toBe(before.neighbourhood + 1);
   });
 });
 
