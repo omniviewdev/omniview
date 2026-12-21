@@ -9,5 +9,5 @@ Goal: deliver consented performance signals from packaged feature-ui-next instal
 
 ## Dev tools
 
-- Build the UI Next assets as described in `AGENTS.md`. On macOS, `GOWORK=off GOTOOLCHAIN=local go test -tags fieldproof -count=1 -timeout=5m -v ./scripts/ui-next-telemetry/native` builds the production-tagged desktop with an isolated receiver and test profile. It changes only the Wails activation namespace in the build overlay.
+- Build the UI Next assets as described in `AGENTS.md`. On macOS, `GOWORK=off GOTOOLCHAIN=local go test -tags fieldproof -count=1 -timeout=5m -v ./scripts/ui-next-telemetry/native` builds the production-tagged desktop with an isolated receiver and test profile. The overlay isolates Wails activation and lets the first opted-in window complete a page batch before quitting. The receiver must see a binding duration histogram with a positive observation count and the feature channel, not just host metrics.
 - After rollout, `node scripts/ui-next-telemetry/verify.mjs VERSION SINCE` queries Grafana with `GRAFANA_URL`, `GRAFANA_TOKEN` and optional `GRAFANA_PROM_UID`. Compare the local sent ledger separately. Aggregate series cannot identify a single install.

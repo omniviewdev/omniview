@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/instrumentation"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -24,8 +25,10 @@ import (
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
@@ -272,6 +275,9 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 		logs:    nil,
 		metrics: nil,
 
+		field:        b.svc.field.active.Load(),
+		fieldMetrics: nil,
+
 		pageStartup: nil,
 	}
 	for i := range env.Records {
@@ -282,6 +288,9 @@ func (b *TelemetryBinding) IngestFrontend(payload string) error {
 		in.add(env.Records[i])
 	}
 	in.flush(h)
+	if len(in.fieldMetrics) > 0 && b.svc.field.active.Load() == in.field {
+		in.field.exportFrontend(in.fieldMetrics)
+	}
 	if in.pageStartup != nil {
 		b.svc.observePageStartup(*in.pageStartup)
 	}
@@ -327,6 +336,10 @@ type frontendBatch struct {
 	spans   []sdktrace.ReadOnlySpan
 	logs    []*logspb.LogRecord
 	metrics []*metricspb.Metric
+
+	field        *fieldSession
+	fieldMetrics []metricdata.Metrics
+
 	// pageStartup is the envelope's startup record, which goes to the startup join and not to
 	// the store.
 	pageStartup *pageStartup
@@ -554,6 +567,17 @@ func (in *frontendBatch) metric(r *frontendRecord) string {
 		return rejectMetricShape
 	}
 	in.metrics = append(in.metrics, m)
+	// Keep the complete point locally, including exemplars. Only convert eligible
+	// core deltas for upload; a window crossing opt-in cannot be split safely.
+	if in.field == nil || in.field.level != privacy.LevelAll || target != nil || start.Before(in.field.since) {
+		return ""
+	}
+	if _, tagged := r.Attrs[string(telemetrykeys.AttrPluginIDSnake)]; tagged {
+		return ""
+	}
+	if metric, supported := bundle.MetricToSDK(m); supported {
+		in.fieldMetrics = append(in.fieldMetrics, metric)
+	}
 	return ""
 }
 

@@ -389,7 +389,7 @@ func (c *collector) metricsItem(ctx context.Context, title, file string, since t
 		if keep != nil && !keep(r.Metric.GetName()) {
 			continue
 		}
-		m, ok := metricToSDK(r.Metric)
+		m, ok := MetricToSDK(r.Metric)
 		if !ok {
 			continue
 		}
