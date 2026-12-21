@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"runtime"
+	"runtime/pprof"
 	rt "runtime/trace"
 	"slices"
 	"sync"
@@ -22,6 +23,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
 	"go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // The light tracer records the hub's spans. The SDK's recording span is built for any caller:
@@ -51,7 +54,8 @@ type lightProvider struct {
 	scratch *sdktrace.TracerProvider
 	// live is true while the processors take spans; the hub clears it before it shuts them down,
 	// as the SDK provider stops calling its processors once it is shut down.
-	live atomic.Bool
+	live      atomic.Bool
+	profiling atomic.Bool
 
 	mu      sync.Mutex
 	tracers map[tracerKey]*lightTracer
@@ -135,6 +139,15 @@ func (t *lightTracer) Start(ctx context.Context, name string, options ...trace.S
 	ls, recording := s.(*lightSpan)
 	if !recording {
 		return newCtx, s
+	}
+	// Check at Start, not Tracer creation: cached tracers must follow consent.
+	// Never use a user-supplied span name as a hosted profile label.
+	if t.p.profiling.Load() && ls.sc.IsSampled() {
+		id := ls.sc.SpanID().String()
+		ls.SetAttributes(telemetrykeys.AttrPyroscopeProfileID.String(id))
+		ls.profileParent = ctx
+		newCtx = pprof.WithLabels(newCtx, pprof.Labels("span_id", id, "trace_id", ls.sc.TraceID().String()))
+		pprof.SetGoroutineLabels(newCtx)
 	}
 	for _, p := range t.p.procs {
 		p.OnStart(ctx, ls)
@@ -290,12 +303,13 @@ type lightSpan struct {
 
 	done atomic.Bool
 
-	mu         sync.Mutex
-	name       string
-	end        time.Time
-	status     sdktrace.Status
-	childCount int
-	taskEnd    func()
+	mu            sync.Mutex
+	name          string
+	end           time.Time
+	status        sdktrace.Status
+	childCount    int
+	taskEnd       func()
+	profileParent context.Context
 	// attrs are the attributes as they were set, duplicates and all, until the span ends. They
 	// are nil once the span has a shadow.
 	attrs []attribute.KeyValue
@@ -430,6 +444,10 @@ func (s *lightSpan) End(options ...trace.SpanEndOption) {
 	if s.done.Load() {
 		s.mu.Unlock()
 		return
+	}
+	if s.profileParent != nil {
+		pprof.SetGoroutineLabels(s.profileParent)
+		s.profileParent = nil
 	}
 	cfg := trace.NewSpanEndConfig(options...)
 	if recovered := recover(); recovered != nil {

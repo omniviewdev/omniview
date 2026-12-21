@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -89,10 +91,18 @@ func Emit(log logging.Logger, reports []*crash.Report) {
 	if log == nil {
 		return
 	}
-	ctx := context.Background()
+	// A crash happened in another process. Link the events to this launch's
+	// recovery work, not to a made-up trace of the process that died.
+	var ctx context.Context
 	for _, r := range reports {
 		if r == nil {
 			continue
+		}
+		if ctx == nil {
+			var span trace.Span
+			ctx, span = otel.Tracer("omniview.crashcapture").Start(context.Background(), telemetrykeys.SpanAppStartupPhase,
+				trace.WithAttributes(telemetrykeys.AttrStartupPhase.String(telemetrykeys.StartupPhaseCrashRecovery)))
+			defer span.End()
 		}
 		o := outcomeOf(r)
 		if r.Kind == crash.KindUncleanExit {

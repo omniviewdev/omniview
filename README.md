@@ -254,6 +254,12 @@ still retire persisted catalog authority. This ordering preserves source-epoch
 fences without replaying stale queries. Source inventory can continue syncing
 after the connection becomes ready; readiness is not a network-health probe.
 
+### Continuous profiling in the UI Next release
+
+In **Privacy & Diagnostics**, choose **Crashes, errors and performance** and turn on **Continuous profiling** in advanced settings. No restart, separate endpoint or Grafana credentials are required. The packaged UI Next host sends CPU, memory and goroutine profiles through the same authenticated Omniview gateway as performance telemetry. A custom collector, a policy that prohibits profiling, or a lower sharing level disables hosted profiling.
+
+Allow a minute for the first upload. Look for `service_name="omniview"` in Pyroscope. CPU samples can link to sampled Go spans; short spans may have no samples. Browser and plugin processes are not part of the host profile. Turn off continuous profiling before taking a local CPU profile.
+
 ### Host profiling
 
 Open **Settings → Developer Settings**, enable **Local profiling (pprof)**, choose **Profiling port**, then save and restart Omniview. These settings work in development and production builds. Profiling is off by default; the default port is `6060`. Saving does not start, stop, or rebind the current listener.

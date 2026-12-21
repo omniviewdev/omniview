@@ -27,52 +27,52 @@ messages; never uploaded).
 
 | Span | Sampling | Sources | Uploaded attributes | Local-only attributes | Owner | Expires |
 |---|---|---|---|---|---|---|
-| `actions.host_catalog.observe` | head | host | `entries`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `refused` | `omniview.error.go_type` | core | never |
-| `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class` | `omniview.flight.snapshot_ref` | core | never |
-| `app.startup` | head | host | `omniview.startup.kind` | - | core | never |
-| `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase` | - | core | never |
+| `actions.host_catalog.observe` | head | host | `entries`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `refused` | `omniview.error.go_type` | core | never |
+| `app.stall` | head | host | `omniview.stall.source`, `omniview.stall.duration_class`, `pyroscope.profile.id` | `omniview.flight.snapshot_ref` | core | never |
+| `app.startup` | head | host | `omniview.startup.kind`, `pyroscope.profile.id` | - | core | never |
+| `app.startup.phase` | head | host | `omniview.startup.kind`, `omniview.startup.phase`, `pyroscope.profile.id` | - | core | never |
 | `binding.call` | always_keep_errors | frontend | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `omniview.sampling.reason`, `omniview.trace.propagation` | - | core | never |
-| `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type` | - | core | never |
-| `binding.response.write` | head | host | - | - | core | never |
-| `binding.theme.catalog_locked` | head | host | - | - | core | never |
-| `binding.theme.clone` | head | host | - | - | core | never |
-| `binding.theme.receipt_read` | head | host | - | - | core | never |
-| `binding.theme.records_wait` | head | host | - | - | core | never |
-| `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.channel_terminal_commands` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.channel_terminal_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.channel_terminal_resolve_link` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.channel_terminal_reveal_file` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.close_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.create_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.detach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.detach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.dismiss_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.get_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.get_handler` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `exec.get_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.get_native_terminal_applications` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.get_native_terminal_support` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.get_plugin_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.is_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `exec.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.on_plugin_stop` | head | host | `plugin_id` | - | core | never |
-| `exec.open_native_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `exec.resize_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.resize_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.write_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.write_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `extension.confirm_command` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `binding.handle` | always_keep_errors | host | `omniview.op.domain`, `omniview.op.name`, `omniview.outcome`, `error.type`, `pyroscope.profile.id` | - | core | never |
+| `binding.response.write` | head | host | `pyroscope.profile.id` | - | core | never |
+| `binding.theme.catalog_locked` | head | host | `pyroscope.profile.id` | - | core | never |
+| `binding.theme.clone` | head | host | `pyroscope.profile.id` | - | core | never |
+| `binding.theme.receipt_read` | head | host | `pyroscope.profile.id` | - | core | never |
+| `binding.theme.records_wait` | head | host | `pyroscope.profile.id` | - | core | never |
+| `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.channel_terminal_commands` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.channel_terminal_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.channel_terminal_resolve_link` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.channel_terminal_reveal_file` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.close_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.create_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.detach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.detach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.dismiss_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.get_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.get_handler` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `exec.get_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.get_native_terminal_applications` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.get_native_terminal_support` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.get_plugin_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.is_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.on_plugin_stop` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `exec.open_native_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `exec.resize_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.resize_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.write_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `exec.write_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `extension.confirm_command` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `frontend.connection.readiness` | head | frontend | `error_class`, `outcome`, `plugin_id`, `transition` | - | core | never |
 | `frontend.error.boundary` | head | frontend | `boundary`, `plugin_id` | - | core | never |
 | `frontend.event.anomaly` | head | frontend | `family` | `kind` | core | never |
@@ -91,34 +91,34 @@ messages; never uploaded).
 | `frontend.startup` | head | frontend | - | - | core | never |
 | `frontend.window.resolve` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
 | `frontend.window.restore` | head | frontend | `error_class`, `fallback`, `outcome`, `window_count`, `window_kind` | - | core | never |
-| `graphhistory.clear_history` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.compact` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.compaction_cost` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.keep_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.list_clearable` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.list_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.record_loss` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.remove_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.retry_clearing` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphhistory.stop_clearing` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.action_runs` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.changes` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.coverage` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.dependents` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.diff` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.explain` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.find` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.history` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.info` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.linked` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.neighbourhood` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.path` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.refresh_links` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.statement` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.unwatch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.watch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `graphquery.watch_next` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `graphhistory.clear_history` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.compact` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.compaction_cost` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.keep_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.list_clearable` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.list_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.record_loss` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.remove_older_details` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.retry_clearing` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphhistory.stop_clearing` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.action_runs` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.changes` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.coverage` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.dependents` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.diff` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.explain` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.find` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.history` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.info` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.linked` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.neighbourhood` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.path` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.refresh_links` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.statement` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.unwatch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.watch` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `graphquery.watch_next` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `kubernetes.connection.backoff` | head | plugin | - | - | core | never |
 | `kubernetes.connection.check` | head | plugin | - | - | core | never |
 | `kubernetes.connection.decode` | head | plugin | - | - | core | never |
@@ -128,116 +128,116 @@ messages; never uploaded).
 | `kubernetes.connection.response` | head | plugin | - | - | core | never |
 | `kubernetes.connection.retry` | head | plugin | - | - | core | never |
 | `kubernetes.resource.request` | always_keep_errors | plugin | `attempt`, `error.type`, `http.request.method`, `http.response.status_code`, `omniview.error.code`, `omniview.op.name`, `omniview.outcome`, `omniview.resource.kind`, `plugin_id` | - | core | never |
-| `logs.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.get_supported_resources` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `logs.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `sessions` | `omniview.error.go_type` | core | never |
-| `logs.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.read_resource_logs` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.send_command` | head | host | `command`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.stream_open` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.update_session_options` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.close_session` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.get_session` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.list_facet_values` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.list_sources` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.read_resource_logs` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `logs.v2.retire_window` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `logs.v2.update_selection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `mcp.relay.completion.complete` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.initialize` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.logging.set_level` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.other` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.ping` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.prompts.get` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.prompts.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.resources.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.resources.read` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.resources.subscribe` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.resources.templates.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.resources.unsubscribe` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.tools.call` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `mcp.relay.tools.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `tool` | `omniview.error.go_type` | core | never |
-| `metric.attach_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.close_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.delete_metric_binding` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.delete_metric_definition` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.delete_provider_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.discover_metric_labels` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.get_data_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.get_metric_bindings` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.get_metric_definitions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.get_metric_owner_catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.get_metric_source_defaults` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.get_metric_view_preferences` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `metric.get_metric_view_source_selection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `metric.get_provider_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.get_providers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.get_providers_for_resource` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type`, `resource_type` | core | never |
-| `metric.get_resource_metrics_catalog` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.on_plugin_shutdown` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.open_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.preview_metric_definition` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.query` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.query_all` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.read_resource_metrics` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `metric.refresh_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.save_metric_binding` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.save_metric_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.save_metric_source_defaults` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.save_metric_view_preferences` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `metric.save_metric_view_source_selection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `metric.save_provider_connection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.stream_open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.subscribe` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome`, `plugin_id`, `subscription_id` | `omniview.error.go_type` | core | never |
-| `metric.test_provider_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `metric.unsubscribe` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `session_id` | `omniview.error.go_type` | core | never |
-| `metric.validate_metric_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `networker.close_port_forward_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `networker.find_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `networker.get_port_forward_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `session_id` | `omniview.error.go_type` | core | never |
-| `networker.get_supported_port_forward_targets` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `networker.has_plugin` | head | host | `plugin_id` | - | core | never |
-| `networker.list_all_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `provider_count` | `omniview.error.go_type` | core | never |
-| `networker.list_plugins` | head | host | - | - | core | never |
-| `networker.list_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `networker.on_plugin_destroy` | head | host | `plugin_id` | - | core | never |
-| `networker.on_plugin_init` | head | host | `plugin_id` | - | core | never |
-| `networker.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `networker.on_plugin_stop` | head | host | `plugin_id` | - | core | never |
-| `networker.start_resource_port_forwarding_session` | head | host | `connection_type`, `error.type`, `error_class`, `local_port`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `protocol`, `remote_port`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.get_supported_resources` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `sessions` | `omniview.error.go_type` | core | never |
+| `logs.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.read_resource_logs` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.send_command` | head | host | `command`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.stream_open` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.update_session_options` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.close_session` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.get_session` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.list_facet_values` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.list_sources` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.read_resource_logs` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `logs.v2.retire_window` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `logs.v2.update_selection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `mcp.relay.completion.complete` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.initialize` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.logging.set_level` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.other` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.ping` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.prompts.get` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.prompts.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.resources.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.resources.read` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.resources.subscribe` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.resources.templates.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.resources.unsubscribe` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.tools.call` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `mcp.relay.tools.list` | head | host | `duration_ms`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `metric.attach_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.close_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.delete_metric_binding` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.delete_metric_definition` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.delete_provider_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.discover_metric_labels` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_data_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_metric_bindings` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_metric_definitions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_metric_owner_catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_metric_source_defaults` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_metric_view_preferences` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `metric.get_metric_view_source_selection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `metric.get_provider_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_providers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.get_providers_for_resource` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `metric.get_resource_metrics_catalog` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.on_plugin_shutdown` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.on_plugin_stop` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.open_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.preview_metric_definition` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.query` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.query_all` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.read_resource_metrics` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `metric.refresh_metrics_observation` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.save_metric_binding` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.save_metric_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.save_metric_source_defaults` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.save_metric_view_preferences` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `metric.save_metric_view_source_selection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.save_provider_connection` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.stream_open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.subscribe` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `omniview.resource.kind_class`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `subscription_id` | `omniview.error.go_type` | core | never |
+| `metric.test_provider_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `metric.unsubscribe` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `metric.validate_metric_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.close_port_forward_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `networker.find_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.get_port_forward_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
+| `networker.get_supported_port_forward_targets` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.has_plugin` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `networker.list_all_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `provider_count`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.list_plugins` | head | host | `pyroscope.profile.id` | - | core | never |
+| `networker.list_port_forward_sessions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.on_plugin_destroy` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `networker.on_plugin_init` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `networker.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `networker.on_plugin_stop` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `networker.start_resource_port_forwarding_session` | head | host | `connection_type`, `error.type`, `error_class`, `local_port`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `protocol`, `pyroscope.profile.id`, `remote_port`, `session_id` | `omniview.error.go_type` | core | never |
 | `omniview.activity.v1.activity_binding.bind` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.activity.v1.activity_binding.cancel_task` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
-| `omniview.graph.action_runs.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.catalog.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.changes.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.coverage.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.diff.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.explain.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.find.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.history.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.linked.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.neighbourhood.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.path.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
-| `omniview.graph.statement.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.action_runs.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.catalog.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.changes.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.coverage.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.diff.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.explain.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.find.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.history.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.linked.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.neighbourhood.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.path.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
+| `omniview.graph.statement.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.resource.v2.resource_ancillary.call` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.resource.v2.resource_ancillary.cancel_action` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.resource.v2.resource_ancillary.server_call` | head | plugin | - | - | core | never |
@@ -311,111 +311,111 @@ messages; never uploaded).
 | `omniview.sdk.settings.v1.settings_plugin.validate_setting` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.sdk.tools.v3.tools_plugin.call_tool` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.sdk.tools.v3.tools_plugin.list_tools` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
-| `plugin.archive.commit` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `state_written` | `omniview.error.go_type` | core | never |
-| `plugin.archive.recover` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `previous_running`, `was_managed` | `omniview.error.go_type` | core | never |
-| `plugin.archive.rollback` | head | host | `candidate_published`, `error.type`, `error_class`, `failed_step`, `old_unloaded`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.commit` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `state_published` | `omniview.error.go_type` | core | never |
-| `plugin.crash` | head | host | `error.type`, `error_class`, `exit_class`, `in_crash_cycle`, `omniview.crash.fingerprint`, `omniview.crash.kind`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.download` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `version` | `omniview.error.go_type` | core | never |
-| `plugin.extract` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.handshake` | head | host | `dev_mode`, `error.type`, `error_class`, `generation`, `omniview.outcome`, `outcome`, `plugin_id`, `protocol_version` | `omniview.error.go_type` | core | never |
-| `plugin.health_check` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `reason` | `omniview.error.go_type` | core | never |
-| `plugin.init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.install` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `source`, `version` | `omniview.error.go_type` | core | never |
-| `plugin.load` | head | host | `dev_mode`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.recovery_attempt` | head | host | `attempt`, `backoff_ms`, `budget_remaining`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.reload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.rpc.complete` | head | host | - | - | core | never |
-| `plugin.rpc.receive` | head | host | `rpc.request.size_bucket`, `rpc.response.size_bucket` | - | core | never |
-| `plugin.set_enabled` | head | host | `enabled`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.shutdown` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.shutdown_all` | head | host | `error.type`, `failed_count`, `omniview.outcome`, `outcome`, `plugin_count` | `omniview.error.go_type` | core | never |
-| `plugin.start` | head | host | `dev_mode`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.start_plugin` | head | host | `capabilities`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.uninstall` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.unlink_dev` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `plugin.unload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `registry.download_plugin` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `version` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_download_stats` | head | host | `days`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_readme` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_reviews` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `page`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_versions` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `registry.http` | head | host | `artifact`, `error.type`, `error_class`, `http.request.method`, `http.response.status_code`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `registry.list_plugins` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `registry.search_plugins` | head | host | `count`, `error.type`, `error_class`, `has_category`, `has_query`, `has_sort`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `report.capture` | head | host | `omniview.report.mode`, `session_id` | - | core | never |
-| `resource.action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.action.access` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.bulk` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.action.bulk_child` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.action.confirm_wait` | head | host | `error.type`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.dispatch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.first_event` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.policy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.prepare` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.action.preview` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.record` | head | host | `error.type`, `error_class`, `graph_bound`, `omniview.outcome`, `outcome`, `phase` | `omniview.error.go_type` | core | never |
-| `resource.action.resolve` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.action.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `plugin.archive.commit` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `state_written` | `omniview.error.go_type` | core | never |
+| `plugin.archive.recover` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `previous_running`, `pyroscope.profile.id`, `was_managed` | `omniview.error.go_type` | core | never |
+| `plugin.archive.rollback` | head | host | `candidate_published`, `error.type`, `error_class`, `failed_step`, `old_unloaded`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.commit` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `state_published` | `omniview.error.go_type` | core | never |
+| `plugin.crash` | head | host | `error.type`, `error_class`, `exit_class`, `in_crash_cycle`, `omniview.crash.fingerprint`, `omniview.crash.kind`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.download` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `version` | `omniview.error.go_type` | core | never |
+| `plugin.extract` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.handshake` | head | host | `dev_mode`, `error.type`, `error_class`, `generation`, `omniview.outcome`, `outcome`, `plugin_id`, `protocol_version`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.health_check` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `reason` | `omniview.error.go_type` | core | never |
+| `plugin.init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.install` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `source`, `version` | `omniview.error.go_type` | core | never |
+| `plugin.load` | head | host | `dev_mode`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.recovery_attempt` | head | host | `attempt`, `backoff_ms`, `budget_remaining`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.reload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.rpc.complete` | head | host | `pyroscope.profile.id` | - | core | never |
+| `plugin.rpc.receive` | head | host | `pyroscope.profile.id`, `rpc.request.size_bucket`, `rpc.response.size_bucket` | - | core | never |
+| `plugin.set_enabled` | head | host | `enabled`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.shutdown` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.shutdown_all` | head | host | `error.type`, `failed_count`, `omniview.outcome`, `outcome`, `plugin_count`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.start` | head | host | `dev_mode`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.start_plugin` | head | host | `capabilities`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.uninstall` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.unlink_dev` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `plugin.unload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.download_plugin` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `version` | `omniview.error.go_type` | core | never |
+| `registry.get_plugin_download_stats` | head | host | `days`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.get_plugin_readme` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.get_plugin_reviews` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `page`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.get_plugin_versions` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.http` | head | host | `artifact`, `error.type`, `error_class`, `http.request.method`, `http.response.status_code`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.list_plugins` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `registry.search_plugins` | head | host | `count`, `error.type`, `error_class`, `has_category`, `has_query`, `has_sort`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `report.capture` | head | host | `omniview.report.mode`, `pyroscope.profile.id`, `session_id` | - | core | never |
+| `resource.action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.action.access` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.bulk` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.action.bulk_child` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.action.confirm_wait` | head | host | `error.type`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.dispatch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.first_event` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.policy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.prepare` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.action.preview` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.record` | head | host | `error.type`, `error_class`, `graph_bound`, `omniview.outcome`, `outcome`, `phase`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.resolve` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.action.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `resource.action.stream.client` | head | host, plugin | `omniview.action.id`, `omniview.action.outcome`, `omniview.action.stage`, `omniview.error.code`, `omniview.plugin.id`, `omniview.resource.kind_class` | `omniview.resource.type` | core | never |
 | `resource.action.stream.server` | head | host, plugin | `omniview.action.id`, `omniview.action.outcome`, `omniview.action.stage`, `omniview.error.code`, `omniview.plugin.id`, `omniview.resource.kind_class` | `omniview.resource.type` | core | never |
-| `resource.apply` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.attach_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.cancel_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.check_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `omniview.probe.workload` | `omniview.error.go_type` | core | never |
-| `resource.close_scope_values_watch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.complete_predicate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.connection_sync` | head | host | `connection_count`, `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.delete_batch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.delete_batch.current` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.delete_batch.withdraw` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.enumerate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.features` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.get` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_actions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_all_connection_states` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `omniview.probe.workload` | `omniview.error.go_type` | core | never |
-| `resource.get_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.get_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.get_health` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_relationships` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_resource_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_resource_events` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_resource_groups` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.get_schema_document` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_schema_fields` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.get_source_states` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.health_probe` | head | host | `omniview.probe.workload`, `omniview.outcome`, `error.type` | - | core | never |
-| `resource.import_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.list_all_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.list_connection_profiles` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.list_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.load_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.mutate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.native_query` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.query_once` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `resource.refresh_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.remove_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.rename_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.reset_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.resolve_editor_schema` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.resolve_reference` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.resolve_schema` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.resolve_target` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.retry_connection_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.save_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.source_open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id`, `stage` | - | core | never |
-| `resource.start_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.stop_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.stream_action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.stream_action.admission` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `resource.stream_action.open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `resource.watch_scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `resource.apply` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.attach_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.cancel_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.check_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `omniview.probe.workload`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.close_scope_values_watch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.complete_predicate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.connection_sync` | head | host | `connection_count`, `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.delete_batch` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.delete_batch.current` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.delete_batch.withdraw` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.enumerate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.features` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_actions` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_all_connection_states` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `omniview.probe.workload`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get_health` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_relationships` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_resource_definition` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_resource_events` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_resource_groups` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.get_schema_document` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_schema_fields` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.get_source_states` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.health_probe` | head | host | `omniview.probe.workload`, `omniview.outcome`, `error.type`, `pyroscope.profile.id` | - | core | never |
+| `resource.import_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.list_all_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.list_connection_profiles` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.list_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.load_connections` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.mutate` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.native_query` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.query_once` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.refresh_connection_metadata` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.remove_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.rename_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.reset_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.resolve_editor_schema` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.resolve_reference` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.resolve_schema` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.resolve_target` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.retry_connection_sources` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.save_connection_profile` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.source_open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.source_snapshot` | always_keep_errors | host | `attempt`, `error.type`, `http.response.status_code`, `omniview.error.code`, `omniview.resource.kind`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id`, `stage` | - | core | never |
+| `resource.start_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.stop_connection` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.stream_action` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.stream_action.admission` | head | host | `action`, `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `resource.stream_action.open` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `resource.watch_scope_values` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `sdk.connection.destroy` | head | host, plugin | `error_code`, `outcome` | - | core | never |
 | `sdk.connection.metadata.refresh` | head | host, plugin | `error_code`, `outcome` | - | core | never |
 | `sdk.connection.start` | head | host, plugin | `error_code`, `generation`, `outcome` | - | core | never |
@@ -425,32 +425,32 @@ messages; never uploaded).
 | `sdk.metric.open` | head | host, plugin | `error_code`, `operation`, `outcome` | - | core | never |
 | `sdk.settings.open` | head | host, plugin | `error_code`, `operation`, `outcome` | - | core | never |
 | `sdk.source.open` | head | host, plugin | `error_code`, `mode`, `omniview.resource.kind_class`, `outcome`, `pages`, `snapshot_items`, `source_id` | `resource_type` | core | never |
-| `settings.erase` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `settings.overrides` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `settings.plugin_schema` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `settings.save` | head | host | `category`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `settings.scrub` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `signals.catalog` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `signals.query` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `signals.signals`, `signals.subjects` | `omniview.error.go_type` | core | never |
-| `signals.reach` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `signals.plugin` | `omniview.error.go_type` | core | never |
-| `signals.read` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
-| `tools.call_tool` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `tool` | `omniview.error.go_type` | core | never |
-| `tools.has_plugin` | head | host | `plugin_id` | - | core | never |
-| `tools.list_all` | head | host | - | - | core | never |
-| `tools.list_plugins` | head | host | - | - | core | never |
-| `tools.on_plugin_destroy` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `tools.on_plugin_init` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `tools.on_plugin_shutdown` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `tools.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `tools.on_plugin_stop` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
+| `settings.erase` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `settings.overrides` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `settings.plugin_schema` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `settings.save` | head | host | `category`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `settings.scrub` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `signals.catalog` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `signals.query` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `signals.signals`, `signals.subjects` | `omniview.error.go_type` | core | never |
+| `signals.reach` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `signals.plugin` | `omniview.error.go_type` | core | never |
+| `signals.read` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `tools.call_tool` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `tool` | `omniview.error.go_type` | core | never |
+| `tools.has_plugin` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
+| `tools.list_all` | head | host | `pyroscope.profile.id` | - | core | never |
+| `tools.list_plugins` | head | host | `pyroscope.profile.id` | - | core | never |
+| `tools.on_plugin_destroy` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `tools.on_plugin_init` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `tools.on_plugin_shutdown` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `tools.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `tools.on_plugin_stop` | head | host | `error.type`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `ui.interaction` | head | frontend | `omniview.ui.interaction.type`, `omniview.ui.surface`, `omniview.ui.measure.source`, `omniview.sampling.reason` | - | core | never |
-| `viewdata.close` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `viewdata.open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type`, `resource_type` | core | never |
-| `viewdata.refresh` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `viewdata.sync` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `viewdata.visible` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
-| `window.restore_session` | head | host | `error.type`, `error_class`, `failed`, `omniview.outcome`, `outcome`, `restored`, `window_count` | `omniview.error.go_type` | core | never |
-| `window.save_state` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `window_count` | `omniview.error.go_type` | core | never |
+| `viewdata.close` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `viewdata.open` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.connection.present`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
+| `viewdata.refresh` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `viewdata.sync` | head | host | `attempt`, `error.type`, `error_class`, `http.response.status_code`, `omniview.error.code`, `omniview.outcome`, `omniview.resource.kind`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `viewdata.visible` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
+| `window.restore_session` | head | host | `error.type`, `error_class`, `failed`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `restored`, `window_count` | `omniview.error.go_type` | core | never |
+| `window.save_state` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `window_count` | `omniview.error.go_type` | core | never |
 
 ## Metrics
 
@@ -548,6 +548,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `page` | info | technical | `items`, `page` |
 | `panic_recovered` | info | technical | `operation`, `panic_type` |
 | `phase` | info | technical | `phase` |
+| `plugin.crash` | error | technical | `exit_class` |
 | `plugin.crash.collected` | error | technical | `omniview.crash.kind`, `exit_class`, `omniview.crash.fingerprint`, `plugin_id` |
 | `plugin.ops_lock.acquired` | info | technical | `wait_ms` |
 | `recovery.superseded` | info | technical | - |
@@ -566,6 +567,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `sdk.rejected` | info | technical | `error_code`, `operation` |
 | `source.begin_timeout` | info | technical | - |
 | `source.reset_required` | info | technical | `reason` |
+| `stall.detected` | info | technical | - |
 | `ui.error` | error | technical | `omniview.ui.error.type`, `omniview.error.source`, `omniview.ui.surface`, `plugin_id`, `omniview.error.fingerprint`, `omniview.error.message`, `omniview.error.raw_message`, `omniview.error.raw_stack`, `omniview.error.component_stack` |
 | `webview.process_terminated` | error | technical | `omniview.webview.engine`, `omniview.webview.termination_reason`, `omniview.webview.process_kind` |
 | `webview.unresponsive` | error | technical | `omniview.webview.engine` |
@@ -718,7 +720,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.stall.duration_class` | enum | 250-500, 500-1000, 1-2s, 2-5s, 5s+ | technical | yes, at the consented level | core | stall length bucket (plans/06 section 2.1) |
 | `omniview.stall.source` | enum | main_thread, go_scheduler, webview | technical | yes, at the consented level | core | stall detector that fired (plans/06 section 2.4) |
 | `omniview.startup.kind` | enum | first_run, after_update, normal | technical | yes, at the consented level | core | first run and first launch after an update are kept apart from normal launches (plans/06 section 2.3) |
-| `omniview.startup.phase` | enum | runtime_ready, window_shown, ui_interactive, plugins_ready | technical | yes, at the consented level | core | startup phase reached, timed from OS process creation (plans/06 section 2.3) |
+| `omniview.startup.phase` | enum | runtime_ready, window_shown, ui_interactive, plugins_ready, crash_recovery | technical | yes, at the consented level | core | startup phase reached, timed from OS process creation (plans/06 section 2.3) |
 | `omniview.telemetry.component` | enum | binding_tracer, frame_sampler, interaction_latency, error_capture, batcher | technical | yes, at the consented level | core | the page telemetry component a self-telemetry point is about |
 | `omniview.telemetry.overflow` | bool | - | technical | yes, at the consented level | core | the series that folds a page metric's attribute sets past its series cap |
 | `omniview.telemetry.reason` | enum | queue_full, error_rate_limited, undeclared, bad_attribute, rate_limited, disabled_manifest, plugin_id_mismatch | technical | yes, at the consented level | core | why the page dropped or refused a record |
@@ -756,6 +758,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `protocol` | string | - | technical | yes, at the consented level | core |  |
 | `protocol_version` | int | - | public | yes, at the consented level | core |  |
 | `provider_count` | int | - | technical | yes, at the consented level | core |  |
+| `pyroscope.profile.id` | string (<= 16) | - | pseudonymous | crash reports, bundles, sampled traces | core | span id (16 hex) of a sampled host span, stamped by the host tracer while the profiler runs; links the trace to its CPU profile. Only host-sourced spans list it, so no plugin or frontend span declares it |
 | `queue` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyQueue), a token the plugin chooses; local, so the relay never admits it |
 | `reason` | string | - | technical | yes, at the consented level | core |  |
 | `reason_class` | string | - | local | no (local only) | core | plugin self-diagnostics series attribute (plugin-sdk diagnostics.KeyReasonClass, schema 2 only), a token the plugin chooses; local, so the relay never admits it |

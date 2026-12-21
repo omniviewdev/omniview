@@ -245,6 +245,8 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	// Off with no policy: nothing can raise it again.
 	s.cfg.UserLevel, s.cfg.LevelInputs = privacy.LevelOff, LevelInputs{Getenv: nil, Remote: "", Policy: nil, PolicyWarning: ""}
 
+	s.stopFieldProfiles()
+
 	// Swap globals to noop before shutting down the concrete providers.
 	if s.tracerProvider != nil {
 		otel.SetTracerProvider(nooptrace.NewTracerProvider())

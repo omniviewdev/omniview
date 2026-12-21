@@ -26,7 +26,7 @@ import (
 // The stored records are OTLP protobuf messages; the SDK policy exporters work on SDK types.
 // This file converts stored records into the SDK types and the exporters' output back, so the
 // bundle uses the exact filtering of the SDK instead of a copy of it. Parts the policy removes
-// anyway (span links, exemplars, scope attributes) are not carried over.
+// anyway (span links, scope attributes) are not carried over.
 
 // OTLP span flags beyond the W3C trace flags in the low byte.
 const (
@@ -278,8 +278,8 @@ func logRecordToProto(r *sdklog.Record) *logspb.LogRecord {
 }
 
 // MetricToSDK converts a stored metric to SDK aggregation data. Number points become int64
-// when every point is an integer. Histogram sums become float64. Summaries and exemplars are
-// not carried over.
+// when every point is an integer. Histogram sums become float64. Exemplars keep only valid
+// trace and span ids, value and time; filtered attributes are never carried. Summaries are not carried over.
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
 func MetricToSDK(m *metricspb.Metric) (metricdata.Metrics, bool) {
@@ -320,6 +320,7 @@ func numberPoints[N int64 | float64](ps []*metricspb.NumberDataPoint) []metricda
 	out := make([]metricdata.DataPoint[N], 0, len(ps))
 	for _, p := range ps {
 		dp := metricdata.DataPoint[N]{
+			Exemplars:  exemplarsToSDK[N](p.GetExemplars()),
 			Attributes: attribute.NewSet(toAttrs(p.GetAttributes())...),
 			StartTime:  nanos(p.GetStartTimeUnixNano()), Time: nanos(p.GetTimeUnixNano()),
 		}
@@ -363,7 +364,59 @@ func histogramToSDK(h *metricspb.Histogram) metricdata.Aggregation {
 			StartTime:  nanos(p.GetStartTimeUnixNano()), Time: nanos(p.GetTimeUnixNano()),
 			Count: p.GetCount(), Bounds: p.GetExplicitBounds(), BucketCounts: p.GetBucketCounts(),
 			Min: extrema(p.Min), Max: extrema(p.Max), Sum: p.GetSum(),
+			Exemplars: exemplarsToSDK[float64](p.GetExemplars()),
 		})
+	}
+	return out
+}
+
+// validID reports whether id is a non-zero trace (16 bytes) or span (8 bytes) id.
+func validID(id []byte, size int) bool {
+	return len(id) == size && slices.ContainsFunc(id, func(b byte) bool { return b != 0 })
+}
+
+//nolint:exhaustruct // filtered attributes are deliberately never carried
+func exemplarsToSDK[N int64 | float64](in []*metricspb.Exemplar) []metricdata.Exemplar[N] {
+	var out []metricdata.Exemplar[N]
+	for _, e := range in {
+		if !validID(e.GetTraceId(), len(trace.TraceID{})) || !validID(e.GetSpanId(), len(trace.SpanID{})) {
+			continue
+		}
+		var val N
+		switch v := e.GetValue().(type) {
+		case *metricspb.Exemplar_AsDouble:
+			if _, ok := any(val).(int64); ok {
+				continue
+			}
+			val = N(v.AsDouble)
+		case *metricspb.Exemplar_AsInt:
+			val = N(v.AsInt)
+		default:
+			continue
+		}
+		out = append(out, metricdata.Exemplar[N]{
+			Time: nanos(e.GetTimeUnixNano()), Value: val,
+			TraceID: slices.Clone(e.GetTraceId()), SpanID: slices.Clone(e.GetSpanId()),
+		})
+	}
+	return out
+}
+
+//nolint:exhaustruct // filtered attributes are deliberately never carried
+func exemplarsToProto[N int64 | float64](in []metricdata.Exemplar[N]) []*metricspb.Exemplar {
+	var out []*metricspb.Exemplar
+	for _, e := range in {
+		if !validID(e.TraceID, len(trace.TraceID{})) || !validID(e.SpanID, len(trace.SpanID{})) {
+			continue
+		}
+		ex := &metricspb.Exemplar{TimeUnixNano: unixNanos(e.Time), TraceId: e.TraceID, SpanId: e.SpanID}
+		switch v := any(e.Value).(type) {
+		case int64:
+			ex.Value = &metricspb.Exemplar_AsInt{AsInt: v}
+		case float64:
+			ex.Value = &metricspb.Exemplar_AsDouble{AsDouble: v}
+		}
+		out = append(out, ex)
 	}
 	return out
 }
@@ -378,6 +431,7 @@ func expHistogramToSDK(h *metricspb.ExponentialHistogram) metricdata.Aggregation
 			Count: p.GetCount(), Min: extrema(p.Min), Max: extrema(p.Max), Sum: p.GetSum(),
 			Scale: p.GetScale(), ZeroCount: p.GetZeroCount(), ZeroThreshold: p.GetZeroThreshold(),
 			PositiveBucket: bucketToSDK(p.GetPositive()), NegativeBucket: bucketToSDK(p.GetNegative()),
+			Exemplars: exemplarsToSDK[float64](p.GetExemplars()),
 		})
 	}
 	return out
@@ -448,6 +502,7 @@ func numberToProto[N int64 | float64](ps []metricdata.DataPoint[N]) []*metricspb
 	out := make([]*metricspb.NumberDataPoint, 0, len(ps))
 	for _, p := range ps {
 		dp := &metricspb.NumberDataPoint{
+			Exemplars:         exemplarsToProto(p.Exemplars),
 			Attributes:        store.AttributesToOTLP(p.Attributes.ToSlice()),
 			StartTimeUnixNano: unixNanos(p.StartTime), TimeUnixNano: unixNanos(p.Time),
 		}
@@ -481,6 +536,7 @@ func histogramToProto[N int64 | float64](h metricdata.Histogram[N]) *metricspb.H
 			StartTimeUnixNano: unixNanos(p.StartTime), TimeUnixNano: unixNanos(p.Time),
 			Count: p.Count, Sum: &sum, Min: optional(p.Min), Max: optional(p.Max),
 			BucketCounts: slices.Clone(p.BucketCounts), ExplicitBounds: slices.Clone(p.Bounds),
+			Exemplars: exemplarsToProto(p.Exemplars),
 		})
 	}
 	return out
@@ -496,6 +552,7 @@ func expHistogramToProto[N int64 | float64](h metricdata.ExponentialHistogram[N]
 			StartTimeUnixNano: unixNanos(p.StartTime), TimeUnixNano: unixNanos(p.Time),
 			Count: p.Count, Sum: &sum, Min: optional(p.Min), Max: optional(p.Max),
 			Scale: p.Scale, ZeroCount: p.ZeroCount, ZeroThreshold: p.ZeroThreshold,
+			Exemplars: exemplarsToProto(p.Exemplars),
 		}
 		if len(p.PositiveBucket.Counts) > 0 {
 			dp.Positive = &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: p.PositiveBucket.Offset, BucketCounts: slices.Clone(p.PositiveBucket.Counts)}

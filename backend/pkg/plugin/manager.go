@@ -513,9 +513,10 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	// text, which can name clusters, paths and resources: they stay in the local log, at
 	// Debug and under local keys the shipping core drops. The Error line carries only
 	// what classifies the crash.
-	pm.logger.Errorw(pm.ctx, "plugin process crashed — attempting recovery",
+	pm.logger.Errorw(trace.ContextWithSpan(context.Background(), crashSpan), "plugin process crashed — attempting recovery",
+		telemetry.LogKeyEvent, telemetrykeys.EventPluginCrash,
 		"pluginID", pluginID,
-		"exitClass", exitClass,
+		string(telemetrykeys.AttrExitClass), exitClass,
 	)
 	pm.logger.Debugw(pm.ctx, "plugin crash context (last log entries)",
 		"pluginID", pluginID,
