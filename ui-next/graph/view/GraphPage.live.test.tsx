@@ -14,7 +14,7 @@ import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
@@ -760,19 +760,12 @@ describe('the Graph page, while it updates', () => {
     }
   });
 
-  it('applies a delta of twenty changes with no read of the graph, moves no node that stays, fits the view again never, and draws what is left', async () => {
+  it('applies a delta of twenty modifications with no read of the graph, moves no node, and fits the view again never', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 22)));
     const first = pictureOf(made.container);
     const reads = counts(made).neighbourhood;
-    // Ten resources go, each joined to the centre: twenty changes in one delta.
-    const leaving = range(12, 22);
     await act(async () => {
-      made.history.bindings.more(
-        deltaOf({
-          nodes: leaving.map((number) => nodeChange('removed', instant(2_000), 'sprockets', `s${String(number)}`)),
-          edges: leaving.map((number) => edgeChange('removed', instant(2_000), ['widgets', 'w1', CHECKOUT], ['sprockets', `s${String(number)}`])),
-        }),
-      );
+      made.history.bindings.more(deltaOf({ settled: instant(2_000), nodes: range(0, 20).map((number) => nodeChange('modified', instant(2_000), 'sprockets', `s${String(number)}`)) }));
       await settle();
     });
 
@@ -780,15 +773,7 @@ describe('the Graph page, while it updates', () => {
     const after = pictureOf(made.container);
     expect(after.view).toEqual(first.view);
     expect(first.places.size).toBe(23);
-    expect(after.places.size).toBe(first.places.size - leaving.length);
-    for (const number of range(0, 12)) {
-      const id = resourceId('sprockets', `s${String(number)}`);
-      expect(after.places.get(id), `${id} stayed put`).toEqual(first.places.get(id));
-    }
-
-    for (const number of leaving) {
-      expect(after.places.get(resourceId('sprockets', `s${String(number)}`)), 'what went is not drawn').toBeUndefined();
-    }
+    expect(after.places, 'every node stayed put').toEqual(first.places);
   });
 
   it('reads the graph once more, and only once, when the host tells the feed from its start, and draws it as it is', async () => {

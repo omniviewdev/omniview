@@ -5,7 +5,7 @@
     "maxNodes": 0,
     "links": false,
     "since": "1700000004000011",
-    "readAgain": false,
+    "readAgain": true,
     "before": {
       "next": "",
       "coverage": {
@@ -289,7 +289,7 @@
     "maxNodes": 0,
     "links": false,
     "since": "1700000004000011",
-    "readAgain": false,
+    "readAgain": true,
     "before": {
       "next": "",
       "coverage": {
@@ -666,7 +666,7 @@
         }
       ]
     },
-    "why": "a declared relationship of a type the read holds, and the answer was not cut"
+    "why": "a resource and a relationship came: only the hub says what a neighbourhood holds"
   },
   {
     "name": "the answer was cut by the node limit and a resource goes",
@@ -2621,7 +2621,7 @@
     "maxNodes": 0,
     "links": false,
     "since": "1700000006000014",
-    "readAgain": false,
+    "readAgain": true,
     "before": {
       "next": "",
       "coverage": {
@@ -2914,7 +2914,7 @@
         }
       ]
     },
-    "why": "one relationship of the identity is held, and nothing that it frees is told"
+    "why": "a relationship went: only the hub says what a neighbourhood holds, and what the relationship was the only path to"
   },
   {
     "name": "a relationship that keys made comes",

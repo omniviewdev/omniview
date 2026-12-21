@@ -1,0 +1,461 @@
+[
+  {
+    "name": "a fact of a held resource changes, with links followed",
+    "steps": 1,
+    "maxNodes": 0,
+    "links": true,
+    "since": "",
+    "readAgain": false,
+    "before": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "k1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-ingresses",
+                "type": "ingresses",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "shop"
+                  }
+                ],
+                "id": "api"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-ingresses\",\"ingresses\",[[\"namespace\",\"shop\"]],\"api\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "depth": 1,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 0,
+          "target": 1,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "keys",
+          "via": {
+            "kind": "aws.vpc.id",
+            "value": "sg-0a1b2c3d4e5f60002",
+            "rule": "uses-aws.vpc.id",
+            "strength": "strong"
+          },
+          "from": "1700000000000006",
+          "to": ""
+        }
+      ]
+    },
+    "changes": {
+      "cursor": "",
+      "more": false,
+      "settled": "1700000000002016",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "kind": "modified",
+          "at": "1700000000002016",
+          "atGap": "",
+          "resource": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "depth": 1
+        }
+      ],
+      "edges": [],
+      "keys": [],
+      "runs": [],
+      "state": {
+        "recording": false,
+        "record": false
+      }
+    },
+    "after": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "k1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-ingresses",
+                "type": "ingresses",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "shop"
+                  }
+                ],
+                "id": "api"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-ingresses\",\"ingresses\",[[\"namespace\",\"shop\"]],\"api\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "depth": 1,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 0,
+          "target": 1,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "keys",
+          "via": {
+            "kind": "aws.vpc.id",
+            "value": "sg-0a1b2c3d4e5f60002",
+            "rule": "uses-aws.vpc.id",
+            "strength": "strong"
+          },
+          "from": "1700000000000006",
+          "to": ""
+        }
+      ]
+    },
+    "why": "a modification of a held resource that the watch tells moved no key: it joins nothing and takes nothing from the graph"
+  },
+  {
+    "name": "a resource gains a key that links it, with links followed",
+    "steps": 1,
+    "maxNodes": 0,
+    "links": true,
+    "since": "",
+    "readAgain": true,
+    "before": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "k1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-ingresses",
+                "type": "ingresses",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "shop"
+                  }
+                ],
+                "id": "api"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-ingresses\",\"ingresses\",[[\"namespace\",\"shop\"]],\"api\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": []
+    },
+    "changes": {
+      "cursor": "",
+      "more": false,
+      "settled": "1700000000002016",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [],
+      "edges": [
+        {
+          "kind": "added",
+          "at": "1700000000002016",
+          "atGap": "",
+          "source": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "k1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-ingresses",
+                "type": "ingresses",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "shop"
+                  }
+                ],
+                "id": "api"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-ingresses\",\"ingresses\",[[\"namespace\",\"shop\"]],\"api\"]"
+          },
+          "target": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "keys",
+          "via": {
+            "kind": "aws.vpc.id",
+            "value": "",
+            "rule": "uses-aws.vpc.id",
+            "strength": "strong"
+          },
+          "depth": 0
+        }
+      ],
+      "keys": [
+        {
+          "kind": "added",
+          "at": "1700000000002016",
+          "atGap": "",
+          "resource": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "keyKind": "aws.vpc.id",
+          "relationship": ""
+        }
+      ],
+      "runs": [],
+      "state": {
+        "recording": false,
+        "record": false
+      }
+    },
+    "after": {
+      "next": "",
+      "coverage": {
+        "partial": false,
+        "unobserved": [],
+        "unobservedTotal": 0,
+        "historyStart": "1700000000000006",
+        "beforeHistoryStart": false,
+        "skipped": []
+      },
+      "truncation": {
+        "truncated": false,
+        "causes": []
+      },
+      "nodes": [
+        {
+          "resource": {
+            "pluginID": "kubernetes",
+            "route": {
+              "connection": "k1"
+            },
+            "reference": {
+              "address": {
+                "provider": "kubernetes",
+                "authority": "authority-of-ingresses",
+                "type": "ingresses",
+                "scope": [
+                  {
+                    "dimension": "namespace",
+                    "value": "shop"
+                  }
+                ],
+                "id": "api"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority-of-ingresses\",\"ingresses\",[[\"namespace\",\"shop\"]],\"api\"]"
+          },
+          "depth": 0,
+          "state": "live",
+          "unresolved": false
+        },
+        {
+          "resource": {
+            "pluginID": "aws",
+            "route": {
+              "connection": "a1"
+            },
+            "reference": {
+              "address": {
+                "provider": "aws",
+                "authority": "authority-of-securitygroups",
+                "type": "securitygroups",
+                "scope": [],
+                "id": "sg-0a1b2c3d4e5f60002"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority-of-securitygroups\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]"
+          },
+          "depth": 1,
+          "state": "live",
+          "unresolved": false
+        }
+      ],
+      "edges": [
+        {
+          "source": 0,
+          "target": 1,
+          "type": "uses",
+          "label": "",
+          "sense": "forward",
+          "origin": "keys",
+          "via": {
+            "kind": "aws.vpc.id",
+            "value": "sg-0a1b2c3d4e5f60002",
+            "rule": "uses-aws.vpc.id",
+            "strength": "strong"
+          },
+          "from": "1700000000002016",
+          "to": ""
+        }
+      ]
+    },
+    "why": "the watch tells the key and the link that it made: only the hub says what the neighbourhood holds then"
+  }
+]

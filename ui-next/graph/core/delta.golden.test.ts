@@ -5,14 +5,12 @@ import type { GraphNeighbourhood } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { applyChanges, type Changes } from './delta';
 
-// The cases of the hub (`backend/pkg/graphquery/delta_golden_test.go` writes the file from what the hub answers): a neighbourhood, the changes the hub tells of what happened next, and the neighbourhood it answers then. The applier either makes the second answer from the
-// first and the changes, exactly, or says that the graph is to be read again; and for the cases that say `readAgain` it must say so, whatever it could have made of them.
+// The cases of the hub (`backend/pkg/graphquery/delta_golden_test.go` writes the files from what the hub answers): a neighbourhood, the changes the hub tells of what happened next, and the neighbourhood it answers then. The applier either keeps the graph, which must then be exactly the
+// hub's second answer, or says that the graph is to be read again; and for the cases that say `readAgain` it must say so, whatever it could have made of them. Two files: the cases of a page of changes that was read, and the cases of a watch that follows links, as the page asks for them,
+// whose deltas tell the changes of keys.
 
 type Case = {
   readonly name: string;
-  readonly steps: number;
-  readonly maxNodes: number;
-  readonly links: boolean;
   readonly since: string;
   readonly readAgain: boolean;
   readonly before: GraphNeighbourhood;
@@ -21,8 +19,8 @@ type Case = {
   readonly why: string;
 };
 
-const cases = JSON.parse(readFileSync(resolve(__dirname, '../../../backend/pkg/graphquery/testdata/deltaCases.json'), 'utf8')) as readonly Case[];
-const MOST = 250;
+const load = (name: string): readonly Case[] => JSON.parse(readFileSync(resolve(__dirname, '../../../backend/pkg/graphquery/testdata', name), 'utf8')) as readonly Case[];
+const files = { 'a page of changes that was read': load('deltaCases.json'), 'a delta of a watch that follows links': load('deltaCasesLinked.json') } as const;
 
 /** All that a window draws of a neighbourhood: each resource with how it stands, and each relationship by its ends and what it says. The instants a relationship began and ended are the history's. */
 function stateOf(read: GraphNeighbourhood): { readonly nodes: readonly string[]; readonly edges: readonly string[]; readonly truncation: unknown } {
@@ -40,24 +38,31 @@ function stateOf(read: GraphNeighbourhood): { readonly nodes: readonly string[];
   };
 }
 
-describe('the applier against what the hub answers', () => {
-  it('holds every kind of case: the file is not empty, and has some of each', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(10);
+describe.each(Object.entries(files))('the applier against what the hub answers: %s', (_name, cases) => {
+  it('holds cases that keep the graph and cases that read again', () => {
     expect(cases.some((held) => held.readAgain)).toBe(true);
-    expect(cases.some((held) => !held.readAgain)).toBe(true);
+    expect(cases.length).toBeGreaterThan(1);
   });
 
-  it.each(cases.map((held) => [held.name, held] as const))('%s', (_name, held) => {
-    const done = applyChanges(held.before, [held.changes], { after: parseInstant(held.since), steps: held.steps, most: held.maxNodes === 0 ? MOST : held.maxNodes, links: held.links });
+  it.each(cases.map((held) => [held.name, held] as const))('%s', (_case, held) => {
+    const done = applyChanges(held.before, [held.changes], { after: parseInstant(held.since) });
 
     if (held.readAgain) {
       expect(done.kind, `must read again: ${held.why}`).toBe('again');
       return;
     }
 
-    expect(done.kind, `is made from the changes: ${held.why}`).toBe('applied');
+    expect(done.kind, `keeps the graph: ${held.why}`).toBe('applied');
     if (done.kind === 'applied') {
       expect(stateOf(done.read)).toEqual(stateOf(held.after));
     }
   });
+});
+
+it('keeps the graph for a modification of a held resource that the watch tells, and for nothing that the hub changes the graph by', () => {
+  const kept = Object.values(files).flat().filter((held) => !held.readAgain);
+  expect(kept.length).toBeGreaterThanOrEqual(1);
+  for (const held of kept) {
+    expect(stateOf(held.before), `${held.name}: what is kept is what the hub answers`).toEqual(stateOf(held.after));
+  }
 });

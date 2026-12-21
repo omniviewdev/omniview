@@ -37,7 +37,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { readCarriers, type Carrier } from './carriers';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
-import { applyChanges, holdsChange, NOTHING_TOLD, type Changes, type Told } from './delta';
+import { applyChanges, holdsChange, type Changes } from './delta';
 import { cancellable, createLane, type Cancellable } from './lane';
 import type { createCheck } from './language/check';
 import { explainOf } from './names';
@@ -95,7 +95,7 @@ import type {
 //
 // FOLLOWING LIVE. The host keeps the page told, through two bindings of its graph arm that the page binds while it is attached (`follows`, `hearInfo`, `hearFeed`): what the host records of the connection, and the changes of what the page shows. Nothing is read by the clock, and the
 // model holds no watch: the host holds one for every reader of a binding in the window, follows the connections that the links of what the page shows reach, and tells the page only what is new. A graph that shows now is read once, and the changes around its centre that come after it
-// are applied to it (`applyChanges`): the graph is read again only when they cannot be (the host says that what the page holds may be stale, a page of them was cut, the centre is gone, or the graph would hold more than it may), when the host has not kept the page told for a while, and
+// are checked against it (`applyChanges`): the graph is kept only for a modification of a resource it holds that moved no key, and read again for every other change (the host decides what a neighbourhood holds), when the host has not kept the page told for a while, and
 // when the feed is read again from its start. Each other part of the page that is kept current (the changes and the coverage of the axis while it is shown, the versions of the selected resource and of the History view, what is recorded in the Query view and on the map, the finder's
 // list while it is drawn) reads again once a change has been told since its last read began and none of its reads is in flight, so that any number of changes while a read is in flight is one more read, and never a pile. A page that is not told (the host does not keep it current,
 // or the page is hidden and so holds nothing) reads nothing again, and reads once when it is told, for what came while it was not. What the host records of the connection (`recording`) is asked again when the host says it changed, which is how a history that is starting, or was
@@ -521,8 +521,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    */
   let invalidations = 0;
   let made = 0;
-  /** What the changes applied to the graph that is drawn have ended: a resource or a relationship that comes after it ended is not the one that was there, in whatever delivery it comes. It is the graph's, and a read starts it again. */
-  let feedTold: Told = NOTHING_TOLD;
   /** Which of the bindings that the host withholds it has said so of, and not said otherwise since: a denial is one episode however many times the host says it again, and the graph is let go of once for it. */
   const denied = { info: false, feed: false };
   let coverage: CoverageHeld = IDLE_COVERAGE;
@@ -1513,7 +1511,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       compareBase = '';
       graphOwed = false;
       made = invalidations;
-      feedTold = NOTHING_TOLD;
       ghost = undefined;
       readingAgain(false);
       return;
@@ -1550,6 +1547,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     graphOwed = false;
     const invalidated = invalidations;
+    // What the feed held when the read began: a page that was told then is in the answer or older than it. One that comes after, a first page that was not there, or a feed that starts again meanwhile is not, and is applied to the answer (or read for).
+    const feedAt = feedHeld;
+    const firstAt = feedHeld?.first;
     const feedCounted = feedHeld?.latest?.deltas.length ?? 0;
     projection.started();
     const { attributes, currentStatus: liveStatus, recordedStatus } = projection;
@@ -1577,11 +1577,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         if (at === undefined) {
           // Made good as far as it was known when the read began: what was found since is still owed.
           made = Math.max(made, invalidated);
-          feedTold = NOTHING_TOLD;
-          if (feedHeld?.latest !== undefined) {
-            // What the host told before the read began is in the read, or is older than it: it is not applied to it.
-            feedHeld.firstApplied = true;
-            feedHeld.applied = Math.max(feedHeld.applied, feedCounted);
+          if (feedAt !== undefined && feedHeld === feedAt && feedAt.first === firstAt && firstAt !== undefined && (feedAt.latest?.deltas.length ?? 0) >= feedCounted) {
+            feedAt.firstApplied = true;
+            feedAt.applied = Math.max(feedAt.applied, feedCounted);
           }
         }
 
@@ -1601,7 +1599,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           shared.centred(connectionKey(request), asked.target.reference.address);
         }
       } else if (shown && was.kind === 'ready') {
+        // A graph that a failed read leaves out of date is owed a read, whatever asked for it (the facts, the lens, a signal): the next signal reads it again, and nothing is applied to it until then.
         graph = { ...was, stale: problemOf(outcome.error) };
+        invalidations += 1;
       } else if (closedForNow(kindState)) {
         // The host is not reading the kind just now: nothing of that is drawn as a failure, and the graph is read again when it is.
         return;
@@ -2334,7 +2334,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     baseSettled = '';
     graphOwed = false;
     made = invalidations;
-    feedTold = NOTHING_TOLD;
     denied.info = false;
     denied.feed = false;
     feedHeld = undefined;
@@ -2446,17 +2445,35 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    * episode, and nothing more is let go of or read for it.
    */
   const letGoOfGraph = (): boolean => {
-    if (graph.kind !== 'ready' && compareView.kind !== 'ready' && !graphLane.busy() && !compareLane.busy()) {
+    const drawn = graph.kind === 'ready' || compareView.kind === 'ready' || changes.state !== 'idle' || coverage.state !== 'idle' || gone.kind !== 'idle' || versions.kind !== 'idle' || statementView.kind !== 'idle' || details !== undefined;
+    if (!drawn && !graphLane.busy() && !compareLane.busy()) {
       return false;
     }
 
-    graphLane.stop();
-    compareLane.stop();
-    graph = { kind: 'loading' };
+    // Everything that draws the data of the graph that was lost goes in this one step: the History view's versions, the axis, the statement's result and what the page knew of the resource that went. The views are read again by the syncs that follow, from nothing.
+    for (const lane of [graphLane, compareLane, changesLane, coverageLane, goneLane, historyLane, gapsLane, detailsLane, compareDetailLane, statementLane]) {
+      lane.stop();
+    }
+
+    graph = graph.kind === 'idle' ? graph : { kind: 'loading' };
     compareView = compareView.kind === 'off' ? compareView : { kind: 'loading' };
     ghost = undefined;
     graphBase = '';
     compareBase = '';
+    coverage = IDLE_COVERAGE;
+    changes = IDLE_CHANGES;
+    gone = { kind: 'idle' };
+    versions = { kind: 'idle' };
+    gaps = { kind: 'idle' };
+    historyBase = '';
+    historyCursor = '';
+    historyNext = '';
+    historySelected = undefined;
+    details = undefined;
+    detailsBase = '';
+    compareDetail = { kind: 'idle' };
+    compareDetailBase = '';
+    statementView = { kind: 'idle' };
     retries.graph += 1;
     invalidations += 1;
     return true;
@@ -2502,7 +2519,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const was = told;
     heardState.info = heard.state;
     const starts = withholds(heard.state) && !denied.info;
-    denied.info = withholds(heard.state);
+    // A binding that is bound again says that it is loading before it says anything else: that is no recovery. The episode ends when the host answers otherwise.
+    denied.info = withholds(heard.state) || (denied.info && (heard.state.phase === 'loading' || heard.state.phase === 'idle'));
     if (withholds(heard.state)) {
       const letGo = starts && letGoOfGraph();
       recordingHeard = undefined;
@@ -2565,7 +2583,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     held.live = live;
     heardState.feed = heard.state;
     const starts = withholds(heard.state) && !denied.feed;
-    denied.feed = withholds(heard.state);
+    denied.feed = withholds(heard.state) || (denied.feed && (heard.state.phase === 'loading' || heard.state.phase === 'idle'));
     if (withholds(heard.state)) {
       const letGo = starts && letGoOfGraph();
       follow();
@@ -2639,7 +2657,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { data } = graph;
     // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it. The page is the graph's only once it is applied, or the read that replaces the graph has answered.
     // The graph follows the walk of the host as it is asked for it: the one it asks for, which follows the links that keys make.
-    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())), most: MAX_NODES, links: true, told: feedTold });
+    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled) });
     if (done.kind === 'again') {
       graphOwed = true;
       invalidations += 1;
@@ -2648,7 +2666,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     held.firstApplied = true;
     held.applied = feed.deltas.length;
-    feedTold = done.told;
     // The page is as of the latest instant the host says the changes are complete up to.
     const settled = pages.reduce((latest, page) => ((parseInstant(page.settled ?? '') ?? 0n) > (parseInstant(latest) ?? 0n) ? (page.settled ?? latest) : latest), data.settled);
     if (done.read === data.read && settled === data.settled) {

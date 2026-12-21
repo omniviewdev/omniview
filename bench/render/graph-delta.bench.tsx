@@ -1,9 +1,9 @@
 /// <reference types="vite/client" />
 
 /**
- * Graph page, following live: the host tells a delta of twenty changes to a neighbourhood of 250 resources (the shape of the Large fixture),
- * and one sample runs until the canvas draws them. The changes are applied to the graph the page holds, so the graph is not read again,
- * and no node that stays may move: a sample that moves one fails.
+ * Graph page, following live: the host tells a delta of twenty modifications of resources to a neighbourhood of 250 resources (the shape of the Large fixture),
+ * and one sample runs until the page has taken them. The page applies a modification of a resource it holds that moved no key, so the graph is not read again,
+ * and no node may move: a sample that moves one, or reads the graph, fails. A resource or a relationship that comes or goes is read for, and is no part of this.
  */
 import { Activity, createElement } from 'react';
 import { flushSync } from 'react-dom';
@@ -14,7 +14,7 @@ import '../../ui-next/global.css';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphPage, type GraphPageDeps } from '../../ui-next/graph/view/GraphPage';
 import { GRAPH_PAGE, paramsOf } from '../../ui-next/graph/route';
-import { changePage, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeRecorded, info, neighbourhood, node, nodeChange, REQUEST } from '../../ui-next/graph/testing';
+import { changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, neighbourhood, node, nodeChange, REQUEST } from '../../ui-next/graph/testing';
 import { createTabsStore, type TabsStore } from '../../ui-next/shell';
 import type { RecordedStore } from '../../ui-next/shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../ui-next/plugins/host/connections';
@@ -42,8 +42,8 @@ const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout
 const NODES = 250;
 const HUBS = 24;
 const LEAVES = NODES - HUBS - 1;
-/** Ten of the resources on the outer ring come and go in a sample: ten resources and the ten relationships that join them are twenty changes. */
-const COMING_AND_GOING = 10;
+/** Twenty of the resources on the outer ring are modified in a sample. */
+const MODIFIED = 20;
 
 const hubId = (hub: number): string => `h${String(hub)}`;
 const leafId = (hub: number, leaf: number): string => `s${String(hub)}-${String(leaf)}`;
@@ -63,15 +63,14 @@ const READ = neighbourhood(
 /** Where each node is drawn: each is a group with its own translation. */
 const placesOf = (container: HTMLElement): ReadonlyMap<string, string> => new Map(Array.from(container.querySelectorAll('svg g[data-ov-hue]'), (shape): [string, string] => [shape.getAttribute('data-ov-id') ?? '', shape.getAttribute('transform') ?? '']));
 
-/** The twenty changes of sample `round`: the resources on the outer ring go in an even round and come back in an odd one. */
+/** The twenty modifications of sample `round`: twenty resources on the outer ring, at an instant after the one before. */
 function deltaFor(round: number) {
-  const kind = round % 2 === 0 ? 'removed' : 'added';
   const at = instant(2_000 + round);
-  const going = Array.from({ length: COMING_AND_GOING }, (_, index) => ({ hub: Math.floor(index / 5), leaf: index % 5 }));
+  const modified = Array.from({ length: MODIFIED }, (_, index) => ({ hub: Math.floor(index / 5), leaf: index % 5 }));
 
   return deltaOf({
-    nodes: going.map(({ hub, leaf }) => nodeChange(kind, at, 'sprockets', leafId(hub, leaf))),
-    edges: going.map(({ hub, leaf }) => edgeChange(kind, at, ['sprockets', hubId(hub)], ['sprockets', leafId(hub, leaf)])),
+    settled: at,
+    nodes: modified.map(({ hub, leaf }) => nodeChange('modified', at, 'sprockets', leafId(hub, leaf))),
   });
 }
 
@@ -136,27 +135,20 @@ function close(): void {
   graph.use = undefined;
 }
 
-/** One sample: the host tells twenty changes, until the canvas draws them; and nothing that stays has moved, and the graph was not read again. */
+/** One sample: the host tells twenty modifications; nothing has moved, and the graph was not read again. */
 async function applyTwenty(): Promise<void> {
   if (!opened) throw new Error('the page is not open');
   const { host, shown, first } = opened;
   const reads = host.calls.neighbourhood.length;
-  const gone = round % 2 === 0;
   const delta = deltaFor(round);
   round += 1;
 
   flushSync(() => {
     host.bindings.more(delta);
   });
-  const now = await waitFor(
-    () => {
-      const places = placesOf(shown.container);
-
-      return places.size === (gone ? NODES - COMING_AND_GOING : NODES) ? places : undefined;
-    },
-    { label: gone ? 'the nodes that went are not drawn' : 'the nodes that came back are drawn' },
-  );
   forceLayout();
+  const now = placesOf(shown.container);
+  if (now.size !== NODES) throw new Error('a node is not drawn');
 
   const moved = [...now].filter(([id, place]) => first.get(id) !== place);
   if (moved.length > 0) throw new Error(`${String(moved.length)} nodes moved, the first of them ${moved[0]?.[0] ?? ''}`);

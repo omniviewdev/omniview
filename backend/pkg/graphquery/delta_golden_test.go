@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ type deltaCase struct {
 	// ReadAgain says that the changes cannot say what the second answer is: the page must read, and never apply.
 	ReadAgain bool            `json:"readAgain"`
 	Before    Neighbourhood   `json:"before"`
-	Changes   Changes         `json:"changes"`
+	Changes   any             `json:"changes"`
 	After     Neighbourhood   `json:"after"`
 	Why       json.RawMessage `json:"why"`
 }
@@ -82,11 +83,11 @@ func (f *fixture) runsOnWith(name, facts string) graphhistory.Edge {
 func deltaSpecs() []deltaSpec {
 	return []deltaSpec{
 		{
-			name: "a fact of the root changes", steps: 1, why: "no resource and no relationship came or went: the answer is the same", readAgain: false,
+			name: "a fact of the root changes", steps: 1, why: "no resource and no relationship came or went: the answer is the same", readAgain: true,
 			change: func(f *fixture) { f.updatePod("9", f.runsOn("node-1")) },
 		},
 		{
-			name: "a resource comes and a relationship places it", steps: 1, why: "a declared relationship of a type the read holds, and the answer was not cut", readAgain: false,
+			name: "a resource comes and a relationship places it", steps: 1, why: "a resource and a relationship came: only the hub says what a neighbourhood holds", readAgain: true,
 			change: func(f *fixture) {
 				f.updateNodes([]graphhistory.Upsert{upsertOf("", "node-2", "1", "")}, nil)
 				f.updatePod("2", f.runsOn("node-1"), f.runsOn("node-2"))
@@ -130,7 +131,7 @@ func deltaSpecs() []deltaSpec {
 			change: func(f *fixture) { f.updatePod("3", f.runsOnWith("node-1", `{"path":"/b"}`)) },
 		},
 		{
-			name: "a relationship that a resource declared goes", steps: 1, why: "one relationship of the identity is held, and nothing that it frees is told", readAgain: false,
+			name: "a relationship that a resource declared goes", steps: 1, why: "a relationship went: only the hub says what a neighbourhood holds, and what the relationship was the only path to", readAgain: true,
 			setup:  func(f *fixture) { f.updatePod("2", f.runsOn("node-1")) },
 			change: func(f *fixture) { f.updatePod("3") },
 		},
@@ -176,4 +177,82 @@ func TestTheDeltaCasesAreWhatTheHubSays(t *testing.T) {
 	})
 
 	requireGoldenOf(t, "deltaCases.json", cases)
+}
+
+// read asks for the neighbourhood of the Ingress as a window of the host does, following the links that keys make as the page does.
+func (r *ingressRig) read() Neighbourhood {
+	r.t.Helper()
+	scope := invocation.NewScope(invocation.KindWindow)
+	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationNeighbourhood, invocation.Target{Provider: "kubernetes", Connection: "k1"})
+	require.NoError(r.t, err)
+	got, err := r.hub.Neighbourhood(ctx, scope.Principal(), NeighbourhoodRequest{Target: r.root().Root.Target, Up: 1, Down: 1}, WithPerson())
+	require.NoError(r.t, err)
+	return got
+}
+
+// relabel gives a security group a new version that differs in a label alone, with the keys it has.
+func (r *ingressRig) relabel(id, revision string) {
+	r.t.Helper()
+	resource, found := r.fixture.Resource(id)
+	require.True(r.t, found)
+	keys, _ := r.fixture.Keys(resource)
+	labels := map[string]string{"revision": revision}
+	for name, value := range resource.Labels {
+		labels[name] = value
+	}
+	population := graphhistory.Population{Environment: r.recorded.Environments["aws"], Type: resource.Type, Scope: resource.Scope}
+	r.ref.Pass()
+	require.NoError(r.t, r.ref.Update(population, []graphhistory.Upsert{{
+		Scope: resource.Scope, Name: resource.Name, Incarnation: "", Keys: keys, Labels: labels, WithheldLabels: nil, Attributes: resource.Body,
+		SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
+	}}, nil))
+	require.NoError(r.t, r.ref.Flush(context.Background()))
+}
+
+// The cases of a neighbourhood that follows links, as the page asks for it, and the deltas of the host's watch that tell what happened next: a delta tells the changes of keys of its window, which a page of changes that was
+// read does not.
+func TestTheDeltaCasesOfALinkedNeighbourhoodAreWhatTheHubSays(t *testing.T) {
+	cases := make([]deltaCase, 0, 2)
+	for _, spec := range []struct {
+		name, why string
+		readAgain bool
+		setup     func(r *ingressRig, shared string)
+		change    func(r *ingressRig, shared string)
+	}{
+		{
+			name: "a fact of a held resource changes, with links followed", readAgain: false,
+			why:    "a modification of a held resource that the watch tells moved no key: it joins nothing and takes nothing from the graph",
+			setup:  func(r *ingressRig, shared string) { r.securityGroup(shared, true) },
+			change: func(r *ingressRig, shared string) { r.relabel(shared, "2") },
+		},
+		{
+			name: "a resource gains a key that links it, with links followed", readAgain: true,
+			why:    "the watch tells the key and the link that it made: only the hub says what the neighbourhood holds then",
+			setup:  func(r *ingressRig, shared string) { r.securityGroup(shared, false) },
+			change: func(r *ingressRig, shared string) { r.securityGroup(shared, true) },
+		},
+	} {
+		rig := newIngressRig(t)
+		source := rig.linkSource([]graphhistory.KeyLinkRule{usesGroupRule()})
+		require.NoError(t, rig.ref.SetKeyLinkRules(t.Context(), []graphhistory.KeyLinkRule{usesGroupRule()}))
+		feedType(source, "aws", "a1", "securitygroups")
+		shared := rig.fixture.SharedSecurityGroup()
+		spec.setup(rig, shared)
+		rig.settle()
+		window, ctx := rig.window()
+		watched := rig.watchRoot(window, ctx, rig.root())
+		before := rig.read()
+		spec.change(rig, shared)
+		rig.settle()
+		rig.step()
+		delta := rig.next(window, ctx, watched, watched.Cursor)
+		// A cursor is sealed for its caller and differs in every run: it is no part of what the page is held to.
+		delta.Cursor = ""
+		cases = append(cases, deltaCase{
+			Name: spec.name, Steps: 1, MaxNodes: 0, Links: true, Since: before.Settled, ReadAgain: spec.readAgain, Before: before, Changes: delta, After: rig.read(), Why: mustJSON(t, spec.why),
+		})
+	}
+
+	requireGoldenOf(t, "deltaCasesLinked.json", cases)
 }

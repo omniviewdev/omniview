@@ -159,6 +159,8 @@ export type BindingsDouble = {
   readonly held: (read?: GraphRead) => readonly GraphBinding[];
   /** Says what the host answers to every binding of `read`, the ones that are bound and the ones that will be; `matches` narrows it to the bound ones that it names. `state` is the host's word: current, unless a test says otherwise. */
   readonly say: (...reply: GraphReply) => void;
+  /** Takes back what the double said of a read, and what it says without being told: the bindings of that read are in `state` (loading unless it says another), with no data, until a test says more. */
+  readonly unsay: (read: GraphRead, state?: DataState) => void;
   /** Says the feed of changes a page follows: its first page, and the deltas of the host's watch since, in order. */
   readonly feed: (first: GraphChanges, deltas?: readonly GraphWatchDelta[], state?: DataState) => void;
   /** Tells the feed a delta more, as the host's watch tells it. A delta that holds no change is the host's word that something changed: `more()`. */
@@ -313,6 +315,8 @@ function bindingsDouble(): BindingsDouble {
   byRead.set('info', ['info', UNSAID_INFO]);
   byRead.set('changes', ['changes', EMPTY_FEED]);
   const byBinding = new Map<string, GraphReply>();
+  /** The reads that are in a state and tell no data. */
+  const bare = new Map<GraphRead, DataState>();
   const first = new Map<string, GraphBinding>();
   const holds = new Map<string, { readonly binding: GraphBinding; count: number }>();
   const listeners = new Set<() => void>();
@@ -357,6 +361,11 @@ function bindingsDouble(): BindingsDouble {
   };
 
   const sayOf = <B extends GraphBinding>(binding: B): BindingSaid<GraphData<B> | undefined> => {
+    const bareState = bare.get(binding.read);
+    if (bareState !== undefined) {
+      return { data: undefined, state: stateOf(bareState) };
+    }
+
     const reply = byBinding.get(keyOf(binding)) ?? byRead.get(binding.read);
     if (!answersBinding(reply, binding)) {
       return { data: undefined, state: LOADING_STATE };
@@ -388,6 +397,7 @@ function bindingsDouble(): BindingsDouble {
 
   const say: BindingsDouble['say'] = (...reply) => {
     const [read, , , matches] = reply;
+    bare.delete(read);
     if (matches === undefined) {
       byRead.set(read, reply);
       for (const [key, binding] of first) {
@@ -434,6 +444,21 @@ function bindingsDouble(): BindingsDouble {
     bound: (read) => [...first.values()].filter((binding) => read === undefined || binding.read === read),
     held: (read) => [...holds.values()].flatMap(({ binding, count }) => (read === undefined || binding.read === read ? Array.from({ length: count }, () => binding) : [])),
     say,
+    unsay: (read, state) => {
+      bare.delete(read);
+      if (state !== undefined) {
+        bare.set(read, state);
+      }
+
+      byRead.delete(read);
+      for (const [key, reply] of [...byBinding]) {
+        if (reply[0] === read) {
+          byBinding.delete(key);
+        }
+      }
+
+      tell();
+    },
     feed: (page, deltas = [], state = LIVE_STATE) => {
       say('changes', { first: page, deltas }, state);
     },
@@ -463,8 +488,20 @@ function bindingsDouble(): BindingsDouble {
     refreshed: () => refreshes,
     drive: (model) => {
       const releases = new Map<string, () => void>();
+      // `useGraphBinding` says that a binding that is bound is loading before it says anything else: once for each key that is newly bound.
+      const loading = new Set<string>();
       let busy = false;
       let again = false;
+      const heardOf = <B extends GraphBinding>(binding: B): BindingSaid<GraphData<B> | undefined> => {
+        const key = keyOf(binding);
+        if (loading.delete(key)) {
+          again = true;
+          return { data: undefined, state: LOADING_STATE };
+        }
+
+        return sayOf(binding);
+      };
+
       const reconcile = (): void => {
         if (busy) {
           again = true;
@@ -487,15 +524,16 @@ function bindingsDouble(): BindingsDouble {
             if (!releases.has(key)) {
               remember(binding);
               releases.set(key, hold(binding));
+              loading.add(key);
             }
           }
 
           if (info !== undefined) {
-            model.hearInfo(info, sayOf(info));
+            model.hearInfo(info, heardOf(info));
           }
 
           if (feed !== undefined) {
-            model.hearFeed(feed, sayOf(feed));
+            model.hearFeed(feed, heardOf(feed));
           }
         } while (again);
 
