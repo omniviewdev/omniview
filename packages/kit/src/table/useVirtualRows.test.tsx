@@ -71,6 +71,48 @@ function mount(probe: Probe) {
 const base: Probe = { count: 5000, rowHeight: 40, overscan: 8, rangeStep: 4, viewport: 600 };
 
 describe('windowing', () => {
+  it('moves the two edges together while reading slowly in either direction', () => {
+    const rows = mount({ ...base, anticipate: true });
+    rows.scrollTo(100 * 40);
+    const initial = commits;
+    for (let index = 101; index <= 140; index++) {
+      rows.scrollTo(index * 40);
+      expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
+    }
+    expect(commits - initial).toBeLessThanOrEqual(7);
+    const reverse = commits;
+    for (let index = 139; index >= 100; index--) {
+      rows.scrollTo(index * 40);
+      expect(rows.items()[0]).toBeLessThanOrEqual(index - 8);
+      expect(rows.items().at(-1)).toBeGreaterThanOrEqual(index + 14 + 8);
+    }
+    expect(commits - reverse).toBeLessThanOrEqual(7);
+  });
+
+  it('keeps fractional reading steps covered without retaining deleted rows or growing the window', () => {
+    const options = { ...base, anticipate: true, rowHeight: 28, viewport: 600 };
+    const rows = mount(options);
+    let top = 0;
+    for (const delta of [7, 14, 28, 56, 84, 112, -84, -56, -28, -14, -7]) {
+      for (let i = 0; i < 12; i++) {
+        top += delta;
+        rows.scrollTo(top);
+        const mounted = rows.items();
+        expect(mounted[0]).toBeLessThanOrEqual(Math.max(0, Math.floor(top / 28) - 8));
+        expect(mounted.at(-1)).toBeGreaterThanOrEqual(Math.ceil((top + 600) / 28) - 1 + 8);
+        // Up to 23 visible, eight behind, at most twelve ahead, six rounding rows.
+        expect(mounted.length).toBeLessThanOrEqual(49);
+      }
+    }
+    rows.rerender({ ...options, count: 72 });
+    expect(rows.items().at(-1)).toBe(71);
+    rows.rerender({ ...options, count: 0 });
+    expect(rows.items()).toEqual([]);
+    rows.rerender(options);
+    expect(rows.items()).toContain(Math.floor(top / 28));
+  });
+
   it('covers the next fast stride and drops speculation on a distant jump', () => {
     const rows = mount({ ...base, anticipate: true });
     expect(rows.items().at(-1)).toBe(23);

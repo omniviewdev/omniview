@@ -56,8 +56,9 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
     // behind for a reversal, and allow for a pair of steps ahead during fast motion.
     let before = range.overscan;
     let after = range.overscan;
+    let stride = 0;
     if (anticipate) {
-      const stride = previous?.count === range.count ? range.startIndex - previous.startIndex : 0;
+      stride = previous?.count === range.count ? range.startIndex - previous.startIndex : 0;
       const viewport = range.endIndex - range.startIndex + 1;
       const distance = Math.abs(stride);
       if (distance > step / 2 && distance <= 2 * viewport) {
@@ -79,8 +80,25 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
       lastStride = stride;
       previous = range;
     }
-    const nextStart = Math.max(0, Math.floor((range.startIndex - before) / step) * step);
-    const nextEnd = Math.min(range.count - 1, Math.ceil((range.endIndex + after + 1) / step) * step - 1);
+
+    const first = range.startIndex - before;
+    const last = range.endIndex + after;
+    let nextStart: number;
+    let nextEnd: number;
+    if (anticipate && Math.abs(stride) <= step && start !== -1) {
+      // Rounding both edges separately can change the window twice per step.
+      // Spend the same maximum rounding allowance ahead of the reader instead.
+      const slack = 2 * (step - 1);
+      if (start <= Math.max(0, first) && end >= Math.min(range.count - 1, last) &&
+          end < range.count && end - start <= last - first + slack) {
+        return indices;
+      }
+      nextStart = Math.max(0, first - (stride < 0 ? slack : 0));
+      nextEnd = Math.min(range.count - 1, last + (stride > 0 ? slack : 0));
+    } else {
+      nextStart = Math.max(0, Math.floor(first / step) * step);
+      nextEnd = Math.min(range.count - 1, Math.ceil((last + 1) / step) * step - 1);
+    }
     if (start !== nextStart || end !== nextEnd) {
       start = nextStart;
       end = nextEnd;
