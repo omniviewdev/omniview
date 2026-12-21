@@ -32,8 +32,12 @@ type sdkImporter struct {
 }
 
 // sharedSDK is the one importer of the suite: the SDK is read from source once, and every check is made against the same package, so that the types of one check are the types of the next.
-var sharedSDK = sync.OnceValue(func() *sdkImporter {
-	return &sdkImporter{source: importer.ForCompiler(token.NewFileSet(), "source", nil).(types.ImporterFrom), dir: ".", cache: map[string]*types.Package{}}
+var sharedSDK = sync.OnceValue(func() *sdkImporter { //nolint:gochecknoglobals // the one place where the suite reads the SDK from source, once.
+	source, ok := importer.ForCompiler(token.NewFileSet(), "source", nil).(types.ImporterFrom)
+	if !ok {
+		panic("the source importer reads a package from a directory")
+	}
+	return &sdkImporter{source: source, dir: ".", cache: map[string]*types.Package{}}
 })
 
 func (s *sdkImporter) Import(path string) (*types.Package, error) {
@@ -60,6 +64,50 @@ func (s *sdkImporter) ImportFrom(path, dir string, mode types.ImportMode) (*type
 
 // contentBuilders is where the files build a value of a type that implements mcp.Content, outside allowed. A file is its name and its source; allowed says whether a function of a file may.
 func contentBuilders(t testing.TB, files map[string]string, allowed func(file, function string) bool) []string {
+	t.Helper()
+	fset, names, parsed, info, isContent := typedFiles(t, files)
+	var found []string
+	for i, file := range parsed {
+		for _, declaration := range file.Decls {
+			name := ""
+			if function, ok := declaration.(*ast.FuncDecl); ok {
+				name = function.Name.Name
+			}
+			if !allowed(names[i], name) {
+				found = append(found, buildsIn(declaration, names[i]+":"+name, fset, info, isContent)...)
+			}
+		}
+	}
+	return found
+}
+
+// buildsIn is where a declaration builds a value that isContent says is a block of content.
+func buildsIn(declaration ast.Decl, where string, fset *token.FileSet, info *types.Info, isContent func(types.Type) bool) []string {
+	var found []string
+	ast.Inspect(declaration, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.CompositeLit:
+			if isContent(info.TypeOf(n)) {
+				found = append(found, fmt.Sprintf("%s: a composite literal at %s", where, fset.Position(n.Pos())))
+			}
+		case *ast.CallExpr:
+			if function, ok := n.Fun.(*ast.Ident); ok && function.Name == "new" && isContent(info.TypeOf(n)) {
+				found = append(found, fmt.Sprintf("%s: new at %s", where, fset.Position(n.Pos())))
+			}
+		case *ast.ValueSpec:
+			for _, id := range n.Names {
+				if object := info.Defs[id]; object != nil && isContent(object.Type()) {
+					found = append(found, fmt.Sprintf("%s: a variable %s at %s", where, id.Name, fset.Position(id.Pos())))
+				}
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// typedFiles parses the files and checks them against the SDK. It answers the files in order, their names, what the checker knew, and the test of a type: is it a block of content.
+func typedFiles(t testing.TB, files map[string]string) (*token.FileSet, []string, []*ast.File, *types.Info, func(types.Type) bool) {
 	t.Helper()
 	fset := token.NewFileSet()
 	names := make([]string, 0, len(files))
@@ -97,38 +145,7 @@ func contentBuilders(t testing.TB, files map[string]string, allowed func(file, f
 		// A type of a stand-in package is not known to have a method, and a struct that embeds one is not known to have the SDK's: only the SDK's own types, and a type of the package that embeds one, count.
 		return implementsContent(typ, content, true)
 	}
-	var found []string
-	for i, file := range parsed {
-		for _, declaration := range file.Decls {
-			name := ""
-			if function, ok := declaration.(*ast.FuncDecl); ok {
-				name = function.Name.Name
-			}
-			if allowed(names[i], name) {
-				continue
-			}
-			ast.Inspect(declaration, func(node ast.Node) bool {
-				switch n := node.(type) {
-				case *ast.CompositeLit:
-					if isContent(info.TypeOf(n)) {
-						found = append(found, fmt.Sprintf("%s:%s: a composite literal at %s", names[i], name, fset.Position(n.Pos())))
-					}
-				case *ast.CallExpr:
-					if function, ok := n.Fun.(*ast.Ident); ok && function.Name == "new" && isContent(info.TypeOf(n)) {
-						found = append(found, fmt.Sprintf("%s:%s: new at %s", names[i], name, fset.Position(n.Pos())))
-					}
-				case *ast.ValueSpec:
-					for _, id := range n.Names {
-						if object := info.Defs[id]; object != nil && isContent(object.Type()) {
-							found = append(found, fmt.Sprintf("%s:%s: a variable %s at %s", names[i], name, id.Name, fset.Position(id.Pos())))
-						}
-					}
-				}
-				return true
-			})
-		}
-	}
-	return found
+	return fset, names, parsed, info, isContent
 }
 
 // implementsContent says whether typ is a type of the SDK that implements content, or a struct that embeds one. A struct is read through its direct embeddings only.

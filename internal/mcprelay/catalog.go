@@ -193,8 +193,8 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 			return info
 		}
 		info.OutputSchema = output
-		validator, err := sdkaction.CompileSchema(*d.OutputSchema)
-		if err != nil {
+		validator, compileErr := sdkaction.CompileSchema(*d.OutputSchema)
+		if compileErr != nil {
 			info.Status = StatusInvalidSchema
 			return info
 		}

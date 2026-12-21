@@ -195,7 +195,7 @@ type declaredOutputFamily struct{ fillFamily }
 
 func (f *declaredOutputFamily) Tools() []actions.MCPHostTool {
 	tools := f.fillFamily.Tools()
-	tools[0].Descriptor.ID = "omniview/fixture.declared.v1"
-	tools[0].Descriptor.OutputSchema = answerSchema()
+	tools[0].ID = "omniview/fixture.declared.v1"
+	tools[0].OutputSchema = answerSchema()
 	return tools
 }

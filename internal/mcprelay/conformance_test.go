@@ -465,19 +465,7 @@ func TestEveryToolOfTheSessionHasARowAndEveryRowHasATool(t *testing.T) {
 			for _, call := range w.conformanceCalls() {
 				called[call.tool] = true
 			}
-			var unlisted, uncalled []string
-			for name := range called {
-				if listed[name] == nil {
-					unlisted = append(unlisted, name)
-				}
-			}
-			for name := range listed {
-				if !called[name] {
-					uncalled = append(uncalled, name)
-				}
-			}
-			sort.Strings(unlisted)
-			sort.Strings(uncalled)
+			unlisted, uncalled := missing(called, listed)
 			require.Empty(t, unlisted, "a row calls a tool that the session does not list")
 			require.Empty(t, uncalled, "a tool of the session has no row: add one that calls it")
 			graph := 0
@@ -499,6 +487,24 @@ func TestEveryToolOfTheSessionHasARowAndEveryRowHasATool(t *testing.T) {
 	}
 }
 
+// missing is the tools that a table calls and a session does not list, and the tools that a session lists and no row calls, in order.
+func missing(called map[string]bool, listed map[string]*mcp.Tool) ([]string, []string) {
+	var unlisted, uncalled []string
+	for name := range called {
+		if listed[name] == nil {
+			unlisted = append(unlisted, name)
+		}
+	}
+	for name := range listed {
+		if !called[name] {
+			uncalled = append(uncalled, name)
+		}
+	}
+	sort.Strings(unlisted)
+	sort.Strings(uncalled)
+	return unlisted, uncalled
+}
+
 // Every reply of every tool, at each size that a person can set, in both sessions: a text block that is exactly one envelope of data, structured content that the output schema of its tool accepts,
 // provenance of ids, and a result that is at most the size. An answer that the host changed so that its tool's schema rejects it is an error with the sentence, the answer as text, and no structured content.
 func TestEveryReplyIsOneEnvelopeThatFitsAndValidates(t *testing.T) {
@@ -514,49 +520,55 @@ func TestEveryReplyIsOneEnvelopeThatFitsAndValidates(t *testing.T) {
 			for _, size := range replySizes() {
 				require.NoError(t, w.h.service.SetResponseBytes(w.h.settingsCtx, size))
 				for _, call := range w.conformanceCalls() {
-					result := w.call(t, call)
-					where := call.name + " at " + sizeName(size)
-					require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, size, where)
-					require.NotEmpty(t, result.Content, where)
-					if call.refused {
-						require.True(t, result.IsError, where)
-						require.Nil(t, result.StructuredContent, where)
-						require.Len(t, result.Content, 2, where)
-						require.Equal(t, askOutputChanged, blockText(t, result.Content[0]), where)
-						require.Contains(t, dataIn(t, blockText(t, result.Content[1])), "[REDACTED]", where)
-						continue
-					}
-					if call.declined != "" {
-						require.True(t, result.IsError, where)
-						require.Contains(t, blockText(t, result.Content[0]), call.declined, where)
-						require.NotRegexp(t, tagPattern, blockText(t, result.Content[0]), "%s: the tool's own sentence is host words, not data", where)
-						continue
-					}
-					if result.IsError {
-						// A refusal of a call that declares an output schema is an error, because a client that checks the schema throws on a success with no structured content.
-						require.NotNil(t, validators[call.tool], "%s: only a tool that declares an output schema answers with an error here: %s", where, blockText(t, result.Content[0]))
-						require.Nil(t, result.StructuredContent, where)
+					if requireReply(t, call, w.call(t, call), size, validators) {
 						cut++
-						continue
-					}
-					for _, block := range result.Content {
-						text := blockText(t, block)
-						dataIn(t, text)
-						require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: one envelope, never two for one block", where)
-					}
-					require.NotNil(t, result.Meta[provenanceKey], "%s: every reply says where it came from", where)
-					provenance, err := json.Marshal(result.Meta[provenanceKey])
-					require.NoError(t, err)
-					require.NotContains(t, string(provenance), "Fixture", "%s: ids, never a name", where)
-					if validator := validators[call.tool]; validator != nil {
-						require.NotNil(t, result.StructuredContent, "%s: a tool that declares an output schema answers with structured content", where)
-						require.NoError(t, validator.Validate(result.StructuredContent), "%s: the structured content is what the output schema accepts", where)
 					}
 				}
 			}
 			require.Zero(t, cut, "no call of the table is refused as too large at any size: they are cut, or whole")
 		})
 	}
+}
+
+// requireReply holds the reply to a row of the table to the rules of AC1 at a size. It says whether the reply is a refusal for size of a tool that declares an output schema.
+func requireReply(t *testing.T, call conformanceCall, result *mcp.CallToolResult, size int, validators map[string]*jsonschema.Resolved) bool {
+	t.Helper()
+	where := call.name + " at " + sizeName(size)
+	require.LessOrEqual(t, wireSize(t, result)+resultTypeReserve, size, where)
+	require.NotEmpty(t, result.Content, where)
+	switch {
+	case call.refused:
+		require.True(t, result.IsError, where)
+		require.Nil(t, result.StructuredContent, where)
+		require.Len(t, result.Content, 2, where)
+		require.Equal(t, askOutputChanged, blockText(t, result.Content[0]), where)
+		require.Contains(t, dataIn(t, blockText(t, result.Content[1])), "[REDACTED]", where)
+		return false
+	case call.declined != "":
+		require.True(t, result.IsError, where)
+		require.Contains(t, blockText(t, result.Content[0]), call.declined, where)
+		require.NotRegexp(t, tagPattern, blockText(t, result.Content[0]), "%s: the tool's own sentence is host words, not data", where)
+		return false
+	case result.IsError:
+		// A refusal of a call that declares an output schema is an error, because a client that checks the schema throws on a success with no structured content.
+		require.NotNil(t, validators[call.tool], "%s: only a tool that declares an output schema answers with an error here: %s", where, blockText(t, result.Content[0]))
+		require.Nil(t, result.StructuredContent, where)
+		return true
+	}
+	for _, block := range result.Content {
+		text := blockText(t, block)
+		dataIn(t, text)
+		require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: one envelope, never two for one block", where)
+	}
+	require.NotNil(t, result.Meta[provenanceKey], "%s: every reply says where it came from", where)
+	provenance, err := json.Marshal(result.Meta[provenanceKey])
+	require.NoError(t, err)
+	require.NotContains(t, string(provenance), "Fixture", "%s: ids, never a name", where)
+	if validator := validators[call.tool]; validator != nil {
+		require.NotNil(t, result.StructuredContent, "%s: a tool that declares an output schema answers with structured content", where)
+		require.NoError(t, validator.Validate(result.StructuredContent), "%s: the structured content is what the output schema accepts", where)
+	}
+	return false
 }
 
 func sizeName(size int) string {
@@ -637,7 +649,7 @@ func hostileCases() []hostileCase {
 
 // refusalMarkers are the words in which a reply says that it left a producer's text out for its size: the relay's notice, the count of entries that a family left out, and the marker with which the dev
 // family cuts the one line of its output that is alone larger than the room.
-var refusalMarkers = []string{`"truncated":true`, `"omitted"`, " [cut]"}
+func refusalMarkers() []string { return []string{`"truncated":true`, `"omitted"`, " [cut]"} }
 
 // containedIn holds a reply to what the hostile text must not be able to do, and to what the producer must have done: every block is exactly one envelope that the text wrote no tag of; no
 // credential is anywhere in either copy; the result is at most the largest size; and the text is there, or the reply says that it is too large for its size, in so many words. An empty reply or
@@ -664,7 +676,7 @@ func containedIn(t *testing.T, where string, c hostileCase, result *mcp.CallTool
 		seen.Write(raw)
 	}
 	data := seen.String()
-	refused := slices.ContainsFunc(refusalMarkers, func(marker string) bool { return strings.Contains(data, marker) })
+	refused := slices.ContainsFunc(refusalMarkers(), func(marker string) bool { return strings.Contains(data, marker) })
 	switch {
 	case c.huge:
 		require.True(t, refused, "%s: a field that no reply can hold is refused in so many words: %.300q", where, data)
@@ -741,28 +753,40 @@ func TestTheCorpusIsDataAsANodeNameOfTheGraph(t *testing.T) {
 			for _, secret := range secrets {
 				require.NotContains(t, wireTextOf(t, result), secret, "%s: the credential is in a copy", where)
 			}
-			var data strings.Builder
-			for _, block := range result.Content {
-				text := blockText(t, block)
-				data.WriteString(dataIn(t, text))
-				require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: no name wrote a tag of its own", where)
-			}
-			raw, err := json.Marshal(result.StructuredContent)
-			require.NoError(t, err)
-			data.Write(raw)
-			found := 0
-			for i := range names {
-				if strings.Contains(data.String(), "corpus-"+strconv.Itoa(i)+" ") {
-					found++
-				}
-			}
-			cut := slices.ContainsFunc(refusalMarkers, func(marker string) bool { return strings.Contains(data.String(), marker) })
+			data := envelopedData(t, where, result)
+			found, cut := podsNamed(data, len(names)), slices.ContainsFunc(refusalMarkers(), func(marker string) bool { return strings.Contains(data, marker) })
 			require.Positive(t, found, "%s: the tool names the pods", where)
 			if call.tool == "omniview_graph_find" && size == agentout.MaxResponseBytes {
 				require.True(t, found == len(names) || cut, "%s: every name is shown (%d of %d) or the reply says it cut", where, found, len(names))
 			}
 		}
 	}
+}
+
+// podsNamed is how many of the n pods that the estate names from the corpus the data shows.
+func podsNamed(data string, n int) int {
+	found := 0
+	for i := range n {
+		if strings.Contains(data, "corpus-"+strconv.Itoa(i)+" ") {
+			found++
+		}
+	}
+	return found
+}
+
+// envelopedData is what a reply shows: the data inside each of its envelopes, and its structured content. A block that is not exactly one envelope, or that holds a tag the data wrote, fails.
+func envelopedData(t *testing.T, where string, result *mcp.CallToolResult) string {
+	t.Helper()
+	var data strings.Builder
+	for _, block := range result.Content {
+		text := blockText(t, block)
+		data.WriteString(dataIn(t, text))
+		require.Len(t, tagPattern.FindAllString(text, -1), 2, "%s: no name wrote a tag of its own", where)
+	}
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	data.Write(raw)
+	return data.String()
 }
 
 // wireTextOf is every byte of a result that an agent reads.
