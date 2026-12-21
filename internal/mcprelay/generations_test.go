@@ -799,7 +799,16 @@ func TestOverlappingCallsDoNotKeepARetiringSessionAlive(t *testing.T) {
 // is refused.
 func TestARetiringSessionIsNeverListedAStaleSurface(t *testing.T) {
 	f := retireWithACallInFlight(t)
-	require.NoError(t, f.h.service.SetToolOverride(f.h.settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
+	// A tool leaves the catalog. The live generations list it no more, and the retiring one is told of nothing: it must not
+	// be asked. (A change of the policy would end the call that runs, which this test needs to keep.)
+	f.h.tools.mu.Lock()
+	delete(f.h.tools.plugins, "kubernetes")
+	listeners := slices.Clone(f.h.tools.listeners)
+	f.h.tools.mu.Unlock()
+	for _, changed := range listeners {
+		changed()
+	}
+	settle(f.h.relay)
 	require.Equal(t, http.StatusNotFound, rawPost(t, f.h, f.busy.ID(), listToolsRequest))
 	f.release()
 	<-f.answered
