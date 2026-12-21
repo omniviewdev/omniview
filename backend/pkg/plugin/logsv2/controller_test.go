@@ -116,7 +116,8 @@ func TestAPluginThatAlsoServesV1StartsWhenItsV2DoesNotStart(t *testing.T) {
 			fail(h)
 
 			// The plugin starts as a plugin of contract v1: the failure of v2 is the log's, and the previous generation of v2 is retired.
-			require.NoError(t, h.ctrl.OnPluginStart(testPlugin, config.PluginMeta{ID: testPlugin}, backendOfBoth(h.provider)))
+			declared := config.PluginMeta{ID: testPlugin, Capabilities: []string{capability.Log.String(), capability.LogV2.String()}}
+			require.NoError(t, h.ctrl.OnPluginStart(testPlugin, declared, backendOfBoth(h.provider)))
 
 			assert.False(t, h.ctrl.HasPlugin(testPlugin))
 			plugins, err := h.ctrl.ListPlugins()
@@ -132,6 +133,26 @@ func TestAPluginThatAlsoServesV1StartsWhenItsV2DoesNotStart(t *testing.T) {
 				failed = failed || record.Level == logging.LevelError
 			}
 			assert.True(t, failed, "the failure of v2 is logged")
+		})
+	}
+}
+
+// The host starts contract v1 only for a plugin whose manifest declares `log` and whose process reports it. A plugin
+// that declares only `log.v2` and reports both has no v1 running, so a failure of its v2 is the plugin's failure and
+// is not answered by a fallback to a contract that is not active.
+func TestAPluginThatDeclaresOnlyV2AndReportsBothFailsWhenItsV2DoesNotStart(t *testing.T) {
+	for name, declared := range map[string][]string{
+		"declares only v2":         {capability.LogV2.String()},
+		"declares nothing of logs": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.provider.resourcesErr = resourcev2.NewError("PROVIDER_ERROR", "no")
+
+			err := h.ctrl.OnPluginStart(testPlugin, config.PluginMeta{ID: testPlugin, Capabilities: declared}, backendOfBoth(h.provider))
+
+			require.Error(t, err)
+			assert.False(t, h.ctrl.HasPlugin(testPlugin))
 		})
 	}
 }

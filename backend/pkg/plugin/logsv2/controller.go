@@ -192,7 +192,7 @@ func dispenseProvider(backend internaltypes.PluginBackend) (sdklogs.Provider, er
 }
 
 // OnPluginStart takes the plugin's provider, learns what it supports and opens its one stream. A plugin that is started again is retired first.
-func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend internaltypes.PluginBackend) error {
+func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend internaltypes.PluginBackend) error {
 	ctx, span := startSpan(context.Background(), "logs.v2.OnPluginStart")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID))
@@ -210,7 +210,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "log provider could not say what it supports", "errorClass", telemetryutil.ErrorClass(err))
-		return c.startFailed(pluginID, backend, err)
+		return c.startFailed(pluginID, meta, backend, err)
 	}
 	// Retire the previous generation before publishing its replacement: a plugin has one stream, and its sessions do not outlive it.
 	if stopErr := c.OnPluginStop(pluginID, config.PluginMeta{}); stopErr != nil {
@@ -224,7 +224,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 		cancel()
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "error opening log stream", "errorClass", telemetryutil.ErrorClass(err))
-		return c.startFailed(pluginID, backend, err)
+		return c.startFailed(pluginID, meta, backend, err)
 	}
 	stream := &pluginStream{
 		id: pluginID, provider: provider, resources: resources, cancel: cancel, in: in, done: make(chan struct{}), down: false,
@@ -239,16 +239,21 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 
 // startFailed is the answer to a start of contract v2 that failed after the plugin's provider was found. A plugin that serves contract v1 as well keeps its start: it runs as a plugin of contract v1, without this
 // controller, and whatever generation of v2 it had is retired. A plugin that serves only v2 has nothing to run as, and its start fails.
-func (c *controller) startFailed(pluginID string, backend internaltypes.PluginBackend, err error) error {
-	if !servesV1(backend) {
+func (c *controller) startFailed(pluginID string, meta config.PluginMeta, backend internaltypes.PluginBackend, err error) error {
+	if !servesV1(meta, backend) {
 		return err
 	}
 	c.retirePlugin(pluginID)
 	return nil
 }
 
-// servesV1 says whether the plugin registered contract v1 of the logs beside contract v2.
-func servesV1(backend internaltypes.PluginBackend) bool {
+// servesV1 says whether contract v1 of the logs runs beside contract v2: the host starts a capability only when the
+// manifest declares it and the process reports it, so v1 is a fallback only for a plugin that does both. A plugin
+// that reports `log` and does not declare it has no v1 running.
+func servesV1(meta config.PluginMeta, backend internaltypes.PluginBackend) bool {
+	if !slices.Contains(meta.Capabilities, capability.Log.String()) {
+		return false
+	}
 	detector, ok := backend.(internaltypes.CapabilityDetector)
 	if !ok {
 		return false
