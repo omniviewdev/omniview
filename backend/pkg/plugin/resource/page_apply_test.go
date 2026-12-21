@@ -21,6 +21,20 @@ func (f *applyFixture) pageApply(window context.Context, t *testing.T, service *
 	return err
 }
 
+// What the activity operation of a page's apply says of where it came from.
+const pageStartedApply = "Started by a page of the plugin."
+
+// A window's own apply is asked and recorded as before: no page is named.
+func TestAWindowsApplyNamesNoPage(t *testing.T) {
+	f := newApplyFixture(t)
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+	require.Equal(t, "Apply changes", f.asked[0].Title)
+	require.Empty(t, f.asked[0].PageOf)
+	require.Empty(t, f.activity.Snapshot().Records[0].Presentation.Message)
+}
+
 func pageApplyService(t *testing.T, f *applyFixture) (*actions.Service, context.Context) {
 	t.Helper()
 	windows, window := newActionTestWindows(t.Context(), t, nil)
@@ -35,10 +49,29 @@ func TestAPageAppliesToItsOwnRecordAndThePersonIsAsked(t *testing.T) {
 	require.NoError(t, f.pageApply(window, t, service, f.request(t, "r1", nil)))
 	require.Len(t, f.asked, 1)
 	require.True(t, f.asked[0].Context.Unchecked)
+	// The question says, in the host's words, that a page of the plugin asks, and names the plugin.
+	require.Equal(t, "A page of p1 asks to apply changes", f.asked[0].Title)
+	require.Equal(t, "p1", f.asked[0].PageOf)
 	require.Len(t, f.mutations, 1)
 	require.Equal(t, new("r1"), f.mutations[0].ExpectedRevision)
-	require.Len(t, f.activity.Snapshot().Records, 1)
+	records := f.activity.Snapshot().Records
+	require.Len(t, records, 1)
+	// History tells it from the person's own apply.
+	require.Equal(t, pageStartedApply, records[0].Presentation.Message)
 	requireNoSecret(t, f)
+}
+
+// The window withdraws a page's apply by stopping the call when the page on screen changes while the person is asked: an approval that comes after that
+// writes nothing.
+func TestAWithdrawnPageApplyWritesNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	service, window := pageApplyService(t, f)
+	call, withdraw := context.WithCancel(window)
+	t.Cleanup(withdraw)
+	f.onAsk = withdraw
+	require.Error(t, f.pageApply(call, t, service, f.request(t, "r1", nil)))
+	require.Len(t, f.asked, 1)
+	require.Empty(t, f.mutations)
 }
 
 // A decline is the person's answer to the page: the same apply is denied for a while without a question, and nothing is written.

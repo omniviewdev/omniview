@@ -1,39 +1,40 @@
-import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
-import type { ActionRequest } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { APPLY_ACTION } from '../loader/pageApplyGate';
-import type { ActionEvidence } from './actions/host';
+import { APPLY_ACTION, type PageApplyAdmission, type PageApplyAsk } from '../loader/pageApplyGate';
+import type { AppliedRecord } from './actions/host';
 import type { PageFacts } from './context';
 
-/** What the window knows of the page on screen: its facts (`context.ts`) and the targets it published (`actions/host.ts`, `evidence()`). */
+/** What the window knows of the page on screen: its facts (`context.ts`), the record it published, verified (`ActionHost.applyRecord`), and a way to be told when either may have changed. */
 export type PageApplyWindow = {
   readonly facts: () => PageFacts | undefined;
-  readonly evidence: () => ActionEvidence | undefined;
+  readonly record: () => AppliedRecord | undefined;
+  readonly subscribe: (listener: () => void) => () => void;
 };
 
+/** Whether `record` is the record of the page of `pluginID` on screen, read in the connection `connection` that the window verified. */
+function onScreen(facts: PageFacts | undefined, record: AppliedRecord | undefined, pluginID: string, connection: string): record is AppliedRecord {
+  return facts?.entry !== undefined && facts.route.plugin === pluginID && facts.connection.verified === connection && record !== undefined
+    && record.tabId === facts.active.tabId && record.visit === facts.active.visit && record.subject.route.connection === connection;
+}
+
 /**
- * Whether a page of `pluginID` may ask the host to apply `request`. The window decides it, from what it drew and what the page published, and never from what the page says: the page on screen is a page of the
- * plugin, read in a connection the window proved, and the request names exactly the record that page published as its instance, in that connection, at the incarnation it read. A page in the background, held,
- * or that moved on to another record since it previewed asks for a record that is not the one on screen, and is refused. The pages of one plugin share one runtime, so a page cannot be told from another page of
- * the same plugin: what the host holds is that the record is the one the person sees.
+ * The window's admission of a page's apply (`../loader/pageApplyGate.ts`). The window decides it from what it drew and what the page published, never from what the page says: the page on screen is a page of
+ * the plugin, read in a connection the window verified, and the page's request names exactly the record that page published as its instance, verified as an invocation of the page's own action is. The request
+ * that leaves the window is built here, from the window's own record and the loader's copy of the document. `current` holds while the same page is on screen with the same record, still verified; a page in the
+ * background, held, or moved on to another record is refused, and one that moves while its apply waits has it withdrawn.
  *
- * This is the window's check before the request is sent. The page shares the window's realm, so it is not a boundary: the Go host still reads the stored object, asks the person with the change list, and
- * refuses another plugin's record, a missing incarnation and a stale revision.
+ * The pages of one plugin share one runtime, so a page cannot be told from another page of the same plugin: what the window holds is that the record is the one the person sees. The page shares the window's
+ * realm, so this is not a boundary: the Go host still reads the stored object, asks the person with the change list, and refuses another plugin's record, a missing incarnation and a stale revision.
  */
-export function pageMayApply(onScreen: PageApplyWindow, pluginID: string, request: ActionRequest): boolean {
-  const reference = request.reference;
-  if (request.action !== APPLY_ACTION || request.typeTarget !== undefined || reference?.incarnation === undefined) {
-    return false;
+export function admitPageApply(shown: PageApplyWindow, pluginID: string, ask: PageApplyAsk): PageApplyAdmission | undefined {
+  const { connection } = ask;
+  const record = shown.record();
+  if (!onScreen(shown.facts(), record, pluginID, connection) || !ask.names(record.subject.reference)) {
+    return undefined;
   }
 
-  const facts = onScreen.facts();
-  const evidence = onScreen.evidence();
-  const instance = evidence?.instance;
-  if (facts?.entry === undefined || facts.route.plugin !== pluginID || typeof facts.connection.verified !== 'string' || facts.connection.verified !== request.route.connection
-    || evidence?.tabId !== facts.active.tabId || evidence.visit !== facts.active.visit || instance?.kind !== 'resource') {
-    return false;
-  }
-
-  const shown = addressKey(instance.reference.address);
-  return instance.route.connection === request.route.connection && shown !== undefined && shown === addressKey(reference.address)
-    && instance.reference.incarnation === reference.incarnation;
+  const request = Object.freeze({ route: Object.freeze({ connection }), action: APPLY_ACTION, reference: record.subject.reference, input: ask.input });
+  return Object.freeze({
+    request,
+    current: () => onScreen(shown.facts(), record, pluginID, connection) && record.current(),
+    subscribe: shown.subscribe,
+  });
 }

@@ -225,7 +225,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, []);
 
-  const { subject, origin, context } = request;
+  const { subject, origin, context, pageOf } = request;
+  // The plugin whose page asked, as text: its id is the host's, and still shown escaped and cut.
+  const page = pageOf === undefined ? undefined : cut(pageOf, KIND_LIMIT);
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
@@ -270,7 +272,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
               <Cutoff hidden={kind.hidden + meta.hidden} />
             </div>
             <div className={styles.asks}>
-              <Chip tone={isAgent ? 'warning' : 'neutral'} icon={isAgent ? 'plug' : 'user'}>{isAgent ? 'External agent' : 'IDE window'}</Chip>
+              <Chip tone={isAgent || page !== undefined ? 'warning' : 'neutral'} icon={isAgent || page !== undefined ? 'plug' : 'user'}>
+                {isAgent ? 'External agent' : page !== undefined ? 'Plugin page' : 'IDE window'}
+              </Chip>
             </div>
           </div>
         )}
@@ -278,6 +282,12 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           <Text as="p"><bdi>{message}</bdi></Text>
           <Cutoff hidden={messaged.hidden} />
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
+          {page !== undefined && (
+            <div role="group" aria-label="Asked by">
+              <Text as="p" variant="caption" tone="muted">A page of <bdi>{visibleText(page.text)}</bdi> asks.</Text>
+              <Cutoff hidden={page.hidden} />
+            </div>
+          )}
         </div>
       </header>
       <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>

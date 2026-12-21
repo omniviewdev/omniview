@@ -75,6 +75,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
   readonly origin?: Origin;
+  /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
+  readonly pageOf?: string;
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -232,6 +234,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
     || (data.context !== undefined && context === undefined)
+    // A page asks only through a window, and its plugin is named.
+    || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
     // The host counts what depends on a target for the one question of a destructive action that a window started, and for no other.
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || stage !== 'exact' || data.kind !== 'window' || data.effect !== 'destructive'))) {
     return undefined;

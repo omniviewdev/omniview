@@ -14,8 +14,9 @@ export type RunActionOptions = CallActionOptions;
  *   sent may have changed something before it failed: the outcome does not say that the action did not run.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it.
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
- *   of the page's own plugin, an action of the host, a target that is not a resource, a permission the host refused). A page cannot tell these apart, and is not meant to. A decline is remembered for a
- *   short time: the same call is `denied` again without asking the person again.
+ *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
+ *   window withdrew an apply because the page on screen changed while it waited. A page cannot tell these apart, and is not meant to. A decline is remembered for a short time: the same call is `denied`
+ *   again without asking the person again.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value }
@@ -49,7 +50,9 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
  * The page requests and the person approves. The host treats the call as a run that the window started from a row menu: it admits and validates the target and applies its policy. When the action is
  * destructive, or its descriptor declares a confirmation, the person is asked in the native window; an action that needs neither runs without a question, as it does from a row menu. A write is
  * recorded in the activity feed as it is for a person's press. A preview is a separate request that this call does not make. The page cannot approve for the person, pass a flag that skips a
- * question, name an action of the host or run an action of another plugin.
+ * question or run an action of another plugin. It names no action of the host but one: the apply, `omniview/resource.apply.v1`, of the record the page on screen published as its instance, in the
+ * connection it is read in, at the incarnation it read. The window reads the request once, as own data, and sends the request it builds from its own record and a copy of the document; it withdraws the
+ * apply, and the page reads `denied`, when the page on screen changes before the person answers. The person is always asked, with the list of changes. The stable build refuses the apply.
  *
  * It takes an instance or a type target and a finite action. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs in flight, and
  * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.

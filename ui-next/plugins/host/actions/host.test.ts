@@ -9,6 +9,8 @@ import { acme } from '../../testing';
 import { createPageContext, type PageContextDeps } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createScopeSelection } from '../scopes';
+import { APPLY_ACTION, providePageApplyGate, runPageRequest } from '../../loader/pageApplyGate';
+import { admitPageApply } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -84,7 +86,8 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
-  const actions = createActionHost({ plugins, connections, tabs, facts: factsOf({ tabs, plugins, connections }), contributors, load: async (pluginID, route, type) => {
+  const facts = factsOf({ tabs, plugins, connections });
+  const actions = createActionHost({ plugins, connections, tabs, facts, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ pluginID, connection: route.connection, type, resolve, reject });
     return promise;
@@ -103,7 +106,7 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const stop = actions.attach();
   stops.push(stop);
   const ids = () => actions.active().map(action => action.ref.action);
-  return { actions, requests, tabs, plugins, connections, ids, open, stop };
+  return { actions, requests, tabs, plugins, connections, ids, open, stop, facts };
 }
 
 function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
@@ -760,4 +763,99 @@ it('projects the evidence of a new visit of the same tab as another visit', () =
   const second = actions.evidence();
   expect(second?.tabId).toBe(first?.tabId);
   expect(second?.visit).not.toBe(first?.visit);
+});
+
+// A page's apply through the window's real action host and facts and the loader's admission: the record that leaves the window is the one the page on screen
+// published, verified as an invocation of the page's own action is, and the run is withdrawn when that stops being so.
+function applyWindow() {
+  const harness = windowHost();
+  const { actions, facts, tabs, plugins, connections } = harness;
+  stops.push(providePageApplyGate((pluginID, ask) => admitPageApply({
+    facts, record: () => actions.applyRecord(), subscribe: (listener) => {
+      const unsubscribe = [tabs.subscribe(listener), actions.subscribe(listener), plugins.subscribe(listener), connections.subscribe(listener)];
+      return () => {
+        for (const stop of unsubscribe) {
+          stop();
+        }
+      };
+    },
+  }, pluginID, ask)));
+  const record = (id: string, incarnation = 'first'): ActionTargetV1 => ({
+    pluginID: owner.id, route: { connection: 'north' }, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  const apply = (id = 'a', on = 'north', incarnation = 'first') => ({
+    route: { connection: on }, action: APPLY_ACTION, input: { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r1' } } },
+    reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  const sent: Array<{ readonly request: unknown; readonly signal: AbortSignal }> = [];
+  const send = vi.fn(async (request: unknown, signal: AbortSignal) => {
+    sent.push({ request, signal });
+    return { status: 'ok', value: { kind: 'null' } } as const;
+  });
+  return { ...harness, record, apply, sent, send };
+}
+
+it('sends a page\'s apply of the record on screen as the window built it, and refuses any other', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'ok', value: { kind: 'null' } });
+  expect(sent[0]?.request).toEqual({ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: apply().input });
+  expect(Object.isFrozen(sent[0]?.request)).toBe(true);
+  for (const [plugin, request] of [['other', apply()], [owner.id, apply('a', 'south')], [owner.id, apply('b')], [owner.id, apply('a', 'north', 'second')]] as const) {
+    await expect(runPageRequest(plugin, request, new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  }
+
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('refuses a record that the page\'s own verification no longer holds, as an invocation of its own action would be', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  let held = false;
+  actions.publish({}, place, { instance: record('a'), current: () => true, verify: () => held });
+  // The evidence of discovery is there; the check made before an invocation is not.
+  expect(actions.evidence()?.instance).toBeDefined();
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  held = true;
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+});
+
+it('refuses a page that is not on screen', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  open('north');
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('withdraws the apply when the person navigates while it waits for readiness or for the answer, and the page reads denied', async () => {
+  for (const navigate of ['another tab', 'another record'] as const) {
+    const { actions, open, record, apply, sent } = applyWindow();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { instance: record('a'), current: () => true });
+    const { promise: answered, resolve: approve } = Promise.withResolvers<{ readonly status: 'ok'; readonly value: { readonly kind: 'null' } }>();
+    const { promise: called, resolve: call } = Promise.withResolvers<void>();
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, async (request, signal) => {
+      sent.push({ request, signal });
+      call();
+      return answered;
+    });
+    await called;
+    expect(sent[0]?.signal.aborted).toBe(false);
+    if (navigate === 'another tab') {
+      open('south');
+    } else {
+      actions.publish(slot, place, { instance: record('b'), current: () => true });
+    }
+
+    expect(sent[0]?.signal.aborted).toBe(true);
+    approve({ status: 'ok', value: { kind: 'null' } });
+    await expect(outcome).resolves.toEqual({ status: 'denied' });
+    for (const stop of stops.splice(0).reverse()) {
+      stop();
+    }
+  }
 });

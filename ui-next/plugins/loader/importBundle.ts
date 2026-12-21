@@ -3,7 +3,7 @@ import { useBindingAs } from '../../../packages/omniviewdev-runtime/src/viewdata
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { registerPluginScripts, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
-import { pageMayRun } from './pageApplyGate';
+import { runPageRequest } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { readDependencies } from './preflight';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
@@ -82,6 +82,29 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
   };
 }
 
+/** The members of a page's `runAction` options, each read once as own data; `undefined` for an accessor, an inherited member, or a signal that is not one. */
+function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined } | undefined {
+  if (typeof options !== 'object' || options === null) {
+    return undefined;
+  }
+
+  const read = (key: string): { readonly value: unknown } | undefined => {
+    const member = Object.getOwnPropertyDescriptor(options, key);
+    if (member === undefined) {
+      return key in options ? undefined : { value: undefined };
+    }
+
+    return 'value' in member ? { value: member.value } : undefined;
+  };
+
+  const [requested, request, requestSignal] = [read('pluginID'), read('request'), read('signal')];
+  if (requested === undefined || request === undefined || requestSignal === undefined || (requestSignal.value !== undefined && !(requestSignal.value instanceof AbortSignal))) {
+    return undefined;
+  }
+
+  return { requested: requested.value, request: request.value, requestSignal: requestSignal.value };
+}
+
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
 
 /** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
@@ -129,19 +152,25 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   };
 
   // A page's run is for its own plugin too. Another plugin's id is a denial, answered as the host answers a refusal before dispatch, and a page that was withdrawn starts nothing: its run is cancelled.
-  // The host's apply is sent only for the record the window shows the page with (`pageApplyGate.ts`); any other is a denial, and nothing is asked.
-  const runAction: typeof Runtime.runAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
+  // The call is read once, as own data (`pageApplyGate.ts`): what is classified is what is sent, and the host's apply is sent only as the window built it, for the record the page on screen shows.
+  const runAction: typeof Runtime.runAction = async (options) => {
+    const asked = pageRunOptions(options);
+    if (asked === undefined) {
+      return { status: 'denied' };
+    }
+
+    const { requested, request, requestSignal } = asked;
     if (signal.aborted || requestSignal?.aborted === true) {
       return { status: 'cancelled' };
     }
 
-    if (requested !== pluginID || !pageMayRun(pluginID, request)) {
+    if (requested !== pluginID) {
       return { status: 'denied' };
     }
 
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.runAction({ pluginID, request, signal: bound.signal });
+      return await runPageRequest(pluginID, request, bound.signal, async (sent, sending) => runtime.runAction({ pluginID, request: sent, signal: sending }));
     } finally {
       bound.release();
     }

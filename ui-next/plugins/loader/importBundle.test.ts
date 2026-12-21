@@ -4,7 +4,7 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify }
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
-import { APPLY_ACTION, providePageApplyGate } from './pageApplyGate';
+import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
 import { pluginOfScript } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
@@ -124,44 +124,185 @@ describe('importBundle', () => {
     }
   });
 
-  it('sends a page\'s apply only when the window\'s gate says the record is the one it shows, and denies it otherwise without asking anything', async () => {
+  describe('a page\'s apply', () => {
     const { pluginID } = actionOptions;
-    const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
-    vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
-    files[entryUrl(pluginID)] = { body: RUN };
-    const apply: Runtime.RunActionOptions = {
-      pluginID,
-      request: { route: { connection: 'dev' }, action: APPLY_ACTION, input: { kind: 'null' }, reference: { address: { provider: 'native', authority: 'test', type: 'items', scope: [], id: 'one' }, incarnation: 'uid-1' } },
-    };
-    const asked: unknown[] = [];
-    let allowed = false;
-    try {
-      const page = await importBundle(pluginID) as RunPage;
-      // No window, no apply.
-      await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
-      const stop = providePageApplyGate((plugin, request) => {
-        asked.push([plugin, request]);
-        return allowed;
-      });
+    const shown: Runtime.ResourceReference = Object.freeze({ address: Object.freeze({ provider: 'native', authority: 'test', type: 'items', scope: Object.freeze([]), id: 'one' }), incarnation: 'uid-1' });
+    const applyRequest = (): Runtime.ActionRequest => ({
+      route: { connection: 'dev' }, action: APPLY_ACTION, input: { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r1' } } },
+      reference: { address: { provider: 'native', authority: 'test', type: 'items', scope: [], id: 'one' }, incarnation: 'uid-1' },
+    });
+
+    /** A window that shows `shown` in `dev` until `move()`: the admission it gives is the host's, made from what it shows. */
+    function windowGate() {
+      let onScreen = true;
+      const listeners = new Set<() => void>();
+      const asked: PageApplyAsk[] = [];
+      const gate: PageApplyGate = (plugin, ask) => {
+        asked.push(ask);
+        if (plugin !== pluginID || ask.connection !== 'dev' || !ask.names(shown) || !onScreen) {
+          return undefined;
+        }
+
+        return {
+          request: Object.freeze({ route: Object.freeze({ connection: 'dev' }), action: APPLY_ACTION, reference: shown, input: ask.input }),
+          current: () => onScreen,
+          subscribe: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        };
+      };
+
+      const move = () => {
+        onScreen = false;
+        for (const listener of [...listeners]) {
+          listener();
+        }
+      };
+
+      return { gate, move, asked, listeners };
+    }
+
+    async function load(run: typeof Runtime.runAction) {
+      vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({ runAction: run });
+      files[entryUrl(pluginID)] = { body: RUN };
+      return await importBundle(pluginID) as RunPage;
+    }
+
+    it('is denied without a window, and sends the request the window built, never the page\'s object', async () => {
+      const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      const window = windowGate();
       try {
-        await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
+        const page = await load(run);
+        await expect(page.run({ pluginID, request: applyRequest() })).resolves.toEqual({ status: 'denied' });
+        const stop = providePageApplyGate(window.gate);
+        try {
+          const request = applyRequest();
+          await expect(page.run({ pluginID, request })).resolves.toBe(ran);
+          const sent = run.mock.lastCall?.[0].request;
+          expect(sent).not.toBe(request);
+          expect(sent?.reference).toBe(shown);
+          expect(Object.isFrozen(sent)).toBe(true);
+          // The document is a copy the page holds no reference to.
+          expect(sent?.input).toEqual(request.input);
+          expect(sent?.input).not.toBe(request.input);
+          expect(Object.isFrozen(sent?.input)).toBe(true);
+          // Any other action is not the gate's to decide.
+          await expect(page.run(actionOptions)).resolves.toBe(ran);
+          expect(window.asked).toHaveLength(1);
+        } finally {
+          stop();
+        }
+      } finally {
+        clearBundle(pluginID);
+      }
+    });
+
+    it('refuses a request that holds an accessor or an inherited member, and never runs a getter', async () => {
+      const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      const window = windowGate();
+      const stop = providePageApplyGate(window.gate);
+      const getter = vi.fn(() => APPLY_ACTION);
+      try {
+        const page = await load(run);
+        const withGetter = Object.defineProperty({ ...applyRequest() }, 'action', { get: getter, enumerable: true });
+        const { action: _action, ...rest } = applyRequest();
+        const inherited: unknown = Object.assign(Object.create({ action: APPLY_ACTION }) as Record<string, unknown>, rest);
+        const referenceGetter: unknown = { ...applyRequest(), reference: Object.defineProperty({ incarnation: 'uid-1' }, 'address', { get: getter, enumerable: true }) };
+        const optionsGetter = Object.defineProperty({ pluginID }, 'request', { get: () => applyRequest(), enumerable: true }) as Runtime.RunActionOptions;
+        for (const request of [withGetter, inherited, referenceGetter]) {
+          await expect(page.run({ pluginID, request: request as Runtime.ActionRequest })).resolves.toEqual({ status: 'denied' });
+        }
+
+        await expect(page.run(optionsGetter)).resolves.toEqual({ status: 'denied' });
+        expect(getter).not.toHaveBeenCalled();
         expect(run).not.toHaveBeenCalled();
-        allowed = true;
-        await expect(page.run(apply)).resolves.toBe(ran);
-        expect(run).toHaveBeenCalledOnce();
-        expect(asked).toEqual([[pluginID, apply.request], [pluginID, apply.request]]);
-        // Any other action is not the gate's to decide.
-        await expect(page.run(actionOptions)).resolves.toBe(ran);
-        expect(asked).toHaveLength(2);
       } finally {
         stop();
+        clearBundle(pluginID);
       }
+    });
 
-      await expect(page.run(apply)).resolves.toEqual({ status: 'denied' });
-      expect(run).toHaveBeenCalledTimes(2);
-    } finally {
-      clearBundle(pluginID);
-    }
+    it('refuses a request that carries more than the record, its route and its input', async () => {
+      const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      const window = windowGate();
+      const stop = providePageApplyGate(window.gate);
+      try {
+        const page = await load(run);
+        for (const extra of [{ typeTarget: { provider: 'native', authority: 'test', type: 'items', scope: [] } }, { expectedDescriptor: { id: APPLY_ACTION } }, { operationId: 'op-1' }]) {
+          const request: unknown = { ...applyRequest(), ...extra };
+          await expect(page.run({ pluginID, request: request as Runtime.ActionRequest })).resolves.toEqual({ status: 'denied' });
+        }
+
+        expect(window.asked).toHaveLength(0);
+        expect(run).not.toHaveBeenCalled();
+      } finally {
+        stop();
+        clearBundle(pluginID);
+      }
+    });
+
+    it('is classified once: a page that changes its object after the call changes nothing that is sent', async () => {
+      const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
+      const { promise: called, resolve: call } = Promise.withResolvers<void>();
+      const run = vi.fn<typeof Runtime.runAction>(async () => {
+        call();
+        await ready;
+        return ran;
+      });
+      const window = windowGate();
+      const stop = providePageApplyGate(window.gate);
+      try {
+        const page = await load(run);
+        const request = applyRequest() as { action: string; reference: { address: { id: string } }; input: { kind: string } };
+        const outcome = page.run({ pluginID, request: request as Runtime.ActionRequest });
+        await called;
+        request.action = 'omniview/resource.delete.v1';
+        request.reference.address.id = 'two';
+        request.input.kind = 'null';
+        readied();
+        await expect(outcome).resolves.toBe(ran);
+        const sent = run.mock.lastCall?.[0].request;
+        expect(sent).toMatchObject({ action: APPLY_ACTION, reference: shown, input: { kind: 'map' } });
+      } finally {
+        stop();
+        clearBundle(pluginID);
+      }
+    });
+
+    it('is withdrawn and denied when the page on screen moves while it waits for readiness or for the person', async () => {
+      const window = windowGate();
+      const stop = providePageApplyGate(window.gate);
+      const seen: AbortSignal[] = [];
+      const { promise: answered, resolve: answer } = Promise.withResolvers<Runtime.ActionOutcome>();
+      const { promise: called, resolve: call } = Promise.withResolvers<void>();
+      const run = vi.fn<typeof Runtime.runAction>(async ({ signal }) => {
+        if (signal !== undefined) {
+          seen.push(signal);
+        }
+
+        call();
+        return answered;
+      });
+      try {
+        const page = await load(run);
+        const outcome = page.run({ pluginID, request: applyRequest() });
+        await called;
+        expect(seen[0]?.aborted).toBe(false);
+        window.move();
+        // The call is stopped, which withdraws the host's question; an approval that arrives after it does nothing.
+        expect(seen[0]?.aborted).toBe(true);
+        answer(ran);
+        await expect(outcome).resolves.toEqual({ status: 'denied' });
+        expect(window.listeners.size).toBe(0);
+        // A page that is no longer on screen is refused at once, and nothing is sent.
+        await expect(page.run({ pluginID, request: applyRequest() })).resolves.toEqual({ status: 'denied' });
+        expect(run).toHaveBeenCalledOnce();
+      } finally {
+        stop();
+        clearBundle(pluginID);
+      }
+    });
   });
 
   it('answers a run whose own signal is already aborted as cancelled and does not reject', async () => {

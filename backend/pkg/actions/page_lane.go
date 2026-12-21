@@ -100,7 +100,7 @@ func readLaneRefusal() error {
 // the page reads it as it reads every other refusal.
 func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
 	if lane == laneRun && request.Action == ApplyActionID {
-		if request.Scope() != sdkaction.ScopeInstance {
+		if request.Scope() != sdkaction.ScopeInstance || request.OperationID != "" || request.ExpectedDescriptor != nil || request.DelegationToken != nil {
 			return resourcev2.NewError(actionForbiddenCode, pageApplyRefusal)
 		}
 		return nil

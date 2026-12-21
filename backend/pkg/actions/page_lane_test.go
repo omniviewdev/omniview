@@ -344,6 +344,37 @@ func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
 	}, reached)
 }
 
+// A page's apply names the resource, its route and its input, and nothing else: an operation id, a descriptor it expects or a delegation is refused, not
+// dropped, before the controller (as the window's preview does).
+func TestRunLaneRefusesAnApplyThatCarriesMore(t *testing.T) {
+	var calls atomic.Int32
+	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{apply: func(context.Context, string, ApplyRequest) (sdkactivity.Record, error) {
+		calls.Add(1)
+		return sdkactivity.Record{ID: "run-1"}, nil
+	}})
+	for name, mutate := range map[string]func(*resourcev2.ActionRequest){
+		"operation": func(r *resourcev2.ActionRequest) { r.OperationID = "op-1" },
+		"descriptor": func(r *resourcev2.ActionRequest) {
+			r.ExpectedDescriptor = &sdkaction.Descriptor{ID: ApplyActionID, Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
+		},
+	} {
+		_, err := service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) {
+			pageLaneTargets(t)["instance"](r)
+			r.Action = ApplyActionID
+			mutate(r)
+		}))
+		refusal := requireActionBindingFailure(t, err)
+		require.Equal(t, "FORBIDDEN", refusal.Code, name)
+		require.True(t, refusal.NotDispatched, name)
+	}
+	// A delegation has no JSON form, so no page sends one; the lane refuses it all the same.
+	request := pipelineGuardRequest(newRegistryFixture(t, 1, 1))
+	pageLaneTargets(t)["instance"](&request)
+	request.Action, request.DelegationToken = ApplyActionID, resourcev2.DelegationToken("token")
+	require.Equal(t, resourcev2.NewError(actionForbiddenCode, pageApplyRefusal), requirePageRequest(laneRun, request))
+	require.Zero(t, calls.Load())
+}
+
 // A page's apply runs on the window's apply path, marked as the page's, with the resource the page named. The host answers no value: the page reads ok.
 func TestRunLaneHandsAnApplyToTheApplyPath(t *testing.T) {
 	var received []ApplyRequest

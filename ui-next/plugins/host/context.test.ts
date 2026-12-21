@@ -10,9 +10,6 @@ import { boot, session, tool } from '../../shell/core/panel/testing';
 import { acme, widgetPage, WIDGETS } from '../testing';
 import type { ActionEvidence } from './actions/host';
 import { createPageContext, readInOf, type PageContextSource } from './context';
-import { pageMayApply, type PageApplyWindow } from './pageApply';
-import { APPLY_ACTION } from '../loader/pageApplyGate';
-import type { ActionRequest } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { routeKey, type PageFrame } from './contributions';
 import { registerHostPage } from './hostPages';
 import { connection, connectionStore, pluginSource } from './homeTesting';
@@ -95,7 +92,6 @@ function scene(options: { readonly entries?: readonly PluginEntry[]; readonly kn
 
   return {
     tabs, plugins, connections, parts, scopes, panel: harness.store, frames, source, open, stopParts,
-    actionEvidence: () => evidence,
     /** What the action host would project for the tab on screen now. */
     publish: (next: { readonly type?: SubjectV1; readonly instance?: SubjectV1 } | undefined) => {
       const { active, activeVisit } = tabs.getSnapshot();
@@ -533,44 +529,6 @@ describe('what a page may write', () => {
     expect(s.parts.get(tab)).toBeDefined();
     s.tabs.close(tab);
     expect(s.parts.get(tab)).toBeUndefined();
-  });
-});
-
-describe('what a page may apply', () => {
-  // The window's own facts and the evidence the page published, read when the page runs the apply: the request names a record, and only the record on screen passes.
-  const applyTo = (id: string, connection = 'north', incarnation = 'one'): ActionRequest => ({
-    route: { connection }, action: APPLY_ACTION, reference: { address: address('widgets', id), incarnation }, input: { kind: 'null' },
-  });
-  const gate = (s: Scene): PageApplyWindow => ({ facts: () => s.source.facts(), evidence: () => s.actionEvidence() });
-
-  it('the record the page on screen published and read, in its connection', () => {
-    const s = scene();
-    s.open(route('widgets'));
-    s.publish({ type: typeTarget(), instance: instanceTarget('a', 'one') });
-    expect(pageMayApply(gate(s), 'acme', applyTo('a'))).toBe(true);
-    expect(pageMayApply(gate(s), 'other', applyTo('a'))).toBe(false);
-    expect(pageMayApply(gate(s), 'acme', applyTo('a', 'south'))).toBe(false);
-    expect(pageMayApply(gate(s), 'acme', applyTo('b'))).toBe(false);
-    expect(pageMayApply(gate(s), 'acme', applyTo('a', 'north', 'two'))).toBe(false);
-  });
-
-  it('nothing once the page is in the background, or moved on to another record after it previewed', () => {
-    const s = scene();
-    const first = s.open(route('widgets'));
-    s.publish({ type: typeTarget(), instance: instanceTarget('a', 'one') });
-    s.open(route('board'));
-    expect(pageMayApply(gate(s), 'acme', applyTo('a'))).toBe(false);
-    s.tabs.activate(first);
-    s.publish({ type: typeTarget(), instance: instanceTarget('b', 'one') });
-    expect(pageMayApply(gate(s), 'acme', applyTo('a'))).toBe(false);
-    expect(pageMayApply(gate(s), 'acme', applyTo('b'))).toBe(true);
-  });
-
-  it('nothing for a record of no connection the window proved', () => {
-    const s = scene({ known: null });
-    s.open(route('widgets'));
-    s.publish({ type: typeTarget(), instance: instanceTarget('a', 'one') });
-    expect(pageMayApply(gate(s), 'acme', applyTo('a'))).toBe(false);
   });
 });
 

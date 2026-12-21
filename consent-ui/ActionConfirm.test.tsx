@@ -1477,6 +1477,20 @@ describe('the next window for an apply', () => {
     expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
   });
 
+  it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
+    const { prompt } = await showWire({ ...applyRun, title: 'A page of sample-plugin asks to apply changes', pageOf: 'sample\u202eplugin' });
+    expect(prompt.getByRole('heading', { level: 1, name: 'A page of sample-plugin asks to apply changes' })).toBeVisible();
+    const asks = prompt.getByRole('group', { name: 'Asked by' });
+    expect(asks).toHaveTextContent('A page of sample⟦U+202E⟧plugin asks.');
+    expect(prompt.getByText('Plugin page')).toBeVisible();
+    expect(prompt.queryByText('IDE window')).toBeNull();
+    cleanup();
+
+    const own = await showWire(applyRun);
+    expect(own.prompt.queryByRole('group', { name: 'Asked by' })).toBeNull();
+    expect(own.prompt.getByText('IDE window')).toBeVisible();
+  });
+
   it('draws a question whose list the server checked as before', async () => {
     const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined } });
     const why = within(prompt.getByRole('region', { name: 'Why' }));
@@ -1827,6 +1841,9 @@ it.each([
   { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
   { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
   { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
+  { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
+  { problem: 'an empty page origin', overrides: { pageOf: '' } },
+  { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));

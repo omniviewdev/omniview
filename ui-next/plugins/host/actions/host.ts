@@ -39,6 +39,19 @@ export type ActionHost = {
    * the targets are the same.
    */
   evidence(): ActionEvidence | undefined;
+  /**
+   * The record the page on screen published as its instance, verified now as an invocation of the page's own action is (the publication is the live foreground's, its evidence is current, and its list
+   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
+   */
+  applyRecord(): AppliedRecord | undefined;
+};
+
+/** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
+export type AppliedRecord = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
+  readonly current: () => boolean;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -630,6 +643,25 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       });
       projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
       return value;
+    },
+    applyRecord() {
+      const page = publication;
+      const instance = page?.instance;
+      const live = foreground;
+      if (page === undefined || instance?.reference === undefined || live === undefined || page.foreground !== live || !verifyPage(page, instance.reference)) {
+        return undefined;
+      }
+
+      const subject = instanceSubjectOf(instance);
+      if (subject?.kind !== 'resource') {
+        return undefined;
+      }
+
+      const { reference } = instance;
+      return Object.freeze({
+        tabId: live.tabId, visit: live.visit, subject,
+        current: () => publication === page && page.instance === instance && verifyPage(page, reference),
+      });
     },
     binding,
     publish(slot, place, evidence) {
