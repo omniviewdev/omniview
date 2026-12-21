@@ -5,21 +5,27 @@
 # a real agent or a real pair of plugins when it was written. Do not read its existence as a result.
 #
 # THIS SCRIPT IS NOT READ-ONLY. It writes, and only this:
-#   - a kind cluster named rm-p9-<pid> (kind makes Docker containers named after it) and its own
-#     kubeconfig file, $OUT/kubeconfig. Your default kubeconfig and your current context are never
-#     read or changed: every kubectl and kind call below names this file and this context.
+#   - a fresh private directory (mode 700) made inside $OUT, p9-proof.XXXXXX, which holds
+#     results.txt (the lines that record each step) and, for steps 1 to 3, the kubeconfig file.
+#   - for steps 1 to 3: a kind cluster named rm-p9-<pid> (kind makes Docker containers named after
+#     it). Its kubeconfig is the new file in that fresh directory: the script refuses a path that
+#     already exists or is a symlink, and passes the file explicitly to every kind and kubectl call.
+#     Your default kubeconfig and your current context are never read or changed.
 #   - inside that cluster: the namespace p9-proof and two Deployments, widgets and gadgets. The app
-#     then scales widgets to 3, cordons and uncordons the cluster's one node, and deletes gadgets;
-#     the script cordons nothing itself except to undo the cordon with kubectl uncordon.
-#   - $OUT/results.txt, the lines that record each step.
+#     then scales widgets to 3, cordons the cluster's one node and deletes gadgets; the script itself
+#     only undoes the cordon, with kubectl uncordon.
 #   On exit it deletes the cluster it made, by that exact name, and nothing else. It never stops,
 #   kills or prunes any other container. Steps 4 to 7 ask you to change your own running app and
 #   throwaway plugins; the script writes nothing for them.
 #
+# Two consents. The first, before the script creates or truncates any file or makes anything, lists
+# what it will create and where. The second, before the app's write steps, makes you type the name
+# of the cluster context that the app shows as selected.
+#
+#   OUT        an existing directory in which the fresh directory is made (default: $TMPDIR, or /tmp)
 #   HOST_DIR   the omniview checkout          (default: the checkout this script is in)
 #   SDK_DIR    the plugin-sdk checkout        (default: unset, step 1 skips it)
 #   K8S_DIR    the kubernetes plugin checkout (default: unset, step 1 skips it)
-#   OUT        where the files go             (default: a new directory under $TMPDIR)
 #
 # Usage: p9-proof.sh [step ...]     steps: 1 2 3 4 5 6 7 8 (default: 1 to 7; step 8 is not built)
 
@@ -27,25 +33,24 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 HOST_DIR=${HOST_DIR:-$(cd "$here/../.." && pwd)}
-OUT=${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/p9-proof.XXXXXX")}
-results="$OUT/results.txt"
 cluster="rm-p9-$$"
 context="kind-$cluster"
-kubeconfig="$OUT/kubeconfig"
 namespace="p9-proof"
+# Set by setup_consent, after the first consent. Nothing is written before it.
+workdir=""
+results=""
+kubeconfig=""
 cluster_made=""
-confirmed=""
-: >"$results"
 
 cleanup() {
-  # Delete only the cluster this run made, by its exact name.
+  # Delete only the cluster this run made, by its exact name and its own kubeconfig.
   if [ -n "$cluster_made" ]; then
     kind delete cluster --name "$cluster" --kubeconfig "$kubeconfig" || echo "could not delete cluster $cluster: delete it by that name" >&2
   fi
 }
 trap cleanup EXIT
 
-record() { # record <step> <pass|fail|skip> <note>
+record() { # record <step> <pass|fail|skip|observed> <note>
   printf 'step %s: %s: %s\n' "$1" "$2" "$3" | tee -a "$results"
 }
 
@@ -60,20 +65,38 @@ ask() { # ask <step> <what to do>
 
 k() { kubectl --kubeconfig "$kubeconfig" --context "$context" "$@"; }
 
-# Nothing is written until the person has read the list above and typed yes.
-confirm_writes() {
-  [ -z "$confirmed" ] || return 0
-  echo "This script is not read-only. It will create the kind cluster $cluster, the file $kubeconfig,"
-  echo "the namespace $namespace with Deployments widgets and gadgets, and will delete that cluster on exit."
-  echo "It will not read or change your default kubeconfig or any other cluster or container."
+# guard_kubeconfig <path>: the path must be new. An existing file, or a symlink (which could lead to your default
+# kubeconfig or any other file), is refused, so that kind can never write into a file that was not made for this run.
+guard_kubeconfig() {
+  if [ -L "$1" ] || [ -e "$1" ]; then
+    echo "refusing $1: the kubeconfig path already exists or is a symlink" >&2
+    return 2
+  fi
+}
+
+# The first consent. Before it, no file is created or truncated and nothing is made.
+setup_consent() {
+  local base=${OUT:-${TMPDIR:-/tmp}} answer
+  [ -d "$base" ] || { echo "$base is not an existing directory" >&2; exit 2; }
+  echo "This script is not read-only. After you type yes it will create:"
+  echo "  - a fresh private directory $base/p9-proof.XXXXXX (mode 700) with results.txt in it;"
+  echo "  - for steps 1 to 3, in that directory a new kubeconfig file, and a kind cluster named $cluster"
+  echo "    with the namespace $namespace and Deployments widgets and gadgets;"
+  echo "  - and on exit it deletes that cluster by that name."
+  echo "It will not read or change your default kubeconfig, any other cluster or any other container."
   read -r -p "Type yes to allow that: " answer
-  [ "$answer" = yes ] || { echo "not confirmed" >&2; exit 2; }
-  confirmed=1
+  [ "$answer" = yes ] || { echo "not confirmed: nothing was created" >&2; exit 2; }
+  workdir=$(mktemp -d "$base/p9-proof.XXXXXX")
+  chmod 700 "$workdir"
+  results="$workdir/results.txt"
+  kubeconfig="$workdir/kubeconfig"
+  guard_kubeconfig "$kubeconfig"
+  : >"$results"
+  echo "files are in $workdir"
 }
 
 # A disposable target, made by this script: a throwaway cluster, its own kubeconfig, a named namespace and Deployments.
 ensure_cluster() {
-  confirm_writes
   [ -z "$cluster_made" ] || return 0
   if ! command -v kind >/dev/null || ! command -v kubectl >/dev/null; then
     echo "kind and kubectl are required" >&2
@@ -89,7 +112,7 @@ ensure_cluster() {
   k --namespace "$namespace" rollout status deployment/gadgets
 }
 
-# Before any step that writes, the person confirms that the app is connected to this cluster and no other.
+# The second consent, before the app's write steps: the person confirms that the app is connected to this cluster and no other.
 require_context() {
   ensure_cluster
   echo "kubeconfig file: $kubeconfig"
@@ -106,7 +129,7 @@ require_context() {
 retired_prefix() { printf '%s%s' '@' 'host/'; }
 
 # locate <dir> <fields> [ref]: print where the retired prefix is (path and line, never the line itself).
-# Returns 0 for hits, 1 for none, 2 when the search could not run: a failed search is not "no hit".
+# Returns 0 for hits, 1 for none, 2 or more when the search could not run: a failed search is not "no hit".
 locate() {
   local dir=$1 fields=$2 ref=${3-} out rc=0
   if [ -n "$ref" ]; then
@@ -137,13 +160,13 @@ step1() {
     rc=0
     echo "sdk (origin/main):"
     locate "$SDK_DIR" 1-3 origin/main || rc=$?
-    record 1b info "sdk search exit $rc (0 hits, 1 none, 2 failed to run)"
+    record 1b observed "sdk search exit $rc (0 hits, 1 none, 2 or more failed to run)"
   fi
   if [ -n "${K8S_DIR:-}" ]; then
     rc=0
     echo "kubernetes (origin/feature/ui-next):"
     locate "$K8S_DIR" 1-3 origin/feature/ui-next || rc=$?
-    record 1c info "kubernetes search exit $rc (0 hits, 1 none, 2 failed to run)"
+    record 1c observed "kubernetes search exit $rc (0 hits, 1 none, 2 or more failed to run)"
   fi
   require_context
   ask 1d "In the app, open the Deployments list of namespace $namespace and open a row menu. Is Delete listed? It is read from the host catalog."
@@ -155,10 +178,15 @@ step2() {
   echo "Needs a build with the history provider and recording on for this connection and kind. Without it the confirmation says that the graph gave no count: record that as what you saw."
   echo "Wait until the Deployments list has loaded the ReplicaSet of gadgets."
   ask 2a "Delete the Deployment gadgets (namespace $namespace) from its row menu. In the confirmation window: does the header name gadgets? Is a count of dependency links by resource type shown, or the statement that the graph gave no count? Is a name or the word delete asked to be typed? Confirm."
-  if k --namespace "$namespace" get deployment gadgets >/dev/null 2>&1; then
+  # Gone means: the read worked (exit 0) and found nothing. A connection or authorization error is not a deletion.
+  local found rc=0
+  found=$(k --namespace "$namespace" get deployment gadgets --ignore-not-found -o name) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    record 2b fail "the cluster could not be read (kubectl exit $rc): this is not a deletion"
+  elif [ -n "$found" ]; then
     record 2b fail "gadgets still exists after the confirmed delete"
   else
-    record 2b pass "gadgets is gone"
+    record 2b pass "the read worked and found no gadgets"
   fi
   ask 2c "Open the History tab of the Deployments page or the Graph page's Actions view. Is the delete listed, with the action id omniview/resource.delete.v1?"
 }
@@ -168,31 +196,21 @@ replicas_of() { k --namespace "$namespace" get deployment widgets -o 'jsonpath={
 step3() {
   echo "Step 3: scale with a preview, then cordon. Both are writes with no confirmation of their own."
   require_context
-  local before after_preview after_run
+  local before after_preview after_run unschedulable
   before=$(replicas_of)
-  if [ "$before" != 2 ]; then record 3a fail "widgets starts at $before replicas, not 2"; return 0; fi
-  echo "widgets replicas before: $before"
-  ask 3b "Open the Scale action of the widgets Deployment (parameters dialog). Enter 3 replicas. Press Preview. Do NOT press Continue yet. Does the preview show replicas going from 2 to 3?"
+  record 3a observed "widgets has $before replicas before anything is done (2 expected)"
+  [ "$before" = 2 ] || { echo "widgets must start at 2 replicas: stopping step 3" >&2; return 0; }
+  ask 3b "Open the Scale action of the widgets Deployment (parameters dialog). Enter 3 replicas. Press Preview. Do NOT press Continue yet. Does the preview show replicas going from 2 to 3? (Answer skip if no preview appeared.)"
   after_preview=$(replicas_of)
-  if [ "$after_preview" = 2 ]; then
-    record 3c pass "the cluster is unchanged after the preview, which showed the change: $after_preview replicas"
-  else
-    record 3c fail "the preview changed the cluster: $after_preview replicas"
-  fi
+  record 3c observed "widgets has $after_preview replicas after the preview prompt"
   ask 3d "Press Continue. Scale has no confirmation of its own, so it runs at once. Does Activity show the run as succeeded?"
   after_run=$(replicas_of)
-  if [ "$after_run" = 3 ]; then
-    record 3e pass "the run set widgets to $after_run replicas"
-  else
-    record 3e fail "after Continue widgets has $after_run replicas, not 3"
-  fi
+  record 3e observed "widgets has $after_run replicas after Continue (3 expected)"
   ask 3f "Cordon the cluster's node from its row menu. Cordon is a write with no declared confirmation: expect NO confirmation window and NO dependents count, and an Activity record. Did it run at once?"
-  if [ "$(k get nodes -o 'jsonpath={.items[0].spec.unschedulable}')" = true ]; then
-    record 3g pass "the node is cordoned"
-  else
-    record 3g fail "the node is not cordoned"
-  fi
+  unschedulable=$(k get nodes -o 'jsonpath={.items[0].spec.unschedulable}')
+  record 3g observed "the node's unschedulable flag after the cordon prompt: ${unschedulable:-unset}"
   k uncordon "$(k get nodes -o 'jsonpath={.items[0].metadata.name}')"
+  echo "Read the 3x lines together: a preview that showed 2 to 3 (3b pass), 2 replicas after it (3c), then 3 after Continue (3e) is the proof. A failed or skipped prompt is not one."
 }
 
 step4() {
@@ -200,7 +218,7 @@ step4() {
 }
 
 step5() {
-  ask 5 "Throwaway plugin, kept out of the tree, with three connection actions: (a) Presentation.Agent explicitly true, (b) Agent unset, (c) Agent explicitly true and ConnectionOwner set to a second running plugin. Prerequisites for (c), all of them: the owner's manifest exports the connection and the borrower's requires it; the person has shared the connection; the borrower negotiates prepared dispatch (an action of a plugin that does not is not listed); the connection is exposed to agents for the borrowing plugin; and Settings, AI Tools holds an explicit allow for it under its owner (an inherited setting is not an allowance, and the owner's block wins). The relay is on and the plugin's switch is on. Expect: (a) is listed and runs after consent (every call is asked); (b) is not listed; (c) is listed, the call runs on the owner's connection, and after you stop the owner the next call is refused with the delegation's words. Record the plugin RPC count of one warm call of (c) (target: one) in the note."
+  ask 5 "Throwaway plugin, kept out of the tree, with three connection actions: (a) Presentation.Agent explicitly true, (b) Agent unset, (c) Agent explicitly true and ConnectionOwner set to a second running plugin. Prerequisites for (a) and (b): a ready connection of the throwaway plugin itself that the agent policy allows (the relay is on, the plugin's switch is on, the connection is exposed to agents); without one no connection action is offered. Prerequisites for (c), all of them and beside that own connection: the owner's manifest exports the connection and the borrower's requires it; the person has shared the connection; the borrower negotiates prepared dispatch (an action of a plugin that does not is not listed); the connection is exposed to agents for the borrowing plugin; and Settings, AI Tools holds an explicit allow for it under its owner (an inherited setting is not an allowance, and the owner's block wins). Expect: (a) is listed and runs after consent (every call is asked); (b) is not listed; (c) is listed, the call runs on the owner's connection, and after you stop the owner the next call is refused with the delegation's words. Record the plugin RPC count of one warm call of (c) (target: one) in the note."
 }
 
 step6() {
@@ -219,7 +237,12 @@ step8() {
 steps=("$@")
 [ "${#steps[@]}" -gt 0 ] || steps=(1 2 3 4 5 6 7)
 for s in "${steps[@]}"; do
-  case "$s" in 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) "step$s" ;; *) echo "unknown step $s" >&2; exit 2 ;; esac
+  case "$s" in 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) ;; *) echo "unknown step $s" >&2; exit 2 ;; esac
+done
+
+setup_consent
+for s in "${steps[@]}"; do
+  "step$s"
 done
 
 echo
