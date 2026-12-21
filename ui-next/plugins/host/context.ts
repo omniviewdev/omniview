@@ -1,10 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PageV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { addressKey, addressOfKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
-import type { ResourceAddress } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { dataOf, type SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { GRAPH_PAGE, requestOf, type GraphRequest } from '../../graph/route';
-import { useDrawnPage, type Location, type TabsStore } from '../../shell';
+import { useDrawnPage, type Location, type TabId, type TabsStore } from '../../shell';
 import { activePageOf, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type TabContextStore, type TabParts } from '../../shell/core/context';
 import type { PanelState, PanelStore } from '../../shell/core/panel';
 import type { TabContext, TabRoute, TabsState } from '../../shell/core/tabs';
@@ -12,9 +11,10 @@ import type { ActionEvidence, ActionHost } from './actions/host';
 import type { ConnectionsStore } from './connections';
 import type { ConnectionsState } from './connections/store';
 import { pageConnection, samePageConnection, type PageConnection } from './context/connection';
-import { pageOf, readsNoConnection, type PluginSource } from './contributions';
+import { pageOf, readsNoConnection, routeKey, type PageFrame, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import type { PluginEntry } from './pluginStore';
+import type { Published } from './published';
 import type { ScopeSelectionStore } from './scopes';
 
 // The window's page context: what the person is looking at, worked out once for the window. Two values stand on the pure parts (`shell/core/context`, README.md there):
@@ -47,8 +47,11 @@ export type PageContextSource = {
   readonly get: () => PageContextV1 | undefined;
   /** Tells `listener` after the record changed, and after nothing else. The window listens to its input stores only while at least one listener is here. */
   readonly subscribe: (listener: () => void) => () => void;
-  /** The page instance of the place a page was drawn for (`TabContextStore.instance`): the page asks it with the `Location` it was drawn for, never with the tab's current one. */
-  readonly instanceOf: TabContextStore['instance'];
+  /**
+   * The page instance of the place a page was drawn for: the page asks it with the `Location` object it was drawn for, never with the tab's current one. It answers only while the tab is at that very object. A tab that went to another page and came back,
+   * or was closed and opened again, is at a place with the same `key` and `generation` and another object, and the page drawn for the first is not the page.
+   */
+  readonly instanceOf: (tab: TabId, location: Location) => PageInstance | undefined;
   /** Writes the focus of a page's own tab and keeps the selection it holds: a page the tab left writes nothing. */
   readonly setFocus: (page: PageInstance, focus: SubjectV1 | undefined) => void;
 };
@@ -59,6 +62,8 @@ export type PageContextDeps = {
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
   readonly scopes: Pick<ScopeSelectionStore, 'get' | 'subscribe'> | undefined;
   readonly parts: TabContextStore;
+  /** The frames the pages published, by route: where a detail page that names no connection says which connection it read its resource in. Absent: none (a window with no pages). */
+  readonly frames?: Pick<Published<PageFrame>, 'get' | 'subscribe'> | undefined;
   readonly panel: Pick<PanelStore, 'getSnapshot' | 'subscribe' | 'selectors'>;
   /** The window's action host, which is made after this and read through a getter. Only its evidence and its change counter are read. */
   readonly actions: () => Pick<ActionHost, 'evidence' | 'snapshot' | 'subscribe'> | undefined;
@@ -78,10 +83,10 @@ function kindOf(route: TabRoute, page: PageV1 | undefined): PageKindV1 {
 
 /**
  * The scope a page is read in. A detail page's identity may name one dimension of the object (`identity.facets`, with a value in the route): that is the object's own scope, and what ranking decides by. Otherwise the choice the person made for the page's
- * connection. A page read in no connection, and a plugin with no scope dimension, have none.
+ * connection. A page read in no connection, and a plugin with no scope dimension, have none. An extension view is read in the connection its route names, and in none when it names none: it never takes the plugin's only connection.
  */
 function scopeOf(entry: PluginEntry | undefined, route: TabRoute, page: PageV1 | undefined, connection: PageConnection, scopes: PageContextDeps['scopes']): readonly ScopeSelectionV1[] | undefined {
-  const { readIn } = connection;
+  const readIn = route.kind === 'extension-view' ? connection.named : connection.readIn;
   if (entry?.phase !== 'ready' || readIn === undefined || readsNoConnection(page)) {
     return undefined;
   }
@@ -124,21 +129,6 @@ const sameFacts = (a: PageFacts, b: PageFacts): boolean =>
   a.active.tabId === b.active.tabId && a.active.visit === b.active.visit && a.active.location === b.active.location && a.active.tab.face === b.active.tab.face && a.active.tab.flags.unsaved === b.active.tab.flags.unsaved
   && a.entry === b.entry && a.page === b.page && a.kind === b.kind && samePageConnection(a.connection, b.connection) && sameScopes(a.scope, b.scope);
 
-/** The key of an address, `undefined` for one that cannot be written: a plugin's record may hold anything. */
-function keyOfAddress(address: unknown): string | undefined {
-  try {
-    return addressKey(address as ResourceAddress);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The display name of a record the plugin read, as own data: no getter runs. */
-function displayNameOf(record: unknown): string | undefined {
-  const name = dataOf(record, ['displayName'])?.[0];
-  return typeof name === 'string' && name !== '' ? name : undefined;
-}
-
 const labelled = (label: string | undefined): { readonly label?: string } => (label === undefined ? {} : { label });
 
 /** Where the record says the page is: the plugin, the page, and the connection it is read in. A Graph page is its request's, and a page the host draws for a plugin that is not ready or a page of its own is read in none. */
@@ -151,7 +141,8 @@ function placeOf({ route, entry, page, kind, connection }: PageFacts): Place {
   }
 
   if (route.kind === 'extension-view') {
-    return { plugin: route.plugin, contribution: route.point, connection: connection.readIn };
+    // A mounted view is read in the connection its route names: `sidebarScope` forbids an implicit one, and the plugin's only connection is not the view's.
+    return { plugin: route.plugin, contribution: route.point, connection: connection.named };
   }
 
   if (kind === 'host' || entry?.phase !== 'ready') {
@@ -161,16 +152,20 @@ function placeOf({ route, entry, page, kind, connection }: PageFacts): Place {
   return { plugin: route.plugin, contribution: pageOf(entry.contribution, route), connection: readsNoConnection(page) ? undefined : connection.readIn };
 }
 
-/** What a detail page is about: the resource the action host's instance names when it is the one the tab says (it carries the incarnation the page displays), else the one the tab's key names. */
-function detailSubject(context: TabContext | undefined, connection: string, evidence: ActionEvidence | undefined): SubjectV1 | undefined {
-  const key = context?.resourceKey;
+/**
+ * What a detail page is about: the resource the action host's instance names when it is the one the page says (it carries the incarnation the page displays), else the one the page's key names. A route that names its connection has its key in the tab's
+ * context (the frame of that route is read in that connection alone). A route that names none is read in the plugin's only connection, which can change while the frame stays: its key is the frame's, and only while the frame says it was read in the
+ * connection the page is read in now.
+ */
+function detailSubject(facts: PageFacts, connection: string, evidence: ActionEvidence | undefined, frame: PageFrame | undefined): SubjectV1 | undefined {
+  const context = facts.active.tab.face.context;
+  const key = facts.connection.named !== undefined ? context?.resourceKey : frame?.about?.connection === connection ? frame.about.resourceKey : undefined;
   if (key === undefined || key === '') {
     return undefined;
   }
 
-  const held = evidence?.instance?.reference;
-  const address = held === undefined ? undefined : held.address;
-  const reference = held !== undefined && keyOfAddress(address) === key ? held : undefined;
+  const held = evidence?.instance;
+  const reference = held?.kind === 'resource' && held.route.connection === connection && addressKey(held.reference.address) === key ? held.reference : undefined;
   const found = reference === undefined ? addressOfKey(key) : undefined;
   const name = context?.resource?.name;
   const label = typeof name === 'string' && name !== '' ? name : undefined;
@@ -181,18 +176,17 @@ function detailSubject(context: TabContext | undefined, connection: string, evid
   return found === undefined ? undefined : { kind: 'resource', route: { connection }, reference: { address: found }, ...labelled(label) };
 }
 
-function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | undefined): SubjectV1 | undefined {
+function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | undefined, frame: PageFrame | undefined): SubjectV1 | undefined {
   const { connection } = place;
   switch (facts.kind) {
     case 'list':
     case 'filter-list': {
       const target = evidence?.type;
-      const typed = target?.typeTarget;
-      return target === undefined || typed === undefined || target.pluginID !== place.plugin ? undefined : { kind: 'type', route: target.route, plugin: target.pluginID, provider: typed.provider, type: typed.type };
+      return target?.kind === 'type' && target.plugin === place.plugin ? target : undefined;
     }
 
     case 'detail':
-      return connection === undefined ? undefined : detailSubject(facts.active.tab.face.context, connection, evidence);
+      return connection === undefined ? undefined : detailSubject(facts, connection, evidence, frame);
     case 'overview':
       return connection === undefined ? undefined : { kind: 'connection', route: { connection } };
     case 'graph': {
@@ -210,8 +204,7 @@ function subjectOf(facts: PageFacts, place: Place, evidence: ActionEvidence | un
 
 /** The row the person focused or pressed in a list, as the action host saw it. */
 function instanceFocus(evidence: ActionEvidence | undefined): SubjectV1 | undefined {
-  const target = evidence?.instance;
-  return target?.reference === undefined ? undefined : { kind: 'resource', route: target.route, reference: target.reference, ...labelled(displayNameOf(target.record)) };
+  return evidence?.instance;
 }
 
 /** The shown session of the bottom panel as the record says it: its tool, and its connection or resource from the context the host made for it. Never its title, which a program in a terminal can set. */
@@ -236,12 +229,12 @@ function panelOf(tool: string | undefined, context: TabContext | undefined): Pag
   return { tool: named, subject };
 }
 
-function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, parts: TabParts | undefined, panel: PageInput['panel']): PageInput {
+function inputOf(facts: PageFacts, evidence: ActionEvidence | undefined, frame: PageFrame | undefined, parts: TabParts | undefined, panel: PageInput['panel']): PageInput {
   const { active, kind } = facts;
   const { tab } = active;
   const live = evidence !== undefined && evidence.tabId === active.tabId && evidence.visit === active.visit ? evidence : undefined;
   const place = placeOf(facts);
-  const subject = subjectOf(facts, place, live);
+  const subject = subjectOf(facts, place, live, frame);
   const focus = parts?.focus ?? (kind === 'list' || kind === 'filter-list' ? instanceFocus(live) : undefined);
   const scope = facts.scope?.flatMap((entry) => (entry.match === 'oneOf' ? [{ dimension: entry.dimension, values: entry.values }] : []));
   return {
@@ -265,12 +258,13 @@ type Made = {
   readonly tool: string | undefined;
   readonly context: TabContext | undefined;
   readonly evidence: ActionEvidence | undefined;
+  readonly frame: PageFrame | undefined;
   panelState: PanelState;
   readonly record: PageContextV1 | undefined;
 };
 
 /** Makes the window's page context. No module state: each window makes its own, from its own stores. */
-export function createPageContext({ tabs, plugins, connections, scopes, parts, panel, actions }: PageContextDeps): PageContextSource {
+export function createPageContext({ tabs, plugins, connections, scopes, parts, frames, panel, actions }: PageContextDeps): PageContextSource {
   let seen: { readonly state: TabsState; readonly entries: readonly PluginEntry[]; readonly known: ConnectionsState | undefined; readonly facts: PageFacts | undefined } | undefined;
   let made: Made | undefined;
   let announced: PageContextV1 | undefined;
@@ -307,8 +301,10 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, p
     const panelState = panel.getSnapshot();
     const host = actions();
     const version = host?.snapshot();
+    // The frame is read only for a detail page that names no connection: nobody else needs it, and the others pay nothing for it.
+    const frame = now.kind === 'detail' && now.connection.named === undefined ? frames?.get(routeKey(now.route)) : undefined;
     const before = made;
-    if (before?.facts === now && before.parts === held && before.version === version && before.panelState === panelState) {
+    if (before?.facts === now && before.parts === held && before.version === version && before.frame === frame && before.panelState === panelState) {
       return before.record;
     }
 
@@ -317,13 +313,13 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, p
     const context = sessionId === undefined ? undefined : panel.selectors.session(panelState, sessionId)?.context;
     const tool = shown?.tool;
     const evidence = host?.evidence();
-    if (before?.facts === now && before.parts === held && before.tool === tool && before.context === context && before.evidence === evidence) {
+    if (before?.facts === now && before.parts === held && before.tool === tool && before.context === context && before.evidence === evidence && before.frame === frame) {
       before.panelState = panelState;
       return before.record;
     }
 
-    const record = derivePageContext(inputOf(now, evidence, held, panelOf(tool, context)), before?.record);
-    made = { facts: now, parts: held, version, tool, context, evidence, panelState, record };
+    const record = derivePageContext(inputOf(now, evidence, frame, held, panelOf(tool, context)), before?.record);
+    made = { facts: now, parts: held, version, tool, context, evidence, frame, panelState, record };
     return record;
   };
 
@@ -348,7 +344,7 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, p
       listeners.add(listener);
       if (stops === undefined) {
         announced = get();
-        const inputs = [tabs.subscribe(react), plugins.subscribe(react), connections?.subscribe(react), scopes?.subscribe(react), parts.subscribe(react), panel.subscribe(react), actions()?.subscribe(react)];
+        const inputs = [tabs.subscribe(react), plugins.subscribe(react), connections?.subscribe(react), scopes?.subscribe(react), parts.subscribe(react), frames?.subscribe(react), panel.subscribe(react), actions()?.subscribe(react)];
         stops = inputs.filter((stop): stop is () => void => stop !== undefined);
       }
 
@@ -363,7 +359,7 @@ export function createPageContext({ tabs, plugins, connections, scopes, parts, p
         }
       };
     },
-    instanceOf: parts.instance,
+    instanceOf: (tab, location) => (Object.hasOwn(tabs.getSnapshot().tabs, tab) && tabs.getSnapshot().tabs[tab]?.location === location ? parts.instance(tab, location) : undefined),
     setFocus: (page, focus) => {
       const kept = parts.get(page.tab)?.selection;
       parts.set(page, { ...(focus === undefined ? {} : { focus }), ...(kept === undefined ? {} : { selection: kept }) });

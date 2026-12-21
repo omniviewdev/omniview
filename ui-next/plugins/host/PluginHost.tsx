@@ -717,9 +717,12 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   }, navigation.ask);
   known.current = connections;
   const actions = createActionHost({ plugins, tabs, connections: connections?.store, contributors: authority ?? undefined });
-  // What the page on screen is, worked out once for the window (`context.ts`): the per-tab store is attached to the tabs by the window's effect, and the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
+  // What the page on screen is, worked out once for the window (`context.ts`): the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
+  // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
+  // effect attached would lose that write. It listens to the tabs store of this window alone, so a host that is made and dropped (a replayed render) leaves nothing behind.
   const parts = createTabContextStore();
-  const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, panel: store, actions: () => actions });
+  parts.attach(tabs);
+  const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -1531,20 +1534,27 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const lastVisual = useRef(visual);
 
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing. What the page is about is read off the record its view displays, once it displays one, and stays what it was while it displays none.
+  // What the page is about belongs to the connection it was read in: when that changes, what was read in the other is not what the page is about (the frame of a route that names no connection stays through such a change).
   const lastAbout = useRef<PageAbout | undefined>(undefined);
+  const aboutRead = useRef(readIn);
   const { record: displayedRecord } = evidence;
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const shownVisual = visual ?? lastVisual.current;
     lastVisual.current = shownVisual;
+    if (aboutRead.current !== readIn) {
+      aboutRead.current = readIn;
+      lastAbout.current = undefined;
+    }
+
     lastAbout.current = detailAbout(displayedRecord) ?? lastAbout.current;
     frames.publish(routeKey(route), {
       tab: { title: face.title, icon: definition.tile.icon, ...(shownVisual === undefined ? {} : { visual: shownVisual }) },
       path: (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)),
       scope,
-      ...(lastAbout.current === undefined ? {} : { about: lastAbout.current }),
+      ...(lastAbout.current === undefined ? {} : { about: { ...lastAbout.current, ...(readIn === undefined ? {} : { connection: readIn }) } }),
     });
-  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, generation]);
+  }, [frames, route, face, definition.tile.icon, visual, scope, displayedRecord, generation, readIn]);
 
   return (
     <DetailPage
@@ -2358,7 +2368,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
-  useLayoutEffect(() => host.parts.attach(tabs), [host, tabs]);
   useLayoutEffect(() => frames.attach(), [frames]);
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).

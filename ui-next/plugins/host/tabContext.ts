@@ -22,7 +22,12 @@ export type ContextSources = {
 };
 
 /** What a page tells the tab about the resource it is about, read by the host off the page's own view: a list's `typeTarget` gives the type, a detail page's `record` the type and the resource. */
-export type PageAbout = { readonly resourceType?: string | undefined; readonly resourceKey?: string | undefined };
+export type PageAbout = {
+  readonly resourceType?: string | undefined;
+  readonly resourceKey?: string | undefined;
+  /** The connection the page was read in when it said this (a detail page's): what a route that names no connection is bound to, since the connection it is read in can change while its frame stays. The tab's context does not carry it. */
+  readonly connection?: string | undefined;
+};
 
 /**
  * The context of a tab: the plugin (its id, its name as its contribution says it and its manifest before that, and the glyph and hue the rail draws it in: a plugin that has not loaded says no icon, and the card draws the generic one),

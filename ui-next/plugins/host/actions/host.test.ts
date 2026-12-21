@@ -671,7 +671,7 @@ it('projects bounded, deeply frozen copies of the targets: nothing live, and no 
   address.scope.push({ dimension: 'late', value: 'x' });
   expect(held?.instance).toMatchObject({ route: { connection: 'north' }, reference: { address: { id: 'a', scope: [{ dimension: 'zone', value: 'east' }] } } });
   const shown = held?.instance;
-  expect(shown !== undefined && shown.kind === 'resource' && Object.isFrozen(shown.route) && Object.isFrozen(shown.reference) && Object.isFrozen(shown.reference.address) && Object.isFrozen(shown.reference.address.scope)).toBe(true);
+  expect(shown?.kind === 'resource' && Object.isFrozen(shown.route) && Object.isFrozen(shown.reference) && Object.isFrozen(shown.reference.address) && Object.isFrozen(shown.reference.address.scope)).toBe(true);
 });
 
 it('reads the targets as own data: a getter, a Proxy and a text of no bound are never run, followed or held', () => {
