@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -51,6 +52,13 @@ func goldenPipeline(plugins map[string]tools.PluginTools, families []HostTools, 
 	}
 	slices.Sort(lines)
 	return lines, slices.Sorted(maps.Keys(calls))
+}
+
+// brokenHostTool is a host tool whose handler is missing, so it is listed with an invalid schema status and runs nothing.
+func brokenHostTool(id string) actions.MCPHostTool {
+	tool := hostToolOf(id, sdkaction.EffectRead)
+	tool.Handler = nil
+	return tool
 }
 
 func TestNameOutcomesOverCollisions(t *testing.T) {
@@ -118,6 +126,32 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 				"omniview_list_connections omniview/builtin conflict",
 			},
 			calls: []string{"omniview_fixture_echo"},
+		},
+		{
+			name:     "a valid host id beside a same-name id with a broken schema stays listed and callable",
+			families: []HostTools{idFamily{declared: []actions.MCPHostTool{hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead), brokenHostTool("omniview/fixture.echo.v2")}}},
+			want:     []string{"omniview_fixture_echo omniview/host invalid-schema", "omniview_fixture_echo omniview/host ok"},
+			calls:    []string{"omniview_fixture_echo"},
+		},
+		{
+			name:     "a valid host id beside an invalid-name entry of the same name stays callable",
+			families: []HostTools{hostFamilyOf("omniview/fixture.echo.v1")},
+			groups:   []ToolInfo{{PluginID: "omniview", Name: "echo", MCPName: "omniview_fixture_echo", Host: true, Status: StatusInvalidName}},
+			want:     []string{"omniview_fixture_echo omniview/host invalid-name", "omniview_fixture_echo omniview/host ok"},
+			calls:    []string{"omniview_fixture_echo"},
+		},
+		{
+			name:     "names that differ in case are different names",
+			families: []HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/Fixture.echo.v1")},
+			want:     []string{"omniview_omniview/Fixture.echo.v1 omniview/host invalid-name", "omniview_fixture_echo omniview/host ok"},
+			calls:    []string{"omniview_fixture_echo"},
+		},
+		{
+			name:     "a conflicted group carried from an earlier pass leaves the host tool callable",
+			families: []HostTools{hostFamilyOf("omniview/fixture.echo.v1")},
+			groups:   []ToolInfo{{PluginID: "omniview", Name: "fixture_echo", MCPName: "omniview_fixture_echo", Group: "read", Status: StatusConflict}},
+			want:     []string{"omniview_fixture_echo omniview/group conflict", "omniview_fixture_echo omniview/host ok", "omniview_list_connections omniview/builtin conflict"},
+			calls:    []string{"omniview_fixture_echo"},
 		},
 		{
 			name:   "two groups of one name keep it",

@@ -123,12 +123,12 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	return catalog, calls
 }
 
-// refuseHostCalls takes the handler of every host tool that the finished catalog does not offer. A host id has one name, but a name does not say which id it came from: two majors of one area
+// refuseHostCalls takes the handler of every host tool that the finished catalog refused as a conflict. An entry that is not offered for another reason (an invalid name or schema) never had a handler of its own, and must not take the name's valid tool's handler with it. A host id has one name, but a name does not say which id it came from: two majors of one area
 // and verb write the same name, and so do two ids that differ only in where an underscore falls between the area and the verb. finalizeCatalog refuses both, and this takes both handlers
 // away, so that a call by name never reaches the handler of the other.
 func refuseHostCalls(catalog []ToolInfo, calls map[string]hostCall) {
 	for i := range catalog {
-		if catalog[i].Host && catalog[i].Status != StatusOK {
+		if catalog[i].Host && catalog[i].Status == StatusConflict {
 			delete(calls, catalog[i].MCPName)
 		}
 	}
