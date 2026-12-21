@@ -212,6 +212,8 @@ const (
 	AttrAppState = attribute.Key("omniview.app.state")
 	// AttrBuildDate is string, class public.
 	AttrBuildDate = attribute.Key("omniview.build_date")
+	// AttrChannel is enum, class public. Note: release channel of the packaged UI Next desktop on hosted telemetry.
+	AttrChannel = attribute.Key("omniview.channel")
 	// AttrClientID is string, class pseudonymous.
 	AttrClientID = attribute.Key("omniview.client.id")
 	// AttrConnectionID is string, class local. Note: legacy, connection id; migrate to omniview.connection.ref.
@@ -561,6 +563,14 @@ const (
 
 // AppStateValues lists the values of omniview.app.state.
 var AppStateValues = []string{"active", "idle", "background"}
+
+// Values of omniview.channel.
+const (
+	ChannelFeatureUiNext = "feature-ui-next"
+)
+
+// ChannelValues lists the values of omniview.channel.
+var ChannelValues = []string{"feature-ui-next"}
 
 // Values of omniview.count_bucket.
 const (
@@ -2123,6 +2133,7 @@ var UploadableKeys = map[attribute.Key]bool{
 	AttrActionStage:              true,
 	AttrAppState:                 true,
 	AttrBuildDate:                true,
+	AttrChannel:                  true,
 	AttrClientID:                 true,
 	AttrConnectionPresent:        true,
 	AttrCountBucket:              true,

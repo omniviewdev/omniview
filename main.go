@@ -312,6 +312,10 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 	c.fail(compareServiceTypes(boundServiceTypes(), registered))
 }
 
+// Only the packaged UI Next desktop sets this linker value. Neither a development
+// flag nor a channel selected through the environment can turn on hosted delivery.
+var fieldGateway string //nolint:gochecknoglobals // set at link time
+
 // main resolves instance identity, initializes services and runs the host.
 //
 //nolint:funlen // main function is expected to be long
@@ -583,7 +587,9 @@ func main() {
 	if !graphhistory.InBuild() {
 		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
 	}
-	coreDefinitions := coresettings.Definitions(version.IsDevelopment(), unavailableCategories...)
+	fieldInstall := fieldGateway != "" && profile.Descriptor.Kind == "production" && profile.Descriptor.Channel == "feature-ui-next"
+	telemetryDev := version.IsDevelopment() && !fieldInstall
+	coreDefinitions := coresettings.Definitions(telemetryDev, unavailableCategories...)
 	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
 		settingsstore.WithCredentialSettings(coreDefinitions),
 		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
@@ -653,7 +659,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
 		os.Exit(1)
 	}
-	telemetryCfg := telemetry.DefaultConfig(version.IsDevelopment()).WithSettings(coreSettings.CategoryValues("telemetry"))
+	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
 	levelInputs, policyErr := telemetry.SystemLevelInputs()
 	if policyErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
@@ -708,6 +714,9 @@ func main() {
 		version.IsDevelopment(),
 		logDir,
 	)
+	if fieldInstall {
+		telemetrySvc.SetFieldGateway(fieldGateway)
+	}
 	telemetrySvc.SetDiagnostics(applicationDiagnostics)
 	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
 	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))

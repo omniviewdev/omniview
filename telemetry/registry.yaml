@@ -418,6 +418,12 @@ attributes:
     type: string
     class: public
     owner: core
+  omniview.channel:
+    type: enum
+    values: [feature-ui-next]
+    class: public
+    owner: core
+    note: release channel of the packaged UI Next desktop on hosted telemetry
   omniview.client.id:
     type: string
     class: pseudonymous
