@@ -70,6 +70,23 @@ func (shutdownForwards) ClosePortForwardSession(_ *sdktypes.PluginContext, id st
 	return &sdknetworker.PortForwardSession{ID: id}, nil
 }
 
+func pendingInfoCall(t *testing.T, backend plugintypes.PluginBackend, fixture protocolFixture) <-chan error {
+	t.Helper()
+	raw, err := backend.Dispense("lifecycle")
+	require.NoError(t, err)
+	client, ok := raw.(*lc.Client)
+	require.True(t, ok)
+	pending := make(chan error, 1)
+	go func() {
+		_, callErr := client.GetInfo(context.Background())
+		pending <- callErr
+	}()
+	require.Eventually(t, func() bool {
+		return strings.Contains(strings.Join(heardBy(t, fixture), " "), "/GetInfo")
+	}, 3*time.Second, 10*time.Millisecond)
+	return pending
+}
+
 func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 	for _, mode := range []string{modeForward, modeHangForward} {
 		t.Run(mode, func(t *testing.T) {
@@ -86,17 +103,9 @@ func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 			require.NoError(t, ctrl.OnPluginStart("acme", meta, backend))
 			require.Contains(t, strings.Join(sessionFiles(t, pm, "acme"), " "), ".running")
 
-			pending := make(chan error, 1)
+			var pending <-chan error
 			if mode == modeHangForward {
-				raw, err := backend.Dispense("lifecycle")
-				require.NoError(t, err)
-				go func() {
-					_, err := raw.(*lc.Client).GetInfo(context.Background())
-					pending <- err
-				}()
-				require.Eventually(t, func() bool {
-					return strings.Contains(strings.Join(heardBy(t, fixture), " "), "/GetInfo")
-				}, 3*time.Second, 10*time.Millisecond)
+				pending = pendingInfoCall(t, backend, fixture)
 			}
 
 			started := time.Now()
@@ -116,8 +125,8 @@ func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 			} else {
 				require.NotContains(t, heard, controllerShutdown)
 				select {
-				case err := <-pending:
-					require.Error(t, err)
+				case callErr := <-pending:
+					require.Error(t, callErr)
 				case <-time.After(time.Second):
 					t.Fatal("pending provider request survived quit")
 				}
@@ -134,23 +143,14 @@ func TestQuitDeadlineReleasesPendingCallBeforeServiceShutdown(t *testing.T) {
 	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 	require.NoError(t, err)
 	t.Cleanup(backend.Kill)
-	raw, err := backend.Dispense("lifecycle")
-	require.NoError(t, err)
 	app, quit := context.WithCancel(t.Context())
 	defer quit()
 	pm.Run(app)
-	pending := make(chan error, 1)
-	go func() {
-		_, err := raw.(*lc.Client).GetInfo(context.Background())
-		pending <- err
-	}()
-	require.Eventually(t, func() bool {
-		return strings.Contains(strings.Join(heardBy(t, fixture), " "), "/GetInfo")
-	}, 3*time.Second, 10*time.Millisecond)
+	pending := pendingInfoCall(t, backend, fixture)
 	quit()
 	select {
-	case err := <-pending:
-		require.Error(t, err)
+	case callErr := <-pending:
+		require.Error(t, callErr)
 	case <-time.After(remoteQuitBudget + 2*time.Second):
 		t.Fatal("quit blocked before bootstrap shutdown")
 	}

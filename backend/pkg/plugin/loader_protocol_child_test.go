@@ -185,7 +185,7 @@ func TestProtocolChildProcess(t *testing.T) {
 		"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
 	}
 	if mode == modeHangForward || mode == modeForward {
-		_, err := sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{
+		_, err = sdkcrash.Install(os.Getenv(crashDirEnv), sdkcrash.Options{
 			Meta: sdkcrash.Meta{PluginID: id, Service: "omniview.plugin." + id},
 		})
 		require.NoError(t, err)

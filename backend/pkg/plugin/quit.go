@@ -66,8 +66,7 @@ func (q *pluginQuit) intercept(ctx context.Context, method string, req, reply an
 	if method == controllerShutdown {
 		return err
 	}
-	switch status.Code(err) {
-	case codes.Unavailable, codes.DeadlineExceeded:
+	if code := status.Code(err); code == codes.Unavailable || code == codes.DeadlineExceeded {
 		_ = conn.Close()
 	}
 	return err

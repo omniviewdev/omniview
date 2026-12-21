@@ -749,8 +749,12 @@ func (pm *pluginManager) createBackend(
 	backend := plugintypes.NewExternalBackend(pluginClient, rpcClient)
 	// Closing the channel releases pending requests even when the transport
 	// cannot observe process exit. Do not retain retired generations until quit.
-	conn := rpcClient.(*goplugin.GRPCClient).Conn
-	detach := context.AfterFunc(pm.quit.processContext(), func() { _ = conn.Close() })
+	client, ok := rpcClient.(*goplugin.GRPCClient)
+	if !ok {
+		backend.Kill()
+		return nil, fmt.Errorf("expected gRPC plugin client, got %T", rpcClient)
+	}
+	detach := context.AfterFunc(pm.quit.processContext(), func() { _ = client.Conn.Close() })
 	cleanup := snapshotCleanup
 	backend.SetProcessCleanup(func() {
 		detach()
