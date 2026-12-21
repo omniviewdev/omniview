@@ -40,7 +40,7 @@ import { readJoins, type Join } from './joins';
 import { readsAgain, type Changes } from './delta';
 import { cancellable, createLane, type Cancellable } from './lane';
 import type { createCheck } from './language/check';
-import { partOf, type Range } from './language/split';
+import type { partOf, Range } from './language/split';
 import { explainOf } from './names';
 import { bindingsOf, draftOf, parametersOf, type Drafts } from './parameters';
 import { MOST_TABS, readQuery, STATEMENT_BYTES, writeQuery, type Draft } from './queryMemory';
@@ -299,6 +299,8 @@ export type GraphModel = {
   readonly findMore: () => void;
   /** The editor brings the check lane with it and lets go of it on close. */
   readonly attachChecks: (create: typeof createCheck) => () => void;
+  /** The editor brings with it what cuts a text into statements (`partOf`), which the page does not load otherwise, and lets go of it on close. Without it a run sends all of the text. */
+  readonly attachParts: (part: typeof partOf) => () => void;
   /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
   readonly setStatement: (text: string) => void;
   /** Where the caret, or the selection, is in the text of the editor, as offsets of it: a run sends the selection, or the statement at the caret when the text holds more than one. Nothing is drawn or read for it. */
@@ -634,8 +636,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let parameters = parametersOf(normalised(statementText));
   let drafts = opening?.params ?? {};
   let sentDrafts = drafts;
-  /** Where the caret or the selection is in the editor, which decides what a run sends. */
+  /** Where the caret or the selection is in the editor, which decides what a run sends, and what reads it (the editor's). */
   let caret: Range = { start: 0, end: 0 };
+  let cutter: typeof partOf | undefined;
   /** At most the other result of the same request. Switching views must never start a run. */
   let paired: StatementAnswer | undefined;
   let statementRan = false;
@@ -2877,7 +2880,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // What is run is the selection, or the statement at the caret when the text holds more than one, and else all of it.
-    const part = partOf(statementText, caret);
+    const part = cutter?.(statementText, caret);
     const text = part === undefined ? whole : normalised(statementText.slice(part.start, part.end));
     const within: Within | undefined = part === undefined ? undefined : { text: whole, start: normalised(statementText.slice(0, part.start)).length };
     const bytes = new TextEncoder().encode(text).length;
@@ -3326,6 +3329,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return () => {
         stopChecking();
         check = undefined;
+      };
+    },
+    attachParts: (part) => {
+      cutter = part;
+      return () => {
+        cutter = undefined;
       };
     },
     setStatement: setText,

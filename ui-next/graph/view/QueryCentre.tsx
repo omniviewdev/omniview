@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { failureRowsOf, isEdited, replacesUnrun, runIsPrimary, statementNotesOf, titleOf, type StatementNote } from '../core/query';
 import { asOfOf, completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
 import { createCheck } from '../core/language/check';
+import { partOf } from '../core/language/split';
 import { ownTimeOf, statementFooterOf, type StatementFooter } from '../core/language/display';
 import { formatStatement } from '../core/language/format';
 import { hoverOf, signatureOf } from '../core/language/help';
@@ -365,6 +366,7 @@ function Problems({ model, state, select }: Pick<PanelProps, 'model' | 'state'> 
 export function QueryPanel({ model, state, say }: PanelProps) {
   const id = useId();
   useEffect(() => model.attachChecks(createCheck), [model]);
+  useEffect(() => model.attachParts(partOf), [model]);
   const { query } = state;
   const notes = statementNotesOf(state);
   const footer = statementFooterOf(state, say);
