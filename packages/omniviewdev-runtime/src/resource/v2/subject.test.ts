@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addressKey } from './addressKey';
 import type { ResourceAddress, ResourceReference, ScopeEntry } from './reference';
-import { admitSubject, boundedLabel, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
+import { admitSubject, boundedLabel, dataOf, sameSubject, subjectFromJSON, subjectKey, subjectToJSON, type SubjectV1 } from './subject';
 
 // `testdata/subject.json` is the JSON of `resourcev2.Subject` as Go writes it, and the subjects `ValidateSubject` refuses. A Go test of the host (`backend/internal/goldens/subject_test.go`) marshals the same table and compares the bytes, so this test decodes what Go writes.
 type Golden = {
@@ -329,24 +329,110 @@ describe('subject limits, as Go holds them', () => {
   const FIXED = 'widgets'.length + 'acme'.length + 'gadgets'.length;
   const LIMIT = 32 * 1024 * 1024;
 
-  it('refuses a scope past 1,048,576 entries without reading an entry', () => {
-    let reads = 0;
-    const scope = new Array<ScopeEntry>(1_048_577);
-    Object.defineProperty(scope, 0, { get: () => (reads += 1), enumerable: true });
+  /** An array that says it has `length` entries and holds none: every descriptor read of it is counted, and `entry(at)` says what an index holds (nothing: a hole). It costs nothing to make, at any length. */
+  function probed(length: number, entry: (at: number) => unknown = () => undefined, lengthDescriptor?: PropertyDescriptor) {
+    const reads = { indexes: 0, lengths: 0 };
+    const proxy = new Proxy(new Array<unknown>(length), {
+      getOwnPropertyDescriptor: (held, key) => {
+        if (key === 'length') {
+          reads.lengths += 1;
+          return lengthDescriptor ?? Reflect.getOwnPropertyDescriptor(held, key);
+        }
 
-    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
-    expect(subjectKey(resource({ address: addressOf('g-1', scope) }))).toBeUndefined();
-    expect(reads).toBe(0);
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          reads.indexes += 1;
+          const value = entry(Number(key));
+          return value === undefined ? undefined : { value, writable: true, enumerable: true, configurable: true };
+        }
+
+        return Reflect.getOwnPropertyDescriptor(held, key);
+      },
+    });
+    return { proxy: proxy as unknown as ScopeEntry[], reads };
+  }
+
+  const withScope = (scope: ScopeEntry[]) => ({ kind: 'resource', route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
+
+  it('refuses a scope just above 1,048,576 entries before it reads an entry, and one at the limit gets as far as the first', () => {
+    const above = probed(1_048_577);
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: above.proxy } } })).toBeUndefined();
+    expect(admitSubject(withScope(above.proxy))).toBeUndefined();
+    expect(above.reads.indexes).toBe(0);
+    expect(above.reads.lengths).toBeGreaterThan(0);
+
+    // At the limit the length is no reason to refuse: the first entry is looked at (a hole is refused there).
+    const at = probed(1_048_576);
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: at.proxy } } })).toBeUndefined();
+    expect(at.reads.indexes).toBe(1);
+
+    // The same walk, with entries, goes on past it.
+    const entries = probed(1_048_576, (index) => (index < 3 ? { dimension: `d${index}`, value: 'v' } : undefined));
+    expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: entries.proxy } } })).toBeUndefined();
+    expect(entries.reads.indexes).toBe(4);
   });
 
-  it('holds a scope of 1,048,576 entries', () => {
-    const scope = Array.from({ length: 1_048_576 }, (_, at): ScopeEntry => ({ dimension: String(at).padStart(7, '0'), value: 'v' }));
-    const decoded = subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } });
+  it('refuses a scope that is more than the caller will hold before it copies an entry, and stops at the entry that goes over', () => {
+    // Each entry holds at least a unit; the address is 21 units; a million entries do not fit in a thousand.
+    const long = probed(1_000_000, (index) => ({ dimension: `d${index}`, value: 'v' }));
+    expect(admitSubject(withScope(long.proxy), 1000)).toBeUndefined();
+    expect(long.reads.indexes).toBe(0);
 
-    // The decoder has checked the key already: a subject that decodes has one.
-    expect(decoded?.kind === 'resource' ? decoded.reference.address.scope.length : undefined).toBe(1_048_576);
-    // The test's deadline is a loose one for a loaded machine; its outcome is the length above, not the time.
-  }, 60_000);
+    // Fewer entries than the budget, each of which is long: it stops when the budget is spent, not at the end of the list.
+    const wide = probed(500, (index) => ({ dimension: `d${index}-${'x'.repeat(100)}`, value: 'v' }));
+    expect(admitSubject(withScope(wide.proxy), 1000)).toBeUndefined();
+    expect(wide.reads.indexes).toBeGreaterThan(0);
+    expect(wide.reads.indexes).toBeLessThanOrEqual(10);
+
+    // Within the budget, it is held.
+    const small = probed(3, (index) => ({ dimension: `d${index}`, value: 'v' }));
+    expect(admitSubject(withScope(small.proxy), 1000)?.kind).toBe('resource');
+    expect(small.reads.indexes).toBe(3);
+  });
+
+  it('reads the length of a scope as the data it is, and refuses what is not a length instead of reading the scope as empty', () => {
+    const entry = () => ({ dimension: 'zone', value: 'north' });
+    const lengths: PropertyDescriptor[] = [
+      { value: -1, writable: true, enumerable: false, configurable: false },
+      { value: 1.5, writable: true, enumerable: false, configurable: false },
+      { value: Number.NaN, writable: true, enumerable: false, configurable: false },
+      { value: 2 ** 32, writable: true, enumerable: false, configurable: false },
+      { value: '1', writable: true, enumerable: false, configurable: false },
+      { get: () => 1, enumerable: false, configurable: false },
+    ];
+    for (const descriptor of lengths) {
+      const scope = probed(1, entry, descriptor);
+      const given = { route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope: scope.proxy } } };
+      expect(subjectFromJSON(given), JSON.stringify(descriptor)).toBeUndefined();
+      expect(admitSubject({ kind: 'resource', ...given }), JSON.stringify(descriptor)).toBeUndefined();
+      expect(scope.reads.indexes).toBe(0);
+    }
+
+    // The honest length is the length it is.
+    const honest = probed(1, entry);
+    expect(admitSubject(withScope(honest.proxy))?.kind).toBe('resource');
+  });
+
+  it('does not throw for a scope, an entry or a member that throws when it is read, or for a revoked proxy', () => {
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const revoked = Proxy.revocable([] as ScopeEntry[], {});
+    revoked.revoke();
+    const throwing = probed(1, trap);
+    const lengthTraps = new Proxy([{ dimension: 'zone', value: 'north' }], { getOwnPropertyDescriptor: trap });
+    const scopes = [revoked.proxy, throwing.proxy, lengthTraps];
+
+    for (const scope of scopes) {
+      expect(() => subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).not.toThrow();
+      expect(subjectFromJSON({ route: { connection: 'c1' }, reference: { address: { ...addressOf(), scope } } })).toBeUndefined();
+      expect(() => admitSubject(withScope(scope))).not.toThrow();
+      expect(admitSubject(withScope(scope))).toBeUndefined();
+    }
+
+    expect(() => dataOf(revoked.proxy, ['length'])).not.toThrow();
+    expect(dataOf(revoked.proxy, ['length'])).toBeUndefined();
+    expect(dataOf(new Proxy({}, { getOwnPropertyDescriptor: trap }), ['a'])).toBeUndefined();
+  });
 
   it('refuses an address of more than 32 MiB of UTF-8, counting bytes and not units', () => {
     expect(subjectKey(resource({ address: addressOf('a'.repeat(LIMIT - FIXED)) }))).toBeDefined();

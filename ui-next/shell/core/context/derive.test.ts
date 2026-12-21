@@ -20,7 +20,7 @@ const typeOf = (label?: string): SubjectV1 => ({ kind: 'type', route, plugin: 'a
 const bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
 function input(kind: PageKindV1, rest: Partial<PageInput> = {}): PageInput {
-  return { visit: 3, page: { plugin: 'acme-plugin', contribution: 'gadgets', kind, title: 'Gadgets', crumbs: ['Acme', 'Gadgets'] }, unsaved: false, ...rest };
+  return { visit: 3, page: { plugin: 'acme-plugin', contribution: 'gadgets', kind, title: 'Gadgets', crumbs: ['Acme', 'Gadgets'] }, unsaved: false, connection: 'c1', ...rest };
 }
 
 const derive = (value: PageInput | undefined, before?: PageContextV1): PageContextV1 | undefined => derivePageContext(value, before);
@@ -116,9 +116,9 @@ describe('derivePageContext, by page kind', () => {
   });
 
   it('holds a selection of resources only', () => {
-    const record = must(derive(input('list', { selection: { count: 3, subjects: [resource('g-1'), connection(), typeOf(), resource('g-2')] } })));
+    const record = must(derive(input('list', { selection: { count: 4, subjects: [resource('g-1'), connection(), typeOf(), resource('g-2')] } })));
 
-    expect(record.selection?.count).toBe(3);
+    expect(record.selection?.count).toBe(4);
     expect(record.selection?.subjects).toEqual([resource('g-1'), resource('g-2')]);
   });
 
@@ -150,7 +150,7 @@ describe('derivePageContext, by page kind', () => {
   it('holds a connection when it is text and has something in it', () => {
     expect(derive(input('list', { connection: 'c1' }))?.connection).toBe('c1');
     expect(derive(input('list', { connection: '' }))).not.toHaveProperty('connection');
-    expect(derive(input('list'))).not.toHaveProperty('connection');
+    expect(derive(input('list', { connection: undefined }))).not.toHaveProperty('connection');
   });
 
   it('holds the scope as dimensions and their values, and `unsaved`', () => {
@@ -363,33 +363,56 @@ describe('derivePageContext, bounds', () => {
     expect(derive(input('list', { selection: { count: 4, subjects: [] } }))?.selection).toEqual({ count: 4, subjects: [] });
   });
 
-  it('holds at most 2 dimensions and 16 values of each', () => {
-    const record = list({
-      scope: [
-        { dimension: 'a', values: Array.from({ length: 17 }, (_, at) => `v${at}`) },
-        { dimension: 'b', values: ['x'] },
-        { dimension: 'c', values: ['y'] },
-      ],
-    });
+  it('holds at most 16 values of a dimension and says how many it left out', () => {
+    const record = list({ scope: [{ dimension: 'a', values: Array.from({ length: 20 }, (_, at) => `v${at}`) }, { dimension: 'b', values: ['x'] }] });
 
     expect(record.scope).toHaveLength(2);
     expect(record.scope?.[0]?.values).toHaveLength(16);
     expect(record.scope?.[0]?.values[15]).toBe('v15');
-    expect(record.scope?.map((entry) => entry.dimension)).toEqual(['a', 'b']);
+    expect(record.scope?.[0]?.omitted).toBe(4);
+    expect(record.scope?.[1]).toEqual({ dimension: 'b', values: ['x'] });
+    expect(record.scope?.[1]).not.toHaveProperty('omitted');
+    expect(JSON.parse(JSON.stringify(record))).toEqual(record);
   });
 
-  it('refuses a scope entry whose text is over 120 units rather than cutting what it says, and one that is not text', () => {
-    const record = list({
-      scope: [
-        { dimension: 'zone', values: ['north', 'v'.repeat(121)] },
-        { dimension: 'd'.repeat(121), values: ['x'] },
-        { dimension: '', values: ['x'] },
-        { dimension: 'region', values: ['east'] },
-      ],
-    });
+  it('has no record for a page scoped in more than 2 dimensions: a third would read as unscoped', () => {
+    const scope = [{ dimension: 'a', values: ['x'] }, { dimension: 'b', values: ['x'] }, { dimension: 'c', values: ['y'] }];
 
-    expect(record.scope).toEqual([{ dimension: 'zone', values: ['north'] }, { dimension: 'region', values: ['east'] }]);
+    expect(derive(input('list', { scope }))).toBeUndefined();
+    expect(derive(input('list', { scope: scope.slice(0, 2) }))?.scope).toHaveLength(2);
+  });
+
+  it('holds a value of 121 and of 253 units, the most the host allows, and never turns one into an empty choice', () => {
+    const record = list({ scope: [{ dimension: 'zone', values: ['north', 'v'.repeat(121), 'w'.repeat(253)] }] });
+
+    expect(record.scope).toEqual([{ dimension: 'zone', values: ['north', 'v'.repeat(121), 'w'.repeat(253)] }]);
+
+    // Over what the host allows, a value is not held and is counted: a dimension whose values all went says so, it does not read as a choice of nothing.
+    const over = list({ scope: [{ dimension: 'zone', values: ['north', 'v'.repeat(254)] }, { dimension: 'region', values: ['z'.repeat(254)] }] });
+    expect(over.scope).toEqual([{ dimension: 'zone', values: ['north'], omitted: 1 }, { dimension: 'region', values: [], omitted: 1 }]);
+  });
+
+  it('holds a dimension that chose nothing as chose nothing, without a count of omitted values', () => {
+    expect(derive(input('list', { scope: [{ dimension: 'zone', values: [] }] }))?.scope).toEqual([{ dimension: 'zone', values: [] }]);
+  });
+
+  it('has no record for a scope that is not a scope: a dimension that is empty, too long or repeated, values that are not a list or not text', () => {
+    const malformed: unknown[] = [
+      [{ dimension: '', values: ['x'] }],
+      [{ dimension: 'd'.repeat(254), values: ['x'] }],
+      [{ dimension: 'zone', values: ['x'] }, { dimension: 'zone', values: ['y'] }],
+      [{ dimension: 'zone', values: 'x' }],
+      [{ dimension: 'zone', values: ['x', 7] }],
+      [{ dimension: 7, values: ['x'] }],
+      ['zone'],
+      'zone',
+    ];
+    for (const scope of malformed) {
+      expect(derive(input('list', { scope: scope as PageInput['scope'] })), JSON.stringify(scope)).toBeUndefined();
+    }
+
     expect(derive(input('list', { scope: [] }))).not.toHaveProperty('scope');
+    expect(derive(input('list', { scope: undefined }))).not.toHaveProperty('scope');
   });
 
   it('drops a panel whose tool is not one of the six, and keeps the rest', () => {
@@ -496,7 +519,7 @@ describe('derivePageContext, the size of the record', () => {
       page: { plugin: quote.repeat(512), contribution: quote.repeat(512), kind: 'list', title: quote.repeat(120), crumbs: Array.from({ length: 8 }, () => quote.repeat(80)) },
       scope: [
         { dimension: quote.repeat(120), values: Array.from({ length: 16 }, () => quote.repeat(120)) },
-        { dimension: quote.repeat(119), values: Array.from({ length: 16 }, () => quote.repeat(120)) },
+        { dimension: quote.repeat(119), values: Array.from({ length: 16 }, () => quote.repeat(253)) },
       ],
     });
     expect(derive(loud)).toBeUndefined();
@@ -507,6 +530,109 @@ describe('derivePageContext, the size of the record', () => {
 
     expect(derive(small)?.subject).toEqual(resource('g-1', 'Gadget one'));
     expect(bytes(derive(small))).toBeLessThan(PAGE_CONTEXT_LIMITS.bytes);
+  });
+});
+
+describe('derivePageContext, evidence that is of the page', () => {
+  const elsewhere = (id: string): SubjectV1 => ({ ...resource(id), route: { connection: 'c2' } });
+  const otherType: SubjectV1 = { kind: 'type', route, plugin: 'other-plugin', provider: 'widgets', type: 'gadgets' };
+
+  it('refuses a type, a focus and a selection of another connection than the page is read in', () => {
+    const record = must(derive(input('list', { connection: 'c2', subject: typeOf('Gadgets'), focus: resource('g-1'), selection: { count: 2, subjects: [resource('g-1'), resource('g-2')] } })));
+
+    expect(record.connection).toBe('c2');
+    expect(record.subject).toBeUndefined();
+    expect(record.focus).toBeUndefined();
+    expect(record.selection).toBeUndefined();
+  });
+
+  it('refuses the whole selection when one of its subjects is of another connection, and holds a count of subjects that cannot be named', () => {
+    const mixed = must(derive(input('list', { selection: { count: 2, subjects: [resource('g-1'), elsewhere('g-2')] } })));
+    expect(mixed.selection).toBeUndefined();
+
+    expect(must(derive(input('list', { connection: 'c2', selection: { count: 2, subjects: [] } }))).selection).toEqual({ count: 2, subjects: [] });
+  });
+
+  it('refuses a type of another plugin than the page\'s, and a page that is in no connection holds no subject of one', () => {
+    expect(must(derive(input('list', { subject: otherType }))).subject).toBeUndefined();
+    expect(must(derive(input('list', { subject: typeOf() }))).subject).toEqual(typeOf());
+    expect(must(derive(input('list', { connection: undefined, subject: typeOf(), focus: resource('g-1') }))).subject).toBeUndefined();
+    expect(must(derive(input('list', { connection: undefined, focus: resource('g-1') }))).focus).toBeUndefined();
+  });
+
+  it('refuses a detail page\'s subject and focus, and an overview\'s, of another connection', () => {
+    expect(must(derive(input('detail', { subject: elsewhere('g-1'), focus: elsewhere('g-1') }))).subject).toBeUndefined();
+    expect(must(derive(input('detail', { subject: elsewhere('g-1'), focus: resource('g-2') }))).focus).toEqual(resource('g-2'));
+    expect(must(derive(input('overview', { subject: { kind: 'connection', route: { connection: 'c2' } } }))).subject).toBeUndefined();
+    expect(must(derive(input('extension-view', { subject: { kind: 'connection', route: { connection: 'c2' } } }))).subject).toBeUndefined();
+    expect(must(derive(input('graph', { subject: elsewhere('g-1') }))).subject).toBeUndefined();
+  });
+
+  it('holds the focus of a graph page of another connection: the links of a graph reach across connections (named case)', () => {
+    const record = must(derive(input('graph', { subject: resource('g-1'), focus: elsewhere('g-2') })));
+
+    expect(record.subject).toEqual(resource('g-1'));
+    expect(record.focus).toEqual(elsewhere('g-2'));
+    // No other kind has that reach.
+    expect(must(derive(input('custom', { focus: elsewhere('g-2') }))).focus).toBeUndefined();
+    expect(must(derive(input('detail', { focus: elsewhere('g-2') }))).focus).toBeUndefined();
+  });
+
+  it('holds the panel\'s subject whatever connection the page is in: the panel\'s context is the shown session\'s own (named case)', () => {
+    const record = must(derive(input('list', { connection: 'c2', panel: { tool: 'logs', subject: resource('g-9') } })));
+
+    expect(record.panel).toEqual({ tool: 'logs', subject: resource('g-9') });
+  });
+});
+
+describe('derivePageContext, input that throws when it is read', () => {
+  const trap = () => {
+    throw new Error('trap');
+  };
+  const hostile = () => new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap, ownKeys: trap });
+  const revoked = () => {
+    const held = Proxy.revocable([], {});
+    held.revoke();
+    return held.proxy;
+  };
+
+  it('answers no record or a record without the member, and never throws', () => {
+    const throwingLength = new Proxy([resource('g-1')], { getOwnPropertyDescriptor: trap });
+    const negativeLength = new Proxy([resource('g-1')], { getOwnPropertyDescriptor: (held, key) => (key === 'length' ? { value: -1, writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(held, key)) });
+    const members: Array<[string, Partial<PageInput> | Record<string, unknown>]> = [
+      ['selection', { selection: hostile() as unknown as PageInput['selection'] }],
+      ['selection subjects', { selection: { count: 1, subjects: throwingLength } }],
+      ['selection length', { selection: { count: 1, subjects: negativeLength } }],
+      ['selection revoked', { selection: { count: 1, subjects: revoked() as unknown as SubjectV1[] } }],
+      ['scope', { scope: hostile() as unknown as PageInput['scope'] }],
+      ['scope list', { scope: throwingLength as unknown as PageInput['scope'] }],
+      ['scope revoked', { scope: revoked() as unknown as PageInput['scope'] }],
+      ['scope values', { scope: [{ dimension: 'zone', values: throwingLength as unknown as string[] }] }],
+      ['panel', { panel: hostile() as unknown as PageInput['panel'] }],
+      ['focus', { focus: hostile() as unknown as SubjectV1 }],
+      ['crumbs', { page: { plugin: 'acme-plugin', contribution: 'gadgets', kind: 'list', title: 'Gadgets', crumbs: throwingLength as unknown as string[] } }],
+      ['crumbs revoked', { page: { plugin: 'acme-plugin', contribution: 'gadgets', kind: 'list', title: 'Gadgets', crumbs: revoked() as unknown as string[] } }],
+    ];
+    for (const [name, change] of members) {
+      expect(() => derive({ ...input('list'), ...change } as PageInput), name).not.toThrow();
+    }
+
+    // The page and its other members survive a member that cannot be read.
+    expect(derive(input('list', { selection: hostile() as unknown as PageInput['selection'], focus: resource('g-1') }))?.focus).toEqual(resource('g-1'));
+    expect(derive(input('list', { panel: hostile() as unknown as PageInput['panel'] }))?.page.title).toBe('Gadgets');
+    expect(derive(input('list', { selection: { count: 1, subjects: negativeLength } }))?.selection).toBeUndefined();
+  });
+
+  it('refuses a page whose own members cannot be read', () => {
+    expect(derive(hostile() as unknown as PageInput)).toBeUndefined();
+    expect(derive({ ...input('list'), page: hostile() } as unknown as PageInput)).toBeUndefined();
+  });
+
+  it('refuses a selection whose list is longer than its count before it cuts the list to 20', () => {
+    const subjects = Array.from({ length: 25 }, (_, at) => resource(`g-${at}`));
+
+    expect(derive(input('list', { selection: { count: 22, subjects } }))?.selection).toBeUndefined();
+    expect(derive(input('list', { selection: { count: 25, subjects } }))?.selection?.subjects).toHaveLength(20);
   });
 });
 
