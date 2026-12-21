@@ -2,7 +2,6 @@ import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
-import { PluginIdentityContext } from '../context/plugins/PluginIdentityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
@@ -93,6 +92,14 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders.
  */
 export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
+  return useBindingAs(undefined, binding, projection);
+}
+
+/**
+ * `useBinding` for the code of one plugin, as the loader binds it (`ui-next/plugins/loader/importBundle.ts`): the plugin of a graph binding is the loader's, and nothing the binding or the React tree says. It is for the host and is not
+ * exported through any entry a plugin imports; with no plugin it is `useBinding`. Every other source reads exactly as it does there.
+ */
+export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>(boundPlugin: string | undefined, binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
   // The compiler's cache would only hold what the state below already holds, in the bytes of every window's entry.
   'use no memo';
   const queryClient = useQueryClient();
@@ -100,9 +107,8 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const context = React.useContext(PluginContext);
   // A graph binding is read through the graph's own view, under a plugin's page only, with the plugin of the page written into it. Outside a plugin's page it is refused, and reads nothing.
   const isGraph = binding?.source === 'graph';
-  // The plugin is the host's: the id of the mount that drew this code (`PluginIdentityContext`), or the context of a page that has one. Never anything in the binding.
-  const identity = React.useContext(PluginIdentityContext);
-  const graphPlugin = identity ?? context?.pluginId;
+  // The plugin is the host's: the loader's for the code of a bundle, else the context of a page that has one. Never anything in the binding.
+  const graphPlugin = boundPlugin ?? context?.pluginId;
   const graphBinding = isGraph && graphPlugin !== undefined ? pageGraphBinding(binding as PluginGraphBinding, graphPlugin) : undefined;
   const graph = useGraphBinding(graphBinding);
   // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names. The hooks below read nothing for it.
