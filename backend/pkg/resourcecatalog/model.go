@@ -72,8 +72,10 @@ type Node struct {
 	Enum         []resourcev2.Value
 	Const        *resourcev2.Value
 	Format       string
-	// Sensitive marks annotations that forbid host public-scalar projection.
-	// This is projection policy, not a resource admission constraint.
+	// Sensitive marks annotations that forbid host public-scalar projection:
+	// writeOnly, x-sensitive, or a password, binary or byte format, read even
+	// beside a $ref whose siblings the dialect ignores. This is projection
+	// policy, not a resource admission constraint.
 	Sensitive bool `json:"-"`
 
 	Minimum          *big.Rat
@@ -112,8 +114,13 @@ type Node struct {
 	ObjectKind string
 
 	// sensitiveVia is set when this node, or a node it reaches through $ref,
-	// allOf, anyOf or oneOf, is sensitive. It is computed after normalization.
-	sensitiveVia bool
+	// allOf, anyOf or oneOf, is sensitive. sensitiveWithin is set when this
+	// node, or a node it reaches through any edge (properties, items, map
+	// values and patterns too), is sensitive: a structured value checked
+	// against the node may hold a sensitive one. Both are computed after
+	// normalization.
+	sensitiveVia    bool
+	sensitiveWithin bool
 
 	// Unvalidated lists constraints present on this node that admission does
 	// not enforce.

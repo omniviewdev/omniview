@@ -352,7 +352,8 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
 	b.node.WriteOnly = m["writeOnly"] == true
-	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true
+	format, _ := m["format"].(string)
+	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true || sensitiveFormat(format)
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err
@@ -572,9 +573,10 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 
 // annotations keeps the keywords that describe a field and constrain nothing:
 // default, examples, readOnly, deprecated and the list and map kinds. writeOnly
-// is read in normalize, because privacy must survive a dialect that ignores
-// $ref siblings. The parser has already bounded and compacted the values (see
-// decodeSchemaDocument). Every annotation is read strictly: one that is
+// and the sensitive formats are read in normalize, because privacy must
+// survive a dialect that ignores $ref siblings. The parser has already
+// bounded and compacted the values (see decodeSchemaDocument). Every
+// annotation is read strictly: one that is
 // malformed or over its bound is dropped whole, and no annotation refuses a
 // document. Nothing here is ever enforced or applied.
 //
@@ -583,7 +585,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 func (b *nodeBuilder) annotations(m map[string]any) {
 	b.node.ReadOnly = m["readOnly"] == true
 	b.node.Deprecated = m["deprecated"] == true
-	if format, _ := m["format"].(string); !b.node.Sensitive && !sensitiveFormat(format) {
+	if !b.node.Sensitive {
 		if v, ok := m["default"].(rawValue); ok && v != nil {
 			b.node.Default = json.RawMessage(v)
 		}
@@ -655,9 +657,16 @@ func objectKind(word kindWord) string {
 }
 
 // markSensitiveReach sets sensitiveVia on every node that is sensitive, or
-// reaches a sensitive node through $ref, allOf, anyOf or oneOf. checkLinks has
-// already shown those edges acyclic, and nesting is bounded by MaxDepth.
+// reaches a sensitive node through $ref, allOf, anyOf or oneOf, and
+// sensitiveWithin on every node that reaches one through any edge.
+// checkLinks has already shown the value-preserving edges acyclic, and
+// nesting is bounded by MaxDepth.
 func (n *normalizer) markSensitiveReach() {
+	n.markSensitiveVia()
+	n.markSensitiveWithin()
+}
+
+func (n *normalizer) markSensitiveVia() {
 	nodes := n.doc.Nodes
 	done := make([]bool, len(nodes))
 	var reach func(NodeID) bool
@@ -682,6 +691,75 @@ func (n *normalizer) markSensitiveReach() {
 	}
 	for id := 1; id < len(nodes); id++ {
 		reach(NodeID(id))
+	}
+}
+
+// markSensitiveWithin walks the edges backwards from every sensitive node, so
+// a schema that recurses through its own properties is visited once.
+func (n *normalizer) markSensitiveWithin() {
+	nodes := n.doc.Nodes
+	// parents of node i are parents[start[i]:start[i+1]].
+	start := make([]int32, len(nodes)+1)
+	for id := range nodes[1:] {
+		forEachChild(&nodes[id+1], func(child NodeID) { start[child+1]++ })
+	}
+	for i := 1; i < len(start); i++ {
+		start[i] += start[i-1]
+	}
+	parents := make([]NodeID, start[len(nodes)])
+	next := slices.Clone(start[:len(nodes)])
+	var queue []NodeID
+	for id := NodeID(1); int(id) < len(nodes); id++ {
+		forEachChild(&nodes[id], func(child NodeID) {
+			parents[next[child]] = id
+			next[child]++
+		})
+		if nodes[id].sensitive() {
+			nodes[id].sensitiveWithin = true
+			queue = append(queue, id)
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, parent := range parents[start[id]:start[id+1]] {
+			if !nodes[parent].sensitiveWithin {
+				nodes[parent].sensitiveWithin = true
+				queue = append(queue, parent)
+			}
+		}
+	}
+}
+
+// forEachChild calls f with every node that a value at node may be checked
+// against below or beside it: value-preserving edges and structural ones,
+// navigation-only edges included.
+func forEachChild(node *Node, f func(NodeID)) {
+	for edge := 0; ; edge++ {
+		child, ok := valuePreservingEdge(node, edge)
+		if !ok {
+			break
+		}
+		f(child)
+	}
+	for _, property := range node.Properties {
+		f(property.Node)
+	}
+	for _, child := range []NodeID{node.Items, node.AdditionalOf} {
+		if child != 0 {
+			f(child)
+		}
+	}
+	if edges := node.pointerEdges; edges != nil {
+		for _, pattern := range edges.patterns {
+			f(pattern.node)
+		}
+		for _, child := range edges.prefix {
+			f(child)
+		}
+		if edges.tail != 0 {
+			f(edges.tail)
+		}
 	}
 }
 

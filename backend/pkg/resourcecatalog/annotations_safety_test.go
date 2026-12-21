@@ -8,8 +8,11 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -145,6 +148,120 @@ func TestEveryBranchOfASensitiveSchemaCarriesNoHint(t *testing.T) {
 	requireHints(t, "plainChoice.d", plain["d"], `"keep"`)
 }
 
+// pointerField describes the field that a record pointer names.
+func pointerField(t *testing.T, schema *Schema, pointer string) FieldInfo {
+	t.Helper()
+	_, info, err := PathOfPointer(context.Background(), schema, pointer, DefaultPolicy())
+	if err != nil || info == nil {
+		t.Fatalf("pointer %s: %v", pointer, err)
+	}
+	return *info
+}
+
+func TestPrivacyMergesAcrossEveryDeclarationBeforeDescent(t *testing.T) {
+	schema := fixtureSchema(t, d2020, `{"type":"object",
+		"oneOf": [
+			{"properties": {"a": {"type": "object", "writeOnly": true}}},
+			{"properties": {"a": {"type": "object", "properties": {"b": {"type": "string", "default": "x", "examples": ["e"]}}}}}],
+		"properties": {
+			"all": {"type": "object", "allOf": [
+				{"properties": {"c": {"type": "object", "x-sensitive": true}}},
+				{"properties": {"c": {"type": "object", "properties": {"d": {"type": "string", "default": "x"}}}}}]},
+			"maps": {"type": "object", "anyOf": [
+				{"additionalProperties": {"type": "string", "format": "password"}},
+				{"additionalProperties": {"type": "object", "properties": {"e": {"type": "string", "default": "x"}}}}]},
+			"plain": {"type": "object", "oneOf": [
+				{"properties": {"p": {"type": "object", "properties": {"q": {"type": "string", "default": "keep"}}}}},
+				{"properties": {"p": {"type": "object"}}}]}
+		}}`)
+	requireNoHints(t, "a.b", fieldsAt(t, schema, field("a"))["b"])
+	requireNoHints(t, "/a/b", pointerField(t, schema, "/a/b"))
+	requireNoHints(t, "all.c.d", fieldsAt(t, schema, field("all"), field("c"))["d"])
+	requireNoHints(t, "/all/c/d", pointerField(t, schema, "/all/c/d"))
+	requireNoHints(t, "maps.<mapValue>.e", fieldsAt(t, schema, field("maps"), PathSegment{Kind: SegmentMapValue})["e"])
+	requireNoHints(t, "/maps/k/e", pointerField(t, schema, "/maps/k/e"))
+	requireHints(t, "plain.p.q", fieldsAt(t, schema, field("plain"), field("p"))["q"], `"keep"`)
+}
+
+func TestMatchingPatternAndAdditionalSchemasShareTheirPrivacy(t *testing.T) {
+	schema := fixtureSchema(t, d2020, `{"type":"object",
+		"properties": {
+			"apiToken": {"type": "string", "default": "x", "examples": ["e"]},
+			"creds":    {"type": "object", "properties": {"user": {"type": "string", "default": "u"}}},
+			"name":     {"type": "string", "default": "keep"},
+			"both":     {"type": "object", "allOf": [
+				{"properties": {"k": {"type": "string", "default": "x"}}},
+				{"additionalProperties": {"type": "string", "format": "password"}}]},
+			"own":      {"type": "object", "properties": {"k": {"type": "string", "default": "keep"}},
+				"additionalProperties": {"type": "string", "format": "password"}}
+		},
+		"patternProperties": {"Token$": {"format": "password"}, "^cre": {"type": "object", "x-sensitive": true}}}`)
+	root := fieldsAt(t, schema)
+	requireNoHints(t, "apiToken", root["apiToken"])
+	requireNoHints(t, "/apiToken", pointerField(t, schema, "/apiToken"))
+	requireHints(t, "name", root["name"], `"keep"`)
+	requireNoHints(t, "creds.user", fieldsAt(t, schema, field("creds"))["user"])
+	requireNoHints(t, "/creds/user", pointerField(t, schema, "/creds/user"))
+	requireNoHints(t, "both.k", fieldsAt(t, schema, field("both"))["k"])
+	requireNoHints(t, "/both/k", pointerField(t, schema, "/both/k"))
+	// additionalProperties covers only the names its own schema does not declare.
+	requireHints(t, "own.k", fieldsAt(t, schema, field("own"))["k"], `"keep"`)
+}
+
+func TestASensitiveFormatBesideAnIgnoredRefStillWithholdsHints(t *testing.T) {
+	cases := []struct{ dialect, document, root string }{
+		{dDraft7, `{"type":"object","properties":{
+			"p": {"$ref": "#/definitions/plain", "format": "password"},
+			"q": {"$ref": "#/definitions/plain"}
+		},"definitions":{"plain":{"type":"string","default":"x","examples":["e"]}}}`, ""},
+		{dOAS30, `{"components":{"schemas":{
+			"Fixture": {"type":"object","properties":{
+				"p": {"$ref": "#/components/schemas/Plain", "format": "byte"},
+				"q": {"$ref": "#/components/schemas/Plain"}}},
+			"Plain": {"type":"string","default":"x","examples":["e"]}}}}`, "#/components/schemas/Fixture"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.dialect, func(t *testing.T) {
+			schema := resolvedSchema(t, NewCatalog(DefaultPolicy()), "a", tc.dialect, tc.document, tc.root)
+			root := fieldsAt(t, schema)
+			requireNoHints(t, "p", root["p"])
+			requireHints(t, "q", root["q"], `"x"`)
+		})
+	}
+}
+
+func TestAStructuredHintThatCouldHoldASensitiveValueIsWithheld(t *testing.T) {
+	schema := fixtureSchema(t, d2020, `{"type":"object","properties":{
+		"spec":   {"type": "object", "default": {"password": "hunter2", "replicas": 1}, "examples": [{"password": "x"}],
+		           "properties": {"password": {"type": "string", "writeOnly": true}, "replicas": {"type": "integer", "default": 1}}},
+		"list":   {"type": "array", "default": [{"key": "k"}], "items": {"type": "object", "properties": {"key": {"type": "string", "format": "password"}}}},
+		"viaRef": {"type": "object", "default": {"s": "x"}, "properties": {"s": {"$ref": "#/$defs/secret"}}},
+		"deep":   {"type": "object", "default": {"a": {"b": "x"}}, "properties": {"a": {"type": "object", "properties": {"b": {"type": "string", "x-sensitive": true}}}}},
+		"pat":    {"type": "object", "default": {"apiToken": "x"}, "patternProperties": {"Token$": {"type": "string", "format": "password"}}},
+		"split":  {"type": "object", "allOf": [
+			{"properties": {"inner": {"type": "object", "default": {"password": "x"}}}},
+			{"properties": {"inner": {"properties": {"password": {"type": "string", "writeOnly": true}}}}}]},
+		"scalar": {"type": ["object", "null"], "default": null, "properties": {"password": {"type": "string", "writeOnly": true}}},
+		"plain":  {"type": "object", "default": {"replicas": 1}, "properties": {"replicas": {"type": "integer"}}},
+		"tree":   {"$ref": "#/$defs/tree"}
+	},"$defs":{
+		"secret": {"type": "string", "format": "password"},
+		"tree":   {"type": "object", "default": {"child": {}}, "properties": {"child": {"$ref": "#/$defs/tree"}}}
+	}}`)
+	root := fieldsAt(t, schema)
+	for _, name := range []string{"spec", "list", "viaRef", "deep", "pat"} {
+		requireNoHints(t, name, root[name])
+	}
+	requireNoHints(t, "split.inner", fieldsAt(t, schema, field("split"))["inner"])
+	requireNoHints(t, "/spec", pointerField(t, schema, "/spec"))
+	// A scalar cannot hold a member, and a schema with nothing sensitive in it
+	// keeps its hints, a recursive one included.
+	requireHints(t, "scalar", root["scalar"], `null`)
+	requireHints(t, "plain", root["plain"], `{"replicas":1}`)
+	requireHints(t, "tree", root["tree"], `{"child":{}}`)
+	requireHints(t, "spec.replicas", fieldsAt(t, schema, field("spec"))["replicas"], `1`)
+}
+
 func TestSensitiveNodesRetainNoHintValues(t *testing.T) {
 	with := mustNormalize(t, d2020, `{"type":"string","writeOnly":true,"default":"secret","examples":["secret"]}`)
 	for _, n := range with.Nodes[1:] {
@@ -221,6 +338,36 @@ func TestFieldInfoWithoutAnnotationsKeepsItsWireFormInBothCodecs(t *testing.T) {
 	}
 	if !strings.Contains(string(settings), `"Default":{"mode":"fast","tags":["a","b"]}`) {
 		t.Fatalf("settings on the wire: %s", settings)
+	}
+}
+
+func TestExplicitEmptyDefaultsStayOnTheWireInBothCodecs(t *testing.T) {
+	fields := annotationFields(t, d2020, `{"type":"object","properties":{
+		"null":   {"default": null},
+		"empty":  {"type": "string", "default": ""},
+		"object": {"type": "object", "default": {}},
+		"array":  {"type": "array", "default": [], "examples": [[], {}, null]}
+	}}`)
+	for name, want := range map[string]string{"null": `null`, "empty": `""`, "object": `{}`, "array": `[]`} {
+		for codec, marshal := range map[string]func(any) ([]byte, error){
+			"encoding/json":    marshalV1,
+			"encoding/json/v2": marshalV2,
+		} {
+			text, err := marshal(fields[name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var members map[string]json.RawMessage
+			if decodeErr := json.Unmarshal(text, &members); decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+			if got, ok := members["Default"]; !ok || string(got) != want {
+				t.Fatalf("%s, %s: Default on the wire = %q (present %v), want %s\n%s", codec, name, got, ok, want, text)
+			}
+			if name == "array" && string(members["Examples"]) != `[[],{},null]` {
+				t.Fatalf("%s: Examples on the wire = %s", codec, members["Examples"])
+			}
+		}
 	}
 }
 
@@ -338,48 +485,50 @@ func TestOneLargeHintRepeatedAcrossFieldsStaysWithinTheAnswerBudget(t *testing.T
 	}
 }
 
-func decodeSchemaAllocs(t *testing.T, document string, openAPI bool) float64 {
+// valuesBuilt parses a document and counts the values the parser built.
+func valuesBuilt(t *testing.T, document string, openAPI bool) int {
 	t.Helper()
-	raw := []byte(document)
-	// The parse alone: the SDK's validation of the whole document, which
-	// precedes it and builds nothing, tokenizes every value it holds.
-	return testing.AllocsPerRun(5, func() {
-		if _, err := parseSchemaDocument(raw, openAPI); err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
-// requireFlatAllocs fails when the allocations of the larger document exceed
-// those of the smaller by more than the noise of the allocator (the race
-// detector adds a few). Building a tree adds one or more per value.
-func requireFlatAllocs(t *testing.T, what string, small, large float64) {
-	t.Helper()
-	const noise = 8
-	if large-small > noise {
-		t.Fatalf("allocations grow with %s: %v then %v", what, small, large)
+	p := &schemaParser{raw: []byte(document)}
+	if _, err := p.document(openAPI); err != nil {
+		t.Fatal(err)
 	}
+	return p.built
 }
 
-func TestOverBoundAnnotationsAreSkippedWhileParsing(t *testing.T) {
+func TestAnnotationsAreReadWithoutBuildingTheirValues(t *testing.T) {
 	numbers := func(n int) string { return "[" + strings.Repeat("0,", n-1) + "0]" }
-	defaultOf := func(n int) string {
-		return `{"type":"object","properties":{"a":{"type":"array","default":` + numbers(n) + `}}}`
-	}
-	// Both defaults are over the bound and the source limit: no tree is built
-	// for either, so the allocations do not grow with the size.
-	requireFlatAllocs(t, "an over-bound default (20,000 then 100,000 numbers)",
-		decodeSchemaAllocs(t, defaultOf(20000), false), decodeSchemaAllocs(t, defaultOf(100000), false))
 	examplesOf := func(n int) string {
 		return `{"type":"array","examples":[` + strings.Repeat(`{"a":1},`, n-1) + `{"a":1}]}`
 	}
-	requireFlatAllocs(t, "the examples beyond the first three (10 then 5000)",
-		decodeSchemaAllocs(t, examplesOf(10), false), decodeSchemaAllocs(t, examplesOf(5000), false))
-	openAPI := func(n int) string {
-		return `{"components":{"schemas":{"A":{"type":"array","example":` + numbers(n) + `}}}}`
+	cases := []struct {
+		name    string
+		openAPI bool
+		without string // the document with no annotation
+		with    []string
+	}{
+		{"defaults within and over the bound", false, `{"type":"object","properties":{"a":{"type":"array"}}}`, []string{
+			`{"type":"object","properties":{"a":{"type":"array","default":` + numbers(3) + `}}}`,
+			`{"type":"object","properties":{"a":{"type":"array","default":` + numbers(20000) + `}}}`,
+			`{"type":"object","properties":{"a":{"type":"array","default":` + numbers(100000) + `}}}`,
+		}},
+		{"examples, the first three and the rest", false, `{"type":"array"}`, []string{examplesOf(1), examplesOf(10), examplesOf(5000)}},
+		{"an OpenAPI example", true, `{"components":{"schemas":{"A":{"type":"array"}}}}`, []string{
+			`{"components":{"schemas":{"A":{"type":"array","example":` + numbers(3) + `}}}}`,
+			`{"components":{"schemas":{"A":{"type":"array","example":` + numbers(100000) + `}}}}`,
+		}},
+		{"list keys and kind words", false, `{"type":"array"}`, []string{
+			`{"type":"array","x-kubernetes-list-map-keys":["a","b"],"x-kubernetes-list-type":"map","x-kubernetes-map-type":"atomic"}`,
+			`{"type":"array","x-kubernetes-list-map-keys":[` + strings.Repeat(`"k",`, 1000) + `"k"],"x-kubernetes-list-type":` + numbers(1000) + `}`,
+		}},
 	}
-	requireFlatAllocs(t, "an over-bound OpenAPI example (20,000 then 100,000 numbers)",
-		decodeSchemaAllocs(t, openAPI(20000), true), decodeSchemaAllocs(t, openAPI(100000), true))
+	for _, tc := range cases {
+		want := valuesBuilt(t, tc.without, tc.openAPI)
+		for i, document := range tc.with {
+			if got := valuesBuilt(t, document, tc.openAPI); got != want {
+				t.Fatalf("%s, document %d: the parser built %d values, want %d (the document without the annotation)", tc.name, i, got, want)
+			}
+		}
+	}
 }
 
 func TestAnnotationKeywordsAreOnlySkippedWhereTheyAreKeywords(t *testing.T) {
@@ -454,21 +603,152 @@ func requireSameJSON(t *testing.T, at string, kept rawValue, source any) {
 	}
 }
 
-// sameExceptAnnotations compares the tree of the plain decoder with the
-// schema parser's: they are the same wherever the parser did not keep an
-// annotation as compact text. It counts the annotations it met.
-func sameExceptAnnotations(t *testing.T, at string, plain, parsed any, annotations *int) {
+// javaScriptHolds says that JavaScript reads a number text as a number whose
+// shortest text has the same value, and that the value is not an integer
+// beyond Number.MAX_SAFE_INTEGER. It compares exact rationals, unlike the
+// parser.
+func javaScriptHolds(number json.Number) bool {
+	exact, ok := new(big.Rat).SetString(string(number))
+	f, err := strconv.ParseFloat(string(number), 64)
+	if !ok || err != nil {
+		return false
+	}
+	shortest, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'g', -1, 64))
+	return exact.Cmp(shortest) == 0 && (!exact.IsInt() || exact.Num().CmpAbs(big.NewInt(1<<53-1)) <= 0)
+}
+
+// annotationDropped says that the parser must drop a plain value as an
+// annotation: its compact text is over the bound, or a number in it is one
+// that a JavaScript number does not hold.
+func annotationDropped(t *testing.T, plain any) bool {
+	t.Helper()
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(plain); err != nil {
+		t.Fatal(err)
+	}
+	var unsafe func(any) bool
+	unsafe = func(v any) bool {
+		switch v := v.(type) {
+		case json.Number:
+			return !javaScriptHolds(v)
+		case map[string]any:
+			for _, member := range v {
+				if unsafe(member) {
+					return true
+				}
+			}
+		case []any:
+			for _, item := range v {
+				if unsafe(item) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return text.Len()-1 > MaxAnnotationValueBytes || unsafe(plain)
+}
+
+// requireAnnotation says that the parser kept exactly what the plain value
+// holds, or dropped it for its bound or its numbers.
+func requireAnnotation(t *testing.T, at string, kept rawValue, plain any) {
+	t.Helper()
+	dropped := annotationDropped(t, plain)
+	switch {
+	case kept == nil && !dropped:
+		t.Fatalf("%s: the parser dropped %v, which is within the bound and safe", at, plain)
+	case kept != nil && dropped:
+		t.Fatalf("%s: the parser kept %s, which it must drop", at, kept)
+	case kept != nil:
+		requireSameJSON(t, at, kept, plain)
+	}
+}
+
+// expectedKeys are the list keys the parser keeps of a plain value: at most
+// MaxListKeys names of 1 to MaxListKeyBytes bytes, or none.
+func expectedKeys(plain any) keyList {
+	list, ok := plain.([]any)
+	if !ok || len(list) > MaxListKeys {
+		return nil
+	}
+	var out keyList
+	for _, v := range list {
+		name, isString := v.(string)
+		if !isString || name == "" || len(name) > MaxListKeyBytes {
+			return nil
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// expectedKind is the kind word the parser keeps of a plain value: a string
+// of at most maxKindWordBytes bytes once decoded, or "".
+func expectedKind(plain any) kindWord {
+	word, ok := plain.(string)
+	if !ok || len(word) > maxKindWordBytes {
+		return ""
+	}
+	return kindWord(word)
+}
+
+// requireExamples says that the parser kept the first examples of a plain
+// value, each as requireAnnotation says, and none of a value that is not an
+// array.
+func requireExamples(t *testing.T, at string, kept rawExamples, plain any) {
+	t.Helper()
+	list, isList := plain.([]any)
+	if !isList {
+		if kept != nil {
+			t.Fatalf("%s: examples %v from a value that is not an array", at, kept)
+		}
+		return
+	}
+	if len(kept) != min(len(list), MaxAnnotationExamples) {
+		t.Fatalf("%s: %d examples of %d", at, len(kept), len(list))
+	}
+	for i, example := range kept {
+		requireAnnotation(t, fmt.Sprintf("%s/%d", at, i), example, list[i])
+	}
+}
+
+// sameAnnotation compares one annotation of the schema parser with the plain
+// value it was read from. It says false for a parsed value that is no
+// annotation.
+func sameAnnotation(t *testing.T, at string, plain, parsed any) bool {
 	t.Helper()
 	switch p := parsed.(type) {
 	case rawValue:
-		if p != nil {
-			*annotations++
-			requireSameJSON(t, at, p, plain)
-		}
+		requireAnnotation(t, at, p, plain)
 	case rawExamples:
-		*annotations += len(p)
-	case keyList, kindWord:
+		requireExamples(t, at, p, plain)
+	case keyList:
+		if want := expectedKeys(plain); !slices.Equal(p, want) {
+			t.Fatalf("%s: list keys %q, want %q", at, p, want)
+		}
+	case kindWord:
+		if want := expectedKind(plain); p != want {
+			t.Fatalf("%s: kind word %q, want %q", at, p, want)
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// sameExceptAnnotations compares the tree of the plain decoder with the
+// schema parser's: they are the same wherever the parser did not keep an
+// annotation, and each annotation is what the plain value holds within its
+// bounds. It counts the annotations it met.
+func sameExceptAnnotations(t *testing.T, at string, plain, parsed any, annotations *int) {
+	t.Helper()
+	if sameAnnotation(t, at, plain, parsed) {
 		*annotations++
+		return
+	}
+	switch p := parsed.(type) {
 	case map[string]any:
 		q, ok := plain.(map[string]any)
 		if !ok || len(q) != len(p) {
@@ -521,5 +801,69 @@ func TestSchemaParserReadsRealDocumentsLikeTheDecoder(t *testing.T) {
 				t.Fatal("the document has annotations, and none was kept")
 			}
 		})
+	}
+}
+
+// generatedSchemaDocument declares one property per annotation value, each
+// with its keywords spelled plainly or with escapes, its examples, list keys
+// and kind words drawn in turn from the lists below.
+func generatedSchemaDocument() string {
+	values := []string{
+		`1`, `0.1`, `-0`, `1.50e3`, `2.5e-5`, `9007199254740991`, `-9007199254740991`,
+		`9007199254740992`, `9007199254740993`, `18446744073709551616`, `123456789012345678901234567890`,
+		`1e20`, `1e9999`, `-1e9999`, `1e-400`, `0.10000000000000000000001`,
+		`{"n":[1e400]}`, `[0.5, 2, {"k": 7}]`, `{"\u006b": "\u0076", "de\u0066ault": 1}`, `"text"`, `null`, `true`,
+		`"` + strings.Repeat("v", MaxAnnotationValueBytes-2) + `"`, `"` + strings.Repeat("v", MaxAnnotationValueBytes-1) + `"`,
+	}
+	defaults := []string{`"default"`, `"\u0064efault"`, `"defaul\u0074"`}
+	examples := []string{`"examples"`, `"\u0065xamples"`}
+	example := []string{`"example"`, `"exampl\u0065"`}
+	keyNames := []string{`"x-kubernetes-list-map-keys"`, `"\u0078-kubernetes-list-map-keys"`}
+	keys := []string{
+		`["a","b"]`, `["\u0061","b\u0062"]`, `["a",1]`, `[]`, `"a"`, `["a",""]`,
+		`[` + strings.Repeat(`"k",`, MaxListKeys) + `"k"]`,
+		`["` + strings.Repeat(`\u006b`, MaxListKeyBytes) + `"]`,
+		`["` + strings.Repeat(`\u006b`, MaxListKeyBytes+1) + `"]`,
+	}
+	kindNames := []string{`"x-kubernetes-list-type"`, `"x-kubernetes-list-\u0074ype"`, `"x-kubernetes-map-type"`}
+	kinds := []string{
+		`"set"`, `"\u0073\u0065\u0074"`, `"\u0061\u0074\u006f\u006d\u0069\u0063"`, `"granular"`, `"map"`,
+		`"` + strings.Repeat("s", maxKindWordBytes) + `"`, `"` + strings.Repeat(`\u0073`, maxKindWordBytes) + `"`,
+		`"` + strings.Repeat(`\u0073`, maxKindWordBytes+1) + `"`, `true`,
+	}
+	var b strings.Builder
+	b.WriteString(`{"type":"object","properties":{`)
+	for i := range 3 * len(values) {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		at := func(list []string, offset int) string { return list[(i+offset)%len(list)] }
+		fmt.Fprintf(&b, `"p\u00%02x%d":{%s:%s,%s:[%s,%s,%s,%s],%s:%s,%s:%s,%s:%s}`, 0x61+i%26, i,
+			at(defaults, 0), at(values, 0),
+			at(examples, 0), at(values, 1), at(values, 2), at(values, 3), at(values, 4),
+			at(example, 0), at(values, 5),
+			at(keyNames, 0), at(keys, 0),
+			at(kindNames, 0), at(kinds, 0))
+	}
+	b.WriteString(`}}`)
+	return b.String()
+}
+
+func TestSchemaParserReadsGeneratedDocumentsLikeTheDecoder(t *testing.T) {
+	raw := []byte(generatedSchemaDocument())
+	plain, err := decodeDocument(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := decodeSchemaDocument(raw, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotations := 0
+	sameExceptAnnotations(t, "", plain, parsed, &annotations)
+	root, _ := plain.(map[string]any)
+	properties, _ := root["properties"].(map[string]any)
+	if len(properties) == 0 || annotations != 5*len(properties) {
+		t.Fatalf("met %d annotations in %d properties", annotations, len(properties))
 	}
 }

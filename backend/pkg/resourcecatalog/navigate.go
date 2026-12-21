@@ -102,7 +102,7 @@ type FieldInfo struct {
 	// The members are omitted from the JSON of a field that has none, under
 	// both encoding/json and encoding/json/v2: v2 omits a false boolean only
 	// for omitzero.
-	Default    json.RawMessage   `json:",omitempty,omitzero"` // compact JSON; a hint, never applied
+	Default    json.RawMessage   `json:",omitzero"`           // compact JSON; a hint, never applied; null, "", {} and [] are defaults
 	Examples   []json.RawMessage `json:",omitempty,omitzero"` // at most MaxAnnotationExamples
 	ReadOnly   bool              `json:",omitzero"`           // any declaration says read-only
 	WriteOnly  bool              `json:",omitzero"`           // any declaration says write-only
@@ -340,9 +340,9 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 func (n *navigator) step(positions []position, segment PathSegment) ([]position, error) {
 	if segment.Kind == SegmentField || segment.Kind == SegmentItem && segment.Name != "" {
 		group := n.pointerGroup(positions, segment.Name, segment.Kind)
-		return n.positionsOf(group.decls), nil
+		return n.positionsOf(&group), nil
 	}
-	var decls []declaration
+	var group fieldGroup
 	for _, p := range positions {
 		exp := n.expand(p)
 		if n.exhausted {
@@ -350,32 +350,34 @@ func (n *navigator) step(positions []position, segment PathSegment) ([]position,
 		}
 		switch segment.Kind {
 		case SegmentMapValue:
-			decls = append(decls, n.edgeDeclarations(p, exp, SegmentMapValue, false)...)
+			group.decls = append(group.decls, n.edgeDeclarations(p, exp, SegmentMapValue, false)...)
 		case SegmentItem:
-			decls = append(decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
+			group.decls = append(group.decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
 		default:
 			return nil, invalidf("schema path segment kind %q is not field, mapValue or item", segment.Kind)
 		}
 	}
-	return n.positionsOf(decls), nil
+	return n.positionsOf(&group), nil
 }
 
-func (n *navigator) positionsOf(decls []declaration) []position {
+// positionsOf makes the positions that the declarations of an entry reach.
+// Privacy is the entry's, not the declaration's: when any schema the entry is
+// checked against is sensitive, every position is, in every branch.
+func (n *navigator) positionsOf(group *fieldGroup) []position {
+	decls := group.decls
+	sensitive, _ := n.privacy(group)
 	next := make([]position, 0, len(decls))
 	for _, decl := range decls {
 		p := position{
 			node:       decl.node,
 			conditions: decl.conditions,
 			dynamic:    decl.dynamic || len(decls) > 1 || celChecking(n.doc, decl.node) == CELCheckingDynamic,
-			sensitive:  decl.sensitive || n.doc.Nodes[decl.node].sensitiveVia,
+			sensitive:  sensitive,
 		}
-		at := slices.IndexFunc(next, func(q position) bool {
+		if !slices.ContainsFunc(next, func(q position) bool {
 			return q.node == p.node && slices.Equal(q.conditions, p.conditions)
-		})
-		if at < 0 {
+		}) {
 			next = append(next, p)
-		} else if p.sensitive {
-			next[at].sensitive = true
 		}
 	}
 	return next
@@ -385,6 +387,80 @@ func (n *navigator) positionsOf(decls []declaration) []position {
 type fieldGroup struct {
 	segment PathSegment
 	decls   []declaration
+	// sensitive and sensitiveWithin merge the privacy of the schemas that
+	// the entry's value is checked against beyond its declarations: matching
+	// patternProperties, additionalProperties, and the other entries a
+	// pointer token could select. See privacy.
+	sensitive, sensitiveWithin bool
+}
+
+// merge adds the privacy of one schema the entry's value is checked against.
+func (g *fieldGroup) merge(d *Document, id NodeID) {
+	g.sensitive = g.sensitive || d.Nodes[id].sensitiveVia
+	g.sensitiveWithin = g.sensitiveWithin || d.Nodes[id].sensitiveWithin
+}
+
+// privacy says whether an entry is sensitive, so that nothing at or beneath it
+// carries a hint, and then whether a structured value of it may hold a
+// sensitive value. Both are the union over every declaration, in every
+// branch, and over every other schema the value is checked against.
+func (n *navigator) privacy(group *fieldGroup) (bool, bool) {
+	sensitive, within := group.sensitive, group.sensitiveWithin
+	for _, d := range group.decls {
+		node := &n.doc.Nodes[d.node]
+		sensitive = sensitive || d.sensitive || node.sensitiveVia
+		within = within || node.sensitiveWithin
+	}
+	return sensitive, within
+}
+
+// matchPrivacy merges into group the privacy of the schemas beyond literal
+// properties that a member called name of a value at node is checked
+// against: each patternProperties schema whose pattern matches the name, and
+// additionalProperties when node neither declares nor patterns the name. It
+// charges one visit per pattern.
+func (n *navigator) matchPrivacy(group *fieldGroup, node *Node, name string) {
+	_, matched := propertyNode(node, name)
+	if edges := node.pointerEdges; edges != nil {
+		for _, edge := range edges.patterns {
+			if !n.visit() {
+				return
+			}
+			if edge.pattern.MatchString(name) {
+				matched = true
+				group.merge(n.doc, edge.node)
+			}
+		}
+	}
+	if node.Additional == AdditionalSchema && !matched {
+		group.merge(n.doc, node.AdditionalOf)
+	}
+}
+
+// openNodes are the nodes of an expansion, union members included, that
+// check names beyond their literal properties.
+func (n *navigator) openNodes(exp expansion) []*Node {
+	var out []*Node
+	add := func(id NodeID) {
+		node := &n.doc.Nodes[id]
+		if node.Additional == AdditionalSchema || node.pointerEdges != nil && len(node.pointerEdges.patterns) > 0 {
+			out = append(out, node)
+		}
+	}
+	for _, id := range exp.plain {
+		add(id)
+	}
+	for _, use := range exp.views {
+		for _, member := range use.view.members {
+			add(member.node)
+		}
+	}
+	return out
+}
+
+// structured says that a compact JSON value is an object or an array.
+func structured(value json.RawMessage) bool {
+	return len(value) > 0 && (value[0] == '{' || value[0] == '[')
 }
 
 func (n *navigator) list(positions []position) Navigation {
@@ -405,6 +481,7 @@ func (n *navigator) list(positions []position) Navigation {
 				names[name] = true
 			}
 		}
+		open := n.openNodes(exp)
 		for name := range names {
 			group, ok := byName[name]
 			if !ok {
@@ -412,6 +489,9 @@ func (n *navigator) list(positions []position) Navigation {
 				byName[name] = group
 			}
 			group.decls = append(group.decls, n.fieldDeclarations(p, exp, name)...)
+			for _, node := range open {
+				n.matchPrivacy(group, node, name)
+			}
 		}
 		mapValues.decls = append(mapValues.decls, n.edgeDeclarations(p, exp, SegmentMapValue, true)...)
 		items.decls = append(items.decls, n.edgeDeclarations(p, exp, SegmentItem, false)...)
@@ -451,7 +531,12 @@ func (n *navigator) list(positions []position) Navigation {
 	add(&mapValues)
 	add(&items)
 	if n.exhausted {
+		// The walk stopped before every schema was seen, so the privacy of a
+		// listed field may be incomplete: no field carries a hint.
 		nav.Truncated, nav.TruncationReason = true, TruncatedVisits
+		for i := range nav.Fields {
+			nav.Fields[i].Default, nav.Fields[i].Examples = nil, nil
+		}
 	}
 	return nav
 }
@@ -527,11 +612,17 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
 	info.ListKeys, info.MapKind = fitHints(info.Types, shared)
 	// Defaults and examples are withheld from a field that is sensitive in any
-	// declaration, or that sits beneath a sensitive node.
-	if !slices.ContainsFunc(group.decls, func(d declaration) bool {
-		return d.sensitive || n.doc.Nodes[d.node].sensitiveVia
-	}) {
+	// schema it is checked against, or that sits beneath a sensitive node. An
+	// object or array hint is withheld too when a schema it is checked against
+	// holds a sensitive one: the hint could carry that member's value.
+	if sensitive, within := n.privacy(group); !sensitive {
 		info.Default, info.Examples = shared.def, shared.examples
+		if within && structured(info.Default) {
+			info.Default = nil
+		}
+		if within && slices.ContainsFunc(info.Examples, structured) {
+			info.Examples = nil
+		}
 	}
 	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 

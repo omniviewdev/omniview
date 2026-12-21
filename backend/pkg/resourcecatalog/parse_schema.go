@@ -3,6 +3,9 @@ package resourcecatalog
 import (
 	"bytes"
 	"encoding/json"
+	"math"
+	"strconv"
+	"strings"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -94,7 +97,11 @@ func decodeSchemaDocument(raw []byte, openAPI bool) (any, error) {
 
 // parseSchemaDocument builds the tree of a document that has been validated.
 func parseSchemaDocument(raw []byte, openAPI bool) (any, error) {
-	p := &schemaParser{raw: raw, pos: 0}
+	p := &schemaParser{raw: raw, pos: 0, built: 0}
+	return p.document(openAPI)
+}
+
+func (p *schemaParser) document(openAPI bool) (any, error) {
 	ctx := ctxSchema
 	if openAPI {
 		ctx = ctxEnvelope
@@ -103,7 +110,7 @@ func parseSchemaDocument(raw []byte, openAPI bool) (any, error) {
 	if err != nil {
 		return nil, invalidf("schema document is not valid JSON")
 	}
-	if p.skipSpace(); p.pos != len(raw) {
+	if p.skipSpace(); p.pos != len(p.raw) {
 		return nil, invalidf("schema document is not valid JSON")
 	}
 	return tree, nil
@@ -114,6 +121,9 @@ func parseSchemaDocument(raw []byte, openAPI bool) (any, error) {
 type schemaParser struct {
 	raw []byte
 	pos int
+	// built counts the values of the tree. An annotation is read as text and
+	// adds none, whatever its size.
+	built int
 }
 
 var errUnexpectedJSON = invalidf("unexpected JSON")
@@ -139,6 +149,7 @@ func (p *schemaParser) peek() byte {
 }
 
 func (p *schemaParser) value(ctx schemaContext) (any, error) {
+	p.built++
 	switch c := p.peek(); {
 	case c == '{':
 		return p.object(ctx)
@@ -340,17 +351,142 @@ func (p *schemaParser) annotationText() (rawValue, error) {
 }
 
 // compactAnnotation is the compact text of span, or nil when span is over the
-// source bound or its text is over the value bound.
+// source bound, its text is over the value bound, or it holds a number that a
+// JavaScript number does not hold (see numberHeld).
 func compactAnnotation(span []byte) rawValue {
 	if len(span) > maxAnnotationSourceBytes {
 		return nil
 	}
 	var compact bytes.Buffer
 	compact.Grow(len(span))
-	if err := json.Compact(&compact, span); err != nil || compact.Len() > MaxAnnotationValueBytes {
+	if err := json.Compact(&compact, span); err != nil || compact.Len() > MaxAnnotationValueBytes || !numbersHeld(compact.Bytes()) {
 		return nil
 	}
 	return bytes.Clone(compact.Bytes())
+}
+
+// numbersHeld says that every number of a compact JSON value is held by a
+// JavaScript number.
+func numbersHeld(compact []byte) bool {
+	for i := 0; i < len(compact); {
+		switch c := compact[i]; {
+		case c == '"':
+			for i++; i < len(compact) && compact[i] != '"'; i++ {
+				if compact[i] == '\\' {
+					i++
+				}
+			}
+			i++
+		case c == '-' || c >= '0' && c <= '9':
+			end := i + 1
+			for end < len(compact) && strings.IndexByte("0123456789.eE+-", compact[end]) >= 0 {
+				end++
+			}
+			if !numberHeld(compact[i:end]) {
+				return false
+			}
+			i = end
+		default:
+			i++
+		}
+	}
+	return true
+}
+
+const (
+	// maxSafeInteger is Number.MAX_SAFE_INTEGER: beyond it, a JavaScript
+	// number cannot tell one integer from the next.
+	maxSafeInteger = 1<<53 - 1
+	// doubleBits is the size of a JavaScript number.
+	doubleBits = 64
+	// saturatedExponent is where reading an exponent stops counting: no
+	// double is that large or that small.
+	saturatedExponent = 1 << 30
+	decimalBase       = 10
+)
+
+// numberHeld says that JavaScript reads a JSON number as the value its text
+// spells: the nearest double is finite, its shortest text spells the same
+// decimal value, and the value is within Number.MAX_SAFE_INTEGER. Every
+// double of a larger magnitude is an integer that is not safe. A hint that
+// fails is dropped rather than shown rounded or as Infinity.
+func numberHeld(text []byte) bool {
+	f, err := strconv.ParseFloat(string(text), doubleBits)
+	if err != nil || math.Abs(f) > maxSafeInteger {
+		return false
+	}
+	var buf [32]byte
+	return sameDecimal(text, strconv.AppendFloat(buf[:0], f, 'e', -1, doubleBits))
+}
+
+// sameDecimal says that two JSON number texts spell the same decimal value.
+func sameDecimal(a, b []byte) bool {
+	var bufA, bufB [64]byte
+	x, y := decimalOf(a, bufA[:0]), decimalOf(b, bufB[:0])
+	if len(x.digits) == 0 || len(y.digits) == 0 {
+		return len(x.digits) == len(y.digits) // zero, whatever its sign
+	}
+	return x.negative == y.negative && x.exponent == y.exponent && bytes.Equal(x.digits, y.digits)
+}
+
+// decimal is a number reduced to its sign, its significant digits and the
+// power of ten of the last one; zero has no digits.
+type decimal struct {
+	negative bool
+	digits   []byte
+	exponent int
+}
+
+// decimalOf reduces a JSON number text to a decimal, appending its digits to
+// digits.
+func decimalOf(text, digits []byte) decimal {
+	d := decimal{negative: len(text) > 0 && text[0] == '-', digits: digits, exponent: 0}
+	i := 0
+	if d.negative {
+		i = 1
+	}
+	fraction := 0
+	for inFraction := false; i < len(text) && text[i] != 'e' && text[i] != 'E'; i++ {
+		c := text[i]
+		if c == '.' {
+			inFraction = true
+			continue
+		}
+		if inFraction {
+			fraction++
+		}
+		if c != '0' || len(d.digits) > 0 { // a leading zero is not significant
+			d.digits = append(d.digits, c)
+		}
+	}
+	d.exponent = exponentOf(text[i:]) - fraction
+	for len(d.digits) > 0 && d.digits[len(d.digits)-1] == '0' {
+		d.digits = d.digits[:len(d.digits)-1]
+		d.exponent++
+	}
+	return d
+}
+
+// exponentOf reads the exponent part of a number text ("e-12", or nothing).
+func exponentOf(text []byte) int {
+	if len(text) == 0 {
+		return 0
+	}
+	text = text[1:] // e or E
+	sign := 1
+	if len(text) > 0 && (text[0] == '-' || text[0] == '+') {
+		if text[0] == '-' {
+			sign = -1
+		}
+		text = text[1:]
+	}
+	exponent := 0
+	for _, c := range text {
+		if exponent < saturatedExponent {
+			exponent = exponent*decimalBase + int(c-'0')
+		}
+	}
+	return sign * exponent
 }
 
 // keys reads list keys, and skips what is not a list of at most MaxListKeys
@@ -417,23 +553,26 @@ const maxEscapedByte = 6
 // jsonQuotes is the size of the quotes around a string.
 const jsonQuotes = 2
 
-// kind reads a list type or a map type: a short string, or nothing.
+// kind reads a list type or a map type: a string of at most maxKindWordBytes
+// bytes once decoded, or nothing. The source of such a string may be escaped,
+// so it is bounded by what escapes can take.
 func (p *schemaParser) kind() (any, error) {
 	start := p.peek()
 	at := p.pos
 	if err := p.skipValue(); err != nil {
 		return nil, err
 	}
-	if start != '"' || p.pos-at > maxKindWordBytes+jsonQuotes {
+	if start != '"' || p.pos-at > maxEscapedByte*maxKindWordBytes+jsonQuotes {
 		return kindWord(""), nil
 	}
 	return readKindWord(p.raw[at:p.pos]), nil
 }
 
-// readKindWord is the string that span holds, or "" when it holds none.
+// readKindWord is the string that span holds, or "" when it holds none or one
+// over maxKindWordBytes.
 func readKindWord(span []byte) kindWord {
 	var word string
-	if err := json.Unmarshal(span, &word); err != nil {
+	if err := json.Unmarshal(span, &word); err != nil || len(word) > maxKindWordBytes {
 		return ""
 	}
 	return kindWord(word)

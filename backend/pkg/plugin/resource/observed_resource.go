@@ -419,17 +419,42 @@ func observedPublicPointer(path string) ([]string, error) {
 			}
 		}
 		parts[i] = strings.NewReplacer("~1", "/", "~0", "~").Replace(part)
-		normalized := strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(parts[i]))
-		for _, private := range []string{"secret", "password", "passwd", "token", "credential", "kubeconfig", "privatekey", "clientkey", "authorization", "cookie"} {
-			if strings.Contains(normalized, private) {
-				return nil, resourcev2.NewError("FORBIDDEN", "Sensitive resource fields cannot be projected.")
-			}
+		normalized := normalizedMemberName(parts[i])
+		if sensitiveMemberName(normalized) {
+			return nil, resourcev2.NewError("FORBIDDEN", "Sensitive resource fields cannot be projected.")
 		}
-		if i == 0 && (normalized == "data" || normalized == "stringdata" || normalized == "binarydata") {
+		if payloadMemberName(normalized, i) {
 			return nil, resourcev2.NewError("FORBIDDEN", "Resource data payloads cannot be projected.")
 		}
 	}
 	return parts, nil
+}
+
+// privateMember says that the host never shows the value of a record member with this name at this depth (0 is a member of the root), nor
+// anything beneath it: its name says it holds a secret, or it is a first-level data payload.
+func privateMember(name string, depth int) bool {
+	normalized := normalizedMemberName(name)
+	return sensitiveMemberName(normalized) || payloadMemberName(normalized, depth)
+}
+
+func normalizedMemberName(name string) string {
+	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
+}
+
+// sensitiveMemberWords are the words that make a member name sensitive wherever they appear in it, once normalized.
+const sensitiveMemberWords = "secret password passwd token credential kubeconfig privatekey clientkey authorization cookie"
+
+func sensitiveMemberName(normalized string) bool {
+	for word := range strings.FieldsSeq(sensitiveMemberWords) {
+		if strings.Contains(normalized, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func payloadMemberName(normalized string, depth int) bool {
+	return depth == 0 && (normalized == "data" || normalized == "stringdata" || normalized == "binarydata")
 }
 
 func projectObservedScalars(ctx context.Context, schema *resourcecatalog.Schema, body resourcev2.Value, paths []string) (*resourcev2.Value, error) {

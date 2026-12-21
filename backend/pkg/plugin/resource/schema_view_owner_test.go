@@ -96,6 +96,34 @@ func TestASchemaBindingWithAPathReadsTheFieldItNamesAndTheFieldsBelowIt(t *testi
 	require.Nil(t, payload.Field)
 }
 
+func TestASchemaBindingWithholdsHintsThatPathPrivacyForbids(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(privateHintsDocument)})
+	read := func(pointer string) viewdata.SchemaPayload {
+		t.Helper()
+		reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", pointer))
+		payload, err := reader.Read(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, viewdata.SchemaAvailable, payload.Status, pointer)
+		require.NotNil(t, payload.Field, pointer)
+		return payload
+	}
+	for _, pointer := range []string{"/spec", "/spec/password", "/spec/apiToken", "/data", "/data/key", "/settings", "/spec/list"} {
+		requireNoSchemaHints(t, pointer, *read(pointer).Field)
+	}
+	// A map value named by a private key, and the fields below a private name.
+	requireNoSchemaHints(t, "/spec/config/token", *read("/spec/config/token").Field)
+	credentials := read("/spec/credentials")
+	requireNoSchemaHints(t, "/spec/credentials", *credentials.Field)
+	requireNoSchemaHints(t, "/spec/credentials user", schemaFieldsByName(credentials.Fields)["user"])
+	// The same reads keep the hints of public fields.
+	require.Equal(t, "1", string(read("/spec/replicas").Field.Default))
+	require.Equal(t, `"x"`, string(read("/spec/config/mode").Field.Default))
+	spec := schemaFieldsByName(read("/spec").Fields)
+	require.Equal(t, "1", string(spec["replicas"].Default))
+	requireNoSchemaHints(t, "/spec password", spec["password"])
+}
+
 func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	var calls atomic.Int64

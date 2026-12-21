@@ -184,13 +184,44 @@ func TestAdmitNeverEnforcesAnnotations(t *testing.T) {
 }
 
 func TestNormalizeKeepsAnnotationsOutOfTheUnvalidatedList(t *testing.T) {
-	d := mustNormalize(t, dOAS30, `{"type":"object","properties":{"a":{"type":"array","items":{"type":"string"},
+	d := mustNormalize(t, dOAS30, `{"components":{"schemas":{"F":{"type":"object","properties":{"a":{"type":"array","items":{"type":"string"},
 		"default":[],"example":["x"],"readOnly":true,"writeOnly":true,"deprecated":true,
-		"x-kubernetes-list-type":"atomic","x-kubernetes-list-map-keys":["k"],"x-kubernetes-map-type":"atomic"}}}`)
+		"x-kubernetes-list-type":"atomic","x-kubernetes-list-map-keys":["k"],"x-kubernetes-map-type":"atomic"}}}}}}`)
+	annotated := 0
 	for _, node := range d.Nodes {
 		if len(node.Unvalidated) != 0 {
 			t.Fatalf("node %q lists %v as unvalidated", node.Pointer, node.Unvalidated)
 		}
+		if node.Pointer == "/components/schemas/F/properties/a" && node.ReadOnly && node.Deprecated &&
+			node.ListKind == MapKindAtomic && slices.Equal(node.ListKeys, []string{"k"}) {
+			annotated++
+		}
+	}
+	if annotated != 1 {
+		t.Fatalf("the annotated schema was not normalized: %d of %d nodes", annotated, len(d.Nodes)-1)
+	}
+}
+
+func TestAnEscapedKindWordIsTheWordItSpells(t *testing.T) {
+	d := mustNormalize(t, d2020, `{"type":"object","properties":{
+		"s": {"type": "array", "items": {"type": "string"}, "x-kubernetes-list-type": "\u0073\u0065\u0074"},
+		"m": {"type": "object", "x-kubernetes-map-type": "\u0061\u0074\u006f\u006d\u0069\u0063"},
+		"long": {"type": "array", "items": {}, "x-kubernetes-list-type": "\u0073\u0065\u0074\u0073\u0065\u0074\u0073\u0065\u0074\u0073\u0065\u0074\u0073\u0065\u0074\u0073\u0065"}
+	}}`)
+	nodes := map[string]Node{}
+	for _, node := range d.Nodes[1:] {
+		nodes[node.Pointer] = node
+	}
+	s := nodes["/properties/s"]
+	if s.ListKind != MapKindSet || !slices.ContainsFunc(s.Unvalidated, func(c Constraint) bool { return c.Keyword == "x-kubernetes-list-type" }) {
+		t.Fatalf("an escaped set list type is a set, and its constraint is still unvalidated: kind %q, unvalidated %v", s.ListKind, s.Unvalidated)
+	}
+	if got := nodes["/properties/m"].ObjectKind; got != MapKindAtomic {
+		t.Fatalf("escaped atomic map type = %q", got)
+	}
+	// Seventeen letters once decoded: over the bound of a kind word.
+	if got := nodes["/properties/long"]; got.ListKind != "" || len(got.Unvalidated) != 0 {
+		t.Fatalf("an over-bound kind word = %q, unvalidated %v", got.ListKind, got.Unvalidated)
 	}
 }
 
@@ -293,16 +324,38 @@ func TestMalformedAnnotationsAreDroppedAndNeverRefuseTheDocument(t *testing.T) {
 	}
 }
 
-func TestDefaultsKeepTheirSourceNumbers(t *testing.T) {
-	fields := annotationFields(t, d2020, `{"type":"object","properties":{
-		"big": {"type": "integer", "default": 18446744073709551616},
-		"exp": {"type": "number", "default": 1.50e3}
-	}}`)
-	if got := string(fields["big"].Default); got != `18446744073709551616` {
-		t.Fatalf("big default = %q", got)
+func TestNumericHintsAreKeptOnlyWhenAJavaScriptNumberHoldsThem(t *testing.T) {
+	kept := map[string]string{
+		"exp": `1.50e3`, "tenth": `0.1`, "safe": `9007199254740991`, "negativeSafe": `-9007199254740991`,
+		"small": `2.5e-5`, "negativeZero": `-0`, "nested": `{"a":[1,0.5]}`,
 	}
-	if got := string(fields["exp"].Default); got != `1.50e3` {
-		t.Fatalf("exp default = %q", got)
+	dropped := map[string]string{
+		"overflow": `1e9999`, "negativeOverflow": `-1e309`, "underflow": `1e-400`, "twoToThe64": `18446744073709551616`,
+		"unsafe": `9007199254740993`, "twoToThe53": `9007199254740992`, "long": `123456789012345678901234567890`,
+		"rounded": `0.10000000000000000000001`, "largeInteger": `1e20`, "maxDouble": `1.7976931348623157e308`,
+		"nestedOverflow": `{"a":[1,1e400]}`,
+	}
+	var b strings.Builder
+	b.WriteString(`{"type":"object","properties":{"mixed":{"examples":[1,1e9999,2,3]}`)
+	for _, set := range []map[string]string{kept, dropped} {
+		for name, value := range set {
+			fmt.Fprintf(&b, `,%q:{"default":%s}`, name, value)
+		}
+	}
+	b.WriteString(`}}`)
+	fields := annotationFields(t, d2020, b.String())
+	for name, want := range kept {
+		if got := string(fields[name].Default); got != want {
+			t.Fatalf("%s default = %q, want %s", name, got, want)
+		}
+	}
+	for name := range dropped {
+		if got := fields[name].Default; got != nil {
+			t.Fatalf("%s default = %s: a JavaScript number does not hold it", name, got)
+		}
+	}
+	if got := texts(fields["mixed"].Examples); !slices.Equal(got, []string{`1`, `2`}) {
+		t.Fatalf("mixed examples = %q", got)
 	}
 }
 
