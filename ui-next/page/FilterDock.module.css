@@ -1,0 +1,77 @@
+@layer ov.shell {
+  .workspace {
+    position: relative;
+    display: flex;
+    container: filter-workspace / inline-size;
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .collection {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .dock {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: none;
+    inline-size: min(100%, var(--_width, 306px));
+    background: var(--ov-bg-island);
+  }
+
+  .dock:has(> .target:empty) {
+    display: none;
+  }
+
+  .target {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    container-type: inline-size;
+  }
+
+  .handle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -4px;
+    z-index: 1;
+    inline-size: 8px;
+    touch-action: none;
+    cursor: col-resize;
+    outline: none;
+  }
+
+  .handle::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 4px;
+    inline-size: 1px;
+    background: var(--ov-border-subtle);
+    content: '';
+  }
+
+  .handle:is(:hover, :focus-visible, :active)::before {
+    inline-size: 2px;
+    background: var(--ov-focus-ring);
+  }
+
+  @container filter-workspace (width > 880px) {
+    .collection:has(+ .dock > .target:not(:empty)) {
+      padding-inline-end: var(--ov-spacing-12);
+    }
+  }
+
+  /* Measure the pane, not the window: split views can be narrow on a wide desktop. */
+  @container filter-workspace (max-width: 880px) {
+    .dock {
+      position: absolute;
+      z-index: 2;
+      inset-block: 0;
+      inset-inline-end: 0;
+      box-shadow: var(--ov-shadow-popup);
+    }
+  }
+}

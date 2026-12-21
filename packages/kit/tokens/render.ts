@@ -58,6 +58,7 @@ export function tokenNames(): readonly string[] {
     ...Object.keys(SHADOWS).map((role) => name(`shadow-${role}`)),
     ...densityTokenNames.map((token) => name(token)),
     ...groups.flatMap(([, roles]) => roles.map((role) => name(role))),
+    name('border-rest'),
     name('surface-backdrop'),
     ...surfaceFills.map(([role]) => name(`surface-${role}`)),
   ];

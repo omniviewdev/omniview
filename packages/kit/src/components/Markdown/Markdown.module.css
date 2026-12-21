@@ -54,7 +54,7 @@
   }
   .root .codeBar span { color: var(--ov-fg-muted); }
   .root pre { overflow: auto; overflow-wrap: normal; margin: 0; }
-  .root blockquote { margin-inline: 0; border-inline-start: 1px solid var(--ov-border-control); }
+  .root blockquote { margin-inline: 0; border-inline-start: 1px solid var(--ov-border-subtle); }
   .root .tableScroll { overflow: auto; }
   .root table { border-collapse: collapse; }
   .root th { background-color: var(--ov-bg-inline); text-align: start; }

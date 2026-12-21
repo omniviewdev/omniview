@@ -229,7 +229,7 @@ const restingChips = new Set(['chip-button', 'chip-button-nocount', 'chip-remova
 function restingEdge(page) {
   return page.evaluate(() => {
     const probe = document.createElement('i');
-    probe.style.cssText = 'color: var(--_ov-border-rest); position: fixed; visibility: hidden';
+    probe.style.cssText = 'color: var(--ov-border-rest); position: fixed; visibility: hidden';
     document.body.append(probe);
     const color = getComputedStyle(probe).color;
     probe.remove();

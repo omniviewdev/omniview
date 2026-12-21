@@ -7,6 +7,7 @@ import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPag
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
 import { useFieldColumns } from './fieldColumns';
+import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
@@ -460,11 +461,13 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   // What is drawn and what may be acted on differ in a stale reply: it keeps its last rows on screen, and nothing may be done to them.
   const shown = (readable || retained) && match !== undefined && fault === undefined && refusal === undefined ? match.rows : undefined;
   const actionRows = readable ? shown : undefined;
+  const resultSummary = shown === undefined ? undefined
+    : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
     ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
     : undefined;
-  return (
+  const list = (
     <ListLayout
       {...shell}
       definition={definition}
@@ -492,10 +495,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
         // One toolbar from the first frame: while the list loads it holds the lane with nothing to apply yet (the kit gives it its pending state from the view), and the same element, with its focus and draft, goes on when the rows arrive.
         <FilterListToolbar key={toolbarKey} contextKey={scope ?? PENDING_SCOPE} title={definition.title} catalog={catalog} publication={scope === undefined ? PENDING_PUBLICATION : publication}
           applied={query ?? EMPTY_LIST_FILTER} plan={plan ?? pendingPlan} faultReason={faultReason} pending={scope === undefined}
+          summary={resultSummary}
           onActiveHintFault={setHintFault} commit={commit ?? NO_COMMIT} pinned={pinned} pin={pin} end={shell.columnLayout === undefined ? undefined : COLUMNS_SLOT} />
       )}
     />
   );
+  return <FilterDock memory={memory} opened={opened}>{list}</FilterDock>;
 }
 
 type CollectionProps<TRow> = ListMenus<TRow> & {

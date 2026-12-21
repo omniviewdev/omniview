@@ -1,6 +1,21 @@
 import { mixTint } from './deriveColors.ts';
 import { PLUGIN_DEFAULT_DARK, PLUGIN_DEFAULT_LIGHT } from './pluginColor.ts';
 
+// Resting edges repeat an affordance (a glyph, label or fill). Never use this
+// paint as the sole cue that a field is editable. Match inherited palettes by
+// paint rather than theme ID so a custom variant can change either input.
+export function restingBorder(edge: string, island: string, scheme: string, high: boolean): string {
+  if (high) {
+    return edge;
+  }
+
+  if (edge === '#707378' && island === '#191A1C') {
+    return '#40434A';
+  }
+
+  return mixTint(edge, island, scheme === 'light' ? 50 : 47);
+}
+
 /** Serialize a CSS string, not a selector fragment supplied by the theme. */
 const themeSelector = (id: string): string => `[data-ov-theme='${id.replace(/['\\\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `)}']`;
 
@@ -23,9 +38,8 @@ export function renderThemeRule<Colour extends string>(
     `    ${PLUGIN_DEFAULT_DARK}: ${theme.scheme === 'dark' ? 'initial' : ''};`,
   );
   const high = theme.contrast === 'high';
-  // Only redundant outlines use this mix. Essential boundaries retain the audited control color.
   const edge = theme.colors['border-control'];
-  lines.push(`    --_ov-border-rest: ${high ? edge : mixTint(edge, theme.colors['bg-island'], 50)};`);
+  lines.push(`    ${prefix}border-rest: ${restingBorder(edge, theme.colors['bg-island'], theme.scheme, high)};`);
   // Leave the outer two pixels for the keyboard focus outline; both cues must remain visible.
   lines.push(`    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`);
   for (const [group, roles] of groups) {

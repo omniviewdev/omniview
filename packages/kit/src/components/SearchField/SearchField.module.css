@@ -35,7 +35,7 @@
      16 px glyph, 4 px gap) and stops before the clear button (24 px, 2 px from the edge, 2 px of air), which is reserved whether or not the
      button is drawn, so the text never reflows when it appears. */
   .input {
-    --_border: var(--_ov-border-rest);
+    --_border: var(--ov-border-rest);
 
     display: block;
     box-sizing: border-box;
@@ -186,7 +186,7 @@
     display: flex;
     align-items: center;
     min-height: var(--ov-control-height);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }

@@ -83,7 +83,7 @@
     flex: 0 0 1px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
   }
 
   /* The session tabs and the `+`: the strip takes what the tool tabs and the actions leave, and a face keeps its width (SCT1: a strip squeezed to a minimum width is illegible), so it scrolls. */

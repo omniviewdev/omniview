@@ -26,6 +26,13 @@ function rendered(input: CompileThemeFamily['variants'][number]): string {
 }
 
 describe('derived paint in installed themes', () => {
+  it('inherits the resting edge, then recomputes it for authored colors without muting essential borders', () => {
+    expect(rendered({ ...variant, colors: {} })).toContain('--ov-border-rest: #40434A;');
+    const css = rendered({ ...variant, colors: { ...pins, 'bg-island': '#000000' } });
+    expect(css).toContain('--ov-border-rest: #3C4147;');
+    expect(css).toContain('--ov-border-control: #808A98;');
+  });
+
   it.each([
     ['void', '#3D3D3D'],
     ['solarized-dark', '#2E2E2E'],

@@ -554,6 +554,7 @@ export type TokenName =
   | '--ov-diff-added-fg'
   | '--ov-diff-removed-fg'
   | '--ov-shadow-color'
+  | '--ov-border-rest'
   | '--ov-surface-backdrop'
   | '--ov-surface-chrome'
   | '--ov-surface-content'
@@ -751,6 +752,7 @@ export const TOKEN_NAMES = [
   '--ov-diff-added-fg',
   '--ov-diff-removed-fg',
   '--ov-shadow-color',
+  '--ov-border-rest',
   '--ov-surface-backdrop',
   '--ov-surface-chrome',
   '--ov-surface-content',

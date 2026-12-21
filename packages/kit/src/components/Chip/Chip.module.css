@@ -90,7 +90,7 @@
 
   /* A toggle: the control height, the control edge and the pointer. */
   .root[data-ov-shape='action'] {
-    --_border: var(--_ov-border-rest);
+    --_border: var(--ov-border-rest);
 
     justify-content: flex-start;
     min-height: var(--ov-control-height);
@@ -100,7 +100,7 @@
 
   /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
   .root[data-ov-shape='removable'] {
-    --_border: var(--_ov-border-rest);
+    --_border: var(--ov-border-rest);
 
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8) 0;

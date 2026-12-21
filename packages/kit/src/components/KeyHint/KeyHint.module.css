@@ -56,7 +56,7 @@
     min-inline-size: var(--ov-lh-20);
     box-sizing: border-box;
     padding-inline: var(--ov-spacing-4);
-    border-color: var(--ov-border-control);
+    border-color: var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the box inside the 1 px edges: one 20 line less the two edges */
     line-height: calc(var(--ov-lh-20) - 2px);

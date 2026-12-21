@@ -1,4 +1,4 @@
-import { Button, Checkbox, DataView, ListFilterBar, SearchField, type DataTableColumn, type FacetVisual, type ListFilterBarField } from '@omniviewdev/kit';
+import { Button, Checkbox, DataView, ListFilterBar, ListFilterInspector, SearchField, type DataTableColumn, type FacetVisual, type ListFilterBarField, type ListFilterBarProps } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './ListFilterBar.examples.module.css';
 
@@ -91,7 +91,9 @@ function Editor({ field, text, applied, partial, onChange }: {
   );
 }
 
-function Collection({ initial = {}, narrow = false, partial = false, loading = false, end }: {
+function Collection({ initial = {}, narrow = false, partial = false, loading = false, end, docked = false, startOpen = false }: {
+  readonly docked?: boolean;
+  readonly startOpen?: boolean;
   readonly end?: ReactNode;
   readonly loading?: boolean;
   readonly initial?: Applied;
@@ -100,61 +102,100 @@ function Collection({ initial = {}, narrow = false, partial = false, loading = f
 }) {
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState<Applied>(initial);
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(startOpen);
   const [pinned, setPinned] = useState<readonly string[]>(['state', 'node']);
   const text = search.trim().toLowerCase();
   const rows = ITEMS.filter((item) => includesItem(item, text, applied));
 
-  return (
+  const shared = {
+    label: 'Search and filter items',
+    search: <SearchField label="Search items" value={search} onValueChange={setSearch} />,
+    fields: CATALOG.map((field): ListFilterBarField => {
+      const labels = field.id === 'state' ? STATES : undefined;
+      const values = applied[field.id];
+      if (values === undefined || values.length === 0) {
+        return field;
+      }
+
+      const operands = values.map((value) => labels?.[value] ?? { label: value });
+      return { ...field, readSelection: () => ({ rules: [{ op: 'anyOf', values: operands }] }) };
+    }),
+    pinned,
+    onPinnedChange: setPinned,
+    renderEditor: (id: string) => {
+      const field = CATALOG.find((entry) => entry.id === id)!;
+      return (
+        <Editor
+          field={field}
+          text={text}
+          applied={applied}
+          partial={partial}
+          onChange={(values) => {
+            setApplied((previous) => ({ ...previous, [id]: values }));
+          }}
+        />
+      );
+    },
+    onRemoveField: (id: string) => {
+      setApplied((previous) => ({ ...previous, [id]: NO_VALUES }));
+    },
+    onClear: () => {
+      setApplied({});
+      setSearch('');
+    },
+    end,
+  } satisfies ListFilterBarProps;
+
+  const view = (
     <div className={styles.pane} data-narrow={narrow ? '' : undefined}>
       <DataView
         label="Items"
         toolbarLayout="compact"
-        toolbar={(
-          <ListFilterBar
-            label="Search and filter items"
-            search={<SearchField label="Search items" value={search} onValueChange={setSearch} />}
-            fields={CATALOG.map((field): ListFilterBarField => {
-              const labels = field.id === 'state' ? STATES : undefined;
-              const values = applied[field.id];
-              if (values === undefined || values.length === 0) {
-                return field;
-              }
-
-              const operands = values.map((value) => labels?.[value] ?? { label: value });
-              return { ...field, readSelection: () => ({ rules: [{ op: 'anyOf', values: operands }] }) };
-            })}
-            pinned={pinned}
-            onPinnedChange={setPinned}
-            renderEditor={(id) => {
-              const field = CATALOG.find((entry) => entry.id === id)!;
-              return (
-                <Editor
-                  field={field}
-                  text={text}
-                  applied={applied}
-                  partial={partial}
-                  onChange={(values) => {
-                    setApplied((previous) => ({ ...previous, [id]: values }));
-                  }}
-                />
-              );
+        toolbar={docked ? (
+          <ListFilterInspector
+            label={shared.label}
+            search={shared.search}
+            fields={shared.fields}
+            pinned={shared.pinned}
+            onPinnedChange={shared.onPinnedChange}
+            renderEditor={shared.renderEditor}
+            onRemoveField={shared.onRemoveField}
+            onClear={shared.onClear}
+            end={shared.end}
+            container={container}
+            open={open}
+            onOpen={() => {
+              setOpen(true);
             }}
-            onRemoveField={(id) => {
-              setApplied((previous) => ({ ...previous, [id]: NO_VALUES }));
+            onClose={() => {
+              setOpen(false);
             }}
-            onClear={() => {
-              setApplied({});
-              setSearch('');
-            }}
-            end={end}
+            summary={`${rows.length} of ${ITEMS.length} items`}
           />
-        )}
+        ) : <ListFilterBar
+          label={shared.label}
+          search={shared.search}
+          fields={shared.fields}
+          pinned={shared.pinned}
+          onPinnedChange={shared.onPinnedChange}
+          renderEditor={shared.renderEditor}
+          onRemoveField={shared.onRemoveField}
+          onClear={shared.onClear}
+          end={shared.end}
+        />}
         table={{ rows, columns: COLUMNS, getRowKey: (item) => item.key }}
         state={loading ? { kind: 'loading' } : rows.length !== 0 ? { kind: 'ready' } : { kind: 'no-match', title: partial ? 'No matches among loaded items' : undefined }}
         footer={{ shown: rows.length, total: partial ? { kind: 'unknown', loaded: ITEMS.length } : { kind: 'exact', value: ITEMS.length }, noun: 'item', plural: 'items' }}
       />
     </div>
   );
+  return docked ? (
+    <div className={styles.split}>
+      {view}
+      <aside ref={setContainer} className={styles.dock} aria-label="Filters" data-open={open && container !== null ? '' : undefined} />
+    </div>
+  ) : view;
 }
 
 /** Open State and Node together, or use Filter to find Zone and pin it without applying a condition. */
@@ -179,3 +220,12 @@ export const WithEnd = () => (
 
 /** The collection is loading: the DataView tells the bar so. Filter and the pinned fields keep their place, unavailable and still Tab stops, and open nothing; the search beside it stays editable. */
 export const Pending = () => <Collection loading />;
+
+/** The inspector docks in a pane the shell lays out. Open Filter: State and Node are quick editors, Zone is in the catalog, and several editors can stay open at once. */
+export const Inspector = () => <Collection docked initial={{ state: ['failed'] }} startOpen />;
+
+/** Closed, the lane shows only what is applied, each to edit or remove; the rest fold into +N. */
+export const InspectorCollapsed = () => <Collection docked initial={{ state: ['failed'], node: ['worker-01'], zone: ['east'] }} narrow />;
+
+/** Loading: Filter stays in place, unavailable, and the inspector does not open. */
+export const InspectorPending = () => <Collection docked loading />;

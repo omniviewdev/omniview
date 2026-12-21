@@ -521,7 +521,7 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
   expect(place).not.toHaveBeenCalled();
   openRow('alpha');
   expect(drawn()).toEqual(['Copy name', 'Always item', 'Gated item']);
-  const rule = screen.getByRole('separator');
+  const rule = within(screen.getByRole('menu')).getByRole('separator');
   expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Copy name', 'Always item']);
   expect(screen.getByRole('menuitem', { name: 'Gated item' })).toHaveAttribute('aria-description', 'peer');
   expect(rowOutlet.mock.calls.map(([row]) => row.key)).toEqual(['a']);
@@ -1673,7 +1673,7 @@ it('opens the page\'s own menu behind More actions of its quick view, with what 
   await user.click(within(await screen.findByRole('complementary', { name: 'Board' })).getByRole('button', { name: 'More actions' }));
 
   expect(drawn()).toEqual(['Pin to board', 'Always item', 'Gated item']);
-  const rule = screen.getByRole('separator');
+  const rule = within(screen.getByRole('menu')).getByRole('separator');
   expect([rule.previousElementSibling?.getAttribute('aria-label'), rule.nextElementSibling?.getAttribute('aria-label')]).toEqual(['Pin to board', 'Always item']);
   await user.click(screen.getByRole('menuitem', { name: 'Always item' }));
   await waitFor(() => {

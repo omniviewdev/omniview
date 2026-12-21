@@ -22,6 +22,8 @@ ov-theme pack tideglass
 
 Use `report` to distinguish authored, inherited and derived roles. Use `preview` to render the actual gallery for every variant. A recipient needs only the archive, not the author tools. A high-contrast variant has separate selected-text, fill and edge paints: keep text readable on the fill and make `border-control` distinguish the selected row from its neighbors.
 
+Use `--ov-border-subtle` for separators and `--ov-border-rest` for idle outlines when a label, icon or fill already identifies the control. The kit derives `--ov-border-rest` from `border-control` and `bg-island`; it is a public CSS token, not a separate theme file key. High-contrast themes keep the full `border-control` color. Use `--ov-border-raised` for emphasis and `--ov-border-control` where the edge itself identifies the control.
+
 ### Customize and share a personal theme
 
 In ui-next, open **Settings → Appearance → Customize**. Start from a built-in or installed variant. The editor changes a personal family, never the installed pack. Edit a palette entry to update every linked role, or override one role directly. Use the gallery to inspect the draft before saving.

@@ -116,7 +116,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #45474A;
+    --ov-border-rest: #40434A;
     --_ov-selection-indicator: none;
     /* surface */
     --ov-bg-window: #26282C;
@@ -293,7 +293,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #4A4B4E;
+    --ov-border-rest: #47484B;
     --_ov-selection-indicator: none;
     --ov-bg-window: #2B2D30;
     --ov-bg-island: #1E1F22;
@@ -449,7 +449,7 @@
     color-scheme: light;
     --_ov-plugin-default-light: initial;
     --_ov-plugin-default-dark: ;
-    --_ov-border-rest: #C3C3C4;
+    --ov-border-rest: #C3C3C4;
     --_ov-selection-indicator: none;
     --ov-bg-window: #EDEEF0;
     --ov-bg-island: #FFFFFF;
@@ -605,7 +605,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #3A3A3C;
+    --ov-border-rest: #373739;
     --_ov-selection-indicator: none;
     --ov-bg-window: #161618;
     --ov-bg-island: #0F0F10;
@@ -761,7 +761,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #474A4F;
+    --ov-border-rest: #44474C;
     --_ov-selection-indicator: none;
     --ov-bg-window: #262A31;
     --ov-bg-island: #1C1F24;
@@ -917,7 +917,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #32565F;
+    --ov-border-rest: #2F535C;
     --_ov-selection-indicator: none;
     --ov-bg-window: #073642;
     --ov-bg-island: #002B36;
@@ -1073,7 +1073,7 @@
     color-scheme: light;
     --_ov-plugin-default-light: initial;
     --_ov-plugin-default-dark: ;
-    --_ov-border-rest: #C1BDAF;
+    --ov-border-rest: #C1BDAF;
     --_ov-selection-indicator: none;
     --ov-bg-window: #EEE8D5;
     --ov-bg-island: #FDF6E3;
@@ -1229,7 +1229,7 @@
     color-scheme: dark;
     --_ov-plugin-default-light: ;
     --_ov-plugin-default-dark: initial;
-    --_ov-border-rest: #FFFFFF;
+    --ov-border-rest: #FFFFFF;
     --_ov-selection-indicator: linear-gradient(to bottom, transparent 2px, var(--ov-border-control) 2px 4px, transparent 4px);
     --ov-bg-window: #000000;
     --ov-bg-island: #000000;
@@ -1385,7 +1385,7 @@
     color-scheme: light;
     --_ov-plugin-default-light: initial;
     --_ov-plugin-default-dark: ;
-    --_ov-border-rest: #000000;
+    --ov-border-rest: #000000;
     --_ov-selection-indicator: linear-gradient(to bottom, transparent 2px, var(--ov-border-control) 2px 4px, transparent 4px);
     --ov-bg-window: #FFFFFF;
     --ov-bg-island: #FFFFFF;
