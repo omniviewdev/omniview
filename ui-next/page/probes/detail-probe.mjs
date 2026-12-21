@@ -131,7 +131,19 @@ async function shift(browser, engine, viewportName, origin) {
     { name: 'panel', sel: '[role="tabpanel"][aria-labelledby]' },
   ];
   const before = await readRects(page, specs);
-  await page.evaluate(() => window.__fixture?.ready());
+  const loads = await page.evaluate(async () => {
+    // A preload can fetch a font without activating it. Observe the reveal
+    // itself: asking for the face here would mask the regression.
+    let count = 0;
+    const started = () => { count += 1; };
+    document.fonts.addEventListener('loading', started);
+    window.__fixture.ready();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await document.fonts.ready;
+    document.fonts.removeEventListener('loading', started);
+    return count;
+  });
+  say(loads === 0, where, 'revealing identifiers starts no font load', `${loads} loading events`);
   await page.waitForSelector('[data-detail-part="overview"]');
   await sleep(100);
   const after = await readRects(page, specs);
