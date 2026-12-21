@@ -528,18 +528,21 @@ func TestAuthorityAdmitsAnAutomationByItsGrantAlone(t *testing.T) {
 }
 
 func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
-	a, _, tool, ctx := authorityFixture(t)
-	tool.ReadOnly = true
+	a, _, _, ctx := authorityFixture(t)
+	read := pluginDescriptor("custom", sdkaction.ScopePlugin)
+	read.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{"secret": {Type: sdkaction.SchemaString}})
+	tool := agentActionTools("plugin", "plugin", []sdkaction.Descriptor{read})[0]
 	a.UpdateCatalog([]ToolInfo{tool})
 	presenter := relayApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })
 	nativeFailure := resourcev2.NewError("CONFLICT", "raw-secret-error")
-	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), tools: &fakeTools{callErr: nativeFailure}}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"plugin": {read}}, callErr: nativeFailure, fakeConnections: &fakeConnections{}}
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), connections: hub}
 	var events []AuditEvent
 	a.SetAudit(func(e AuditEvent) { events = append(events, e) })
 	args := []byte(`{"secret":"never-audit"}`)
 	bound, err := a.Bind(ctx, tool, "", args)
 	require.NoError(t, err)
-	_, err = relay.runToolAttempt(bound, tool, nil, args)
+	_, err = relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
 	require.ErrorIs(t, err, nativeFailure)
 	var outcomes []string
 	for _, event := range events {

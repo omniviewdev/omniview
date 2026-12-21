@@ -14,14 +14,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -429,84 +424,6 @@ func changeToolCall(connection, input string) *mcp.CallToolParams {
 	return &mcp.CallToolParams{Name: changeToolName, Arguments: map[string]any{"connection_id": connection, "name": input}}
 }
 
-type nativeChangeProvider struct {
-	tools []sdkaction.Descriptor
-	calls atomic.Int32
-}
-
-func (p *nativeChangeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
-	return p.tools, nil
-}
-
-func (p *nativeChangeProvider) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {
-	p.calls.Add(1)
-	return sdktools.TextResult("changed"), nil
-}
-
-func startNativeTools(t *testing.T, ctrl tools.Controller, plugin string, descriptors ...sdkaction.Descriptor) (*nativeChangeProvider, error) {
-	t.Helper()
-	provider := &nativeChangeProvider{tools: descriptors}
-	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]any{sdktools.PluginID: provider}})
-	meta := config.PluginMeta{ID: plugin}
-	if err := ctrl.OnPluginStart(plugin, meta, backend); err != nil {
-		return nil, err
-	}
-	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(plugin, meta)) })
-	return provider, nil
-}
-
-func TestCustomToolRevokedBeforeNativeAdmissionIsCancelled(t *testing.T) {
-	const plugin, toolName = "custom", "custom_change"
-	authority := NewAuthority()
-	ctrl := tools.NewController(logging.NewNop(), invocation.NewBoundary(authority))
-	provider, err := startNativeTools(t, ctrl, plugin, sdkaction.Descriptor{
-		ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
-	})
-	require.NoError(t, err)
-
-	presenter := newControlledConsent()
-	activity := newRelayActivity(t)
-	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Authority: authority, Version: "test",
-		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
-	})
-	relay.listenAddr = "127.0.0.1:0"
-	service, settingsCtx := testSettingsService(t, relay)
-	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, toolName, ToolOverride{Enabled: new(true)}))
-	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
-	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay), activity: activity}
-	session := h.connect(t, nil)
-
-	relay.mu.Lock()
-	revoked := relay.cfg.clone()
-	relay.mu.Unlock()
-	revoked.PluginEnabled[plugin] = false
-	events := make(chan AuditEvent, 16)
-	authority.SetAudit(func(event AuditEvent) {
-		if event.Tool == toolName && event.Outcome == "dispatched" {
-			// The relay admitted the call, but the native tools controller
-			// has not admitted it. Revoke synchronously at this boundary.
-			authority.UpdatePolicy(revoked)
-		}
-		events <- event
-	})
-	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: toolName})
-	shown := presenter.next(t)
-	shown.decide <- true
-
-	reply := receiveRelay(t, done)
-	text, failed := toolText(t, reply.result, reply.err)
-	require.True(t, failed)
-	require.Equal(t, toolAuthorizationExpired, text)
-	require.Zero(t, provider.calls.Load())
-	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
-	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
-	require.Contains(t, outcomes, "cancelled")
-	require.NotContains(t, outcomes, "unknown")
-}
-
 func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
@@ -514,13 +431,13 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	h.tools.mu.Lock()
-	h.tools.callHook = func(context.Context) error {
+	h.hub.mu.Lock()
+	h.hub.callHook = func(context.Context) error {
 		close(entered)
 		<-release // Return apparent success after retirement, ignoring cancellation.
 		return nil
 	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Unlock()
 	events := captureRelayAudit(h.relay)
 	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
 	shown := h.presenter.next(t)
@@ -540,12 +457,12 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	require.NotContains(t, outcomes, "succeeded")
 }
 
-func TestCustomToolTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
+func TestActionTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
-	h.tools.mu.Lock()
-	h.tools.callResult = &sdktools.Result{Content: []sdktools.Content{{Text: "tool timed out"}}, IsError: true, ErrorCode: "TIMEOUT"}
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.callErr = unobservedMutationError{resourcev2.NewError("TIMEOUT", "tool timed out")}
+	h.hub.mu.Unlock()
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
 	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
@@ -719,9 +636,7 @@ func TestConsentDecisionsCannotCrossMCPSessions(t *testing.T) {
 	reply := receiveRelay(t, next)
 	require.NoError(t, reply.err)
 	require.True(t, reply.result.IsError)
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Empty(t, h.tools.calls, "neither a retired reply nor a denied prompt can dispatch")
+	require.Zero(t, h.hub.callCount(), "neither a retired reply nor a denied prompt can dispatch")
 }
 
 func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
@@ -733,7 +648,5 @@ func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
 	require.True(t, failed)
 	require.Equal(t, "could not record the agent operation", text)
 	require.Empty(t, h.presenter.shown)
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Empty(t, h.tools.calls)
+	require.Zero(t, h.hub.callCount())
 }

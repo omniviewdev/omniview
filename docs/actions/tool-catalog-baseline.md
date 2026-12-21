@@ -20,7 +20,7 @@ Every number here is **a local approximation: 2-CPU container on Apple arm64, to
 Datasets:
 
 - **Grouped discovery and projection**: one plugin (`action-fixture`) with one configured connection, 20 resource types with 25 actions each, 500 actions. `BenchmarkMCPProjection` uses five descriptor shapes (read, write, type-scoped write with a nested object, destructive with confirmation, type-scoped read with an array); the other two use one write shape.
-- **Policy update and idle CPU**: 20 plugins with one connection each, four connection-scoped tools per plugin, and each plugin's five grouped resource tools and `list_connections`: 200 catalog entries.
+- **Policy update and idle CPU**: 20 plugins with one connection each, four opted-in connection actions per plugin (from TC1; the figures below were recorded with four connection-scoped plugin tools per plugin, and a run on the new dataset is Not recorded), and each plugin's five grouped resource tools and `list_connections`: 200 catalog entries.
 - **Listed bytes**: one plugin with one configured connection: its five grouped resource tools and `list_connections`.
 
 ## Before numbers

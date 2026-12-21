@@ -22,7 +22,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -353,7 +352,7 @@ func TestRelayReadsInitialSnapshotAfterSubscribing(t *testing.T) {
 	source := &fakeInstructions{}
 	latest := pluginsWithText(1, 50)
 	source.onJoin = func() { source.set(latest...) }
-	r := New(Options{Log: logging.NewNop(), Tools: &fakeTools{}, Instructions: source})
+	r := New(Options{Log: logging.NewNop(), Tools: noTools{}, Instructions: source})
 	t.Cleanup(func() { require.NoError(t, r.ServiceShutdown()) })
 	require.Zero(t, source.reads.Load(), "New must not wait for the source")
 	require.Equal(t, hostText(), r.currentInstructions())
@@ -368,7 +367,7 @@ func TestRelayRetriesWhenAbandonedInstructionReadReturns(t *testing.T) {
 		latest := pluginsWithText(1, 30)
 		release := make(chan struct{})
 		source := &fakeInstructions{texts: latest, onRead: sync.OnceFunc(func() { <-release })}
-		r := New(Options{Log: logging.NewNop(), Tools: &fakeTools{}, Instructions: source})
+		r := New(Options{Log: logging.NewNop(), Tools: noTools{}, Instructions: source})
 		defer func() { require.NoError(t, r.ServiceShutdown()) }()
 		require.NoError(t, r.loadConfig())
 		r.resync() // The bubble advances to the discovery deadline while the snapshot is blocked.
@@ -538,7 +537,7 @@ func TestTheHostCatalogChangesNeitherTheRelaysListingNorWhatItTellsSessions(t *t
 		plugins.link(plugintypes.PluginInfo{PluginInfo: sdktypes.PluginInfo{
 			ID: "fixture-plugin", Metadata: config.PluginMeta{ID: "fixture-plugin", Name: "Fixture", Version: "0.1.0"}, DevMode: true, DevPath: "/src/fixture-plugin", Enabled: true,
 		}})
-		h := hostHarness(t, family, map[string]tools.PluginTools{})
+		h := hostHarness(t, family, nil)
 		h.relay.resync()
 		settle(h.relay)
 		session := h.connect(t, nil)

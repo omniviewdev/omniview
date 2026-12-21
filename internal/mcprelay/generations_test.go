@@ -240,8 +240,8 @@ func TestASessionWithACallInFlightIsNotClosedByRetirementAndIsClosedAfterTheCall
 
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	h.tools.mu.Lock()
-	h.tools.callHook = func(ctx context.Context) error {
+	h.hub.mu.Lock()
+	h.hub.callHook = func(ctx context.Context) error {
 		once.Do(func() { close(started) })
 		select {
 		case <-release:
@@ -250,7 +250,7 @@ func TestASessionWithACallInFlightIsNotClosedByRetirementAndIsClosedAfterTheCall
 			return ctx.Err()
 		}
 	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Unlock()
 
 	busy := h.connect(t, nil)
 	idle := h.connect(t, nil)
@@ -701,8 +701,8 @@ func retireWithACallInFlightAfter(t *testing.T, prepare func(*harness, *mcp.Clie
 	settle(h.relay)
 	started, gate := make(chan struct{}), make(chan struct{})
 	var once, closeGate sync.Once
-	h.tools.mu.Lock()
-	h.tools.callHook = func(ctx context.Context) error {
+	h.hub.mu.Lock()
+	h.hub.callHook = func(ctx context.Context) error {
 		once.Do(func() { close(started) })
 		select {
 		case <-gate:
@@ -711,7 +711,7 @@ func retireWithACallInFlightAfter(t *testing.T, prepare func(*harness, *mcp.Clie
 			return ctx.Err()
 		}
 	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Unlock()
 	release := func() { closeGate.Do(func() { close(gate) }) }
 	t.Cleanup(release)
 
@@ -1098,13 +1098,7 @@ func TestARetiringSessionIsNeverListedAStaleSurface(t *testing.T) {
 	f := retireWithACallInFlight(t)
 	// A tool leaves the catalog. The live generations list it no more, and the retiring one is told of nothing: it must not
 	// be asked. (A change of the policy would end the call that runs, which this test needs to keep.)
-	f.h.tools.mu.Lock()
-	delete(f.h.tools.plugins, "kubernetes")
-	listeners := slices.Clone(f.h.tools.listeners)
-	f.h.tools.mu.Unlock()
-	for _, changed := range listeners {
-		changed()
-	}
+	f.h.hub.declare("kubernetes", nil)
 	settle(f.h.relay)
 	require.Equal(t, http.StatusNotFound, rawPost(t, f.h, f.busy.ID(), listToolsRequest))
 	f.release()

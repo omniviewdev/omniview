@@ -7,9 +7,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -125,11 +123,8 @@ func TestResourceGroupCatalogDescriptorsListOnlyTheirPlugin(t *testing.T) {
 	require.Equal(t, "beta_resource_read", beta[0].Name)
 }
 
-func TestAPluginToolNamedLikeAGroupIsNotOne(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{"alpha": {
-		Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-		Tools: []sdkaction.Descriptor{{ID: "resource_read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-	}})
+func TestAPluginActionNamedLikeAGroupIsNotOne(t *testing.T) {
+	catalog := withListConnections(actionCatalog(map[string][]sdkaction.Descriptor{"alpha": {pluginDescriptor("resource_read", sdkaction.ScopeConnection)}}))
 	require.Len(t, catalog, 2) // the plugin's own list_connections and its tool
 	for _, tool := range catalog {
 		require.Empty(t, tool.Group, tool.MCPName)

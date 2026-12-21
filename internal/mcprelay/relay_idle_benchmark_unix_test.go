@@ -30,10 +30,10 @@ func processCPU(tb testing.TB) time.Duration {
 // -test.bench=RelayIdleCPU -test.benchtime=3x, which is 195 seconds of idle; the metrics are the mean of a window.
 func BenchmarkRelayIdleCPU(b *testing.B) {
 	relay, _, _, _ := newCatalogBenchmarkRelay(b)
-	connections, ok := relay.connections.(*fakeConnections)
+	hub, ok := relay.connections.(*hubFake)
 	require.True(b, ok)
 	var discoveries atomic.Int32
-	connections.stateHook = func() { discoveries.Add(1) }
+	hub.stateHook = func() { discoveries.Add(1) }
 
 	var spent time.Duration
 	windows := 0

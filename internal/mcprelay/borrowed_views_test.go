@@ -8,9 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -70,7 +68,7 @@ func TestUnavailableBorrowedOwnerDoesNotBreakOtherSettings(t *testing.T) {
 }
 
 type stalledNativeDiscovery struct {
-	*fakeConnections
+	*hubFake
 }
 
 func (s *stalledNativeDiscovery) GetAllConnectionStates(ctx context.Context) (map[string][]resource.ConnectionState, error) {
@@ -78,32 +76,27 @@ func (s *stalledNativeDiscovery) GetAllConnectionStates(ctx context.Context) (ma
 	return nil, ctx.Err()
 }
 
-func TestBorrowedToolRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
+// A connection action that borrows is offered on a loan that is started, and the read of the host's connection states that times out does not take it away: the loan is read of
+// the plugin manager, not of those states.
+func TestBorrowedActionRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
 	h := newHarness(t)
-	h.tools.mu.Lock()
-	h.tools.plugins["flux"] = tools.PluginTools{
-		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
-		Tools: []sdkaction.Descriptor{{
-			ID: "reconcile", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite,
-			ConnectionOwner: "kubernetes", ParamsSchema: closedFixtureSchema(nil),
-		}},
-	}
-	h.tools.mu.Unlock()
+	reconcile := pluginAction("reconcile", sdkaction.ScopeConnection, "kubernetes")
+	reconcile.Effect = sdkaction.EffectWrite
+	h.hub.mu.Lock()
+	h.hub.declared["flux"] = []sdkaction.Descriptor{reconcile}
+	h.hub.mu.Unlock()
 	h.relay.discoveryTimeout = 10 * time.Millisecond
-	h.relay.connections = &stalledNativeDiscovery{fakeConnections: &fakeConnections{}}
-	h.relay.borrowedConnections = func(ctx context.Context, _, _ string, startedOnly bool) ([]sdktypes.Connection, error) {
+	h.relay.connections = &stalledNativeDiscovery{hubFake: h.hub}
+	h.relay.borrowedConnections = func(ctx context.Context, _, _ string, _ bool) ([]sdktypes.Connection, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if startedOnly {
-			return nil, nil
-		}
-		return []sdktypes.Connection{{ID: "stopped", Name: "Stopped"}}, nil
+		return []sdktypes.Connection{{ID: "lent", Name: "Lent"}}, nil
 	}
 	h.relay.mu.Lock()
 	h.relay.cfg.Global.Preset = PresetAll
 	h.relay.mu.Unlock()
-	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "stopped"})
+	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "lent"})
 	rediscover(h.relay)
 
 	session := h.connect(t, nil)

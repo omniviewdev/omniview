@@ -166,24 +166,21 @@ func TestCustomCatalogPreservesExactSchemaNumbers(t *testing.T) {
 	}
 }
 
-func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
+func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	h.tools.mu.Lock()
-	entry := h.tools.plugins["kubernetes"]
+	h.hub.mu.Lock()
 	overflow := closedFixtureSchema(map[string]sdkaction.SchemaProperty{"n": {Type: sdkaction.SchemaNumber, Minimum: sdkaction.Number("1e400")}})
-	entry.Tools = append(entry.Tools,
-		sdkaction.Descriptor{ID: listConnectionsTool, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		sdkaction.Descriptor{ID: "unsafe_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: &sdkaction.Schema{Required: []string{"n", "n"}}},
-		sdkaction.Descriptor{ID: "reserved", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"connection_id"}}},
-		sdkaction.Descriptor{ID: "overflow_input", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: overflow},
-		sdkaction.Descriptor{ID: "overflow_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: overflow},
+	h.hub.declared["kubernetes"] = append(h.hub.declared["kubernetes"],
+		optedIn(sdkaction.Descriptor{ID: listConnectionsTool, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}),
+		optedIn(sdkaction.Descriptor{ID: "unsafe_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: &sdkaction.Schema{Required: []string{"n", "n"}}}),
+		optedIn(sdkaction.Descriptor{ID: "reserved", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"connection_id"}}}),
+		optedIn(sdkaction.Descriptor{ID: "overflow_input", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: overflow}),
+		optedIn(sdkaction.Descriptor{ID: "overflow_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: overflow}),
 	)
-	h.tools.plugins["kubernetes"] = entry
-	h.tools.plugins["bad/name"] = tools.PluginTools{Tools: []sdkaction.Descriptor{
-		{ID: "read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-	}}
-	h.tools.mu.Unlock()
+	// A plugin whose id breaks the rule has no connection that the host runs an action on (the host loads a plugin only under a good id): its action is the one that is named and refused.
+	h.hub.declared["bad/name"] = []sdkaction.Descriptor{pluginAction("read", sdkaction.ScopePlugin, "")}
+	h.hub.mu.Unlock()
 	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_list_connections", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
@@ -197,6 +194,7 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
 		require.NotEqual(t, "kubernetes_overflow_input", tool.Name)
 		require.NotEqual(t, "kubernetes_overflow_output", tool.Name)
 		require.NotEqual(t, "bad/name_list_connections", tool.Name)
+		require.NotEqual(t, "bad/name_read", tool.Name)
 		if tool.Name == "kubernetes_list_connections" {
 			count++
 			require.Contains(t, tool.Description, "connections the AI tools may target")
@@ -212,15 +210,13 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-func TestCustomToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T) {
+func TestActionToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T) {
 	h := newHarness(t)
-	base := sdkaction.Descriptor{ID: "allowed", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
+	base := optedIn(sdkaction.Descriptor{ID: "allowed", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)})
 	excluded := excludedAgentFixtures(base)
-	h.tools.mu.Lock()
-	entry := h.tools.plugins["kubernetes"]
-	entry.Tools = append([]sdkaction.Descriptor{base}, excluded...)
-	h.tools.plugins["kubernetes"] = entry
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.declared["kubernetes"] = append([]sdkaction.Descriptor{base}, excluded...)
+	h.hub.mu.Unlock()
 	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 	h.relay.resync()
 
@@ -237,7 +233,7 @@ func TestCustomToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T)
 		})
 		require.Error(t, err)
 	}
-	require.Empty(t, h.tools.calls)
+	require.Zero(t, h.hub.callCount())
 }
 
 func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {

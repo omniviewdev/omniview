@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,7 +24,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -31,11 +31,10 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
-// The conformance suite of what an agent receives. One relay, on a random port of the loopback, serves a fixture plugin (a tool with an output schema, its connections, its resources, logs, events,
-// health and metrics), the graph family over an estate, and the dev family over a linked plugin. A client of the SDK lists every tool of the session and calls each with the arguments of a table, at each
+// The conformance suite of what an agent receives. One relay, on a random port of the loopback, serves a fixture plugin (its actions, its connections, its resources, logs, events, health and
+// metrics), the graph family over an estate, a family of the host with tools that declare an output schema, and the dev family over a linked plugin. A client of the SDK lists every tool of the session and calls each with the arguments of a table, at each
 // size that a person can set, and holds every reply to the rules of AC1: one envelope of data, structured content that its tool's output schema accepts, a result at most the size. The corpus of hostile
 // text is then run through each producer of a string that an agent reads. A guard scans the source of the package for a reply that is built outside the reply path.
 
@@ -56,7 +55,8 @@ func (s *hostileSay) hostile() (string, bool) {
 // conformanceConnections says the one connection of the fixture plugin as a person and a plugin could have written it.
 type conformanceConnections struct {
 	*laneHTTPConnections
-	say *hostileSay
+	say     *hostileSay
+	actions *hubFake
 }
 
 func (c *conformanceConnections) ListConnections(_ context.Context, pluginID string) ([]sdktypes.Connection, error) {
@@ -68,6 +68,39 @@ func (c *conformanceConnections) ListConnections(_ context.Context, pluginID str
 		text = "Fixture"
 	}
 	return []sdktypes.Connection{{ID: "route-a", Name: text, Description: text, Labels: map[string]any{"note": text}}}, nil
+}
+
+// Connections of the fixture plugin carry its connection and plugin actions too: the hub answers the actions of the plugins that declare them, and everything else is the resource lane's.
+func (c *conformanceConnections) ListPlugins(ctx context.Context) ([]string, error) {
+	declaring, err := c.actions.ListPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known, err := c.laneHTTPConnections.ListPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(known, declaring)))), nil
+}
+
+func (c *conformanceConnections) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	return c.actions.ObserveAgentActions(ctx, plugin, route)
+}
+
+// ObserveActions is the list of the plugin's connection and plugin actions when no resource type is asked for, and the resource lane's list when one is.
+func (c *conformanceConnections) ObserveActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	if resourceType == "" {
+		return c.actions.ObserveActions(ctx, plugin, route, resourceType)
+	}
+	return c.laneHTTPConnections.ObserveActions(ctx, plugin, route, resourceType)
+}
+
+// Action runs an action of the plugin or of its connection through the hub, and any other action through the resource lane.
+func (c *conformanceConnections) Action(ctx context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if descriptor := request.ExpectedDescriptor; descriptor != nil && (descriptor.Scope == sdkaction.ScopePlugin || descriptor.Scope == sdkaction.ScopeConnection) {
+		return c.actions.Action(ctx, plugin, request)
+	}
+	return c.laneHTTPConnections.Action(ctx, plugin, request)
 }
 
 // conformanceService is the fixture plugin's resource service with events and health that the suite sets.
@@ -164,11 +197,14 @@ type conformanceWorld struct {
 	route []ToolInfo
 	// graphNames is how many pods the estate holds that are named from the corpus.
 	graphNames int
-	// writes says that the session lists the tools that change something: the dev actions, a resource action and a plugin's write tool.
+	// writes says that the session lists the tools that change something: the dev actions, a resource action, a plugin's write action and a host tool.
 	writes bool
+	// hub is the plugin's connection and plugin actions, and what they answer.
+	hub     *hubFake
+	outputs *outputFamily
 }
 
-// The schema of the answer of the two plugin tools that declare one.
+// The schema of the answer of the tools of the host family that declare one.
 func pingOutput() *sdkaction.Schema {
 	return &sdkaction.Schema{
 		Properties: map[string]sdkaction.SchemaProperty{"pong": {Type: sdkaction.SchemaBoolean}}, Required: []string{"pong"}, AdditionalProperties: new(false),
@@ -190,6 +226,52 @@ func vaultOutput() *sdkaction.Schema {
 			"password": {Type: sdkaction.SchemaString, Enum: []string{"correct-horse"}},
 		},
 		Required: []string{"name", "password"}, AdditionalProperties: new(false),
+	}
+}
+
+// outputFamily is a family of the host whose tools declare an output schema: the only tools that do after the plugins' own tools left their lane (the answer of a plugin's action is a tagged value, which no schema
+// describes). One answers the schema, one answers a member that the person's text fills, and two answer what redaction makes invalid: a read and a change.
+type outputFamily struct {
+	say    *hostileSay
+	scaled atomic.Int32
+}
+
+func (f *outputFamily) ID() string              { return "omniview" }
+func (f *outputFamily) Name() string            { return "Omniview" }
+func (f *outputFamily) Subscribe(func()) func() { return func() {} }
+func (f *outputFamily) answer(v any) (actions.MCPHostResult, error) {
+	reply, err := actions.MCPJSONReply(v)
+	return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+}
+
+func (f *outputFamily) Tools() []actions.MCPHostTool {
+	tool := func(id, description string, effect sdkaction.Effect, output *sdkaction.Schema, answer func() (actions.MCPHostResult, error)) actions.MCPHostTool {
+		return actions.MCPHostTool{
+			Descriptor: sdkaction.Descriptor{ID: id, Description: description, Scope: sdkaction.ScopePlugin, Effect: effect, ParamsSchema: closedFixtureSchema(nil), OutputSchema: output},
+			Handler:    func(context.Context, json.RawMessage) (actions.MCPHostResult, error) { return answer() },
+		}
+	}
+	confirmed := func(t actions.MCPHostTool) actions.MCPHostTool {
+		t.Confirmation = &sdkaction.Confirmation{Title: "Scale", Message: "This changes the fixture.", Label: "Scale"}
+		return t
+	}
+	return []actions.MCPHostTool{
+		tool("omniview/fixture.ping.v1", "answers its schema", sdkaction.EffectRead, pingOutput(), func() (actions.MCPHostResult, error) {
+			return f.answer(map[string]any{"pong": true})
+		}),
+		tool("omniview/fixture.things.v1", "answers a member that the text fills", sdkaction.EffectRead, thingsOutput(), func() (actions.MCPHostResult, error) {
+			if text, hostile := f.say.hostile(); hostile {
+				return f.answer(map[string]any{"label": text, "count": 1})
+			}
+			return f.answer(map[string]any{"count": 3, "label": "things"})
+		}),
+		tool("omniview/fixture.vault.v1", "answers what redaction makes invalid", sdkaction.EffectRead, vaultOutput(), func() (actions.MCPHostResult, error) {
+			return f.answer(map[string]any{"name": "db", "password": "correct-horse"})
+		}),
+		confirmed(tool("omniview/fixture.scale.v1", "changes something and answers what redaction makes invalid", sdkaction.EffectDestructive, vaultOutput(), func() (actions.MCPHostResult, error) {
+			f.scaled.Add(1)
+			return f.answer(map[string]any{"name": "db", "password": "correct-horse"})
+		})),
 	}
 }
 
@@ -223,6 +305,7 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	named := corpusPodNames()
 	estate := newCrowdedEstate(t, authority, 120, named...)
 	graph := graphtools.New(graphtools.Config{Hub: estate.hub, Reads: idleReads{}, Boundary: estate.boundary})
+	outputs := &outputFamily{say: say}
 
 	dev := &conformanceDev{say: say, devHost: &devHost{info: plugintypesInfo()}}
 	for seq := range uint64(600) {
@@ -231,19 +314,14 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	devService := devtools.New(dev, dev, nil)
 	t.Cleanup(devService.Close)
 
-	plugins := map[string]tools.PluginTools{
-		"alpha": {Meta: config.PluginMeta{ID: "alpha", Name: "Alpha"}, Tools: []sdkaction.Descriptor{
-			{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: pingOutput()},
-			{ID: "vault", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: vaultOutput()},
-			{ID: "scale", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil), OutputSchema: vaultOutput()},
-		}},
-		"fixture": {Meta: config.PluginMeta{ID: "fixture", Name: "Fixture"}, Tools: []sdkaction.Descriptor{
-			{ID: "list_things", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: thingsOutput()},
-			{ID: "say", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		}},
-	}
-	h := hostHarness(t, graph, plugins, func(options *Options) {
-		options.HostTools = []actions.HostFamily{graph, devService.MCPTools()}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{
+		"alpha":   {pluginAction("ping", sdkaction.ScopePlugin, ""), pluginAction("scale", sdkaction.ScopePlugin, "")},
+		"fixture": {pluginAction("list_things", sdkaction.ScopeConnection, ""), pluginAction("say", sdkaction.ScopePlugin, "")},
+	}, reply: fixtureReply}
+	hub.declared["alpha"][1].Effect = sdkaction.EffectWrite
+	connections.actions = hub
+	h := hostHarness(t, graph, nil, func(options *Options) {
+		options.HostTools = []actions.HostFamily{graph, devService.MCPTools(), outputs}
 		options.Authority = authority
 		options.Connections = connections
 		options.Logs = logs
@@ -252,9 +330,9 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 			apply(options)
 		}
 	})
-	enabled := []string{"alpha_ping", "alpha_vault", "fixture_list_things", "fixture_say"}
+	enabled := []string{"alpha_ping", "fixture_list_things", "fixture_say", "omniview_fixture_ping", "omniview_fixture_things", "omniview_fixture_vault"}
 	if writes {
-		enabled = append(enabled, "alpha_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild")
+		enabled = append(enabled, "alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild")
 	}
 	for _, name := range enabled {
 		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
@@ -262,8 +340,9 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessAllowed))
 	rediscover(h.relay)
+	h.hub = hub
 	return &conformanceWorld{
-		h: h, say: say, session: h.connect(t, nil), graphNames: len(named), writes: writes,
+		h: h, say: say, session: h.connect(t, nil), graphNames: len(named), writes: writes, hub: hub, outputs: outputs,
 		route: laneTools(t, inner, ResourceReaders{Logs: logs, Metrics: metrics}),
 	}
 }
@@ -276,27 +355,30 @@ func plugintypesInfo() plugintypes.PluginInfo {
 	return info
 }
 
-// toolSays sets what the fixture plugin's tools answer to the next call.
-func (w *conformanceWorld) toolSays(result *sdktools.Result) {
-	w.h.tools.mu.Lock()
-	defer w.h.tools.mu.Unlock()
-	w.h.tools.callResult = result
+// actionSays sets what the fixture plugin's actions answer to the next call.
+func (w *conformanceWorld) actionSays(value resourcev2.Value) {
+	w.hub.mu.Lock()
+	defer w.hub.mu.Unlock()
+	w.hub.reply = func(resourcev2.ActionRequest) resourcev2.Value { return value }
 }
 
-func jsonResultOf(t testing.TB, v any) *sdktools.Result {
+// valueOf is a Go value as the Value that a plugin's action answers.
+func valueOf(t testing.TB, v any) resourcev2.Value {
 	t.Helper()
-	result, err := sdktools.JSONResult(v)
+	encoded, err := json.Marshal(v)
 	require.NoError(t, err)
-	return result
+	value, err := resourcev2.JSONToValue(encoded)
+	require.NoError(t, err)
+	return value
 }
 
-// conformanceCall is one call of the table: a tool, its arguments, and what the plugin's tools answer to it.
+// conformanceCall is one call of the table: a tool, its arguments, and what the plugin's actions answer to it.
 type conformanceCall struct {
 	name string
 	tool string
 	args map[string]any
-	// says is what a plugin's tool answers; nil for a tool that is not a plugin's.
-	says func(testing.TB) *sdktools.Result
+	// says is what a plugin's action answers; nil for a tool that is not a plugin's.
+	says func(testing.TB) resourcev2.Value
 	// refused says that the reply is the answer that redaction made invalid: an error with the host's sentence, the answer as text, and no structured content.
 	refused bool
 	// declined is, for a call that the tool itself answers with an error (an action that the state of the plugin does not offer), what its sentence says. The sentence is the family's own words: not quoted.
@@ -342,17 +424,18 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 		}
 	}
 	calls := []conformanceCall{
-		{name: "a plugin tool with an output schema", tool: "alpha_ping", args: map[string]any{},
-			says: func(t testing.TB) *sdktools.Result { return jsonResultOf(t, map[string]any{"pong": true}) }},
-		{name: "a plugin tool of a connection", tool: "fixture_list_things", args: map[string]any{"connection_id": "route-a"},
-			says: func(t testing.TB) *sdktools.Result {
-				return jsonResultOf(t, map[string]any{"count": 3, "label": "things"})
+		{name: "a host tool with an output schema", tool: "omniview_fixture_ping", args: map[string]any{}},
+		{name: "a host tool whose structured answer has a member that text fills", tool: "omniview_fixture_things", args: map[string]any{}},
+		{name: "a host tool whose answer redaction makes invalid", tool: "omniview_fixture_vault", args: map[string]any{}, refused: true},
+		{name: "a plugin action", tool: "alpha_ping", args: map[string]any{},
+			says: func(t testing.TB) resourcev2.Value { return valueOf(t, map[string]any{"pong": true}) }},
+		{name: "a plugin action of a connection", tool: "fixture_list_things", args: map[string]any{"connection_id": "route-a"},
+			says: func(t testing.TB) resourcev2.Value {
+				return valueOf(t, map[string]any{"count": 3, "label": "things"})
 			}},
-		{name: "a plugin tool that answers text", tool: "fixture_say", args: map[string]any{},
-			says: func(testing.TB) *sdktools.Result { return sdktools.TextResult(strings.Repeat("said ", 400)) }},
-		{name: "a plugin tool whose answer redaction makes invalid", tool: "alpha_vault", args: map[string]any{}, refused: true,
-			says: func(t testing.TB) *sdktools.Result {
-				return jsonResultOf(t, map[string]any{"name": "db", "password": "correct-horse"})
+		{name: "a plugin action that answers text", tool: "fixture_say", args: map[string]any{},
+			says: func(testing.TB) resourcev2.Value {
+				return resourcev2.Value{Kind: "string", String: strings.Repeat("said ", 400)}
 			}},
 		{name: "the connections of a plugin", tool: "fixture_list_connections", args: map[string]any{}},
 		{name: "the catalog", tool: "fixture_resource_discover", args: groupCall("catalog", "", map[string]any{})},
@@ -378,10 +461,9 @@ func (w *conformanceWorld) conformanceCalls() []conformanceCall {
 			conformanceCall{name: "a resource action", tool: "fixture_resource_action", args: map[string]any{
 				"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action, "arguments": map[string]any{"input": input},
 			}},
-			conformanceCall{name: "a plugin tool that changes something and whose answer redaction makes invalid", tool: "alpha_scale", args: map[string]any{}, refused: true,
-				says: func(t testing.TB) *sdktools.Result {
-					return jsonResultOf(t, map[string]any{"name": "db", "password": "correct-horse"})
-				}},
+			conformanceCall{name: "a host tool that changes something and whose answer redaction makes invalid", tool: "omniview_fixture_scale", args: map[string]any{}, refused: true},
+			conformanceCall{name: "a plugin action that changes something", tool: "alpha_scale", args: map[string]any{},
+				says: func(testing.TB) resourcev2.Value { return resourcev2.Value{Kind: "string", String: "scaled"} }},
 			conformanceCall{name: "dev load", tool: "omniview_dev_load", args: dev, declined: "stop it first"},
 			conformanceCall{name: "dev unload", tool: "omniview_dev_unload", args: dev},
 			conformanceCall{name: "dev reload", tool: "omniview_dev_reload", args: dev},
@@ -422,9 +504,9 @@ func (w *conformanceWorld) call(t *testing.T, call conformanceCall) *mcp.CallToo
 func (w *conformanceWorld) callOn(t *testing.T, session *mcp.ClientSession, call conformanceCall) *mcp.CallToolResult {
 	t.Helper()
 	if call.says != nil {
-		w.toolSays(call.says(t))
+		w.actionSays(call.says(t))
 	}
-	// A tool that asks the person (a plugin's own tool, a change) is asked of the person before the call, and the person approves.
+	// A tool that asks the person (a plugin's own action, a change) is asked of the person before the call, and the person approves.
 	result, _ := callApproving(t, w.h, session, &mcp.CallToolParams{Name: call.tool, Arguments: call.args})
 	return result
 }
@@ -490,8 +572,9 @@ func TestEveryToolOfTheSessionHasARowAndEveryRowHasATool(t *testing.T) {
 				}
 			}
 			require.Equal(t, 12, graph, "the session lists the twelve tools of the graph family")
-			require.NotNil(t, listed["alpha_ping"].OutputSchema, "the suite holds a tool that declares an output schema")
-			for _, change := range []string{"alpha_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild"} {
+			require.NotNil(t, listed["omniview_fixture_ping"].OutputSchema, "the suite holds a tool that declares an output schema")
+			require.Nil(t, listed["alpha_ping"].OutputSchema, "the answer of a plugin's action is a tagged value: the tool advertises no output schema")
+			for _, change := range []string{"alpha_scale", "omniview_fixture_scale", "fixture_resource_action", "omniview_dev_load", "omniview_dev_unload", "omniview_dev_reload", "omniview_dev_rebuild"} {
 				if writes {
 					require.Contains(t, listed, change, "the session with the changes on lists them")
 				} else {
@@ -736,12 +819,21 @@ func TestTheCorpusIsDataInEveryProducerThroughTheLiveRelay(t *testing.T) {
 		for name, call := range producers {
 			containedIn(t, name, c, w.call(t, call))
 		}
-		containedIn(t, "a plugin tool's text", c, w.call(t, conformanceCall{name: "a plugin tool's text", tool: "fixture_say", args: map[string]any{},
-			says: func(testing.TB) *sdktools.Result { return sdktools.TextResult(c.text) }}))
-		containedIn(t, "a plugin tool's structured text", c, w.call(t, conformanceCall{name: "a plugin tool's structured text", tool: "fixture_list_things", args: map[string]any{"connection_id": "route-a"},
-			says: func(t testing.TB) *sdktools.Result {
-				return jsonResultOf(t, map[string]any{"label": c.text, "count": 1})
+		say := w.call(t, conformanceCall{name: "a plugin action's text", tool: "fixture_say", args: map[string]any{},
+			says: func(testing.TB) resourcev2.Value { return resourcev2.Value{Kind: "string", String: c.text} }})
+		if utf8.ValidString(c.text) {
+			containedIn(t, "a plugin action's text", c, say)
+		} else {
+			// A plugin's string reaches the host over protobuf, which refuses text that is not UTF-8, so no action answers with it. If a value that holds it reached the relay, the agent is told the closed sentence and
+			// nothing of the text; the other producers still say it.
+			require.True(t, say.IsError, c.name)
+			require.Equal(t, toolFailed, blockText(t, say.Content[0]), c.name)
+		}
+		containedIn(t, "a plugin action's structured text", c, w.call(t, conformanceCall{name: "a plugin action's structured text", tool: "fixture_list_things", args: map[string]any{"connection_id": "route-a"},
+			says: func(t testing.TB) resourcev2.Value {
+				return valueOf(t, map[string]any{"label": c.text, "count": 1})
 			}}))
+		containedIn(t, "a host tool's structured text", c, w.call(t, conformanceCall{name: "a host tool's structured text", tool: "omniview_fixture_things", args: map[string]any{}}))
 	}
 	w.say.clear()
 }
@@ -812,40 +904,27 @@ func wireTextOf(t testing.TB, result *mcp.CallToolResult) string {
 	return string(encoded)
 }
 
-// A plugin's tool that changes something ran, and its answer is not the reply: the agent is told so, and the audit and the record say what the tool did, which is that it succeeded. The agent never
+// A tool of the host that changes something ran, and its answer is not the reply: the agent is told so, and the audit and the record say what the tool did, which is that it succeeded. The agent never
 // learns that it failed from a reply that holds the answer's text.
 func TestAWriteToolWhoseAnswerWasChangedIsAuditedAsSucceeded(t *testing.T) {
 	w := newConformanceWorld(t, true)
 	events := captureRelayAudit(w.h.relay)
 	var row conformanceCall
 	for _, call := range w.conformanceCalls() {
-		if call.tool == "alpha_scale" {
+		if call.tool == "omniview_fixture_scale" {
 			row = call
 		}
 	}
-	require.NotNil(t, row.says)
-	w.toolSays(row.says(t))
+	require.NotEmpty(t, row.tool)
 	reply, asked := callApproving(t, w.h, w.session, &mcp.CallToolParams{Name: row.tool, Arguments: row.args})
 	require.True(t, reply.IsError)
 	require.Nil(t, reply.StructuredContent)
 	require.Equal(t, askOutputChanged, blockText(t, reply.Content[0]), "the agent is told that the tool ran")
 	require.NotEmpty(t, asked, "a tool that changes something asks the person")
-	require.Equal(t, 1, countCalls(w.h.tools, "scale"), "the tool ran once")
+	require.EqualValues(t, 1, w.outputs.scaled.Load(), "the tool ran once")
 
 	outcomes := auditOutcomes(t, events, asked[0].request.InvocationID, asked[0].request.SessionID)
 	require.NotEmpty(t, outcomes)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), outcomes[len(outcomes)-1], "the audit is the tool's own outcome: %v", outcomes)
 	requireAgentActivity(t, w.h, sdkaction.OutcomeSucceeded)
-}
-
-func countCalls(f *fakeTools, name string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, call := range f.calls {
-		if call.name == name {
-			n++
-		}
-	}
-	return n
 }

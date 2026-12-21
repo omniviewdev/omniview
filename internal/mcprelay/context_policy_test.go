@@ -21,11 +21,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -68,16 +66,11 @@ func (p *probe) record(ctx context.Context, f *subscriptionsFixture, call BoundR
 	p.call, p.boundaryErr = call, err
 }
 
-// addFixturePluginTool gives fixture-plugin a tool of its own, which the switch of its content does not govern.
+// addFixturePluginTool gives fixture-plugin an action of its own, which the switch of its content does not govern.
 func addFixturePluginTool(t *testing.T, f *subscriptionsFixture) {
 	t.Helper()
-	f.tools.mu.Lock()
-	f.tools.plugins[fixturePlugin] = tools.PluginTools{
-		Meta:  config.PluginMeta{ID: fixturePlugin, Name: "Fixture"},
-		Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-	}
-	f.tools.mu.Unlock()
-	f.relay.toolsChanged()
+	f.hub.declare(fixturePlugin, []sdkaction.Descriptor{pluginAction("ping", sdkaction.ScopePlugin, "")})
+	settle(f.relay)
 	require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, fixtureTool, ToolOverride{Enabled: new(true)}))
 }
 
@@ -338,7 +331,7 @@ func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T)
 	const older = `{"enabled":true,"port":9590,"token":"older-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{}},"pluginEnabled":{"off-plugin":false},"userPresets":{},"connections":{}}`
 	store := &memoryStore{data: []byte(older)}
-	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
 	cfg := relaySettingsConfig(relay)
@@ -495,7 +488,7 @@ func keysRelayWith(t *testing.T, store ConfigStore, logs *logtest.RecordingSink)
 		log = logging.New(logging.Config{Backend: logging.NewSinkBackend(logs), Level: logging.NewLevelController(logging.LevelDebug)})
 	}
 	relay := New(Options{
-		Log: log, Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: log, Store: store, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(withSettingsApproval(nil)),
 	})
 	relay.listenAddr = "127.0.0.1:0"

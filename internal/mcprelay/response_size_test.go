@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -47,7 +46,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay := New(Options{
-				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")}, Tools: &fakeTools{},
+				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")}, Tools: noTools{},
 				Connections: &fakeConnections{}, Version: "test",
 			})
 			t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
@@ -67,7 +66,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 		saved.Response.Bytes = 131072
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
-		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: noTools{}, Connections: &fakeConnections{}, Version: "test"})
 		t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 		require.NoError(t, relay.loadConfig())
 		require.Equal(t, 131072, relaySettingsConfig(relay).Response.Bytes)
@@ -281,7 +280,7 @@ func (f *sizeFamily) Subscribe(changed func()) func() {
 // stands when the call is admitted.
 func TestResponseSizeReachesAHostHandlerInItsContext(t *testing.T) {
 	family := &sizeFamily{}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 

@@ -17,7 +17,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -124,7 +123,10 @@ func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
 	for i, id := range ids {
 		descriptors[i] = hostToolOf(id, sdkaction.EffectRead).Descriptor
 	}
-	catalog := BuildCatalog(map[string]tools.PluginTools{"acme": {Meta: config.PluginMeta{ID: "acme", Name: "Acme"}, Tools: descriptors}})
+	for i := range descriptors {
+		descriptors[i] = optedIn(descriptors[i])
+	}
+	catalog := agentActionTools("acme", "Acme", descriptors)
 
 	status := map[string]string{}
 	for _, info := range catalog {
@@ -196,12 +198,12 @@ func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
 	require.Equal(t, []string{"omniview_fixture_alone"}, slices.Sorted(maps.Keys(calls)))
 }
 
-// A plugin's tool cannot take a name of a host tool, whichever way it writes it: the plugin that bears the family's id, or one whose id and tool id join to the same name.
-func TestAPluginToolCannotTakeTheNameOfADevTool(t *testing.T) {
+// A plugin's action cannot take a name of a host tool, whichever way it writes it: the plugin that bears the family's id, or one whose id and action id join to the same name.
+func TestAPluginActionCannotTakeTheNameOfADevTool(t *testing.T) {
 	hosted, _ := hostCatalog([]actions.HostFamily{hostFamilyOf("omniview/dev.plugins.v1")})
-	catalog := BuildCatalog(map[string]tools.PluginTools{
-		ident.HostPlugin: {Meta: config.PluginMeta{ID: ident.HostPlugin}, Tools: []sdkaction.Descriptor{hostToolOf("dev_plugins", sdkaction.EffectRead).Descriptor}},
-		"omniview_dev":   {Meta: config.PluginMeta{ID: "omniview_dev"}, Tools: []sdkaction.Descriptor{hostToolOf("plugins", sdkaction.EffectRead).Descriptor}},
+	catalog := actionCatalog(map[string][]sdkaction.Descriptor{
+		ident.HostPlugin: {optedIn(hostToolOf("dev_plugins", sdkaction.EffectRead).Descriptor)},
+		"omniview_dev":   {optedIn(hostToolOf("plugins", sdkaction.EffectRead).Descriptor)},
 	})
 	catalog = append(catalog, hosted...)
 	finalizeCatalog(catalog)
@@ -244,21 +246,21 @@ func TestTheHostCatalogAndTheRelayReadAFamilyAlike(t *testing.T) {
 	require.Equal(t, []string{"omniview_fixture_echo"}, slices.Sorted(maps.Keys(calls)))
 }
 
-// Start below the installer guard to exercise the relay with a real controller and a previously installed plugin.
-func nativeNameHarness(t *testing.T, family actions.HostFamily, plugin string, connections []sdktypes.Connection, descriptor sdkaction.Descriptor) (*harness, *nativeChangeProvider) {
+// actionNameHarness is a relay over a host family and over a plugin that declares one action, opted in to agents, on the connections given.
+func actionNameHarness(t *testing.T, family actions.HostFamily, plugin string, connections []sdktypes.Connection, descriptor sdkaction.Descriptor) (*harness, *hubFake) {
 	t.Helper()
-	authority := NewAuthority()
-	ctrl := tools.NewController(logging.NewNop(), invocation.NewBoundary(authority))
-	provider, err := startNativeTools(t, ctrl, plugin, descriptor)
-	require.NoError(t, err)
+	hub := &hubFake{
+		declared:        map[string][]sdkaction.Descriptor{plugin: {optedIn(descriptor)}},
+		fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{plugin: connections}},
+		reply:           fixtureReply,
+	}
 	h := newHarnessWith(t, func(o *Options) {
-		o.Tools, o.Authority = ctrl, authority
 		o.HostTools = []actions.HostFamily{family}
-		o.Connections = &fakeConnections{connections: map[string][]sdktypes.Connection{plugin: connections}}
+		o.Connections = hub
 	})
 	t.Cleanup(func() { require.NoError(t, h.relay.ServiceShutdown()) })
 	h.relay.resync()
-	return h, provider
+	return h, hub
 }
 
 func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
@@ -268,7 +270,7 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 	} {
 		t.Run(tc.plugin, func(t *testing.T) {
 			family := &fakeFamily{offered: true}
-			h, provider := nativeNameHarness(t, family, tc.plugin, nil, hostToolOf(tc.local, sdkaction.EffectWrite).Descriptor)
+			h, hub := actionNameHarness(t, family, tc.plugin, nil, hostToolOf(tc.local, sdkaction.EffectWrite).Descriptor)
 			session := h.connect(t, nil)
 			override := ToolOverride{Enabled: new(true), Confirm: new(false)}
 			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeWipeName, override))
@@ -299,7 +301,7 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 			text, failed := toolText(t, result, err)
 			require.True(t, failed)
 			require.Equal(t, "tool omniview_fixture_wipe is disabled in Omniview AI Tools settings", text)
-			require.Zero(t, provider.calls.Load())
+			require.Zero(t, hub.callCount())
 
 			require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, "My tools"))
 			checkRefused()
@@ -315,7 +317,7 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	family := hostFamilyOf("omniview/dev.list_connections.v1", "omniview/dev.resource_read.v1")
 	descriptor := hostToolOf("inspect", sdkaction.EffectRead).Descriptor
 	descriptor.Scope = sdkaction.ScopeConnection
-	h, provider := nativeNameHarness(t, family, plugin, []sdktypes.Connection{{ID: "cluster"}}, descriptor)
+	h, hub := actionNameHarness(t, family, plugin, []sdktypes.Connection{{ID: "cluster"}}, descriptor)
 	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 	session := h.connect(t, nil)
 	names := []string{"omniview_dev_list_connections", "omniview_dev_resource_read"}
@@ -325,7 +327,7 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 		require.False(t, failed, text)
 		require.Equal(t, family.declared[i].ID, dataIn(t, text))
 	}
-	require.Zero(t, provider.calls.Load())
+	require.Zero(t, hub.callCount())
 	views, err := h.service.ListTools(Scope{})
 	require.NoError(t, err)
 	var refused []string
@@ -339,13 +341,13 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	require.Subset(t, refused, names)
 }
 
-func TestPluginToolActivityUsesItsFullMCPName(t *testing.T) {
+func TestPluginActionActivityUsesItsFullMCPName(t *testing.T) {
 	const name = "acme_omniview_dev_unload"
-	h, provider := nativeNameHarness(t, hostFamilyOf("omniview/dev.unload.v1"), "acme", nil, hostToolOf("omniview_dev_unload", sdkaction.EffectWrite).Descriptor)
+	h, hub := actionNameHarness(t, hostFamilyOf("omniview/dev.unload.v1"), "acme", nil, hostToolOf("omniview_dev_unload", sdkaction.EffectWrite).Descriptor)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	text, failed := callTextWithConsent(t, h.presenter, h.connect(t, nil), name, map[string]any{}, true)
 	require.False(t, failed, text)
-	require.EqualValues(t, 1, provider.calls.Load())
+	require.Equal(t, 1, hub.callCount())
 	require.Equal(t, name, requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).Presentation.Title)
 }
 
@@ -365,10 +367,10 @@ func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 		require.Equal(t, []string{"omniview_fixture_echo"}, slices.Sorted(maps.Keys(calls)))
 	})
 
-	t.Run("a plugin's tools", func(t *testing.T) {
-		catalog := BuildCatalog(map[string]tools.PluginTools{"acme": {Meta: config.PluginMeta{ID: "acme"}, Tools: []sdkaction.Descriptor{
-			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor, hostToolOf("check", sdkaction.EffectRead).Descriptor,
-		}}})
+	t.Run("a plugin's actions", func(t *testing.T) {
+		catalog := actionCatalog(map[string][]sdkaction.Descriptor{"acme": {
+			optedIn(hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor), optedIn(hostToolOf("check", sdkaction.EffectRead).Descriptor),
+		}})
 		status := map[string]string{}
 		for _, info := range catalog {
 			status[info.Name] = info.Status
@@ -407,9 +409,9 @@ func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 	})
 
 	t.Run("an agent's tool list", func(t *testing.T) {
-		plugins := map[string]tools.PluginTools{"acme": {Meta: config.PluginMeta{ID: "acme", Name: "Acme"}, Tools: []sdkaction.Descriptor{
-			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor, hostToolOf("check", sdkaction.EffectRead).Descriptor,
-		}}}
+		plugins := map[string][]sdkaction.Descriptor{"acme": {
+			optedIn(hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor), optedIn(hostToolOf("check", sdkaction.EffectRead).Descriptor),
+		}}
 		family := idFamily{declared: []actions.MCPHostTool{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
 		}}
