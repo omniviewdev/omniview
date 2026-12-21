@@ -54,7 +54,11 @@ func TestReadLaneRunsOnlyActionsThatRead(t *testing.T) {
 				return
 			}
 			// An action that opens the host's view is no unary run for anyone; the registry says so before this lane's rule.
-			requirePipelineCode(t, err, map[bool]string{true: "UNSUPPORTED", false: "FORBIDDEN"}[test.effect == sdkaction.EffectOpenUI])
+			refusal := "FORBIDDEN"
+			if test.effect == sdkaction.EffectOpenUI {
+				refusal = "UNSUPPORTED"
+			}
+			requirePipelineCode(t, err, refusal)
 			require.Zero(t, provider.dispatches.Load())
 			require.Empty(t, presented, "a refused read is refused before anyone is asked")
 			require.Zero(t, hub.Runs().Count())
@@ -197,7 +201,7 @@ func TestPageLanesMarkTheCallAndTakeOnlyAResourceTarget(t *testing.T) {
 	// The host's own lane for a window carries no mark.
 	_, err := service.Run(ctx, "p1", laneUnary, pageLaneRequestJSON(t, nil))
 	require.NoError(t, err)
-	require.Equal(t, "", seen.Load())
+	require.Empty(t, seen.Load())
 }
 
 // The run lane is bounded per window by what is in flight, so that a page cannot queue native confirmations without end. A run that ends gives its place back,

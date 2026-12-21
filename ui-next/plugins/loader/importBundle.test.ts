@@ -145,7 +145,9 @@ describe('importBundle', () => {
       runAction: async ({ signal }: Runtime.RunActionOptions) => {
         started.resolve(signal);
         const stopped = Promise.withResolvers<void>();
-        signal?.addEventListener('abort', () => { stopped.resolve(); }, { once: true });
+        signal?.addEventListener('abort', () => {
+          stopped.resolve();
+        }, { once: true });
         await stopped.promise;
         return { status: 'cancelled' } as const;
       },
