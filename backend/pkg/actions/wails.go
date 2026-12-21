@@ -32,6 +32,8 @@ const (
 	laneDeleteWithdraw = "delete-withdraw"
 	laneDeleteCurrent  = "delete-current"
 	laneCommand        = "command"
+	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
+	lanePreview = "preview"
 )
 
 // Leave room for JSON escaping without using the general resource message limit.
@@ -43,6 +45,7 @@ const maxEncodedDeleteControlBytes = 512
 type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
 	StreamAction(context.Context, string, resourcev2.ActionRequest) (string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	RunBulk(context.Context, string, BulkRequest) (sdkactivity.Record, error)
@@ -242,6 +245,31 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
+}
+
+// Preview asks what an action would change and carries the answer as JSON text:
+// `{"changes":[…],"warnings":[…],"blockers":[…]}`. It never runs the action. It
+// opens no approval, activity record, journal entry or stream. The request is
+// decoded as a unary run request is, so an origin, a context or an operation ID
+// is refused. Only an authenticated window may ask; an agent, a plugin or an
+// automation has no path here.
+func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string, error) {
+	ctx, _, err := s.admit(ctx)
+	if err != nil {
+		return "", err
+	}
+	var request resourcev2.ActionRequest
+	if err = decodeRun(ctx, "resource.ActionPreview", pluginID, lanePreview, encoded, &request); err != nil {
+		return "", err
+	}
+	if request.OperationID != "" {
+		return "", finishRunDecode(ctx, "resource.ActionPreview", pluginID, invalidRun("Action operation IDs are reserved for the host."))
+	}
+	preview, _, err := s.controller.Preview(ctx, pluginID, request)
+	if err != nil {
+		return "", classifyRunError(err, false)
+	}
+	return encodeActionDescriptors(preview)
 }
 
 func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {

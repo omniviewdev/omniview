@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import type { PaletteScope } from '../../../../shell';
-import { projectPalette } from './palette';
+import { PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './palette';
 
 const everywhere: PaletteScope = { kind: 'all', plugin: null, chips: [], scope: null };
 const firstReceipt = { get: () => 1 };
@@ -40,6 +40,23 @@ describe('action palette projection', () => {
     ], everywhere, firstReceipt);
     expect(rows).toEqual([expect.objectContaining({ kind: 'command', title: 'Inspect', unavailable: reason })]);
     expect(rows[0]?.shortcut).toBeUndefined();
+  });
+
+  it('adds a "Preview <label>" row only for an action that declares a dry run and takes no parameters', () => {
+    const closed = { type: 'object', additionalProperties: false } as const;
+    const named = (id: string, changes: Partial<ActionItemV1['descriptor']>): ActionItemV1 => ({
+      ...item('connection', connection, { id, label: id[0].toUpperCase() + id.slice(1), effect: 'write', ...changes }), ref: { action: id, target: connection },
+    });
+    const rows = projectPalette([
+      named('restart', { preview: 'dryRun', paramsSchema: closed }),
+      named('scale', { preview: 'dryRun', paramsSchema: { type: 'object', required: ['n'], properties: { n: { type: 'integer' } } } }),
+      named('pause', { paramsSchema: closed }),
+    ], everywhere, firstReceipt);
+    expect(rows.map(row => [row.title, row.command?.id])).toEqual([
+      ['Restart', RUN_PALETTE_ACTION], ['Preview Restart', PREVIEW_PALETTE_ACTION], ['Scale', RUN_PALETTE_ACTION], ['Pause', RUN_PALETTE_ACTION],
+    ]);
+    expect(new Set(rows.map(row => row.id)).size).toBe(rows.length);
+    expect(rows[1]?.command?.arg).toEqual(rows[0]?.command?.arg);
   });
 
   it('narrows actions with plugin, connection, type and resource chips without treating one as another', () => {

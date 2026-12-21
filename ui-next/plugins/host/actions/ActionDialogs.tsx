@@ -17,6 +17,8 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
         key={dialog.id}
         item={dialog.item}
         validateInput={dialog.validateInput}
+        preview={dialog.preview?.ask}
+        autoPreview={dialog.preview?.auto}
         onSubmit={dialog.submit}
         onCancel={dialog.dismiss}
       />

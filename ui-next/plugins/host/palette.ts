@@ -47,7 +47,7 @@ import { readKeywords } from '../contract/sidebarKeywords';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ActionHost } from './actions/host';
 import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
-import { ACCEPT_PALETTE_ACTION, findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
+import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
 import { triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
@@ -883,7 +883,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         problem === undefined ? { keepOpen: true } : { ok: false, reason: KEYMAP_PROBLEMS[problem] });
     }
 
-    if (command.id === RUN_PALETTE_ACTION) {
+    if (command.id === RUN_PALETTE_ACTION || command.id === PREVIEW_PALETTE_ACTION) {
+      const preview = command.id === PREVIEW_PALETTE_ACTION;
       const { arg } = command;
       const state = store.getSnapshot();
       if (actions === undefined || !state.open || !state.frameCurrent || state.picker !== undefined ||
@@ -911,7 +912,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       setTimeout(() => {
         actionLaunchPending = false;
         // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
-        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed) });
+        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed), preview });
       }, 0);
       return true;
     }

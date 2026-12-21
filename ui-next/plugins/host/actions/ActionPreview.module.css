@@ -1,0 +1,36 @@
+@layer ov.shell {
+  .result {
+    min-inline-size: 0;
+  }
+
+  .changes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .path,
+  .value {
+    min-inline-size: 0;
+    font-family: var(--ov-font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .value {
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background: var(--ov-bg-inline);
+  }
+}

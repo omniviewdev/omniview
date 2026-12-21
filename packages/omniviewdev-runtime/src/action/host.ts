@@ -2,6 +2,8 @@
 export { StreamAction } from './native';
 export { actionDescriptorDigestOf, GetActions } from './pinnedCatalog';
 export { startResourceAction } from './tracked';
+export { previewAction } from './preview';
+export type { ActionChangeOp, ActionPreview, ActionPreviewChange } from './preview';
 export { AttachStreamAction, CancelStreamAction, ListenStreamAction } from '../resource/v2/client';
 export type { ActionSnapshot } from '../resource/v2/client';
 export { callHostAction, watchHostActionReadiness, withHostActionConnectionReady } from '../ui/callAction';

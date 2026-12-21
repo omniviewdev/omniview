@@ -1,12 +1,17 @@
 import { Button, Field, FormActions, Notice, Select, Sheet, Stack, Text, TextArea, TextInput, type FieldMessage } from '@omniviewdev/kit';
-import type { SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { parseAppError, type SchemaProperty, type Value } from '@omniviewdev/runtime/ui/v2';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
   emptyParameters, EXPECTED_SOURCE_REVISION, MAX_PARAMETER_DEPTH, objectDraft, parameterDraft, readParameters, requiresSourceRevision,
   type ObjectDraft, type ParameterDraft, type ParameterIssue, type ParameterPath, type TypedDraft,
 } from './parameters';
 import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
+
+/** Asks the host what the action would do with exactly this input. It never runs the action. */
+export type PreviewAsk = (input: Value, signal: AbortSignal) => Promise<ActionPreview>;
 
 type IssueMap = ReadonlyMap<string, ParameterIssue>;
 type SubmissionProblem = { readonly kind: 'fields'; readonly issues: IssueMap } | { readonly kind: 'envelope' };
@@ -253,10 +258,22 @@ function ParameterEditor(props: EditorProps<ParameterDraft>) {
   return props.draft.kind === 'choice' ? <ChoiceEditor {...props} draft={props.draft} /> : <TypedEditor {...props} draft={props.draft} />;
 }
 
-export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
+function previewFailure(error: unknown): string {
+  switch (parseAppError(error).code) {
+    case 'FORBIDDEN': case 'DECLINED': return 'The preview was refused.';
+    case 'RESET_REQUIRED': return 'The available actions changed. Close this dialog and select the action again.';
+    default: return 'The preview could not be completed.';
+  }
+}
+
+export function ActionParameters({ item, validateInput, preview, autoPreview = false, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Preflight the exact dispatch envelope without closing or dispatching. */
   readonly validateInput?: ((input: Value) => void) | undefined;
+  /** Present only for an action that can preview. Without it the dialog has no Preview step. */
+  readonly preview?: PreviewAsk | undefined;
+  /** Start the preview when the dialog opens: the person chose to preview, not to run. */
+  readonly autoPreview?: boolean | undefined;
   readonly onSubmit: (input: Value) => void;
   readonly onCancel: () => void;
 }) {
@@ -265,9 +282,13 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
   const revision = requiresSourceRevision(descriptor) ? item.expectedSourceRevision : undefined;
   const [draft, setDraft] = useState(() => schema === undefined ? undefined : objectDraft(schema, revision));
   const [problem, setProblem] = useState<SubmissionProblem>();
-  const issues = problem?.kind === 'fields' ? problem.issues : undefined;
+  const [step, setStep] = useState<PreviewStep>({ status: 'idle' });
+  // The step is `unsupported` once the host says this action cannot preview here: the step then goes away and the run is the ordinary one.
+  const [previewable, setPreviewable] = useState(preview !== undefined);
+  const inFlight = useRef<AbortController | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
+  const issues = problem?.kind === 'fields' ? problem.issues : undefined;
 
   useLayoutEffect(() => {
     if (issues !== undefined) {
@@ -275,11 +296,17 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
     }
   }, [issues]);
 
-  const submit = () => {
+  // Closing the dialog, or leaving it for another, drops the question and its answer.
+  useEffect(() => () => {
+    inFlight.current?.abort();
+  }, []);
+
+  /** The exact input of the dialog now, or nothing after showing why not. */
+  const readInput = (): Value | undefined => {
     const result = draft === undefined ? { input: emptyParameters(descriptor) } : readParameters(draft);
     if ('issues' in result) {
       setProblem({ kind: 'fields', issues: new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])) });
-      return;
+      return undefined;
     }
 
     try {
@@ -290,13 +317,80 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
       }
 
       setProblem({ kind: 'envelope' });
+      return undefined;
+    }
+
+    return result.input;
+  };
+
+  const startPreview = () => {
+    const input = readInput();
+    if (input === undefined || preview === undefined) {
       return;
     }
 
-    onSubmit(result.input);
+    inFlight.current?.abort();
+    const abort = new AbortController();
+    inFlight.current = abort;
+    setStep({ status: 'loading' });
+    const key = JSON.stringify(input);
+    preview(input, abort.signal).then(
+      (answer) => {
+        if (inFlight.current === abort) {
+          setStep({ status: 'ready', input: key, preview: answer });
+        }
+      },
+      (error: unknown) => {
+        if (inFlight.current !== abort) {
+          return;
+        }
+
+        // The host answers UNSUPPORTED when the plugin does not state the dry-run trait: this action has no preview arm here.
+        if (parseAppError(error).code === 'UNSUPPORTED') {
+          setPreviewable(false);
+          setStep({ status: 'idle' });
+        } else {
+          setStep({ status: 'failed', message: previewFailure(error) });
+        }
+      },
+    );
+  };
+
+  useEffect(() => {
+    if (autoPreview) {
+      startPreview();
+    }
+    // The first draft is the one the person chose to preview; later edits clear it instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const block = previewable ? previewBlock(step) : undefined;
+
+  const submit = () => {
+    const input = readInput();
+    if (input === undefined) {
+      return;
+    }
+
+    // A confirmation is for the inputs that were previewed, and for nothing a preview did not cover.
+    if (block !== undefined) {
+      return;
+    }
+
+    if (step.status === 'ready' && step.input !== JSON.stringify(input)) {
+      inFlight.current?.abort();
+      setStep({ status: 'idle' });
+      return;
+    }
+
+    onSubmit(input);
   };
 
   const change = (next: ObjectDraft) => {
+    // An edit makes any preview stale: drop the answer and the question before the person can continue.
+    inFlight.current?.abort();
+    inFlight.current = undefined;
+    setStep({ status: 'idle' });
     setDraft(next);
     setProblem(undefined);
   };
@@ -304,12 +398,18 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
   return (
     <Sheet
       title={descriptor.label || descriptor.id}
-      meta="Action parameters"
+      meta={autoPreview ? 'Preview' : 'Action parameters'}
       data-ov-form=""
       size="narrow"
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
-      footer={<FormActions cancel={{ label: 'Cancel', onSelect: onCancel }} primary={{ label: 'Continue', onSelect: submit }} />}
+      footer={(
+        <FormActions
+          cancel={{ label: 'Cancel', onSelect: onCancel }}
+          secondary={previewable ? [{ label: 'Preview', onSelect: startPreview, busy: step.status === 'loading' }] : undefined}
+          primary={{ label: 'Continue', onSelect: submit, disabledReason: block }}
+        />
+      )}
     >
       <div ref={root} className={styles.body}>
         <Stack gap={12} align="stretch">
@@ -324,6 +424,7 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
           {draft === undefined || (!draft.open && draft.fields.length === 0)
             ? <Text as="p" tone="muted">This action has no parameters.</Text>
             : <ObjectFields draft={draft} onChange={change} path={[]} context={{ issues, submit }} expectedSourceRevision={revision} />}
+          {previewable ? <ActionPreviewResult step={step} /> : null}
         </Stack>
       </div>
     </Sheet>

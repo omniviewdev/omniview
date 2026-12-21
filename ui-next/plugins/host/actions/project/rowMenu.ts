@@ -1,4 +1,5 @@
 import { isIconName, type MenuItem } from '@omniviewdev/kit';
+import { needsParameters } from '../parameters';
 import type { ActionItemV1 } from '../types';
 
 type RowMenuSections = {
@@ -10,8 +11,13 @@ const PREFIX = '@host/action:row';
 const ACTIONS: MenuItem = { kind: 'separator', id: `${PREFIX}:actions` };
 const DANGER: MenuItem = { kind: 'separator', id: `${PREFIX}:danger` };
 
-/** Group IDs are stable slugs. Sort by group, then order within it, then ID. */
-export function projectRowMenu(items: readonly ActionItemV1[], select: (item: ActionItemV1) => void): RowMenuSections | undefined {
+/**
+ * Group IDs are stable slugs. Sort by group, then order within it, then ID.
+ * An action that declares a dry run and takes no parameters has no dialog to preview in, so it gets a second entry beside it, "Preview <label>", which opens one.
+ */
+export function projectRowMenu(
+  items: readonly ActionItemV1[], select: (item: ActionItemV1) => void, preview?: (item: ActionItemV1) => void,
+): RowMenuSections | undefined {
   const instances = items.filter(({ descriptor }) => descriptor.scope === 'instance');
   if (instances.length === 0) {
     return undefined;
@@ -50,6 +56,14 @@ export function projectRowMenu(items: readonly ActionItemV1[], select: (item: Ac
         select(item);
       },
     });
+    if (preview !== undefined && item.descriptor.preview === 'dryRun' && !needsParameters(item.descriptor)) {
+      section.push({
+        kind: 'action', id: `${PREFIX}:preview:${id}`, label: `Preview ${label}`, icon: 'eye',
+        destructive: false, disabled: disabledReason, onSelect: () => {
+          preview(item);
+        },
+      });
+    }
   }
 
   return { regular, destructive };

@@ -237,6 +237,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2377770278: '_metric_servicewrapper.SaveMetricViewSourceSelection',
   2381063937: 'DevServerManager.RebuildPlugin',
   2385724176: '_plugin_credentialservice.SetCredentialBinding',
+  2385742367: '_actions_service.Preview',
   2403499154: 'TelemetryClient.OpenDiagnosticsFolder',
   2422410583: '_devtools_servicewrapper.Stop',
   2423843047: '_resource_estateinventorybinding.AttachEstateInventory',

@@ -53,6 +53,18 @@ export function ListPinned(pluginID: string, route: $models.CatalogRoute, typ: s
 }
 
 /**
+ * Preview asks what an action would change and carries the answer as JSON text:
+ * `{"changes":[…],"warnings":[…],"blockers":[…]}`. It never runs the action. It
+ * opens no approval, activity record, journal entry or stream. The request is
+ * decoded as a unary run request is, so an origin, a context or an operation ID
+ * is refused. Only an authenticated window may ask; an agent, a plugin or an
+ * automation has no path here.
+ */
+export function Preview(pluginID: string, encoded: string): $CancellablePromise<string> {
+    return $Call.ByID(2385742367, pluginID, encoded);
+}
+
+/**
  * Run decodes the existing request envelope for the selected lane.
  */
 export function Run(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {

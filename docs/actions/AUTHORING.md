@@ -24,6 +24,8 @@ Return `action.Preview` with `Changes`, `Warnings`, and `Blockers`. Give each `a
 
 Report a reason the change cannot succeed in `Blockers`, not as a warning. Return an error when the preview itself fails. Keep the entire preview within 32 KiB: up to 64 changes, 8 warnings, and 8 blockers. Each path, warning, or blocker fits in 256 bytes and each value in 512 bytes. Check `Preview.Validate()` before returning the answer.
 
+A person sees the answer in a **Preview** step of the action's parameters dialog. The step asks the host for a preview of the exact input in the form, draws the changes (path, before and after), the warnings and the blockers as inert text, and never runs the action. Editing a parameter clears the answer, so **Continue** is never for inputs that were not previewed. A blocker, a running preview, or a preview that failed or was refused keeps **Continue** off and says why. An action with no parameters gets a **Preview** entry beside it in the row menu and the palette, which opens the dialog with the preview started. A plugin that does not state the dry-run trait answers `UNSUPPORTED`: the dialog then drops the step and the action runs as it always did. A bulk run has no Preview step, because one preview cannot cover a batch of targets.
+
 ## 3. Let the host present and record the action
 
 Supply the selected resource reference and its current record to the host's action surfaces. Use the descriptor's presentation fields, not a second action list in TypeScript. Before replacing a dedicated control, check [which actions the host offers](README.md#find-and-run-actions). Hidden actions, `open-ui` actions, and reads requiring confirmation are not offered automatically.
