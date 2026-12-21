@@ -1380,6 +1380,7 @@ const (
 	SpanResourceActionRetry                                          = "resource.action.retry"
 	SpanResourceActionStreamClient                                   = "resource.action.stream.client"
 	SpanResourceActionStreamServer                                   = "resource.action.stream.server"
+	SpanResourceApply                                                = "resource.apply"
 	SpanResourceAttachStreamAction                                   = "resource.attach_stream_action"
 	SpanResourceCancelStreamAction                                   = "resource.cancel_stream_action"
 	SpanResourceCatalog                                              = "resource.catalog"
@@ -1807,6 +1808,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceActionRetry:                                          {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceActionStreamClient:                                   {AttrActionID, AttrActionOutcome, AttrActionStage, AttrErrorCode, AttrPluginID, AttrResourceKindClass, AttrResourceType},
 	SpanResourceActionStreamServer:                                   {AttrActionID, AttrActionOutcome, AttrActionStage, AttrErrorCode, AttrPluginID, AttrResourceKindClass, AttrResourceType},
+	SpanResourceApply:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanResourceAttachStreamAction:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceCancelStreamAction:                                   {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy},
 	SpanResourceCatalog:                                              {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake},

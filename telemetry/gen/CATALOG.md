@@ -360,6 +360,7 @@ messages; never uploaded).
 | `resource.action.retry` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.action.stream.client` | head | host, plugin | `omniview.action.id`, `omniview.action.outcome`, `omniview.action.stage`, `omniview.error.code`, `omniview.plugin.id`, `omniview.resource.kind_class` | `omniview.resource.type` | core | never |
 | `resource.action.stream.server` | head | host, plugin | `omniview.action.id`, `omniview.action.outcome`, `omniview.action.stage`, `omniview.error.code`, `omniview.plugin.id`, `omniview.resource.kind_class` | `omniview.resource.type` | core | never |
+| `resource.apply` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |
 | `resource.attach_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.cancel_stream_action` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome` | `omniview.error.go_type` | core | never |
 | `resource.catalog` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id` | `omniview.error.go_type` | core | never |

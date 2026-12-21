@@ -91,7 +91,7 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		_, err = service.ListPinned(stale, "p1", route, "opaque")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
 		requireActionBindingCode(t, get(stale), "UNAVAILABLE")
-		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, wailsTestDeleteCurrentLane, laneCommand} {
+		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, wailsTestDeleteCurrentLane, laneApply, laneCommand} {
 			_, err = service.Run(stale, "p1", lane, `{"invalid":"not dispatched"}`)
 			requireActionBindingCode(t, err, "UNAVAILABLE")
 		}
@@ -138,6 +138,7 @@ type wailsLaneController struct {
 	bulk           func(context.Context, string, BulkRequest) (sdkactivity.Record, error)
 	retry          func(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	delete         func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
+	apply          func(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
 	withdrawDelete func(context.Context, string, string) (bool, error)
 	command        func(context.Context, string, CommandRequest) (bool, error)
 }
@@ -152,6 +153,10 @@ func (c *wailsLaneController) RetryAction(ctx context.Context, pluginID string, 
 
 func (c *wailsLaneController) RunDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest) (DeleteBatchResult, error) {
 	return c.delete(ctx, pluginID, input)
+}
+
+func (c *wailsLaneController) RunApply(ctx context.Context, pluginID string, input ApplyRequest) (sdkactivity.Record, error) {
+	return c.apply(ctx, pluginID, input)
 }
 
 func (c *wailsLaneController) WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error) {
@@ -178,6 +183,8 @@ func newWailsLaneFixture(t *testing.T, controller wailsController) (*Service, co
 const wailsTestActionJSON = `{"action":"restart","input":{"kind":"int64","value":"9007199254740993"}}`
 const wailsTestCommandJSON = `{"point":"owner/point@1","offer":"p1/command","ownerGeneration":"g1","contributorGeneration":"g2","target":{"subject":"deployment","scopeKey":"selected"},"input":{"count":9007199254740993}}`
 const wailsTestDeleteReferenceJSON = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"}}`
+const wailsTestApplyJSON = `{"route":{"connection":"conn-1"},"reference":` + wailsTestDeleteReferenceJSON +
+	`,"input":{"kind":"map","value":{"object":{"kind":"map","value":{}},"expectedRevision":{"kind":"string","value":"r1"}}}}`
 
 func wailsTestDeleteToken() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
@@ -201,6 +208,7 @@ func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 			{laneBulk, inject(`{"requests":[` + action + `]}`), unknown},
 			{laneRetry, inject(`{"request":` + action + `,"retryOf":"prior"}`), unknown},
 			{laneDelete, inject(laneRequestJSON(wailsTestDeleteToken())), unknown},
+			{laneApply, inject(wailsTestApplyJSON), unknown},
 			{laneCommand, inject(wailsTestCommandJSON), unknown},
 			{laneTracked, `{"pluginID":"p1","request":` + inject(action) + `,"presentation":{"title":"Repair"}}`, domain},
 			{laneBulk, `{"requests":[` + inject(action) + `]}`, domain},
@@ -211,7 +219,7 @@ func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
 				app := requireActionBindingFailure(t, err)
 				require.Equal(t, "INVALID_REQUEST", app.Code)
 				require.Equal(t, test.message, app.Detail)
-				require.Equal(t, test.lane == laneDelete, app.NotDispatched)
+				require.Equal(t, test.lane == laneDelete || test.lane == laneApply, app.NotDispatched)
 				require.Empty(t, result)
 			})
 		}
@@ -249,6 +257,13 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		{"delete ambiguous revision", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":` + wailsTestDeleteReferenceJSON + `,"expectedRevision":"v1","ExpectedRevision":"v2"}]}`},
 		{"delete null revision", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":` + wailsTestDeleteReferenceJSON + `,"expectedRevision":null}]}`},
 		{"delete missing token", laneDelete, `{"route":{"connection":"c"},"targets":[]}`},
+		{"apply malformed JSON", laneApply, `{"route":`},
+		{"apply caller approval", laneApply, wailsTestApplyJSON[:len(wailsTestApplyJSON)-1] + `,"approved":true}`},
+		{"apply caller operation id", laneApply, wailsTestApplyJSON[:len(wailsTestApplyJSON)-1] + `,"operationId":"op-1"}`},
+		{"apply case alias", laneApply, wailsTestApplyJSON[:len(wailsTestApplyJSON)-1] + `,"Route":{"connection":"other"}}`},
+		{"apply duplicate route", laneApply, `{"route":{"connection":"c"},"route":{"connection":"other"},"reference":` + wailsTestDeleteReferenceJSON + `,"input":{"kind":"null"}}`},
+		{"apply missing input", laneApply, `{"route":{"connection":"conn-1"},"reference":` + wailsTestDeleteReferenceJSON + `}`},
+		{"apply null reference", laneApply, `{"route":{"connection":"conn-1"},"reference":null,"input":{"kind":"null"}}`},
 		{"delete withdrawal missing token", laneDeleteWithdraw, `{}`},
 		{"delete withdrawal null token", laneDeleteWithdraw, `{"token":null}`},
 		{"delete withdrawal case alias", laneDeleteWithdraw, `{"Token":"` + token + `"}`},
@@ -275,7 +290,7 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 			app := requireActionBindingFailure(t, err)
 			require.Equal(t, "INVALID_REQUEST", app.Code)
 			switch test.lane {
-			case laneDelete:
+			case laneDelete, laneApply:
 				require.True(t, app.NotDispatched)
 			case laneDeleteWithdraw, wailsTestDeleteCurrentLane:
 				require.False(t, app.NotDispatched, "a malformed control request says nothing about the delete request")

@@ -423,10 +423,16 @@ func keyRunHistory(history RunHistory) *keyedRunHistory {
 // SHA-256 of "omniview/native/action/v1:" + DeleteActionID, independent of catalog pins.
 const deleteRunDigest = "dc4010592a668d6e3547f73d473598a32a4232f093196b5262a3914ec2749f67"
 
+// SHA-256 of "omniview/native/action/v1:" + ApplyActionID, independent of catalog pins. An apply run carries no hash of its object.
+const applyRunDigest = "6939b23a127c60407393913e7bf44bea021b83981bffbe93413052f67eefb4e8"
+
 func (h *keyedRunHistory) digests(request *resourcev2.ActionRequest, pin *sdkactivity.ActionPin) (string, string) {
 	descriptor := request.ExpectedDescriptor
 	if descriptor == nil && request.Action == DeleteActionID {
 		return deleteRunDigest, h.params().empty
+	}
+	if descriptor == nil && request.Action == ApplyActionID {
+		return applyRunDigest, h.params().empty
 	}
 	if descriptor == nil || (descriptor.Effect != sdkaction.EffectWrite && descriptor.Effect != sdkaction.EffectDestructive) {
 		return "", ""

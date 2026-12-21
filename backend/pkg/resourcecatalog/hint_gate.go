@@ -27,50 +27,67 @@ func unmodelledKeyword(key string) bool {
 	return false
 }
 
-// nameMap says that a keyword's value maps names to schemas.
-func nameMap(key string) bool {
-	switch key {
-	case keywordProperties, patternProperties, keywordDefs, keywordDefinitions, keywordDependent, "dependencies":
-		return true
-	}
-	return false
-}
-
 // withholdsHints says that no field of the document serves a hint. tree is
 // the decoded document and n has scanned it, so its locations are known.
 func (n *normalizer) withholdsHints(tree any) bool {
-	return n.gateValue(tree, true)
+	return n.gateValue(tree, n.rootContext(), true, true)
 }
 
-// gateValue reads a value that is a schema or might be one: an object is read
-// as a schema and an array as a list of them. root marks the document root.
-func (n *normalizer) gateValue(value any, root bool) bool {
+// unmodelledScope says that a schema of the document uses a keyword the scope does not model: the privacy of no pointer of it is known. A
+// sensitivity signal alone does not close it; the scope reads signals.
+func (n *normalizer) unmodelledScope(tree any) bool {
+	return n.gateValue(tree, n.rootContext(), true, false)
+}
+
+// rootContext is what the root of the document is, as the parser reads it: an OpenAPI document or a schema.
+func (n *normalizer) rootContext() schemaContext {
+	if n.rules.openAPI {
+		return ctxEnvelope
+	}
+	return ctxSchema
+}
+
+// gateValue reads a value where ctx says it stands (see childContext): every member of a map from names to schemas is a schema whatever its name,
+// and enum, const, default, example and examples are data only as keywords of a schema. A value whose place the gate does not know is walked whole,
+// so that no name is taken for a keyword. root marks the document root; signals says that a sensitivity signal closes the gate too.
+func (n *normalizer) gateValue(value any, ctx schemaContext, root, signals bool) bool {
 	switch v := value.(type) {
 	case []any:
-		return slices.ContainsFunc(v, func(item any) bool { return n.gateValue(item, false) })
+		element := ctx
+		if ctx == ctxSchemaList {
+			element = ctxSchema
+		}
+		return slices.ContainsFunc(v, func(item any) bool { return n.gateValue(item, element, false, signals) })
 	case map[string]any:
-		return n.gateSchema(v, root)
+		return n.gateSchema(v, ctx, root, signals)
 	}
 	return false
 }
 
-func (n *normalizer) gateSchema(m map[string]any, root bool) bool {
-	if sensitiveSignal(m) || n.unmodelled(m, root) {
+func (n *normalizer) gateSchema(m map[string]any, ctx schemaContext, root, signals bool) bool {
+	if ctx != ctxSchemaMap && ((signals && sensitiveSignal(m)) || n.unmodelled(m, root)) {
 		return true
 	}
 	for key, value := range m {
-		switch names, isMap := value.(map[string]any); {
-		case key == "enum" || key == "const":
-			// data, never a schema
-		case nameMap(key) && isMap:
-			for _, schema := range names {
-				if n.gateValue(schema, false) {
-					return true
-				}
-			}
-		case n.gateValue(value, false):
+		if ctx == ctxSchema && dataKeyword(key) {
+			continue
+		}
+		child := ctxSchema
+		if ctx != ctxSchemaMap {
+			child = childContext(ctx, key)
+		}
+		if n.gateValue(value, child, false, signals) {
 			return true
 		}
+	}
+	return false
+}
+
+// dataKeyword says that a keyword of a schema holds data and never a schema.
+func dataKeyword(key string) bool {
+	switch key {
+	case "enum", "const", keywordDefault, keywordExamples, keywordExample:
+		return true
 	}
 	return false
 }

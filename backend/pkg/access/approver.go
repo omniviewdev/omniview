@@ -58,6 +58,9 @@ type RunContext struct {
 	Changes        []Change      `json:"changes,omitempty"`
 	OmittedChanges int           `json:"omittedChanges,omitempty"`
 	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
+	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
+	// It is set only with PreviewedAt, and absent from every other question.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 // DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the

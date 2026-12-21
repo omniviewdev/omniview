@@ -1446,6 +1446,46 @@ describe('the next window for a destructive request that names its subject', () 
   });
 });
 
+// An apply as the host asks for it: the change list is the host's own diff of the stored object and the edited copy, which the server has not checked.
+const applyRun = {
+  ...fixRun,
+  label: 'Apply',
+  title: 'Apply changes',
+  message: 'This replaces the resource with the edited copy.',
+  origin: undefined,
+  target: { ...fixRun.target, Action: 'update' },
+  context: {
+    checkID: '',
+    changes: [{ path: '/spec/replicas', op: 'replace', before: '1', after: '3' }, { path: '/metadata/labels/a\u202eb', op: 'add', after: '"x"' }],
+    previewedAt: '2026-12-15T13:00:05.123456789Z',
+    unchecked: true,
+  },
+};
+
+describe('the next window for an apply', () => {
+  it('says the server has not checked the change list, and lists the changes as quoted data', async () => {
+    const { prompt } = await showWire(applyRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Not checked')).toHaveAttribute('data-ov-role', 'attention');
+    expect(why.getByText('The server has not checked this change.')).toBeVisible();
+    expect(why.queryByText('Previewed')).toBeNull();
+    const [replace, add] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(replace).toHaveTextContent('Replace/spec/replicasBefore1After3');
+    // A character a person would not see is shown as what it is, not obeyed.
+    expect(add.textContent).not.toContain('\u202e');
+    expect(why.queryByText('Check', { selector: 'dt' })).toBeNull();
+    expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
+  });
+
+  it('draws a question whose list the server checked as before', async () => {
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
+    expect(why.queryByText('Not checked')).toBeNull();
+    expect(why.queryByText('The server has not checked this change.')).toBeNull();
+  });
+});
+
 describe('the next window for a fix that says why', () => {
   it('names the check, quotes its sentences and lists its evidence in a section of its own', async () => {
     const { prompt } = await showWire(fixRun);
@@ -1785,6 +1825,9 @@ it.each([
   { problem: 'a preview time that is not a date', overrides: { context: { ...fixRun.context, previewedAt: '2026-13-45T25:61:61Z' } } },
   { problem: 'changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined } } },
   { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
+  { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
+  { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
+  { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);

@@ -1276,9 +1276,17 @@ func main() {
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	defer stopHostCatalogEvents()
-	if registerErr := hostCatalog.RegisterHub(actions.DeleteHubEntry()); registerErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
-		os.Exit(1)
+	hubEntries := []actions.HubEntry{actions.DeleteHubEntry()}
+	// Only a build whose consent window draws an apply's change list lists and runs the apply.
+	resourceController.SetChangeListConsent(consentShowsChangeLists)
+	if consentShowsChangeLists {
+		hubEntries = append(hubEntries, actions.ApplyHubEntry())
+	}
+	for _, entry := range hubEntries {
+		if registerErr := hostCatalog.RegisterHub(entry); registerErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
+			os.Exit(1)
+		}
 	}
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
