@@ -4,6 +4,7 @@
 export {
     ArchiveProvenance,
     ExtensionSource,
+    IDRefusal,
     Incompatibility,
     PluginInfo,
     ProtocolRange

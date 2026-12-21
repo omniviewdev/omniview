@@ -19,6 +19,15 @@ export function ApplyPreset(scope: $models.Scope, name: string): $CancellablePro
 }
 
 /**
+ * ClearQuarantine deletes the saved grants that are kept and applied to nothing (ConfigView.Quarantined). It deletes nothing that is in force: a denial or a required confirmation that was saved for the same tool stays.
+ * It changes the person's agent policy for good, and every page of a window can call it, a plugin's included, so it is admitted as a change that asks is: from the person's own native window, once the person
+ * agrees there.
+ */
+export function ClearQuarantine(): $CancellablePromise<void> {
+    return $Call.ByID(153247213);
+}
+
+/**
  * CopyClientSetup puts the bearer token, or a client setup that embeds it, on
  * the system clipboard. The text is built and copied here and nothing is
  * returned: no bound method hands the token to JavaScript, so the settings

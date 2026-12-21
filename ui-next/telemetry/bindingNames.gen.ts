@@ -13,6 +13,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   137313328: '_omniview_updateservice.Download',
   150924766: '_plugin_credentialservice.GetCredentialStoreStatus',
   151652701: '_plugin_themeservice.GetCompiledCache',
+  153247213: '_mcprelay_servicewrapper.ClearQuarantine',
   154293361: '_crashsend_binding.Send',
   158417611: 'DiagnosticsClient.StartTail',
   167463150: '_networker_servicewrapper.ListPlugins',

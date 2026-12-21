@@ -3137,6 +3137,12 @@ export enum UnloadCause {
      * from the plugin. Retrying cannot help: the window offers no Retry for it, and the crash recovery does not try again. The two numbers ride the event and the plugin's inventory entry (types.Incompatibility).
      */
     UnloadIncompatible = "incompatible",
+
+    /**
+     * UnloadIDRefused: the plugin's ID breaks the plugin ID rule (ident.CheckPluginID). Decided by the loader from the ID alone, before anything of the plugin is read or started. Retrying cannot help. The event carries the code
+     * and nothing else: a window that does not word this cause holds no failed entry for the plugin (so it offers no Retry), and learns the rule from the plugin's inventory entry (types.PluginInfo.IDRefused).
+     */
+    UnloadIDRefused = "refused",
 };
 
 /**
