@@ -228,9 +228,8 @@ type call struct {
 	anchor   *Target
 	anchored *access.Anchor
 	seam     []graphhistory.Population
-	// handled says that handleBound is made: what the handles of the call are bound to.
-	handled     bool
-	handleBound binding
+	// handleKey is acquired only if the answer needs a handle.
+	handleKey *handleKey
 	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
 	root    graphhistory.Ref
 	located map[graphhistory.Ref]Resource
@@ -342,7 +341,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 	}
 	return &call{
 		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
-		handled: false, handleBound: binding{}, located: nil, bound: binding{}, grants: grants,
+		handleKey: nil, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, edgeAttributes: false, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}

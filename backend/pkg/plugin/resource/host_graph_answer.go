@@ -389,11 +389,20 @@ func (a *hostGraphAnswer) delta(source *graphquery.Delta) sdkgraph.Delta {
 		}
 		out.Reset = held
 	}
+	if a.bytes > hostGraphPayload {
+		// A very large address or coverage list can still overflow a short
+		// page. Deliver its continuation, not an error that replays it forever.
+		a.bytes = len(out.Cursor)
+		var reset sdkgraph.Delta
+		reset.Cursor, reset.Settled, reset.More = out.Cursor, out.Settled, out.More
+		reset.Reset = &sdkgraph.Reset{Cause: sdkgraph.ResetOverflow, Connections: nil}
+		return reset
+	}
 	return out
 }
 
-// Do not hand an oversized message to the SDK encoder. A walk or delta
-// cannot lose arbitrary rows without changing its meaning or cursor.
+// Do not hand an oversized message to the SDK encoder. A walk cannot
+// lose arbitrary rows without changing its meaning.
 func (a *hostGraphAnswer) resultError() error {
 	if a.bytes > hostGraphPayload {
 		return resourcev2.NewError(scopeCodeResourceLimit, "The graph answer is too large. Ask for a smaller page or selection.")

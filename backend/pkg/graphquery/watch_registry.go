@@ -641,7 +641,7 @@ func (d StateDigest) changed(next StateDigest) flags {
 	return StateFlags{Recording: d.Recording != next.Recording, Record: d.Record != next.Record}.bits()
 }
 
-// RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another. An owner is a holder (see [invocation.Principal.Holder]): the owner of a window, and the
+// RetireOwner drops the owner's handle keys, lets go of every watch and keeps it from taking another. An owner is a holder (see [invocation.Principal.Holder]): a plugin generation, a window, or the
 // session of an agent, whose watches are let go of whichever of its calls took them.
 func (u *Upkeep) RetireOwner(owner string) { u.registry.retireOwner(owner) }
 
@@ -1800,6 +1800,7 @@ func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token
 func (r *registry) retireOwner(owner string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.hub.handles.retire(owner)
 	if !slices.Contains(r.retired, owner) {
 		r.retired = append(r.retired, owner)
 		if over := len(r.retired) - MaxRetiredOwners; over > 0 {
@@ -1835,6 +1836,7 @@ func (r *registry) close() {
 		return
 	}
 	r.closed = true
+	clear(r.hub.handles.keys)
 	for _, w := range slices.Collect(maps.Values(r.tokens)) {
 		r.removeLocked(w)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -19,7 +20,7 @@ import (
 // back to name the resource again and can do nothing else with. A handle holds no address in clear, so that a resource of another plugin is named without being told, and it is sealed afresh every time, so
 // that two handles of one resource are never equal and no caller can tell that two answers, or two callers, were told of one resource.
 //
-// It is sealed as a cursor is, with an authenticated cipher whose key is random for the process, and not the key of the cursors: what opens a cursor never opens a handle. Its associated data is the holder
+// It is sealed as a cursor is, with an authenticated cipher whose key belongs to one holder, and not the key of the cursors: what opens a cursor never opens a handle. Its associated data is the holder
 // of the caller that was told it and the kind of the caller (see [invocation.Principal.Holder]), so that a handle opens for the one holder it was given to, in the one kind, and for no other: not another
 // window, not another plugin in the same window, not the backend of the plugin, not an agent. A handle outlives the call and not the holder: the holder of a plugin's backend is a new one when the process
 // of the plugin starts again, and a window's is gone when the window closes, and the handles that were sealed for them open for nobody afterwards. A handle that does not open for the caller is told in one
@@ -59,21 +60,61 @@ func handlesFor(kind invocation.Kind) bool {
 	return false
 }
 
-// The counter bounds uses of the key. It must never appear on the wire:
-// another holder's reads must not leave gaps in a plugin's handles.
+// The registry lock orders key creation with retirement. A call takes its
+// holder's key once; individual nonces need no registry lock.
 type handles struct {
+	master [cursorKeyBytes]byte
+	keys   map[binding]*handleKey
+}
+
+type handleKey struct {
+	owner   string
+	bound   binding
 	aead    cipher.AEAD
 	counter atomic.Uint32
 }
 
 func newHandles() *handles {
-	var key [cursorKeyBytes]byte
-	// crypto/rand.Read fills the key or terminates the process.
-	_, _ = rand.Read(key[:])
-	// A key of 32 bytes is a size of AES, and the block of AES is the size GCM needs: neither can fail.
-	block, _ := aes.NewCipher(key[:])
+	keys := &handles{master: [cursorKeyBytes]byte{}, keys: make(map[binding]*handleKey)}
+	_, _ = rand.Read(keys.master[:])
+	return keys
+}
+
+// Never create a key for an attempted open. A fresh salt also prevents a
+// key from being re-created after the registry forgets an old retirement.
+func (h *Hub) handleKey(principal invocation.Principal, issue bool) *handleKey {
+	bound := handleBinding(principal)
+	r := h.watches
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if key := h.handles.keys[bound]; key != nil || !issue {
+		return key
+	}
+	owner := principal.Holder()
+	if principal.Kind() == invocation.KindPluginUI {
+		// All the plugin UI holders of a window retire with the window.
+		owner = strings.TrimSuffix(owner, "/"+principal.Plugin())
+	}
+	if r.admissionErrorLocked(owner) != nil {
+		return nil
+	}
+	var salt [cursorKeyBytes]byte
+	_, _ = rand.Read(salt[:])
+	// A single SHA-256 block is within HKDF's limit and is an AES-256 key.
+	secret, _ := hkdf.Key(sha256.New, h.handles.master[:], salt[:], string(bound[:]), cursorKeyBytes)
+	block, _ := aes.NewCipher(secret)
 	aead, _ := cipher.NewGCM(block)
-	return &handles{aead: aead, counter: atomic.Uint32{}}
+	key := &handleKey{owner: owner, bound: bound, aead: aead, counter: atomic.Uint32{}}
+	h.handles.keys[bound] = key
+	return key
+}
+
+func (k *handles) retire(owner string) {
+	for bound, key := range k.keys {
+		if key.owner == owner {
+			delete(k.keys, bound)
+		}
+	}
 }
 
 // handleBinding is what a handle is bound to: a digest of the holder of the caller and its kind, which are what a handle opens for.
@@ -84,7 +125,7 @@ func handleBinding(principal invocation.Principal) binding {
 }
 
 // Random 96-bit nonces permit at most 2^32 messages per GCM key.
-func (k *handles) reserve() bool {
+func (k *handleKey) reserve() bool {
 	for {
 		previous := k.counter.Load()
 		if previous == math.MaxUint32 {
@@ -108,28 +149,23 @@ func handleClass(size int, foreign bool) int {
 }
 
 // seal pads the length and target with zeros, then encrypts in place. Only the nonce precedes the ciphertext.
-func (k *handles) seal(target *Target, bound *binding, foreign bool) (Handle, error) {
+func (k *handleKey) seal(target *Target, foreign bool) (Handle, error) {
 	size := handleLengthBytes + sizeOfTarget(target)
 	if size > maxHandlePlain || len(target.Reference.Address.Scope) > maxHandleScope {
 		return "", resourcev2.NewError("INTERNAL", "A resource is too large to be given a handle.")
 	}
 	if !k.reserve() {
-		return "", resourcev2.NewError("INTERNAL", "No more handles can be issued.")
+		return "", resourcev2.NewError("RESOURCE_LIMIT", "This caller has reached its graph handle limit.")
 	}
-	n := k.aead.NonceSize()
-	total := n + handleClass(size, foreign)
-	sealed := make([]byte, total, total+k.aead.Overhead())
-	nonce := sealed[:n:n]
-	_, _ = rand.Read(nonce)
-	plain := appendTarget(sealed[n:n+handleLengthBytes], target)
+	nonce, body := sealBuffer(k.aead, handleClass(size, foreign))
+	plain := appendTarget(body[:handleLengthBytes], target)
 	binary.PutUvarint(plain[:handleLengthBytes], uint64(len(plain)))
-	sealed = k.aead.Seal(sealed[:n], nonce, sealed[n:], bound[:])
-	return Handle(cursorEncoding.EncodeToString(sealed)), nil
+	return Handle(sealInPlace(k.aead, nonce, body, &k.bound)), nil
 }
 
 // open turns a handle a caller gave back into what it names, and says false for one that this hub did not seal for this binding. The length is bounded before anything is decoded, and the handle is
 // decrypted where it was decoded.
-func (k *handles) open(sealed Handle, bound *binding) (Target, bool) {
+func (k *handleKey) open(sealed Handle) (Target, bool) {
 	var none Target
 	// Strict raw URL base64 rejects every byte outside its alphabet except CR and LF.
 	if len(sealed) > MaxHandleBytes || strings.ContainsAny(string(sealed), "\r\n") {
@@ -139,8 +175,8 @@ func (k *handles) open(sealed Handle, bound *binding) (Target, bool) {
 	if err != nil || len(raw) < k.aead.NonceSize()+k.aead.Overhead()+handleLengthBytes {
 		return none, false
 	}
-	nonce := raw[:k.aead.NonceSize()]
-	plain, err := k.aead.Open(raw[len(nonce):len(nonce)], nonce, raw[len(nonce):], bound[:])
+	nonce, body := raw[:k.aead.NonceSize()], raw[k.aead.NonceSize():]
+	plain, err := k.aead.Open(body[:0], nonce, body, k.bound[:])
 	if err != nil {
 		return none, false
 	}
@@ -177,8 +213,11 @@ func (h *Hub) OpenHandle(ctx context.Context, principal invocation.Principal, ha
 	if invocation.Recheck(ctx) != nil {
 		return none, notFound()
 	}
-	bound := handleBinding(principal)
-	target, opened := h.handles.open(handle, &bound)
+	key := h.handleKey(principal, false)
+	if key == nil {
+		return none, notFound()
+	}
+	target, opened := key.open(handle)
 	if !opened {
 		return none, notFound()
 	}
@@ -192,12 +231,15 @@ func (c *call) shown(resource Resource) (Resource, error) {
 	if !handlesFor(c.principal.Kind()) || resource.Reference == nil {
 		return resource, nil
 	}
-	if !c.handled {
-		c.handleBound, c.handled = handleBinding(c.principal), true
+	if c.handleKey == nil {
+		c.handleKey = c.hub.handleKey(c.principal, true)
+		if c.handleKey == nil {
+			return Resource{}, notFound()
+		}
 	}
 	target := Target{PluginID: resource.PluginID, Route: resource.Route, Reference: resource.Reference, page: nil}
 	foreign := resource.PluginID != c.principal.Plugin()
-	handle, err := c.hub.handles.seal(&target, &c.handleBound, foreign)
+	handle, err := c.handleKey.seal(&target, foreign)
 	if err != nil {
 		return Resource{}, err
 	}

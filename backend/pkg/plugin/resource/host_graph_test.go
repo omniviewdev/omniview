@@ -139,7 +139,17 @@ func TestHostGraphRetirementFencesACompletedRead(t *testing.T) {
 }
 
 func TestHostGraphUnrecordedTypeDoesNotRefreshSiblingCatalog(t *testing.T) {
+	synctest.Test(t, checkUnrecordedType)
+}
+
+func checkUnrecordedType(t *testing.T) {
+	t.Helper()
 	bench := smallReadBench(t)
+	defer bench.ingest.closeWatches()
+	// Let listing and binding publications finish before dropping the
+	// binding. Only callbacks attributable to these reads should count.
+	synctest.Wait()
+	bench.catalogReads.Store(0)
 	process := NewHostGraphServer(bench.service.GraphHistoryAdmission, bench.service.hub, nil).Process("p1", "one")
 	defer process.Retire()
 	other := *bench.pod.Reference
@@ -158,13 +168,21 @@ func TestHostGraphUnrecordedTypeDoesNotRefreshSiblingCatalog(t *testing.T) {
 	check(process.Find(ctx, sdkgraph.FindRequest{Target: connection, Type: "unrecorded"}))
 	check(process.Find(ctx, sdkgraph.FindRequest{Target: connection, Count: &sdkgraph.FindCount{Types: []string{"unrecorded"}}}))
 	check(process.Path(ctx, sdkgraph.PathRequest{From: parent, To: missing, Direction: sdkgraph.PathDown}))
-	check(process.Explain(ctx, sdkgraph.ExplainRequest{From: missing, To: parent}))
+	for _, ends := range []sdkgraph.ExplainRequest{{From: missing, To: parent}, {From: parent, To: missing}} {
+		answer, err := process.Explain(ctx, ends)
+		require.NoError(t, err)
+		assert.False(t, answer.Related)
+		assert.Equal(t, sdkgraph.ExplainNotRecorded, answer.Reason)
+		assert.Zero(t, bench.catalogReads.Load())
+	}
 	populations := []sdkgraph.WatchConnection{{Connection: reachFull, Types: []string{"unrecorded"}}}
 	check(process.Changes(ctx, sdkgraph.ChangesRequest{Connections: populations}))
 	for _, selection := range []sdkgraph.WatchRequest{{Connections: populations}, {Root: &sdkgraph.WatchRoot{Target: missing}}} {
 		stream, err := process.Watch(ctx, selection)
 		require.NoError(t, err)
+		synctest.Wait()
 		require.NoError(t, stream.Close())
+		synctest.Wait()
 		assert.Zero(t, bench.catalogReads.Load(), "a quiet watch does not refresh the catalog")
 	}
 	_, err := process.Neighbourhood(ctx, sdkgraph.NeighbourhoodRequest{Target: parent})
@@ -271,6 +289,80 @@ func TestHostGraphDoesNotEncodeOversizeWalks(t *testing.T) {
 	walk := graphquery.Neighbourhood{Nodes: []graphquery.Node{node, node, node}}
 	_, err := translate(&walk, (*hostGraphAnswer).neighbourhood)
 	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+}
+
+func TestHostGraphWatchContinuesAfterAnOversizeBurst(t *testing.T) {
+	rig := newHostGraphRig(t, false)
+	rig.load(hostgraphtest.Standard())
+	driver := &hostGraphDriver{rig: rig, process: rig.process}
+	ctx := t.Context()
+	// Read on demand, so the entire burst precedes the first page.
+	request := sdkgraph.WatchRequest{Connections: []sdkgraph.WatchConnection{{Connection: rigConnection, Types: []string{"widgets"}}}}
+	stream, err := rig.process.Watch(ctx, request)
+	require.NoError(t, err)
+	defer stream.Close()
+
+	const count = 40
+	var affected []hostgraphtest.Ref
+	for i := range graphquery.MaxWatchRunLinks - 1 {
+		ref := hostgraphtest.Ref{Connection: rigConnection, Type: "widgets", Name: fmt.Sprintf("widget-%03d-%s", i, strings.Repeat("n", 480))}
+		widget := hostgraphtest.Resource{Ref: ref, Incarnation: fmt.Sprintf("uid-%d", i)}
+		rig.current[resourceKey(ref)] = widget
+		driver.Put(widget)
+		affected = append(affected, ref)
+	}
+	driver.Commit()
+	for i := range count {
+		rig.history.Advance(time.Second)
+		rig.record(ctx, rigPlugin, hostgraphtest.Run{
+			ID: fmt.Sprintf("burst-%d", i), ActionID: "scale", Outcome: "succeeded",
+			Target: hostgraphtest.Ref{Connection: rigConnection, Type: "widgets", Name: "w1"}, Affected: affected,
+		})
+	}
+	driver.Commit()
+	runs := make(map[string]bool)
+	for {
+		delta, recvErr := stream.Recv()
+		require.NoError(t, recvErr)
+		require.NotEmpty(t, delta.Cursor)
+		require.Nil(t, delta.Reset, "the burst should fit in smaller pages")
+		require.NotEmpty(t, delta.Runs)
+		assert.Less(t, len(delta.Runs), count)
+		require.True(t, delta.Truncation.Truncated)
+		assert.Contains(t, delta.Truncation.Causes, sdkgraph.CauseRows)
+		for _, run := range delta.Runs {
+			require.False(t, runs[run.RunID], "the cursor must not replay a run")
+			runs[run.RunID] = true
+			assert.NotEmpty(t, run.Links)
+			assert.Less(t, len(run.Links), len(affected)+1)
+		}
+		if !delta.More {
+			require.Len(t, runs, count)
+			break
+		}
+	}
+	driver.Put(hostgraphtest.Resource{Ref: hostgraphtest.Ref{Connection: rigConnection, Type: "widgets", Name: "after"}})
+	driver.Commit()
+	delta, err := stream.Recv()
+	require.NoError(t, err)
+	require.Nil(t, delta.Reset)
+	require.Len(t, delta.Nodes, 1)
+	assert.Equal(t, "after", delta.Nodes[0].Resource.Reference.Address.ID)
+}
+
+func TestHostGraphOversizedDeltaAdvancesWithAnOverflowReset(t *testing.T) {
+	burst := graphquery.Delta{Cursor: "after-burst", Settled: "12345", More: true}
+	resource := graphquery.Resource{Handle: graphquery.Handle(strings.Repeat("h", graphquery.MaxHandleBytes))}
+	for range hostGraphReplyBytes/graphquery.MaxHandleBytes + 1 {
+		burst.Nodes = append(burst.Nodes, graphquery.NodeChange{Resource: resource})
+	}
+	answer, err := translate(&burst, (*hostGraphAnswer).delta)
+	require.NoError(t, err)
+	require.NotNil(t, answer.Reset)
+	assert.Equal(t, sdkgraph.ResetOverflow, answer.Reset.Cause)
+	assert.Equal(t, burst.Cursor, answer.Cursor)
+	assert.Empty(t, answer.Nodes)
+	assert.Equal(t, burst.More, answer.More)
 }
 
 func TestHostGraphHistoryCutsAtWholeVersions(t *testing.T) {

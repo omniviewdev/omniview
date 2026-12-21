@@ -120,18 +120,15 @@ func (w *hostGraphWatch) Recv() (sdkgraph.Delta, error) {
 		if err != nil {
 			return sdkgraph.Delta{}, w.ended(err)
 		}
-		w.advance(delta.Cursor)
 		if !delta.More && delta.Reset == nil && len(delta.Nodes)+len(delta.Edges)+len(delta.Runs) == 0 {
+			w.advance(delta.Cursor)
 			continue
 		}
-		var held hostGraphAnswer
-		told := held.delta(&delta)
-		if err = held.resultError(); err != nil {
-			return sdkgraph.Delta{}, hostGraphError(err)
-		}
-		if err = w.ended(nil); err != nil {
+		told, err := translate(&delta, (*hostGraphAnswer).delta)
+		if err = w.ended(err); err != nil {
 			return sdkgraph.Delta{}, err
 		}
+		w.advance(told.Cursor)
 		return told, nil
 	}
 }

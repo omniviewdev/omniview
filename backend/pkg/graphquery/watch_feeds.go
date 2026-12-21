@@ -1019,6 +1019,9 @@ func (win *windowRead) resetAt(cause ResetCause, settled graphhistory.Instant) {
 func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *watchPosition, resetting bool) (graphhistory.ChangesResult, bool, error) {
 	allow := c.reach.Allow()
 	cursor, limit := "", 0
+	if c.principal.Kind() == invocation.KindPlugin {
+		limit = pluginWatchEntries
+	}
 	var end graphhistory.Instant
 	if resetting {
 		// A live reset still has to notice an expired window or recovery. One row suffices.
@@ -1125,6 +1128,9 @@ func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
 		scope.members = make(map[graphhistory.Ref]bool)
 	}
 	query := graphhistory.PopulationActionRunsQuery{Populations: scope.runPopulations(), From: position.after, To: position.end, Limit: 0, Cursor: cursor, Allow: allow}
+	if win.c.principal.Kind() == invocation.KindPlugin {
+		query.Limit = pluginWatchRuns
+	}
 	feed, err := scope.runPage(ctx, query, 0)
 	if err != nil {
 		return true, h.failedWindow(ctx, win, err)
@@ -1190,12 +1196,16 @@ func (c *call) runChangesOf(ctx context.Context, page *graphhistory.PopulationAc
 	if detail != DetailFull {
 		names = c.hub.rows.mac()
 	}
+	linkLimit := MaxWatchRunLinks
+	if c.operation == OperationWatch && c.principal.Kind() == invocation.KindPlugin {
+		linkLimit = pluginWatchLinks
+	}
 	runs := make([]RunChange, 0, len(page.Runs))
 	for i := range page.Runs {
 		run := &page.Runs[i]
 		change := RunChange{
 			Recorded: Instant(run.Recorded), RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Started: Instant(run.Started), Finished: Instant(run.Finished),
-			Outcome: run.Outcome, Incomplete: run.Incomplete, Links: make([]RunLink, 0, min(len(run.Links), MaxWatchRunLinks)),
+			Outcome: run.Outcome, Incomplete: run.Incomplete, Links: make([]RunLink, 0, min(len(run.Links), linkLimit)),
 		}
 		if detail == DetailFull {
 			change.RunID, change.SessionLabel, change.ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
@@ -1203,7 +1213,7 @@ func (c *call) runChangesOf(ctx context.Context, page *graphhistory.PopulationAc
 			change.RunID = rowKeyOf(names, run.RunID)
 		}
 		for j := range run.Links {
-			if j == MaxWatchRunLinks {
+			if j == linkLimit {
 				truncation.Truncated = true
 				if !slices.Contains(truncation.Causes, CauseRows) {
 					truncation.Causes = append(truncation.Causes, CauseRows)

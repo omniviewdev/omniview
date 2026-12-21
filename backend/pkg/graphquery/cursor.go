@@ -92,13 +92,25 @@ func (k cursors) seal(seam string, bound *binding) (string, error) {
 
 // sealText seals text that the caller has bounded and checked: the cursor of the seam when it is one, and the position of a watch, which holds the cursors of two feeds of the seam.
 func (k cursors) sealText(text string, bound *binding) string {
-	sealed := make([]byte, k.aead.NonceSize(), k.aead.NonceSize()+len(text)+k.aead.Overhead())
+	nonce, body := sealBuffer(k.aead, len(text))
+	copy(body, text)
+	return sealInPlace(k.aead, nonce, body, bound)
+}
+
+// sealBuffer prepares a single buffer for a cursor or handle: a fresh
+// nonce, a zeroed plaintext of the requested size and room for the tag.
+func sealBuffer(aead cipher.AEAD, size int) ([]byte, []byte) {
+	n := aead.NonceSize()
+	nonce := make([]byte, n, n+size+aead.Overhead())
 	// crypto/rand.Read fills the nonce or terminates the process.
-	_, _ = rand.Read(sealed)
-	nonce := sealed[:k.aead.NonceSize():k.aead.NonceSize()]
-	sealed = append(sealed, text...)
-	// The cursor is encrypted where it lies, after the nonce: its storage is the output's, which the cipher allows when both begin at the same place.
-	sealed = k.aead.Seal(sealed[:len(nonce)], nonce, sealed[len(nonce):], bound[:])
+	_, _ = rand.Read(nonce)
+	return nonce, nonce[n : n+size : n+size]
+}
+
+// sealInPlace appends the ciphertext and tag after the nonce, reusing
+// the plaintext storage supplied by sealBuffer.
+func sealInPlace(aead cipher.AEAD, nonce, body []byte, bound *binding) string {
+	sealed := aead.Seal(nonce, nonce, body, bound[:])
 	return cursorEncoding.EncodeToString(sealed)
 }
 

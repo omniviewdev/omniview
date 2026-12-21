@@ -338,17 +338,20 @@ func (p *HostGraphProcess) call(
 	ctx context.Context, operation string, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun, connections ...sdkgraph.WatchConnection,
 ) error {
 	return p.charged(ctx, operation, names, connections, func(ctx context.Context, event *HostGraphEvent) error {
-		return p.serve(ctx, event, kind, names, run)
+		targets, err := p.resolveTargets(ctx, event, kind, names)
+		if err != nil {
+			return err
+		}
+		return p.serve(ctx, operation, targets, run)
 	})
 }
 
-func (p *HostGraphProcess) serve(ctx context.Context, event *HostGraphEvent, kind graphquery.TargetKind, names []sdkgraph.Target, run hostGraphRun) error {
-	operation := event.Operation
+func (p *HostGraphProcess) resolveTargets(ctx context.Context, event *HostGraphEvent, kind graphquery.TargetKind, names []sdkgraph.Target) ([]graphquery.Target, error) {
 	targets := make([]graphquery.Target, len(names))
 	for i := range names {
-		resolved, err := p.resolve(ctx, operation, names[i])
+		resolved, err := p.resolve(ctx, event.Operation, names[i])
 		if err != nil {
-			return err
+			return nil, err
 		}
 		targets[i] = resolved
 		if connection := resolved.Route.Connection; names[i].Handle != "" && !slices.Contains(event.Connections, connection) {
@@ -356,12 +359,12 @@ func (p *HostGraphProcess) serve(ctx context.Context, event *HostGraphEvent, kin
 		}
 	}
 	if len(targets) > 1 {
-		if err := graphquery.ValidateEnds(targets[0], targets[1]); err != nil {
-			return err
-		}
-	} else if err := graphquery.ValidateTarget(targets[0], kind); err != nil {
-		return err
+		return targets, graphquery.ValidateEnds(targets[0], targets[1])
 	}
+	return targets, graphquery.ValidateTarget(targets[0], kind)
+}
+
+func (p *HostGraphProcess) serve(ctx context.Context, operation string, targets []graphquery.Target, run hostGraphRun) error {
 	admission := p.server.admission
 	return admission.serveWith(ctx, p.scope, operation, targets[0], targets[1:], admission.readTimeout, false, p.requireTargets(targets),
 		func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, p.principal, targets) })
@@ -578,8 +581,16 @@ func (p *HostGraphProcess) Diff(ctx context.Context, request sdkgraph.DiffReques
 // Explain says whether two resources of one connection of the plugin are related, and how or why not.
 func (p *HostGraphProcess) Explain(ctx context.Context, request sdkgraph.ExplainRequest) (sdkgraph.Explanation, error) {
 	var out sdkgraph.Explanation
-	err := p.call(ctx, graphquery.OperationExplain, graphquery.TargetResource, []sdkgraph.Target{request.From, request.To},
-		func(ctx context.Context, principal invocation.Principal, targets []graphquery.Target) error {
+	names := []sdkgraph.Target{request.From, request.To}
+	err := p.charged(ctx, graphquery.OperationExplain, names, nil, func(ctx context.Context, event *HostGraphEvent) error {
+		ends, resolveErr := p.resolveTargets(ctx, event, graphquery.TargetResource, names)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		if pending := p.unobservedEnds(ends); len(pending) != 0 {
+			return p.explainUnobserved(ctx, ends, pending, &out)
+		}
+		return p.serve(ctx, graphquery.OperationExplain, ends, func(ctx context.Context, principal invocation.Principal, targets []graphquery.Target) error {
 			var hub graphquery.ExplainRequest
 			hub.From, hub.To, hub.At, hub.Hops, hub.Links = targets[0], targets[1], instantOf(request.At), request.Hops, graphquery.LinksOff
 			answer, err := p.server.hub.Explain(ctx, principal, hub)
@@ -589,7 +600,58 @@ func (p *HostGraphProcess) Explain(ctx context.Context, request sdkgraph.Explain
 			out, err = translate(&answer, (*hostGraphAnswer).explanation)
 			return err
 		})
+	})
 	return hostGraphResult(&out, err)
+}
+
+// Only a recorded connection can explain why it cannot answer. Leave an
+// unrecorded connection to the usual UNAVAILABLE path.
+func (p *HostGraphProcess) unobservedEnds(ends []graphquery.Target) []sdkgraph.Population {
+	s := p.server.admission
+	connection := ends[0].Route.Connection
+	if s.ingest == nil || !s.settings.Active() || !s.settings.Enabled(p.plugin, connection) {
+		return nil
+	}
+	held := s.ingest.connection(p.plugin, connection)
+	if held == nil {
+		return nil
+	}
+	var missing []sdkgraph.Population
+	observing := false
+	for i := range ends {
+		typ := ends[i].Reference.Address.Type
+		if s.ingest.observesType(held, typ) {
+			observing = true
+		} else if len(missing) == 0 || missing[0].Type != typ {
+			missing = append(missing, sdkgraph.Population{Connection: connection, Type: typ, Scope: ""})
+		}
+	}
+	if !observing && len(s.ingest.observedOf(held)) == 0 {
+		return nil
+	}
+	return missing
+}
+
+// Admit both requested resources even for a negative answer. There is no
+// path to look up and neither end should trigger a catalog callback.
+func (p *HostGraphProcess) explainUnobserved(ctx context.Context, ends []graphquery.Target, missing []sdkgraph.Population, out *sdkgraph.Explanation) error {
+	ctx = p.scope.Context(ctx)
+	for i := range ends {
+		end := &ends[i]
+		admitted, err := p.server.admission.boundary.Admit(ctx, graphquery.OperationExplain, referenceTarget(end.PluginID, end.Route, *end.Reference))
+		if err != nil {
+			return err
+		}
+		if err = p.require(admitted); err != nil {
+			return err
+		}
+		if err = resourcev2.ValidateAddress(end.Reference.Address); err != nil {
+			return err
+		}
+	}
+	out.Reason = sdkgraph.ExplainNotRecorded
+	out.Coverage.Partial, out.Coverage.Unobserved, out.Coverage.UnobservedTotal = true, missing, len(missing)
+	return nil
 }
 
 func unitsOf(units []sdkgraph.Unit) []graphquery.Unit {
