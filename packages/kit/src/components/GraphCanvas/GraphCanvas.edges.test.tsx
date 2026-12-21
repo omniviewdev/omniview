@@ -145,6 +145,25 @@ describe('GraphCanvas connections', () => {
     expect(input.onSelectEdge.mock.calls).toEqual([['e2'], [undefined], ['e2']]);
   });
 
+  it('keeps panel paths selectable without hover or selection words and preserves the complete list label', () => {
+    const props = ready();
+    const nodes = props.nodes.slice(0, 2);
+    const edges: CanvasEdge[] = [{ ...props.edges.at(0)!, label: 'uses configuration', role: 'flow' }];
+    const input = { ...props, nodes, edges, layout: 'flow', presentation: 'panel', viewport: { x: 100, y: 50, k: 1 }, onSelectEdge: vi.fn(), onViewChange: vi.fn() } as const;
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    const group = canvasOf(container);
+    const middle = layouts.layoutGraph(buildModel(nodes, edges, 'app', false), 'flow', 2).edges.at(0)!.route.labelAt;
+    const point = screenOfWorld(container, middle.x, middle.y);
+    fireEvent.pointerMove(group, { ...point, pointerType: 'mouse' });
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    press(group, point);
+    expect(input.onSelectEdge).toHaveBeenCalledWith('e1');
+    rerender(<GraphCanvas {...input} selectedEdgeId="e1" />);
+    expect(container.querySelector('svg text[data-ov-id="e1"]')).toBeNull();
+    rerender(<GraphCanvas {...input} selectedEdgeId="e1" view="list" />);
+    expect(within(container).getByRole('button', { name: /^Uses configuration /u })).toBeTruthy();
+  });
+
   it('shows and picks a flow word only on line selection or hover, not when its endpoint is selected', () => {
     const props = ready();
     const nodes = props.nodes.slice(0, 2);

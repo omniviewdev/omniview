@@ -5,6 +5,7 @@
     --_tint: var(--ov-tint-gray);
     --_status: var(--_hue);
     --_mark: var(--ov-fg-muted);
+    --_secondary: var(--ov-fg-muted);
     --_mark-tint: var(--ov-bg-popup);
 
     position: absolute;
@@ -32,6 +33,9 @@
   }
 
   :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item:where([data-ov-state='present']:not([data-ov-mark], [data-ov-status], [data-ov-selected], [data-ov-block])) {
+    /* Muted text falls below 4.5:1 on several kind tints. */
+    --_secondary: var(--ov-fg);
+
     background-color: var(--_tint);
   }
 
@@ -168,7 +172,7 @@
 
   .detail {
     display: block;
-    color: var(--ov-fg-muted);
+    color: var(--_secondary);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -238,7 +242,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     padding-inline-start: var(--ov-spacing-4);
-    color: var(--ov-fg-muted);
+    color: var(--_secondary);
   }
 
   .grid {
