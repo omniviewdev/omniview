@@ -67,7 +67,9 @@ func TestRedactDocumentKeepsAStringThatHoldsJSONValid(t *testing.T) {
 	require.InDelta(t, 30, held["token"], 0, "a number under a credential key is kept")
 	require.Equal(t, "build", held["step"])
 	require.Equal(t, "[REDACTED]", held["password"])
-	require.Equal(t, []any{"[REDACTED]", true}, held["nested"].(map[string]any)["secret"])
+	nested, isObject := held["nested"].(map[string]any)
+	require.True(t, isObject)
+	require.Equal(t, []any{"[REDACTED]", true}, nested["secret"])
 }
 
 // Whatever is redacted is canonical: Quote's cleaning is then a no-op, so no text is cleaned after it was redacted.
