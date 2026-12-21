@@ -59,7 +59,7 @@ export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, 
 
   let after = Infinity;
   for (let i = drawing.bands.length - 1; i >= 0; i -= 1) {
-    const band = drawing.bands.at(i)!;
+    const band = drawing.bands[i]!;
     const limit = limits.get(band.rank)!;
     limit.exit = Math.min(limit.exit, after - CLEARANCE);
     after = Math.min(after, band.start);

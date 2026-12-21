@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -243,6 +244,10 @@ func (silentClient) SetTelemetryConfig(ctx context.Context, _ *lifecyclepb.Telem
 }
 
 func TestWindowGrantToASilentPluginEndsAtTheTimeout(t *testing.T) {
+	synctest.Test(t, checkSilentWindowGrant)
+}
+
+func checkSilentWindowGrant(t *testing.T) {
 	pm := newTelemetryPushManager(t)
 	pm.setTelemetryLevel("all")
 	pm.telemetry.mu.Lock()

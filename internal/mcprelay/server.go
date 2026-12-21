@@ -21,10 +21,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -50,13 +50,7 @@ const (
 	keepAliveInterval = 30 * time.Second
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
-
-	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
-		"Omniview's own are `omniview_<area>_<verb>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
-		"one account); call `<plugin>_list_connections` first to get IDs and the tools permitted on each connection. " +
-		"A plugin's resources are reached through its `<plugin>_resource_*` tools: call `<plugin>_resource_discover` with " +
-		"operation `catalog` to learn the live operations and their arguments. " +
-		"Calls that the user has not permitted return an error result; pick another connection or ask the user."
+	discoveryTimeout  = 10 * time.Second
 )
 
 // ConfigStore persists the relay document.
@@ -75,7 +69,6 @@ type Options struct {
 	Connections resource.Service
 	Version     string
 	Authority   *Authority
-	Boundary    *invocation.Boundary
 	Broker      *actions.Broker
 	Recorder    *actions.AgentRecorder
 	Logs        ResourceLogsReader
@@ -101,6 +94,12 @@ type Options struct {
 	Access *access.Policy
 	// Clock is the time the relay reads for the notifications of subscriptions (subscriptions.go); nil: the wall clock.
 	Clock Clock
+	// Notifier is the application the relay tells about its status, its tools and its settings, and asks for the
+	// clipboard and for the window of a call. nil: none, the relay runs headless (notifier.go).
+	Notifier Notifier
+	// Instructions supplies plugin text for composition; until AC1 PR 9 adds server generations, the relay keeps
+	// the composed text but serves sessions only the host text.
+	Instructions InstructionSource
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -111,11 +110,10 @@ type Relay struct {
 	connections          resource.Service
 	server               *mcp.Server
 	listing              toolListing // the tools that the server lists; the server itself, which a test may look at
-	app                  *application.App
+	notifier             Notifier
 	authority            *Authority
 	broker               *actions.Broker
 	recorder             *actions.AgentRecorder
-	clipboard            func(text string) bool // nil: the Wails clipboard; tests replace it
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
@@ -130,6 +128,7 @@ type Relay struct {
 	refresh              listRefresh    // runs the passes that read the providers' lists
 	subs                 *subscriptions // the subscriptions to resources (subscriptions.go); its lock is taken with mu held, never the other way
 	readTimeout          time.Duration
+	discoveryTimeout     time.Duration
 	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
@@ -141,6 +140,13 @@ type Relay struct {
 	lifecycleCancel      context.CancelFunc
 	unsubscribeTools     func()
 	unsubscribeBorrowed  func()
+
+	instructionSource       InstructionSource
+	unsubscribeInstructions func()
+	// instructionsDirty says the source changed since the instructions were composed last.
+	instructionsDirty   atomic.Bool
+	instructionsReading atomic.Bool // a snapshot can outlive the discovery that asked for it
+	instructionsText    string      // guarded by mu: the composed instructions
 
 	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
@@ -173,17 +179,22 @@ type Relay struct {
 	listenAddr string // tests set "127.0.0.1:0"; empty means the configured port
 }
 
-// New builds the relay and subscribes to tool changes. Call ServiceStartup
-// before serving.
+// New builds the relay and subscribes to tool changes. Call Start before
+// serving.
 func New(o Options) *Relay {
 	r := &Relay{
-		log:         o.Log.Named("MCPRelay"),
-		store:       o.Store,
-		tools:       o.Tools,
-		connections: o.Connections,
-		registered:  map[string]bool{},
-		drain:       drainHTTPServer,
-		readTimeout: defaultReadTimeout,
+		log:              o.Log.Named("MCPRelay"),
+		store:            o.Store,
+		tools:            o.Tools,
+		connections:      o.Connections,
+		registered:       map[string]bool{},
+		drain:            drainHTTPServer,
+		readTimeout:      defaultReadTimeout,
+		discoveryTimeout: discoveryTimeout,
+	}
+	r.notifier = o.Notifier
+	if r.notifier == nil {
+		r.notifier = headless{}
 	}
 	r.authority = o.Authority
 	if r.authority == nil {
@@ -221,9 +232,16 @@ func New(o Options) *Relay {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
 	r.authority.OnSessionEnd(r.sessionEnded)
+	r.instructionsText = hostText()
+	r.instructionSource = o.Instructions
+	if r.instructionSource != nil {
+		r.unsubscribeInstructions = r.instructionSource.Subscribe(r.instructionsChanged)
+		// Start with the host text. The first discovery pass reads the source under its own deadline.
+		r.instructionsDirty.Store(true)
+	}
 	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
 	serverOptions := &mcp.ServerOptions{
-		Instructions:       instructions,
+		Instructions:       r.currentInstructions(),
 		KeepAlive:          keepAliveInterval,
 		InitializedHandler: r.onInitialized,
 	}
@@ -255,11 +273,10 @@ func New(o Options) *Relay {
 	return r
 }
 
-// ServiceStartup loads the document, registers tools and starts the listener
+// Start loads the document, registers tools and starts the listener
 // when enabled. It starts nothing that runs on its own: discovery follows the
 // changes that its inputs tell (discovery.go).
-func (r *Relay) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
-	r.app = application.Get()
+func (r *Relay) Start(_ context.Context) error {
 	if err := r.loadConfig(); err != nil {
 		return err
 	}
@@ -285,6 +302,9 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	if r.unsubscribeBorrowed != nil {
 		r.unsubscribeBorrowed()
+	}
+	if r.unsubscribeInstructions != nil {
+		r.unsubscribeInstructions()
 	}
 	for _, unsubscribe := range r.unsubscribeHost {
 		unsubscribe()
@@ -345,21 +365,7 @@ func (r *Relay) save(cfg Config) error {
 }
 
 func (r *Relay) emit(name string, payload any) {
-	if r.app != nil {
-		r.app.Event.Emit(name, payload)
-	}
-}
-
-// copyText puts text on the system clipboard from Go, so a value that must not
-// reach JavaScript can still be copied.
-func (r *Relay) copyText(text string) bool {
-	if r.clipboard != nil {
-		return r.clipboard(text)
-	}
-	if r.app == nil {
-		return false
-	}
-	return r.app.Clipboard.SetText(text)
+	r.notifier.Emit(name, payload)
 }
 
 // ---- listener ----
@@ -663,7 +669,7 @@ func (r *Relay) discover(revision uint64) {
 	catalog := BuildCatalog(declared)
 	catalog = append(catalog, hosted...)
 	listingCtx := invocation.HostContext(r.lifecycleCtx)
-	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, 10*time.Second)
+	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
 	defer discoveryCancel()
 	connected := map[string][]string{}
 	configured := map[string][]string{}
@@ -676,6 +682,7 @@ func (r *Relay) discover(revision uint64) {
 	catalog = withListConnections(catalog)
 
 	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, hostCalls)
 	borrowed := map[string][]string{}
 	for _, tool := range catalog {
 		if tool.Status != StatusOK || tool.ConnectionOwner == "" || r.borrowedConnections == nil {
@@ -693,6 +700,7 @@ func (r *Relay) discover(revision uint64) {
 			}
 		}
 	}
+	r.recomposeInstructions(discoveryCtx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.stopped || r.discoveryDirty {
@@ -796,6 +804,7 @@ func (r *Relay) toolsChanged() {
 	}
 	catalog = withListConnections(catalog)
 	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, hostCalls)
 	changed := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
 	r.hostCalls = hostCalls
@@ -809,7 +818,8 @@ func (r *Relay) toolsChanged() {
 
 // finalizeCatalog sorts the catalog and resolves each name as a unit. A host
 // family takes precedence over generated tools, which in turn take precedence
-// over a plugin's own tools.
+// over a plugin's own tools. It is the only code that gives a tool the conflict
+// status.
 func finalizeCatalog(catalog []ToolInfo) {
 	sort.SliceStable(catalog, func(i, j int) bool {
 		if catalog[i].MCPName != catalog[j].MCPName {
@@ -829,20 +839,31 @@ func finalizeCatalog(catalog []ToolInfo) {
 
 // The switch and the whole MCP prefix stay reserved even when every host
 // family is idle. Overrides and user presets outlive the tools they name.
+// Two host tools of one name are both refused, and a refused name is not
+// offered by a plugin's tool either. A group tool kept from an earlier pass
+// may carry the conflict status already; it still holds its claim.
 func finalizeToolName(entries []ToolInfo) {
 	reserved := strings.HasPrefix(entries[0].MCPName, ident.HostPlugin+"_")
-	claims := 0
+	claims, hostClaims := 0, 0
 	for i := range entries {
 		tool := &entries[i]
 		reserved = reserved || tool.Host
-		// BuildCatalog may already have marked one side of a collision.
+		if tool.Host && tool.Status == StatusOK {
+			hostClaims++
+		}
 		if tool.Status == StatusOK || tool.Status == StatusConflict {
 			claims++
 		}
 	}
 	for i := range entries {
 		tool := &entries[i]
-		if tool.Host || tool.Status != StatusOK {
+		if tool.Host {
+			if tool.Status == StatusOK && hostClaims > 1 {
+				tool.Status = StatusConflict
+			}
+			continue
+		}
+		if tool.Status != StatusOK {
 			continue
 		}
 		if reserved || tool.PluginID == ident.HostPlugin || (claims > 1 && !tool.BuiltIn && tool.Group == "") {

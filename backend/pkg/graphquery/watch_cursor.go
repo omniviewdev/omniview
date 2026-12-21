@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // The cursor of a watch. The cursor a window holds is the position of its watch: the Settled of the last answer, which is per call and per list of populations, and never an
@@ -154,27 +155,36 @@ func (p *watchPosition) valid() bool {
 	return true
 }
 
-// bindWatch binds the cursors of the call to the kind of the caller, the read and the changes that the watch follows. It is bound to what the reach of the caller depends on and not
-// to the caller itself, and to no token: a cursor is a position in the history for a reach, and it outlives the watch that gave it, the window that held it and the scope of an agent
-// that was issued again, so that a caller that takes another watch of the same changes continues from it. What it reads is read under its own reach, as every read is.
+// A cursor outlives the watch, but not a plugin process. Windows and reissued
+// agent scopes resume by reach, under the permissions of the new call.
 func (c *call) bindWatch(changes *WatchChanges) {
 	rk := reachKeyOf(c.principal)
 	f := &fields{sum: sha256.New()}
 	f.text(append(rk.facts(), c.operation)...)
+	if c.principal.Kind() == invocation.KindPlugin {
+		f.text(c.principal.Holder())
+	}
 	f.count(len(c.extra))
 	for i := range c.extra {
 		f.text(c.extra[i].Provider, c.extra[i].Connection, c.extra[i].ResourceType)
 	}
-	f.count(len(changes.Connections))
-	for i := range changes.Connections {
-		f.text(changes.Connections[i].PluginID, changes.Connections[i].Connection).list(changes.Connections[i].Types)
-	}
+	f.selections(changes.Connections)
 	if root := changes.Root; root != nil {
 		f.count(1).target(&root.Target).count(root.Up).count(root.Down).list(root.Relationships).flag(root.Links)
 	} else {
 		f.count(0)
 	}
 	c.bound = f.digest()
+}
+
+// Bind the selection itself, not just the populations it happens to cover today.
+func (f *fields) selections(connections []WatchConnection) {
+	f.count(len(connections))
+	for i := range connections {
+		connection := &connections[i]
+		f.text(connection.PluginID, connection.Connection).list(connection.Types)
+		writeWatchScope(func(values ...string) { f.text(values...) }, func(n int) { f.count(n) }, connection.Scope)
+	}
 }
 
 // sealPosition writes a position as the cursor a caller is given.

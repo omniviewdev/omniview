@@ -137,6 +137,13 @@ const (
 	MaxWatchTargets = access.MaxConnections
 	// MaxWatchRunLinks is the most resources of a watch that one action run of a delta lists: a run that linked more says that it was cut with the cause of rows.
 	MaxWatchRunLinks = 32
+	// A plugin gets a handle and a reference for each end of each change
+	// and each run link. Keep the two feeds together within an ordinary
+	// plugin reply. The cursor continues both feeds; only a link cut loses
+	// detail, and is marked on the delta.
+	pluginWatchEntries = 32
+	pluginWatchRuns    = 8
+	pluginWatchLinks   = 8
 	// The budgets of the kinds of caller: how many watches all the owners of one kind hold together, over the limit of each owner. Each kind has a budget of its own and none is shared,
 	// so that a flood of one kind (the pages of a browser, the sessions of an agent) refuses its own callers and takes the room of no other kind: the host's own watches are never
 	// starved by windows, nor a plugin's by an agent. The registry holds at most the sum of them, 9,216, so that callers that are many (an agent session is an owner) cannot make it

@@ -30,7 +30,7 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 
 	before := relaySettingsConfig(h.relay)
 	copied := false
-	h.relay.clipboard = func(string) bool { copied = true; return true }
+	notifierOf(h.relay).setClipboard(func(string) bool { copied = true; return true })
 	for _, attempt := range []struct {
 		name string
 		edit func() error
@@ -241,7 +241,7 @@ func TestRelaySettingsRevisionRevokesPendingApproval(t *testing.T) {
 		h := newHarness(t)
 		before := relayToken(h.relay)
 		copied := make(chan string, 1)
-		h.relay.clipboard = func(text string) bool { copied <- text; return true }
+		notifierOf(h.relay).setClipboard(func(text string) bool { copied <- text; return true })
 		started, revoked := blockSettingsApproval(h.relay)
 		ctx := h.settingsCtx
 		result := make(chan error, 1)

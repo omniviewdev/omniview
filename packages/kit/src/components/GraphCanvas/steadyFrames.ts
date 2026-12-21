@@ -73,7 +73,7 @@ export function steadyFrames(options: FlowOptions, previous: GraphLayout) {
     ordered.push(frame);
     frame.depth = frame.parent!.depth + 1;
     for (let i = frame.children.length - 1; i >= 0; i -= 1) {
-      pending.push(frame.children.at(i)!);
+      pending.push(frame.children[i]!);
     }
   }
 
@@ -109,7 +109,7 @@ function rowAt(rows: readonly Row[], main: number): number {
   let end = rows.length;
   while (first < end) {
     const mid = (first + end) >>> 1;
-    if (rows.at(mid)!.main < main) {
+    if (rows[mid]!.main < main) {
       first = mid + 1;
     } else {
       end = mid;
@@ -124,7 +124,7 @@ function boxAt(boxes: readonly GraphRect[], cross: number, axis: Axes): number {
   let end = boxes.length;
   while (first < end) {
     const mid = (first + end) >>> 1;
-    if (boxes.at(mid)![axis.high] <= cross) {
+    if (boxes[mid]![axis.high] <= cross) {
       first = mid + 1;
     } else {
       end = mid;
@@ -137,7 +137,7 @@ function boxAt(boxes: readonly GraphRect[], cross: number, axis: Axes): number {
 export function occupy(frame: Frame, axis: Axes, at: GraphPoint, box: GraphRect): void {
   const main = at[axis.main];
   const i = rowAt(frame.rows, main);
-  let row = frame.rows.at(i);
+  let row = frame.rows[i];
   if (row?.main !== main) {
     row = { main, boxes: [] };
     frame.rows.splice(i, 0, row);
@@ -157,13 +157,13 @@ export function obstruction(frame: Frame, axis: Axes, box: GraphRect, gap: numbe
   const pad = gap - 1e-7;
   const reach = frame.reach + pad;
   for (let i = rowAt(frame.rows, box[axis.start] - reach); i < frame.rows.length; i += 1) {
-    const { main, boxes } = frame.rows.at(i)!;
+    const { main, boxes } = frame.rows[i]!;
     if (main > box[axis.end] + reach) {
       break;
     }
 
     for (let j = boxAt(boxes, box[axis.low] - pad, axis); j < boxes.length; j += 1) {
-      const other = boxes.at(j)!;
+      const other = boxes[j]!;
       if (other[axis.low] >= box[axis.high] + pad) {
         break;
       }

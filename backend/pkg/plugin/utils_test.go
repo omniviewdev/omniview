@@ -18,11 +18,12 @@ import (
 )
 
 type tarEntry struct {
-	name string
-	mode int64
-	dir  bool
-	body string
-	link string
+	name   string
+	mode   int64
+	dir    bool
+	body   string
+	binary []byte
+	link   string
 }
 
 func writeTestTarball(t *testing.T, entries []tarEntry) string {
@@ -32,10 +33,23 @@ func writeTestTarball(t *testing.T, entries []tarEntry) string {
 	require.NoError(t, err)
 	defer f.Close()
 
-	gz := gzip.NewWriter(f)
+	// Keep a real gzip stream without repeatedly compressing the same executable.
+	level := gzip.DefaultCompression
+	for _, e := range entries {
+		if e.binary != nil {
+			level = gzip.NoCompression
+			break
+		}
+	}
+	gz, err := gzip.NewWriterLevel(f, level)
+	require.NoError(t, err)
 	tw := tar.NewWriter(gz)
 	for _, e := range entries {
-		hdr := &tar.Header{Name: e.name, Mode: e.mode, Size: int64(len(e.body)), Typeflag: tar.TypeReg}
+		body := e.binary
+		if body == nil {
+			body = []byte(e.body)
+		}
+		hdr := &tar.Header{Name: e.name, Mode: e.mode, Size: int64(len(body)), Typeflag: tar.TypeReg}
 		if e.dir {
 			hdr.Typeflag = tar.TypeDir
 			hdr.Size = 0
@@ -46,7 +60,7 @@ func writeTestTarball(t *testing.T, entries []tarEntry) string {
 		}
 		require.NoError(t, tw.WriteHeader(hdr))
 		if hdr.Typeflag == tar.TypeReg {
-			_, err = tw.Write([]byte(e.body))
+			_, err = tw.Write(body)
 			require.NoError(t, err)
 		}
 	}

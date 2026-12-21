@@ -63,8 +63,8 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 	}
 	rig := newReachRig(tb, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &namespaces}}, "namespace")
 	bench := &readBench{reachRig: rig}
-	catalog := rig.provider.CatalogFunc
-	rig.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := rig.provider.currentCatalog()
+	rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		bench.catalogReads.Add(1)
 		read, err := catalog(ctx, request)
 		if err != nil {
@@ -76,7 +76,7 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 			read.Types = append(read.Types, kind)
 		}
 		return read, nil
-	}
+	})
 	admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	policy := access.New(rig.ingest)
 	rig.service = NewGraphQueryService(admission, NewGraphHub(rig.history, admission, policy, nil), policy)

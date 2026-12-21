@@ -479,6 +479,14 @@
     inset-inline-start: var(--_pin-4, 0);
   }
 
+  /* No horizontal travel: avoid WebKit sticky layers for every mounted body row. Keep
+     the containing block for cell content. The header still sticks vertically. */
+  .table[data-ov-fits]:not([data-ov-drag-overflow]) > tbody > .row > .cell[data-ov-pin] {
+    position: relative;
+    z-index: auto;
+    inset-inline: auto;
+  }
+
   .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-inactive);
   }

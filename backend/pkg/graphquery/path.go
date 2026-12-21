@@ -128,6 +128,15 @@ func (h *Hub) openEnds(
 		if err != nil {
 			return nil, [2]pathEnd{}, err
 		}
+		if principal.Kind() == invocation.KindPlugin && (ends[i].why == access.NeverRecorded || ends[i].why == access.NotObserved) {
+			// openFor established that the connection itself has recording.
+			// Explain can tell a missing type from an unrelated pair.
+			if operation == OperationExplain {
+				ends[i].why = access.NotObserved
+				continue
+			}
+			return nil, [2]pathEnd{}, c.noRecording()
+		}
 	}
 	return c, ends, nil
 }

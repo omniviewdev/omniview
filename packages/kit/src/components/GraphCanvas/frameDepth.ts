@@ -84,7 +84,7 @@ export function compactFrames(nodes: readonly CanvasNode[], groups: readonly Gra
   let projected: CanvasNode[] | undefined;
   const occupied = new Set<Frame>();
   for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes.at(i)!;
+    const node = nodes[i]!;
     const leaf = node.groupId === undefined ? undefined : frames.get(node.groupId);
     if (leaf?.inner === undefined) {
       continue;

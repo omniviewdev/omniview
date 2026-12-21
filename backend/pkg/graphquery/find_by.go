@@ -127,7 +127,7 @@ func (c *call) findBy(ctx context.Context, request FindRequest, unit graphhistor
 		return c.findIdentifier(ctx, request, unit)
 	}
 	if request.Type != "" && len(c.environmentsOf(unit)) == 0 {
-		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+		return Matches{}, c.missingPopulation(ctx)
 	}
 	key, err := c.findKey(ctx, request.Key)
 	if err != nil {

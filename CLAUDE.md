@@ -1,6 +1,7 @@
 # Claude Code Guidelines
 
 New UI work (`ui-next/`, `packages/kit`): read `docs/ui-next/AGENTS.md` first.
+For UI component development or performance work, use `.agents/skills/omniview-webkit/SKILL.md` for WebKit checks and deterministic scroll replay.
 
 ## Wails Bindings
 

@@ -88,10 +88,11 @@ func pendingInfoCall(t *testing.T, backend plugintypes.PluginBackend, fixture pr
 }
 
 func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{modeForward, modeHangForward} {
 		t.Run(mode, func(t *testing.T) {
 			pm := newTestManager(t)
-			fixture := installProtocolPlugin(t, pm, "acme", 1, mode)
+			fixture := installShutdownPlugin(t, pm, mode)
 			backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 			require.NoError(t, err)
 			t.Cleanup(backend.Kill)
@@ -138,8 +139,9 @@ func TestQuitRetiresRemoteForwardsAndReleasesPendingCalls(t *testing.T) {
 // The main loop can be draining other quit hooks before bootstrap calls
 // Shutdown. A pending RPC must release its caller even in that interval.
 func TestQuitDeadlineReleasesPendingCallBeforeServiceShutdown(t *testing.T) {
+	t.Parallel()
 	pm := newTestManager(t)
-	fixture := installProtocolPlugin(t, pm, "acme", 1, modeHangForward)
+	fixture := installShutdownPlugin(t, pm, modeHangForward)
 	backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 	require.NoError(t, err)
 	t.Cleanup(backend.Kill)
@@ -182,13 +184,14 @@ func TestQuitFencesHealthAndLateCrashReports(t *testing.T) {
 }
 
 func TestAcceptedPluginCloseDoesNotWaitForUnresponsiveShutdown(t *testing.T) {
+	t.Parallel()
 	for name, stop := range map[string]func(backend plugintypes.PluginBackend){
 		"Stop": func(backend plugintypes.PluginBackend) { _ = backend.Stop() },
 		"Kill": func(backend plugintypes.PluginBackend) { backend.Kill() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			pm := newTestManager(t)
-			fixture := installProtocolPlugin(t, pm, "acme", 1, modeHangShutdown)
+			fixture := installShutdownPlugin(t, pm, modeHangShutdown)
 			backend, _, err := createWithin(t, pm, fixture, 10*time.Second)
 			require.NoError(t, err)
 			stopped := make(chan struct{})

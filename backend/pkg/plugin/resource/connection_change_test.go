@@ -19,7 +19,7 @@ func profileFenceFixture(t *testing.T) (*controller, *mockProvider, ResolvedRefe
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := connectionOverlayTestProvider(profileTestConnection("route", "A"))
-	provider.CatalogFunc = lifecycleTestCatalog("objects")
+	provider.setCatalog(lifecycleTestCatalog("objects"))
 	registerMockPlugin(ctrl, "plugin", provider)
 	_, err := ctrl.replayConnectionProfiles(testInvocationContext(), "plugin", []types.Connection{profileTestConnection("route", "A")})
 	require.NoError(t, err)
@@ -84,14 +84,14 @@ func TestProfileChangeBlocksNewReadsAndRetiresInFlightGetAndCatalog(t *testing.T
 	<-getEntered
 	var blockCatalog atomic.Bool
 	blockCatalog.Store(true)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalogues.Add(1)
 		if blockCatalog.Load() {
 			close(catalogEntered)
 			<-catalogResume
 		}
 		return canonicalTestCatalog(ref.Reference.Address.Provider, "objects"), nil
-	}
+	})
 	oldCatalog := make(chan error, 1)
 	go func() {
 		_, err := ctrl.ResolveReference(testInvocationContext(), "plugin", ResolveReferenceRequest{Route: ref.Route, Type: "objects", Scope: []resourcev2.ScopeEntry{}, ID: "record", Representation: "native"})

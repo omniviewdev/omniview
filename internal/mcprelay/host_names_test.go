@@ -178,6 +178,8 @@ func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
 		"omniview/fixture_a.b.v1", "omniview/fixture.a_b.v1", // An underscore in two places.
 		"omniview/fixture.alone.v1",
 	)})
+	finalizeCatalog(catalog)
+	refuseHostCalls(catalog, calls)
 
 	status := map[string]string{}
 	for _, info := range catalog {

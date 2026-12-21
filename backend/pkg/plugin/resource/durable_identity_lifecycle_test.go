@@ -23,11 +23,11 @@ func newDurableLifecycleFixture(t *testing.T, store func(string) (*appstate.Scop
 	t.Helper()
 	f := &durableLifecycleFixture{authorityLifecycleFixture: newAuthorityLifecycleFixture(t, store)}
 	f.environment.Store(environment)
-	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	f.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := bindingTestCatalog(t, f.currentEpoch(), "native", lifecycleClusterFact)
 		catalog.Types[0].Environment, _ = f.environment.Load().([]resourcev2.EnvironmentIdentity)
 		return catalog, nil
-	}
+	})
 	return f
 }
 

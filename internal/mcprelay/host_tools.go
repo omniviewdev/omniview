@@ -120,23 +120,15 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 			catalog = append(catalog, info)
 		}
 	}
-	refuseSharedNames(catalog, calls)
 	return catalog, calls
 }
 
-// refuseSharedNames marks every offered tool whose MCP name another offered tool writes too as a conflict, and takes its handler away. A host id has one name, but a name does not say which
-// id it came from: two majors of one area and verb write the same name, and so do two ids that differ only in where an underscore falls between the area and the verb. Neither is offered, so
-// that a call by name never reaches the handler of the other.
-func refuseSharedNames(catalog []ToolInfo, calls map[string]hostCall) {
-	offered := make(map[string]int, len(calls))
+// refuseHostCalls takes the handler of every host tool that the finished catalog refused as a conflict. An entry that is not offered for another reason (an invalid name or schema) never had a handler of its own, and must not take the name's valid tool's handler with it. A host id has one name, but a name does not say which id it came from: two majors of one area
+// and verb write the same name, and so do two ids that differ only in where an underscore falls between the area and the verb. finalizeCatalog refuses both, and this takes both handlers
+// away, so that a call by name never reaches the handler of the other.
+func refuseHostCalls(catalog []ToolInfo, calls map[string]hostCall) {
 	for i := range catalog {
-		if catalog[i].Status == StatusOK {
-			offered[catalog[i].MCPName]++
-		}
-	}
-	for i := range catalog {
-		if catalog[i].Status == StatusOK && offered[catalog[i].MCPName] > 1 {
-			catalog[i].Status = StatusConflict
+		if catalog[i].Host && catalog[i].Status == StatusConflict {
 			delete(calls, catalog[i].MCPName)
 		}
 	}

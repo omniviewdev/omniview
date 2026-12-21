@@ -1,6 +1,6 @@
 // Names the failed tests of a `go test -json` stream as Markdown, for $GITHUB_STEP_SUMMARY, so that a flake is named without reading a 7 MB log.
 //
-//   node scripts/go-test-failures.mjs <go-test.jsonl>      prints nothing when no test failed, none was skipped, or the file is absent
+//   node scripts/go-test-failures.mjs <go-test.jsonl>      reports failures, skip reasons and the longest measured packages and tests
 //
 // What it reports, per package:
 //   - every test that failed (a parent whose subtest failed is not listed twice), with the first lines of what it printed;
@@ -23,6 +23,7 @@ export function failures(text) {
   const tests = new Map(); // `${package}\0${test}` -> { pkg, test, state, output }
   const packages = new Map(); // package -> { failed, failedBuild }
   const builds = new Map(); // import path -> compiler output
+  const durations = { packages: [], tests: [] };
   const importPath = (name) => name.replace(/ \[.*\]$/, '');
   const pkgOf = (name) => {
     if (!packages.has(name)) packages.set(name, { failed: false, failedBuild: '' });
@@ -44,6 +45,10 @@ export function failures(text) {
     }
     if (!event.Package) continue;
     const pkg = pkgOf(event.Package);
+    if ((event.Action === 'pass' || event.Action === 'fail') && Number.isFinite(event.Elapsed) && event.Elapsed > 0) {
+      if (!event.Test) durations.packages.push(event);
+      else if (!event.Test.includes('/')) durations.tests.push(event);
+    }
     if (!event.Test) {
       if (event.Action === 'fail') {
         pkg.failed = true;
@@ -77,7 +82,7 @@ export function failures(text) {
     else if (unfinished.length > 0) died.set(name, unfinished);
     else unbuilt.push({ pkg: name, via: pkg.failedBuild && pkg.failedBuild !== name ? pkg.failedBuild : '', output: builds.get(pkg.failedBuild || name) ?? [] });
   }
-  return { failed, died, unbuilt, skipped: all.filter((test) => test.skipped) };
+  return { failed, died, unbuilt, skipped: all.filter((test) => test.skipped), durations };
 }
 
 const short = (pkg) => pkg.replace(MODULE, '');
@@ -139,10 +144,25 @@ export function renderSkips(skipped) {
   return ['### Go tests skipped', '', '| Reason | Tests |', '|---|--:|', ...lines, '', '`slow` is the tier that `-short` skips and the nightly runs (rule 40 of docs/ui-next/AGENTS.md).', ''].join('\n');
 }
 
+function renderTimings({ packages, tests }) {
+  if (!packages.length && !tests.length) return '';
+  const rows = ['### Go test timings', '', 'Elapsed times overlap. Package times exclude compilation and linking.', ''];
+  for (const [name, events] of [['Package', packages], ['Top-level test', tests]]) {
+    if (!events.length) continue;
+    rows.push(`| ${name} | Seconds |`, '|---|--:|');
+    for (const event of events.sort((a, b) => b.Elapsed - a.Elapsed).slice(0, 10)) {
+      const label = short(event.Package) + (event.Test ? `.${event.Test}` : '');
+      rows.push(`| \`${label}\` | ${event.Elapsed.toFixed(3)} |`);
+    }
+    rows.push('');
+  }
+  return rows.join('\n');
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (file && existsSync(file)) {
     const result = failures(readFileSync(file, 'utf8'));
-    process.stdout.write([render(result, process.env.GITHUB_RUN_ATTEMPT), renderSkips(result.skipped)].filter((part) => part !== '').join('\n'));
+    process.stdout.write([render(result, process.env.GITHUB_RUN_ATTEMPT), renderSkips(result.skipped), renderTimings(result.durations)].filter((part) => part !== '').join('\n'));
   }
 }

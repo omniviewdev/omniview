@@ -16,7 +16,7 @@
     "lint:css": "pnpm --filter @omniviewdev/kit run lint:css",
     "lint:ui-policy": "node scripts/ui-audit/check.mjs",
     "lint:views": "eslint --no-inline-config --config eslint.views.config.cjs",
-    "test:ui-policy": "node --test scripts/ui-audit/check.test.mjs",
+    "test:ui-policy": "node --test scripts/ui-audit/*.test.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "gen:binding-names": "node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts",

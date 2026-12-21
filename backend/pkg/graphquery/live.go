@@ -95,9 +95,9 @@ func (e noRecordError) Error() string { return e.words.Error() }
 
 func (e noRecordError) Unwrap() error { return e.words }
 
-// notRecorded is the answer to a read of a connection that the history holds nothing of, which is a question to ask again once something is recorded, or to ask of the live
+// NotRecorded is the answer to a read of a connection that the history holds nothing of, which is a question to ask again once something is recorded, or to ask of the live
 // graph where there is one: it names the connection, so that a window that reads several says which it means.
-func notRecorded(connection string) error {
+func NotRecorded(connection string) error {
 	return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for connection "+connection+"."))
 }
 
@@ -145,7 +145,7 @@ func (c *call) stalled(reach access.Reach) bool {
 func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request NeighbourhoodRequest) (Neighbourhood, error) {
 	connection := request.Target.Route.Connection
 	if request.At != "" || h.live == nil {
-		return Neighbourhood{}, notRecorded(connection)
+		return Neighbourhood{}, NotRecorded(connection)
 	}
 	maxNodes := request.MaxNodes
 	if maxNodes == 0 {

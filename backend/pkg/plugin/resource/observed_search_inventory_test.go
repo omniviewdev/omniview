@@ -593,10 +593,10 @@ func TestInventoryProofPolicyEligibilityPrecedesResultTruncation(t *testing.T) {
 		t.Error("search must not enumerate")
 		return resourcev2.SourcePage{}, resourcev2.NewError("UNAVAILABLE", "Unexpected upstream search.")
 	}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		t.Error("search must not reacquire catalog")
 		return resourcev2.Catalog{}, resourcev2.NewError("UNAVAILABLE", "Unexpected upstream search.")
-	}
+	})
 	service := NewObservedResourceSearch(ctrl, window)
 	denied.Store(true)
 	result, err := service.SearchObservedResources(t.Context(), "cart", 1, ObservedResourceScope{})

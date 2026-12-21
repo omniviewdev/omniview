@@ -67,8 +67,8 @@ func TestObservedSearchLiveMembershipExpiresOnlyAfterLastViewCloses(t *testing.T
 func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, all := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			orig := p.CatalogFunc
-			p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			orig := p.currentCatalog()
+			p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				catalog, err := orig(ctx, request)
 				typ := &catalog.Types[0]
 				typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -79,7 +79,7 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 					{Operation: resourcev2.OperationSourceUpdates, Scope: wide, Guarantee: resourcev2.ContinuityBestEffort},
 				}
 				return catalog, err
-			}
+			})
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())

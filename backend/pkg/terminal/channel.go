@@ -97,6 +97,7 @@ func defaultChannelLimits() channelLimits {
 // limits is what a new session says of the bounds that hold it: the constants of types.go and the manager's channel numbers.
 func (m *Manager) limits() Limits {
 	l := defaultLimits()
+	l.DrainCapMs = int(m.drainCap / time.Millisecond)
 	l.ChannelRingBytes = m.channel.ring
 	l.ChannelHighBytes = m.channel.high
 	l.ChannelLowBytes = m.channel.low

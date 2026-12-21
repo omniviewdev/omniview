@@ -89,7 +89,8 @@ func (t *ToolInfo) applyHints(hints actions.MCPHints) {
 
 // BuildCatalog namespaces eligible plugin tools, injects connection_id into
 // connection-scoped schemas and adds one list_connections tool per plugin
-// with connection-scoped tools. The result is sorted by plugin, then name.
+// with connection-scoped tools. The result is sorted by plugin, then name. It does not
+// resolve two tools of one name: finalizeCatalog does, for every kind of tool at once.
 func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 	pluginIDs := make([]string, 0, len(all))
 	for id := range all {
@@ -98,7 +99,6 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 	sort.Strings(pluginIDs)
 
 	var catalog []ToolInfo
-	seen := map[string]int{}
 	for _, pluginID := range pluginIDs {
 		entry := all[pluginID]
 		pluginName := entry.Meta.Name
@@ -124,21 +124,7 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 		if hasConnectionScoped {
 			infos = append([]ToolInfo{listConnectionsInfo(pluginID, pluginName)}, infos...)
 		}
-		for _, info := range infos {
-			if info.Status == StatusOK {
-				if previous, exists := seen[info.MCPName]; exists {
-					if info.BuiltIn && !catalog[previous].BuiltIn {
-						catalog[previous].Status = StatusConflict
-						seen[info.MCPName] = len(catalog)
-					} else {
-						info.Status = StatusConflict
-					}
-				} else {
-					seen[info.MCPName] = len(catalog)
-				}
-			}
-			catalog = append(catalog, info)
-		}
+		catalog = append(catalog, infos...)
 	}
 	return catalog
 }
@@ -223,7 +209,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 
 func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool {
 	properties := map[string]any{}
-	if existing, present := schema[schemaProperties]; present {
+	if existing, present := schema[actions.SchemaKeyProperties]; present {
 		var ok bool
 		properties, ok = existing.(map[string]any)
 		if !ok || properties == nil {
@@ -234,7 +220,7 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 		return false
 	}
 	required := []any{}
-	if existing, present := schema[schemaRequired]; present {
+	if existing, present := schema[actions.SchemaKeyRequired]; present {
 		var ok bool
 		required, ok = existing.([]any)
 		if !ok {
@@ -248,13 +234,13 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 		}
 	}
 	properties[connectionIDArg] = map[string]any{
-		schemaType: schemaStringType,
-		schemaDescription: "ID of the " + pluginName + " connection to target. Call " +
+		actions.SchemaKeyType: actions.SchemaTypeString,
+		actions.SchemaKeyDescription: "ID of the " + pluginName + " connection to target. Call " +
 			pluginID + "_" + listConnectionsTool + " to list IDs.",
 	}
-	schema[schemaProperties] = properties
+	schema[actions.SchemaKeyProperties] = properties
 
-	schema[schemaRequired] = append(required, connectionIDArg)
+	schema[actions.SchemaKeyRequired] = append(required, connectionIDArg)
 	return true
 }
 
@@ -274,9 +260,9 @@ func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
 		Scope:    ScopePlugin,
 		ReadOnly: true,
 		InputSchema: map[string]any{
-			schemaType:                 schemaObjectType,
-			schemaProperties:           map[string]any{},
-			schemaAdditionalProperties: false,
+			actions.SchemaKeyType:                 actions.SchemaTypeObject,
+			actions.SchemaKeyProperties:           map[string]any{},
+			actions.SchemaKeyAdditionalProperties: false,
 		},
 		BuiltIn: true,
 		Status:  status,

@@ -48,6 +48,7 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 	}
 	pm.retireConnectionSharing(id)
 	pm.retireActivities(id)
+	pm.retireHostGraph(id)
 	pm.retireCredential(id)
 }
 

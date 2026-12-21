@@ -449,6 +449,10 @@ func (pm *pluginManager) startBackend(
 		pm.storeFailedRecord(id, record, err)
 		return nil, err
 	}
+	if err := pm.bindHostGraph(id, backend); err != nil {
+		pm.storeFailedRecord(id, record, err)
+		return nil, err
+	}
 	if err := pm.bindCredential(id, metadata, backend); err != nil {
 		pm.storeFailedRecord(id, record, err)
 		return nil, err
@@ -1060,6 +1064,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireHostGraph(pluginID)
 	pm.retireCredential(pluginID)
 	pm.detachTelemetryConfig(pluginID)
 
@@ -1102,6 +1107,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireHostGraph(pluginID)
 	pm.retireCredential(pluginID)
 	pm.detachTelemetryConfig(pluginID)
 

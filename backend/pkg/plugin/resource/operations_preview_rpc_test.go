@@ -53,7 +53,7 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 		descriptor.Preview = sdkaction.PreviewDryRun
 	}
 	p := &previewRPCProvider{mockProvider: &mockProvider{}}
-	p.CatalogFunc = func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) { return catalog, nil }
+	p.setCatalog(func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) { return catalog, nil })
 	p.GetActionsFunc = func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		d := descriptor
 		if p.changed.Load() {

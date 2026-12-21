@@ -44,6 +44,7 @@ func newSettingsTestWindow(t testing.TB) (invocation.AuthenticatedWindows, conte
 func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.Context) {
 	t.Helper()
 	windows, ctx, _ := newSettingsTestWindow(t)
+	notifierOf(relay) // a window is the person's: the settings page's relay has an application
 	return &ServiceWrapper{Relay: relay, Windows: windows}, ctx
 }
 
@@ -91,10 +92,10 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 	h := newHarness(t)
 	token := relayToken(h.relay)
 	var copied []string
-	h.relay.clipboard = func(text string) bool {
+	notifierOf(h.relay).setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 	copyOf := func(kind string) string {
 		t.Helper()
 		copied = nil
@@ -134,26 +135,35 @@ func TestCopyClientSetupPutsTheSetupOnTheClipboard(t *testing.T) {
 func TestCopyClientSetupRefusesWhatItCannotCopy(t *testing.T) {
 	h := newHarness(t)
 	var copied []string
-	h.relay.clipboard = func(text string) bool {
+	notifier := notifierOf(h.relay)
+	notifier.setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 
 	require.ErrorContains(t, h.service.CopyClientSetup(t.Context(), "everything"), `unknown client setup "everything"`)
 	require.Empty(t, copied)
 
-	h.relay.clipboard = func(string) bool { return false }
+	notifier.setClipboard(func(string) bool { return false })
 	require.ErrorContains(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "clipboard")
 
-	// With no application the Wails clipboard is not there either.
-	h.relay.clipboard = nil
+	// With no application there is no clipboard either.
+	notifier.setClipboard(nil)
 	require.ErrorContains(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "clipboard")
+
+	// The real Wails adapter with no application: nothing is copied, the caller gets the clipboard sentence, and an
+	// event goes nowhere.
+	h.relay.notifier = wailsNotifier{}
+	require.EqualError(t, h.service.CopyClientSetup(h.settingsCtx, ClientSetupToken), "could not write to the system clipboard")
+	require.False(t, wailsNotifier{}.CopyText("x"))
+	require.NotPanics(t, func() { wailsNotifier{}.Emit(EventToolsChanged, "") })
+	h.relay.notifier = notifier
 
 	// Before the document is loaded there is no token to copy.
-	h.relay.clipboard = func(text string) bool {
+	notifier.setClipboard(func(text string) bool {
 		copied = append(copied, text)
 		return true
-	}
+	})
 	h.relay.mu.Lock()
 	h.relay.loaded = false
 	h.relay.mu.Unlock()

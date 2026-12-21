@@ -1,12 +1,14 @@
 package categories
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -37,18 +39,29 @@ func TestGoExecutableValidation(t *testing.T) {
 		{"permissions", "exit 0", "not_executable", 0600},
 		{"failure", "echo secret-input >&2; exit 1", "execution", 0700},
 		{"output", "echo secret-input", "unexpected_output", 0700},
-		{"timeout", "sleep 30", "timeout", 0700},
+		{"timeout", "exec sleep 30", "timeout", 0700},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "go")
 			if err := os.WriteFile(path, []byte("#!/bin/sh\n"+tc.body+"\n"), tc.mode); err != nil {
 				t.Fatal(err)
 			}
-			result := validateGoExecutable(path)
+			category := Developer
+			validate := validateGoExecutable
+			if tc.code == "timeout" {
+				validate = func(value any) settings.ValidationResult {
+					return validateGoExecutableWithTimeout(value, 100*time.Millisecond)
+				}
+				category.Settings = maps.Clone(category.Settings)
+				field := category.Settings["gopath"]
+				field.Validator = validate
+				category.Settings["gopath"] = field
+			}
+			result := validate(path)
 			if result.Valid || result.Code != tc.code || strings.Contains(result.Message, "secret-input") {
 				t.Fatalf("unexpected feedback: %+v", result)
 			}
-			provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{Developer}})
+			provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{category}})
 			if err := provider.SetSetting("developer.gopath", path); err == nil {
 				t.Fatal("invalid executable saved")
 			}

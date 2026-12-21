@@ -119,6 +119,14 @@ func (t *watchTimer) Stop() bool {
 	return len(t.clock.timers) < before
 }
 
+// armed counts the timers that fire d from now.
+func (c *watchClock) armed(d time.Duration) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	due := c.now.Add(d)
+	return len(slices.DeleteFunc(slices.Clone(c.timers), func(timer *watchTimer) bool { return !timer.at.Equal(due) }))
+}
+
 // advance moves the time on and calls the timers that fell due.
 func (c *watchClock) advance(d time.Duration) {
 	c.mu.Lock()

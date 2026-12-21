@@ -645,18 +645,20 @@ func (p blockedRecvOpener) OpenSourceStream(context.Context, resourcev2.SourceOp
 }
 
 func TestSourceCoordinatorCloseBoundedWhenRecvStalls(t *testing.T) {
-	stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
-	defer close(stream.release)
-	s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
-	s.run()
-	select {
-	case <-stream.entered:
-	case <-time.After(time.Second):
-		t.Fatal("Recv did not start")
-	}
-	started := time.Now()
-	s.close()
-	require.Less(t, time.Since(started), sourceCloseJoinTimeout+time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
+		defer close(stream.release)
+		s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
+		s.run()
+		select {
+		case <-stream.entered:
+		case <-time.After(time.Second):
+			t.Fatal("Recv did not start")
+		}
+		started := time.Now()
+		s.close()
+		require.Equal(t, sourceCloseJoinTimeout, time.Since(started))
+	})
 }
 
 type lateSourceStream struct {

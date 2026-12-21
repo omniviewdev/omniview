@@ -333,10 +333,10 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
         ];
       }
 
-      if (members.length > 1 && !before.has(members.at(-1)!.id)) {
+      if (members.length > 1 && !before.has(members[members.length - 1]!.id)) {
         let old = 0;
         for (const slot of [...members].sort(physical)) {
-          result.push(before.has(slot.id) ? members.at(old++)!.id : slot.id);
+          result.push(before.has(slot.id) ? members[old++]!.id : slot.id);
         }
       } else {
         for (const slot of members) {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
@@ -198,6 +199,10 @@ func TestStallSpanUsesTheDetectionTime(t *testing.T) {
 }
 
 func TestDetectorsPauseWhileNoWindowIsVisible(t *testing.T) {
+	synctest.Test(t, detectorsPauseWhileHidden)
+}
+
+func detectorsPauseWhileHidden(t *testing.T) {
 	h := newHarness(t, Options{})
 	loop := newMainLoop(t)
 	h.mon.WatchMainThread(loop.invoke)

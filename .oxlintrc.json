@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [],
+  "jsPlugins": ["./scripts/ui-audit/webkit.mjs"],
   "categories": {
     "correctness": "off"
   },
@@ -24,6 +25,20 @@
     "ui/providers/monaco/yaml.worker.bundle.js"
   ],
   "overrides": [
+    {
+      "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
+      "rules": {
+        "webkit/stable-table-key": "error",
+        "webkit/explicit-wheel-passivity": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.*", "**/*.spec.*", "**/*.stories.*", "**/*.examples.*", "**/__tests__/**", "**/probes/**"],
+      "rules": {
+        "webkit/stable-table-key": "off",
+        "webkit/explicit-wheel-passivity": "off"
+      }
+    },
     {
       "files": [
         "ui/**/*.{ts,tsx}",

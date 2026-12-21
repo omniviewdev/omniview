@@ -133,6 +133,9 @@ func (e *recordingEmitter) Reset() {
 
 // mockProvider exposes canonical operations through test closures.
 type mockProvider struct {
+	// catalogMu guards CatalogFunc once the provider is serving: a test swaps it through setCatalog while the controller's goroutines read it through currentCatalog. A test that builds the
+	// provider sets the field in its literal, which nothing reads yet.
+	catalogMu                  sync.RWMutex
 	catalogEpochOnce           sync.Once
 	catalogEpoch               string
 	catalogEpochErr            error
@@ -263,9 +266,23 @@ func advertiseTestActions(descriptors ...sdkaction.Descriptor) func(context.Cont
 	}
 }
 
+// currentCatalog is the catalog function the provider answers with now.
+func (m *mockProvider) currentCatalog() func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	m.catalogMu.RLock()
+	defer m.catalogMu.RUnlock()
+	return m.CatalogFunc
+}
+
+// setCatalog replaces the catalog function of a provider that may be serving: a test that wraps the one it has reads it with currentCatalog first.
+func (m *mockProvider) setCatalog(catalog func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error)) {
+	m.catalogMu.Lock()
+	defer m.catalogMu.Unlock()
+	m.CatalogFunc = catalog
+}
+
 func (m *mockProvider) Catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
-	if m.CatalogFunc != nil {
-		catalog, err := m.CatalogFunc(ctx, request)
+	if read := m.currentCatalog(); read != nil {
+		catalog, err := read(ctx, request)
 		if err != nil {
 			return resource.Catalog{}, err
 		}

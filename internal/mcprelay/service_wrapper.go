@@ -33,8 +33,42 @@ type ServiceWrapper struct {
 	Windows invocation.AuthenticatedWindows
 }
 
-func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
-	return s.Relay.ServiceStartup(ctx, options)
+func (s *ServiceWrapper) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	return s.Relay.Start(ctx)
+}
+
+// wailsNotifier is the Notifier of the desktop application. It asks the application on every use, so it can be
+// built before the application exists; until then it does what the headless notifier does.
+type wailsNotifier struct{}
+
+// NewWailsNotifier is the Notifier of the Wails application the relay runs in. It registers the relay's events with
+// Wails, so build it before the application starts.
+func NewWailsNotifier() Notifier {
+	application.RegisterEvent[Status](EventStatus)
+	application.RegisterEvent[string](EventConfigChanged)
+	application.RegisterEvent[string](EventToolsChanged)
+	return wailsNotifier{}
+}
+
+func (wailsNotifier) Emit(name string, payload any) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(name, payload)
+	}
+}
+
+func (wailsNotifier) CopyText(text string) bool {
+	app := application.Get()
+	if app == nil {
+		return false
+	}
+	return app.Clipboard.SetText(text)
+}
+
+// NativeWindowCall is true for a call from a native window. A browser caller is identified by its document, not
+// its Wails window: it is refused, including when Wails selected a native fallback window.
+func (wailsNotifier) NativeWindowCall(ctx context.Context) bool {
+	window, _ := ctx.Value(application.WindowKey).(application.Window)
+	return window != nil && invocation.CallerOf(ctx, window) == invocation.IdentityOf(window)
 }
 
 func (s *ServiceWrapper) ServiceShutdown() error {
@@ -165,7 +199,7 @@ func (s *ServiceWrapper) CopyClientSetup(ctx context.Context, kind string) error
 			return err
 		}
 	}
-	if !r.copyText(text) {
+	if !r.notifier.CopyText(text) {
 		return errors.New("could not write to the system clipboard")
 	}
 	return nil

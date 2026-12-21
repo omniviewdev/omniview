@@ -103,13 +103,13 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	replacement := &mockProvider{LoadConnectionsFunc: func(context.Context) ([]types.Connection, error) {
 		return []types.Connection{{ID: "replacement"}}, nil
 	}}
-	replacement.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	replacement.setCatalog(func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 		catalog, err := lifecycleTestCatalog(resourceType, "replacement-target")(ctx, request)
 		for i := range catalog.Types {
 			catalog.Types[i].DefaultRepresentation = "native"
 		}
 		return catalog, err
-	}
+	})
 	replacement.GetRelationshipsFunc = func(_ context.Context, _ resource.AccessRoute, sourceType string) ([]resource.RelationshipDescriptor, error) {
 		if sourceType != resourceType {
 			return []resource.RelationshipDescriptor{}, nil
@@ -208,7 +208,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	}
 	unrelated := []types.Connection{{ID: "other", Name: "Unrelated configuration", Data: map[string]any{"marker": "untouched"}}}
 	retiringProvider := connectionOverlayTestProvider()
-	retiringProvider.CatalogFunc = lifecycleTestCatalog(resourceKey)
+	retiringProvider.setCatalog(lifecycleTestCatalog(resourceKey))
 	registerMockPlugin(ctrl, pluginID, retiringProvider)
 	registerMockPlugin(ctrl, otherID, connectionOverlayTestProvider())
 	for _, connection := range saved {
@@ -227,7 +227,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 
 	otherDeclaration := resource.RelationshipDescriptor{Type: resource.RelUses, TargetType: "proof::v1::Unrelated", TargetScope: []resource.ScopeEntry{}}
 	otherProvider := &readinessCloseProvider{mockProvider: connectionOverlayTestProvider()}
-	otherProvider.CatalogFunc = lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated")
+	otherProvider.setCatalog(lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated"))
 	otherProvider.GetRelationshipsFunc = func(context.Context, resource.AccessRoute, string) ([]resource.RelationshipDescriptor, error) {
 		return []resource.RelationshipDescriptor{otherDeclaration}, nil
 	}

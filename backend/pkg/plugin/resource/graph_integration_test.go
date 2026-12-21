@@ -266,7 +266,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 func TestIntegrationDemandIncomingSameTypeDoesNotNarrowDeclaringScope(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types = catalog.Types[:1]
 	catalog.Types[0].IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -274,7 +274,7 @@ func TestIntegrationDemandIncomingSameTypeDoesNotNarrowDeclaringScope(t *testing
 	for i := range catalog.Types[0].Capabilities {
 		catalog.Types[0].Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 	}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		return []resourcev2.RelationshipDescriptor{{Type: resourcev2.RelUses, TargetType: "native::Pod", ScopeExtractors: []resourcev2.ScopeExtractor{{Dimension: "namespace", FieldPath: "targetNamespace"}}, Extractor: &resourcev2.RelationshipExtractor{Method: "fieldPath", FieldPath: "target"}}}, nil
 	}
@@ -321,7 +321,7 @@ func TestIntegrationDemandRejectsReplacedRootIncarnation(t *testing.T) {
 func TestIntegrationDemandSelectorAcquiresMappedCandidateScope(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	for i := range catalog.Types {
 		catalog.Types[i].IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -330,7 +330,7 @@ func TestIntegrationDemandSelectorAcquiresMappedCandidateScope(t *testing.T) {
 			catalog.Types[i].Capabilities[j].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 		}
 	}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if typ != "native::Pod" {
 			return nil, nil

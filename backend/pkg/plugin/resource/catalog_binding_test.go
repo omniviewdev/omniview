@@ -700,7 +700,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 			var current atomic.Pointer[resourcev2.Catalog]
 			current.Store(&initial)
 			entered, release := make(chan struct{}), make(chan struct{})
-			provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				if ctx.Value(delayedCatalogKey{}) != true {
 					return *current.Load(), nil
 				}
@@ -711,7 +711,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 				case <-release:
 					return delayed, nil
 				}
-			}
+			})
 			var pages atomic.Int32
 			provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 				pages.Add(1)
@@ -775,12 +775,12 @@ func TestInventoryCatalogFallbackReplansCurrentCatalog(t *testing.T) {
 		replacement := canonicalTestCatalog(estateTestPlugin, replacementRule.ResourceType)
 		replacement.Revision = "r2"
 		var catalogs atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if caller, ok := invocation.FromContext(ctx); ok && caller.Principal() == owner.Principal() && catalogs.Add(1) > 1 {
 				return replacement, nil
 			}
 			return original, nil
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if request.Target.Type != replacementRule.ResourceType {
 				t.Errorf("retired type reached the provider: %s", request.Target.Type)

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,8 +17,33 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// Share only the executable. Each launch still gets its own process, state and sockets.
+//
+//nolint:gochecknoglobals // the fixture outlives individual tests and is removed by TestMain
+var sdkChildBuild struct {
+	once   sync.Once
+	dir    string
+	binary string
+	err    error
+	output []byte
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if sdkChildBuild.dir != "" {
+		_ = os.RemoveAll(sdkChildBuild.dir)
+	}
+	os.Exit(code)
+}
+
 func compileSourceChild(t *testing.T) string {
 	t.Helper()
+	sdkChildBuild.once.Do(buildSourceChild)
+	require.NoError(t, sdkChildBuild.err, "build SDK source fixture: %s", sdkChildBuild.output)
+	return sdkChildBuild.binary
+}
+
+func buildSourceChild() {
 	sdkRoot := os.Getenv("SDK_SOURCE")
 	if sdkRoot == "" {
 		if info, ok := debug.ReadBuildInfo(); ok {
@@ -30,28 +56,28 @@ func compileSourceChild(t *testing.T) string {
 		}
 	}
 	if sdkRoot == "" {
-		_, source, _, ok := runtime.Caller(0)
-		require.True(t, ok)
-		root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../.."))
 		args := []string{"list", "-m", "-f", "{{if .Replace}}{{.Replace.Dir}}{{else}}{{.Dir}}{{end}}", "github.com/omniviewdev/plugin-sdk"}
 		command := exec.Command("go", args...)
-		command.Dir = root
 		command.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
-		output, err := command.CombinedOutput()
-		require.NoError(t, err, "resolve SDK module: %s", output)
-		sdkRoot = strings.TrimSpace(string(output))
+		sdkChildBuild.output, sdkChildBuild.err = command.CombinedOutput()
+		if sdkChildBuild.err != nil {
+			return
+		}
+		sdkRoot = strings.TrimSpace(string(sdkChildBuild.output))
 	}
-	require.NotEmpty(t, sdkRoot)
-	binary := filepath.Join(t.TempDir(), "source-session-fixture")
+	sdkChildBuild.dir, sdkChildBuild.err = os.MkdirTemp("", "sdk-child-*")
+	if sdkChildBuild.err != nil {
+		return
+	}
+	binary := filepath.Join(sdkChildBuild.dir, "source-session-fixture")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	command := exec.Command("go", "test", "-c", "-o", binary, "./internal/resourceconformance")
+	command := exec.Command("go", "test", "-c", "-ldflags=-s -w", "-o", binary, "./internal/resourceconformance")
 	command.Dir = sdkRoot
 	command.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
-	output, err := command.CombinedOutput()
-	require.NoError(t, err, "compile SDK source fixture: %s", output)
-	return binary
+	sdkChildBuild.output, sdkChildBuild.err = command.CombinedOutput()
+	sdkChildBuild.binary = binary
 }
 
 // waitSourceView observes the emitted protocol rather than the coordinator's internals.

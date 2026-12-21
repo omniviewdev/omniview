@@ -50,14 +50,14 @@ function closeRows(rows: Row[]): void {
   let prior = -Infinity;
   let edge = -Infinity;
   for (let i = 0; i < rows.length;) {
-    const first = rows.at(i)!;
+    const first = rows[i]!;
     const start = first.main - first.before;
     let end = start;
     let low = Infinity;
     let high = -Infinity;
     let next = i;
     while (next < rows.length) {
-      const row = rows.at(next)!;
+      const row = rows[next]!;
       if (row.main - row.before > end) {
         break;
       }
@@ -85,7 +85,7 @@ function closeRows(rows: Row[]): void {
       const shift = Math.max(-cut, edge + gap - low);
       if (shift !== 0) {
         for (let j = i; j < next; j += 1) {
-          const row = rows.at(j)!;
+          const row = rows[j]!;
           row.main += shift;
           row.moved = true;
         }
@@ -107,7 +107,7 @@ function closeSlots(frame: Frame, row: Row): void {
   const { slots, main } = row;
   frame.changed ||= row.moved;
   slots.sort(byOrigin);
-  let cursor = slots.at(0)!.origin;
+  let cursor = slots[0]!.origin;
   let removed = 0;
   for (const slot of slots) {
     if (slot.id === undefined) {
@@ -295,13 +295,13 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
   for (const row of rows) {
     if (row.before === 0) {
-      row.main = row.slots.at(0)!.band.centre!;
+      row.main = row.slots[0]!.band.centre!;
     }
   }
 
   closeRows(rows);
   for (let i = preorder.length - 1; i >= 0; i -= 1) {
-    settle(preorder.at(i)!, axis);
+    settle(preorder[i]!, axis);
   }
 
   const positions = new Map<string, GraphPoint>();

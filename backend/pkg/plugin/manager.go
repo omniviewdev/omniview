@@ -327,6 +327,7 @@ type pluginManager struct {
 	pluginPprofEnabled   bool // immutable startup snapshot; changes require a host restart
 	sharing              *sharingState
 	activities           *activityBinding
+	hostGraph            *hostGraphBinding
 	telemetry            telemetryPush // the level each running plugin is sent (telemetry_push.go); its own lock
 	credentialBinds      credentialBinds
 	packs                packQueue
@@ -447,6 +448,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
+	pm.retireHostGraph(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).

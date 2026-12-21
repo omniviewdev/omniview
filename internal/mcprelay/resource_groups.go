@@ -25,25 +25,6 @@ import (
 // it is connected: the first call starts it. Policy is applied to each group
 // and connection; consent is bound to the operation the call resolves to.
 
-const (
-	schemaType                 = "type"
-	schemaObjectType           = "object"
-	schemaStringType           = "string"
-	schemaArrayType            = "array"
-	schemaIntegerType          = "integer"
-	schemaProperties           = "properties"
-	schemaRequired             = "required"
-	schemaAdditionalProperties = "additionalProperties"
-	schemaDescription          = "description"
-	schemaOneOf                = "oneOf"
-	schemaMinLength            = "minLength"
-	schemaItems                = "items"
-	schemaEnum                 = "enum"
-	schemaConst                = "const"
-	schemaMinimum              = "minimum"
-	schemaMaximum              = "maximum"
-)
-
 const groupOperationArg = "operation"
 const resourceReadGroup = "read"
 
@@ -88,10 +69,10 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 	out := make([]ToolInfo, 0, len(resourceGroups()))
 	for _, group := range resourceGroups() {
 		properties := map[string]any{
-			connectionIDArg:   map[string]any{schemaType: schemaStringType, schemaMinLength: 1},
-			groupOperationArg: map[string]any{schemaType: schemaStringType},
-			"resource_type":   map[string]any{schemaType: schemaStringType, schemaMinLength: 1, schemaDescription: "Exact resource type from the " + pluginName + " resource catalog."},
-			"arguments":       map[string]any{schemaType: schemaObjectType, schemaDescription: "Arguments for the selected live resource tool, excluding connection_id."},
+			connectionIDArg:   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
+			groupOperationArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
+			"resource_type":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginName + " resource catalog."},
+			"arguments":       map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
 		readOnly := true
@@ -106,12 +87,12 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 				required = append(required, "resource_type")
 			}
 			if op.selector != "" {
-				properties[op.selector] = map[string]any{schemaType: schemaStringType, schemaMinLength: 1}
+				properties[op.selector] = map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1}
 				required = append(required, op.selector)
 			}
 			alternatives = append(alternatives, map[string]any{
-				schemaProperties: map[string]any{groupOperationArg: map[string]any{schemaConst: op.name}},
-				schemaRequired:   required,
+				actions.SchemaKeyProperties: map[string]any{groupOperationArg: map[string]any{actions.SchemaKeyConst: op.name}},
+				actions.SchemaKeyRequired:   required,
 			})
 		}
 		status := StatusOK
@@ -126,11 +107,11 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
 			Idempotent: readOnly, OpenWorld: true, Status: status, Group: group,
 			InputSchema: map[string]any{
-				schemaType:                 schemaObjectType,
-				schemaProperties:           properties,
-				schemaRequired:             []string{connectionIDArg, groupOperationArg, "arguments"},
-				schemaOneOf:                alternatives,
-				schemaAdditionalProperties: false,
+				actions.SchemaKeyType:                 actions.SchemaTypeObject,
+				actions.SchemaKeyProperties:           properties,
+				actions.SchemaKeyRequired:             []string{connectionIDArg, groupOperationArg, "arguments"},
+				actions.SchemaKeyOneOf:                alternatives,
+				actions.SchemaKeyAdditionalProperties: false,
 			},
 		})
 	}

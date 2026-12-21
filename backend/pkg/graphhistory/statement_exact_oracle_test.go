@@ -180,20 +180,21 @@ func oracleMisspelt(name string, known []string) bool {
 	return !slices.Contains(known, name) && slices.ContainsFunc(known, func(member string) bool { return strings.EqualFold(member, name) })
 }
 
-// accepts is what the host makes of an envelope once the scan has read it: the decoding that follows refuses a document that is not JSON, whatever the scan says of it.
-func accepts(err error, raw []byte) bool { return err == nil && json.Valid(raw) }
-
 // requireSameVerdict holds the scan to what the reading that was replaced made of a document: the same acceptance, and, when both refuse a document that is JSON, the same rule.
 func requireSameVerdict(t testing.TB, raw []byte, sameRule bool) {
 	t.Helper()
-	was, is := oracleExactEnvelope(raw), graphhistory.ExactEnvelope(raw)
-	shown := raw
-	if len(shown) > 400 {
-		shown = shown[:400]
+	// Always exercise the scanner, even on malformed input. Both verdicts include
+	// the same final JSON validity check, so neither can accept invalid JSON.
+	is := graphhistory.ExactEnvelope(raw)
+	if !json.Valid(raw) {
+		return
 	}
-	require.Equal(t, accepts(was, raw), accepts(is, raw), "the verdict on %q: it was %v, and is %v", shown, was, is)
-	if sameRule && json.Valid(raw) {
-		require.Equal(t, fmt.Sprint(was), fmt.Sprint(is), "the rule that %q breaks", shown)
+	was := oracleExactEnvelope(raw)
+	if (was == nil) != (is == nil) {
+		t.Fatalf("the verdict on %.400q: it was %v, and is %v", raw, was, is)
+	}
+	if sameRule && was != nil && was.Error() != is.Error() {
+		t.Fatalf("the rule that %.400q breaks: it was %v, and is %v", raw, was, is)
 	}
 }
 
@@ -353,15 +354,20 @@ func TestTheScanOfAnEnvelopeGivesTheVerdictOfTheReadingItReplacedOnADocumentDama
 		if len(seed) > 1500 {
 			step = len(seed)/1500 + 1
 		}
+		inserted := make([]byte, len(seed)+1)
+		replaced := slices.Clone(seed)
 		for at := 0; at < len(seed); at += step {
 			requireSameVerdict(t, seed[:at], false)
-			requireSameVerdict(t, append(append([]byte{}, seed[:at]...), seed[at+1:]...), false)
+			copy(inserted, seed[:at])
+			copy(inserted[at:], seed[at+1:])
+			requireSameVerdict(t, inserted[:len(seed)-1], false)
+			copy(inserted[at+1:], seed[at:])
 			for _, byteOf := range damage {
-				inserted := append(append(append([]byte{}, seed[:at]...), byteOf), seed[at:]...)
-				replaced := append(append(append([]byte{}, seed[:at]...), byteOf), seed[at+1:]...)
+				inserted[at], replaced[at] = byteOf, byteOf
 				requireSameVerdict(t, inserted, false)
 				requireSameVerdict(t, replaced, false)
 			}
+			replaced[at] = seed[at]
 		}
 	}
 }

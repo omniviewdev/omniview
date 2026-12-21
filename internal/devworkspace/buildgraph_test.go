@@ -113,8 +113,8 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-runtime/src/bindings/index.ts"), "export const original = true;\n")
 	if !nativeOnly {
 		writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-vite-plugin/shims/runtime.mjs"), "export const original = true;\n")
-		writeGraphFixture(t, filepath.Join(root, "host/ui/providers/monaco/yaml.worker.bundle.js"), "self.original = true;\n")
 	}
+	writeGraphFixture(t, filepath.Join(root, "host/ui/providers/monaco/yaml.worker.bundle.js"), "self.original = true;\n")
 	if !planningOnly {
 		for _, rel := range repositories {
 			dir := filepath.Join(root, rel)

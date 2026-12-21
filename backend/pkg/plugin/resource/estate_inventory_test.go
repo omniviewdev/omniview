@@ -151,8 +151,8 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 				<-planning
 			}
 		}})
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			typ := &out.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -161,7 +161,7 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 				typ.Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}, {Dimension: "name", Match: resourcev2.ScopeAny}}
 			}
 			return out, err
-		}
+		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		other := invocation.NewScope(invocation.KindWindow)
 		namespaces := map[invocation.Principal]string{owner.Principal(): "blue", other.Principal(): "green"}
@@ -476,8 +476,8 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 		estateTestStart(t, ctrl, "setup", "page")
 		started := make(chan struct{})
 		canceled := make(chan struct{})
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Route.Connection != "setup" {
 				return catalog(ctx, req)
 			}
@@ -485,7 +485,7 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 			<-ctx.Done()
 			close(canceled)
 			return resourcev2.Catalog{}, ctx.Err()
-		}
+		})
 		working := make(chan struct{})
 		terminated := make(chan struct{})
 		release := make(chan struct{})
@@ -524,8 +524,8 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 func TestEstateInventoryRefreshRechecksAdvertisedPartitions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "a")
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			typ := &out.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -533,7 +533,7 @@ func TestEstateInventoryRefreshRechecksAdvertisedPartitions(t *testing.T) {
 			wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 			typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: wide}, {Operation: resourcev2.OperationEnumerate, Scope: wide}}
 			return out, err
-		}
+		})
 		available := atomic.Pointer[string]{}
 		available.Store(new("old-namespace"))
 		provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
@@ -570,16 +570,16 @@ func TestEstateInventorySetupTimeoutDoesNotBlockAnotherRoute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "blocked", "healthy")
 		estateTestStart(t, ctrl, "blocked", "healthy")
-		catalog := provider.CatalogFunc
+		catalog := provider.currentCatalog()
 		var blocked atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Route.Connection == "blocked" {
 				blocked.Add(1)
 				<-ctx.Done()
 				return resourcev2.Catalog{}, ctx.Err()
 			}
 			return catalog(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, "healthy-row", nil), nil
 		}

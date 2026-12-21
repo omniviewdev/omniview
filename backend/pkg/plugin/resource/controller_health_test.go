@@ -131,7 +131,7 @@ func TestGetResourceEvents_PluginNotFound(t *testing.T) {
 
 func ancillaryPodRequest(t *testing.T, ctrl *controller, mock *mockProvider, targetTypes ...string) resource.GetRequest {
 	t.Helper()
-	mock.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	mock.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "k8s:/pods")
 		catalog.Types[0].IdentityDimensions = []resource.Dimension{{Name: "namespace"}}
 		catalog.Types[0].QueryDimensions = []resource.Dimension{{Name: "namespace"}}
@@ -149,7 +149,7 @@ func ancillaryPodRequest(t *testing.T, ctrl *controller, mock *mockProvider, tar
 			catalog.Types = append(catalog.Types, target)
 		}
 		return catalog, nil
-	}
+	})
 	registerMockPlugin(ctrl, "p1", mock)
 	resolved, err := ctrl.ResolveTarget(testInvocationContext(), "p1", ResolveTargetRequest{
 		Route: resource.AccessRoute{Connection: "conn-1"}, Type: "k8s:/pods", Representation: "native",

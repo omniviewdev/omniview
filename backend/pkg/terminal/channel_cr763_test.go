@@ -18,10 +18,13 @@ import (
 // reads it while the input waits: the terminal ends, the kill wakes the write, and the stream is told how it ended.
 func TestTheHoldersCloseIsReadWhileAnInputWaitsForAProgramThatNeverReads(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `stty raw -echo; exec sleep 600`, Options{})
+	info := m.startChannel(t, `stty raw -echo && printf raw-ready && exec sleep 600`, Options{})
 	s := m.chanOf(t, info)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
+	// The stream can attach before stty runs. In canonical mode the line
+	// discipline can discard the paste instead of blocking the writer.
+	a.waitFor("raw mode", func(st pageState) bool { return strings.Contains(string(st.bytes()), "raw-ready") })
 	paste := strings.Repeat("x", 512<<10)
 	for range 3 {
 		a.input(paste)

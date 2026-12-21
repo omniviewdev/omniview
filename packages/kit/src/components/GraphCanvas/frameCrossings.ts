@@ -43,9 +43,9 @@ function coefficients(start: number, end: number, first?: number, second?: numbe
 }
 
 function value(poly: readonly number[], t: number): number {
-  let v = poly.at(-1)!;
+  let v = poly[poly.length - 1]!;
   for (let i = poly.length - 2; i >= 0; i -= 1) {
-    v = v * t + poly.at(i)!;
+    v = v * t + poly[i]!;
   }
 
   return v;
@@ -91,7 +91,7 @@ function split(turns: number[], cuts: number[], distance: (t: number) => number)
 
 function roots(poly: readonly number[], target: number, cuts: number[]): void {
   let degree = poly.length - 1;
-  while (degree > 0 && poly.at(degree) === 0) {
+  while (degree > 0 && poly[degree] === 0) {
     degree -= 1;
   }
 
@@ -100,7 +100,7 @@ function roots(poly: readonly number[], target: number, cuts: number[]): void {
   }
 
   if (degree === 1) {
-    const t = (target - poly.at(0)!) / poly.at(1)!;
+    const t = (target - poly[0]!) / poly[1]!;
     if (t > 0 && t < 1) {
       cuts.push(t);
     }
@@ -110,7 +110,7 @@ function roots(poly: readonly number[], target: number, cuts: number[]): void {
 
   const slope: number[] = [];
   for (let i = 1; i <= degree; i += 1) {
-    slope.push(i * poly.at(i)!);
+    slope.push(i * poly[i]!);
   }
 
   const turns = [1];
@@ -124,11 +124,11 @@ function roots(poly: readonly number[], target: number, cuts: number[]): void {
 function corner(x: readonly number[], y: readonly number[], cx: number, cy: number, { rx, ry }: Frame, cuts: number[]): void {
   const slope = new Array<number>(2 * x.length - 2).fill(0);
   for (let i = 0; i < x.length; i += 1) {
-    const dx = (x.at(i)! - (i === 0 ? cx : 0)) / (rx * rx);
-    const dy = (y.at(i)! - (i === 0 ? cy : 0)) / (ry * ry);
+    const dx = (x[i]! - (i === 0 ? cx : 0)) / (rx * rx);
+    const dy = (y[i]! - (i === 0 ? cy : 0)) / (ry * ry);
     for (let j = 1; j < x.length; j += 1) {
       const k = i + j - 1;
-      slope[k] = slope.at(k)! + j * (dx * x.at(j)! + dy * y.at(j)!);
+      slope[k] = slope[k]! + j * (dx * x[j]! + dy * y[j]!);
     }
   }
 
@@ -173,7 +173,7 @@ function crossings(path: GraphScenePath, edgeId: string, frame: Frame, result: F
   }
 
   const cuts: number[] = [];
-  let previous = path.points.at(0)!;
+  let previous = path.points[0]!;
   trace(path, (end, first, second) => {
     const start = previous;
     previous = end;
@@ -290,7 +290,7 @@ export function frameCrossings(layout: GraphLayout, groups: readonly GraphGroup[
   frames.sort((a, b) => compare(a.id, b.id));
   let { edges } = layout;
   for (let i = 1; i < edges.length; i += 1) {
-    if (edges.at(i - 1)!.id > edges.at(i)!.id) {
+    if (edges[i - 1]!.id > edges[i]!.id) {
       edges = [...edges].sort((a, b) => compare(a.id, b.id));
       break;
     }

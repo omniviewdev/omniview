@@ -201,13 +201,13 @@ func TestPathsThatWaitForTheirOwnCallFailFastInsideAProviderCall(t *testing.T) {
 				}
 				trigger = stopCall(ctrl, "p1", "lease")
 			default:
-				catalog := p1.CatalogFunc
-				p1.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				catalog := p1.currentCatalog()
+				p1.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 					if request.Route.Connection == "lease" {
 						once.Do(func() { results = runReentryProbes(ctx, scope, probes) })
 					}
 					return catalog(ctx, request)
-				}
+				})
 				trigger = startCall(ctrl, "p1", "lease")
 			}
 			require.NoError(t, awaitDone(t, scope.goCall(trigger), "the "+where))

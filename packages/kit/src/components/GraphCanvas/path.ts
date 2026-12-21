@@ -13,14 +13,14 @@ type Segment = (end: GraphPoint, first?: GraphPoint, second?: GraphPoint) => voi
 /** The exact segments shared by SVG, picking and frame crossings, starting at the first point. */
 export function trace({ kind, points, radius = 8 }: GraphScenePath, emit: Segment): void {
   if (kind === 'curve') {
-    emit(points.at(3)!, points.at(1), points.at(2));
+    emit(points[3]!, points[1], points[2]);
     return;
   }
 
-  let previous = points.at(0)!;
-  let corner = points.at(1)!;
+  let previous = points[0]!;
+  let corner = points[1]!;
   for (let i = 2; i < points.length; i += 1) {
-    const next = points.at(i)!;
+    const next = points[i]!;
     const dx = next.x - corner.x;
     const dy = next.y - corner.y;
     if (dx === 0 && dy === 0) {
@@ -55,11 +55,11 @@ function pair(point: GraphPoint): string {
 export function pathData(path: GraphScenePath): string {
   const { points } = path;
   if (points.length < 2) {
-    return points.length === 0 ? '' : `M${pair(points.at(0)!)}`;
+    return points.length === 0 ? '' : `M${pair(points[0]!)}`;
   }
 
   if (points.length === 2) {
-    return `M${pair(points.at(0)!)}L${pair(points.at(1)!)}`;
+    return `M${pair(points[0]!)}L${pair(points[1]!)}`;
   }
 
   const cached = measurements.get(path);
@@ -67,7 +67,7 @@ export function pathData(path: GraphScenePath): string {
     return cached.data;
   }
 
-  let data = `M${pair(points.at(0)!)}`;
+  let data = `M${pair(points[0]!)}`;
   trace(path, (end, first, second) => {
     if (first === undefined) {
       data += `L${pair(end)}`;
@@ -119,7 +119,7 @@ function measure(path: GraphScenePath): Measurement {
     return cached;
   }
 
-  let last = path.points.at(0)!;
+  let last = path.points[0]!;
   const points = [last];
   const distances = [0];
   let distance = 0;
@@ -151,12 +151,12 @@ export function pathPolyline(path: GraphScenePath): readonly GraphPoint[] {
 
 /** A label position at a fraction of the painted length, not of the Bézier parameter. */
 export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
-  const start = path.points.at(0) ?? ORIGIN;
+  const start = path.points[0] ?? ORIGIN;
   if (share <= 0 || path.points.length < 2) {
     return start;
   }
 
-  const end = path.points.at(-1)!;
+  const end = path.points[path.points.length - 1]!;
   if (share >= 1) {
     return end;
   }
@@ -169,8 +169,8 @@ export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
   // halves. A same-side bow instead mirrors about the axis between the two ends.
   // Both put the label exactly without sampling a path that may never be picked.
   if (share === 0.5 && path.points.length === 4) {
-    const first = path.points.at(1)!;
-    const second = path.points.at(2)!;
+    const first = path.points[1]!;
+    const second = path.points[2]!;
     const centredX = start.x + end.x === first.x + second.x;
     const centredY = start.y + end.y === first.y + second.y;
     if (centredX && centredY) {
@@ -183,7 +183,7 @@ export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
   }
 
   const { points, distances } = measure(path);
-  const target = distances.at(-1)! * share;
+  const target = distances[distances.length - 1]! * share;
   if (target === 0) {
     return start;
   }
@@ -192,22 +192,22 @@ export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
   let right = points.length - 1;
   while (left + 1 < right) {
     const mid = (left + right) >>> 1;
-    if (distances.at(mid)! < target) {
+    if (distances[mid]! < target) {
       left = mid;
     } else {
       right = mid;
     }
   }
 
-  const before = distances.at(left)!;
-  return between(points.at(left)!, points.at(right)!, (target - before) / (distances.at(right)! - before));
+  const before = distances[left]!;
+  return between(points[left]!, points[right]!, (target - before) / (distances[right]! - before));
 }
 
 /** Orient the arrow by the last leg or cubic tangent, skipping coincident controls at the tip. */
 export function pathArrow({ points }: GraphScenePath): readonly [GraphPoint, GraphPoint, GraphPoint] {
-  const tip = points.at(-1) ?? ORIGIN;
+  const tip = points[points.length - 1] ?? ORIGIN;
   for (let i = points.length - 2; i >= 0; i -= 1) {
-    const previous = points.at(i)!;
+    const previous = points[i]!;
     const dx = tip.x - previous.x;
     const dy = tip.y - previous.y;
     const length = Math.hypot(dx, dy);

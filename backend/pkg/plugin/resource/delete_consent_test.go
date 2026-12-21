@@ -256,7 +256,7 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	dispatched := make(chan resourcev2.MutationRequest, 1)
 	catalog := canonicalTestCatalog("native", "pods")
 	catalog.Types[0].DisplayName = "Fixture Pod"
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		dispatched <- req
 		address := req.Reference.Address
@@ -363,8 +363,8 @@ func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
 	unblock := sync.OnceFunc(func() { close(releaseValidation) })
 	defer unblock()
 	var approved atomic.Bool
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		call, _ := invocation.FromContext(ctx)
 		if approved.Load() && call.Operation() == "resource.Mutate" {
 			close(checking)
@@ -376,7 +376,7 @@ func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
 			return resourcev2.Catalog{}, ctx.Err()
 		}
 		return catalog(ctx, request)
-	}
+	})
 	var dispatches atomic.Int32
 	native := provider.MutateFunc
 	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -462,13 +462,13 @@ func TestDeleteApprovalCannotDispatchAcrossCatalogChange(t *testing.T) {
 	provider := finiteTestProvider("native")
 	initial := canonicalTestCatalog("native", "pods")
 	var rotated atomic.Bool
-	provider.CatalogFunc = func(_ context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(_ context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := initial
 		if rotated.Load() {
 			catalog.Revision = "replacement"
 		}
 		return catalog, nil
-	}
+	})
 	var dispatches atomic.Int32
 	native := provider.MutateFunc
 	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {

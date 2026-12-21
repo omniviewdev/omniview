@@ -216,8 +216,14 @@ func compareHiddenHolder(t *testing.T, kind caller, liveRoot bool, recorded, tot
 	hidden := widget("hidden", "000-hidden", recorded == 0 && total != 0, true)
 	read := func(resources []linktest.Resource) Neighbourhood {
 		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1, kind.policy...)
-		hood, err := w.read(kind.scope(), "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, kind.options...)
-		require.NoError(t, err)
+		scope := kind.scope()
+		hood, err := w.read(scope, "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, kind.options...)
+		if caller := scope.Principal().Kind(); liveRoot && (caller == invocation.KindPlugin || caller == invocation.KindAutomation) {
+			require.EqualError(t, err, NotRecorded("c-"+acmeEnv).Error())
+			assert.Empty(t, w.src.asked())
+		} else {
+			require.NoError(t, err)
+		}
 		return hood
 	}
 	a, b := read(append(slices.Clone(shared), hidden)), read(shared)

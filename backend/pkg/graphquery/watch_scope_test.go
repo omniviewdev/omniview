@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -25,6 +27,210 @@ func anyOf(dimension string) resourcev2.ScopeConstraint {
 
 func namespaceKey(namespace string) string {
 	return graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: namespace}})
+}
+
+func TestPluginChangesAndWatchCursorsBindScopeAndGeneration(t *testing.T) {
+	rig := newWatchRig(t, true)
+	a, b := namespaceKey("a"), namespaceKey("b")
+	rig.sources.set(accesstest.Connection{
+		Key: fixtureKey(), Provider: rigPlugin,
+		Observed: []access.Observed{{Type: "pods", Authority: "authority", Environment: rig.env, Scopes: []string{a, b}}},
+	})
+	for _, scope := range []string{a, b} {
+		pop := rig.pods()
+		pop.Scope = scope
+		require.NoError(t, rig.ref.BeginSnapshot(pop))
+		require.NoError(t, rig.ref.SnapshotPart(pop, []graphhistory.Upsert{upsertOf(scope, "one", "1", "uid-1"), upsertOf(scope, "two", "1", "uid-2")}))
+		require.NoError(t, rig.ref.EndSnapshot(pop, true))
+		rig.ref.Advance(time.Second)
+		stamp, digest := rig.ref.Clock(), strings.Repeat("a", 64)
+		require.NoError(t, rig.ref.RecordActionRun(t.Context(), graphhistory.ActionRun{
+			Environment: rig.env, RunID: "run-" + string(stamp), PluginID: rigPlugin, ActionID: "scale", Outcome: "succeeded",
+			ActorKind: "person", Started: stamp, Finished: stamp, DescriptorDigest: digest, ParamsHash: digest,
+			Links: []graphhistory.ActionLink{{Node: graphhistory.Ref{Environment: rig.env, Type: "pods", Scope: scope, Name: "one"}, Incarnation: "uid-1", Role: graphhistory.ActionRoleTarget}},
+		}))
+	}
+	rig.settle()
+	plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+	selectPods := func(names ...string) []WatchConnection {
+		return []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: []string{"pods"}, Scope: resourcev2.QueryScope{oneOf("namespace", names...)}}}
+	}
+	request := ChangesRequest{Connections: selectPods("a", "missing"), Runs: true}
+	page, err := rig.hub.Changes(ctx, plugin, request)
+	require.NoError(t, err)
+	require.Len(t, page.Nodes, 2)
+	require.Len(t, page.Runs, 1)
+	for _, change := range page.Nodes {
+		assert.Equal(t, "a", change.Resource.Reference.Address.Scope[0].Value)
+	}
+	assert.Equal(t, "a", page.Runs[0].Links[0].Resource.Reference.Address.Scope[0].Value)
+
+	request.Limit = 1
+	first, err := rig.hub.Changes(ctx, plugin, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+	request.Cursor, request.Connections = first.Next, selectPods("missing", "a")
+	_, err = rig.hub.Changes(ctx, plugin, request)
+	require.NoError(t, err)
+	request.Connections = selectPods("a")
+	_, err = rig.hub.Changes(ctx, plugin, request)
+	assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "the same reach today does not make these the same request")
+
+	watch := WatchRequest{Changes: &WatchChanges{Connections: selectPods("a", "missing")}}
+	held, err := rig.hub.Watch(ctx, plugin, watch, DetailTrimmed)
+	require.NoError(t, err)
+	require.NotEmpty(t, held.Cursor)
+	require.NoError(t, rig.hub.Unwatch(ctx, plugin, held.Token))
+	watch.Cursor, watch.Changes.Connections = held.Cursor, selectPods("missing", "a")
+	_, err = rig.hub.Watch(ctx, plugin, watch, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.RetireOwner(plugin.Holder())
+	next, fresh := rig.principal(invocation.KindPlugin, rigPlugin)
+	_, err = rig.hub.Watch(fresh, next, watch, DetailTrimmed)
+	assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "a new generation must not resume the old watch")
+	watch.Cursor = ""
+	held, err = rig.hub.Watch(fresh, next, watch, DetailTrimmed)
+	require.NoError(t, err)
+	watch.Cursor, watch.Changes.Connections = held.Cursor, selectPods("a")
+	_, err = rig.hub.Watch(fresh, next, watch, DetailTrimmed)
+	assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "resume must not silently change the scope")
+}
+
+func TestPluginChangeDeliveryRechecksTheRoute(t *testing.T) {
+	for _, watch := range []bool{false, true} {
+		for _, reassign := range []bool{false, true} {
+			rig := newWatchRig(t, true)
+			rig.listPods("web-0")
+			rig.settle()
+			plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+			var held Watch
+			if watch {
+				held = rig.watchConnection(plugin, ctx, "")
+				rig.updatePod("web-0", "2")
+				rig.settle()
+			}
+			// The page is already read. Change the route as its first resource is named.
+			rig.hub.admit = func(context.Context, string, access.Location) error {
+				if reassign {
+					conn := accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods", "nodes")
+					for i := range conn.Observed {
+						conn.Observed[i].Authority = "replacement"
+					}
+					rig.sources.set(conn)
+				} else {
+					rig.sources.remove(fixtureKey())
+				}
+				return nil
+			}
+			if watch {
+				got, err := rig.hub.Next(ctx, plugin, held.Token, held.Cursor, 0, DetailTrimmed)
+				assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), "watch, reassigned=%t", reassign)
+				assert.Empty(t, got.Nodes)
+			} else {
+				got, err := rig.hub.Changes(ctx, plugin, ChangesRequest{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}})
+				assert.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err), "changes, reassigned=%t", reassign)
+				assert.Empty(t, got.Nodes)
+			}
+		}
+	}
+}
+
+func TestPluginWatchRefreshWaitsForAnAdmittedRead(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+	watched, err := rig.hub.Watch(ctx, plugin, WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{
+		PluginID: rigPlugin, Connection: rigConnection, Types: []string{"pods"},
+	}}}}, DetailTrimmed)
+	require.NoError(t, err)
+	refresh := func() {
+		t.Helper()
+		attempts := 0
+		rig.sources.observed = func(access.Key) { attempts++ }
+		rig.hub.ReachChanged(rigPlugin, rigConnection)
+		rig.step()
+		assert.Zero(t, attempts, "an idle plugin watch cannot initiate a catalog fetch")
+		rig.sources.observed = nil
+		delta := rig.next(plugin, ctx, watched, watched.Cursor)
+		require.NotNil(t, delta.Reset)
+		assert.Equal(t, ResetReach, delta.Reset.Cause)
+		watched.Cursor = delta.Cursor
+	}
+	rig.sources.remove(fixtureKey())
+	refresh()
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	assert.True(t, rig.next(plugin, ctx, watched, watched.Cursor).quiet())
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods"))
+	refresh()
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	delta := rig.next(plugin, ctx, watched, watched.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetExpired, delta.Reset.Cause)
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
+func TestPluginWatchNeedsEvidenceOfReadableMaintenance(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+	watched := rig.watchConnection(plugin, ctx, "")
+	empty, err := rig.hub.Watch(ctx, plugin, WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{
+		PluginID: rigPlugin, Connection: rigConnection, Types: []string{"missing"},
+	}}}}, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired})
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceRules})
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Overflow: []graphhistory.Environment{rig.env}, At: rig.ref.Clock()})
+	assert.True(t, rig.next(plugin, ctx, watched, watched.Cursor).quiet(), "no readable expiry, overflow or key rule")
+	assert.True(t, rig.next(plugin, ctx, empty, empty.Cursor).quiet(), "nothing of an empty reach expired")
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	delta := rig.next(plugin, ctx, watched, watched.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetExpired, delta.Reset.Cause)
+}
+
+func TestPluginRootWatchWakesForRunsAndShowsOnlyNeighbourhoodLinks(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("root", "near", "far", "remote")
+	rig.updatePod("root", "2")
+	require.NoError(t, rig.ref.Update(rig.pods(), []graphhistory.Upsert{upsertOf(namespaceDefault, "root", "3", "uid-root",
+		edgeOf(podRef(rig.env, "near"), "owns", graphhistory.SenseForward))}, nil))
+	rig.settle()
+	plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+	root := rig.rootOf("root", false)
+	root.Root.Down = 1
+	held := rig.watchRoot(plugin, ctx, root)
+	digest := strings.Repeat("a", 64)
+	run := func(name string) {
+		rig.ref.Advance(time.Second)
+		stamp := rig.ref.Clock()
+		require.NoError(t, rig.ref.RecordActionRun(ctx, graphhistory.ActionRun{
+			Environment: rig.env, RunID: "run-" + name, PluginID: rigPlugin, ActionID: "restart", Outcome: "succeeded",
+			DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4", Started: stamp, Finished: stamp,
+			Links: []graphhistory.ActionLink{
+				{Node: podRef(rig.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleTarget},
+				{Node: podRef(rig.env, "far"), Incarnation: "uid-far", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
+			},
+		}))
+		rig.settle()
+		rig.step()
+	}
+	run("near")
+	assert.Len(t, rig.log.of(held.Token), 1, "a run-only commit wakes the root watch")
+	delta := rig.next(plugin, ctx, held, held.Cursor)
+	require.Len(t, delta.Runs, 1)
+	got := delta.Runs[0]
+	assert.Equal(t, "restart", got.ActionID)
+	assert.NotEqual(t, "run-near", got.RunID)
+	assert.Empty(t, got.SessionLabel)
+	assert.Empty(t, got.ParamsHash)
+	require.Len(t, got.Links, 1)
+	assert.Equal(t, "near", got.Links[0].Resource.Reference.Address.ID)
+	assert.NotEmpty(t, got.Links[0].Resource.Handle)
+	run("remote")
+	assert.True(t, rig.next(plugin, ctx, held, delta.Cursor).quiet(), "unrelated runs in the same population stay private")
 }
 
 func TestWatchAConnectionNarrowedToAScopeIsNotWokenByAChangeInAnotherScope(t *testing.T) {

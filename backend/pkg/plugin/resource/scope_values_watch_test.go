@@ -749,7 +749,7 @@ func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotF
 	t.Run("an ordinary end goes on waiting longer and is not told again", func(t *testing.T) {
 		f := newScopeWatchFixture(t)
 		var slow atomic.Bool
-		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.provider.setCatalog(f.slowToPrepare(&slow))
 		f.watch(t, newWindow())
 
 		// An outage: told once, and its first wait is over.
@@ -772,7 +772,7 @@ func TestScopeValuesWatch_HowLongAWatchStayedLiveIsCountedFromItsFirstSignalNotF
 	t.Run("a reset after the stale pin is waited out and is not pinned again at once", func(t *testing.T) {
 		f := newScopeWatchFixture(t)
 		var slow atomic.Bool
-		f.provider.CatalogFunc = f.slowToPrepare(&slow)
+		f.provider.setCatalog(f.slowToPrepare(&slow))
 		f.watch(t, newWindow())
 
 		// The first reset of an outage is a stale pin: pinned again at once, with no wait and nothing told. The next pass is the slow one: it is armed once this one is open.
@@ -872,11 +872,11 @@ func TestScopeValuesWatch_ResetRequiredPinsTheCatalogAgainAndOpensAtOnce(t *test
 	f := newScopeWatchFixture(t)
 	var revision atomic.Int32
 	revision.Store(1)
-	f.provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	f.provider.setCatalog(func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 		catalog, err := scopeValuesCatalog("zone")(ctx, request)
 		catalog.Revision = "r" + strconv.Itoa(int(revision.Load()))
 		return catalog, err
-	}
+	})
 	f.watch(t, newWindow())
 	first := f.provider.next(t)
 
@@ -987,10 +987,10 @@ func TestScopeValuesWatch_ARefusalIsNotAskedAgainOnATimerOnlyWhenSomethingMayHav
 			// The connection starts once more, and what is asked now is refused before the plugin's watch is called (its catalog is refused): the watch is parked by a refusal that no call of the plugin is left to race with, which a retirement
 			// of the generation that came right after the end of a call would be. Then the plugin starts again: the generation that refused it is over.
 			refused := make(chan struct{}, 4)
-			f.provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			f.provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 				refused <- struct{}{}
 				return resource.Catalog{}, refusal.err
-			}
+			})
 			f.ctrl.scopeWatches.connectionReady("p1", "conn-1")
 			waitFor(t, refused, "the refusal of the catalog")
 			successor := f.retire()
@@ -1011,13 +1011,13 @@ func TestScopeValuesWatch_AStoppedConnectionIsNotAskedAgainUntilItStarts(t *test
 	var started atomic.Bool
 	started.Store(true)
 	refused := make(chan struct{}, 8)
-	f.provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	f.provider.setCatalog(func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 		if !started.Load() {
 			refused <- struct{}{}
 			return resource.Catalog{}, resource.NewError("INVALID_REQUEST", "Connection is not started.")
 		}
 		return scopeValuesCatalog("zone")(ctx, request)
-	}
+	})
 	f.provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
 		started.Store(true)
 		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: "north"}}, nil

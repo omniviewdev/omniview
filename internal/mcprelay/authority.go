@@ -456,13 +456,18 @@ func (a *Authority) CoversGraphPopulation(p invocation.Principal, operation stri
 
 // Authorize is the single native invocation authorizer. Relay policy is checked
 // here against the actual operation and target, not against an MCP tool hint.
-// The calls of an automation are the grant's to say, not the relay's.
+// The calls of an automation are the grant's to say, not the relay's, and so are
+// the calls of a plugin's backend: it reads the graph of its own plugin through
+// the operations that [access.PluginOperations] lists, and nothing else.
 func (a *Authority) Authorize(p invocation.Principal, operation string, target invocation.Target) error {
 	if unfilteredLocalPrincipal(p) {
 		return nil
 	}
 	if p.Kind() == invocation.KindAutomation {
 		return access.AuthorizeAutomation(p, operation, target)
+	}
+	if p.Kind() == invocation.KindPlugin {
+		return access.AuthorizePlugin(p, operation, target)
 	}
 	if p.Kind() != invocation.KindAgent {
 		return errAuthority

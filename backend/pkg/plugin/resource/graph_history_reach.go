@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -38,7 +39,28 @@ func (g *GraphIngest) ValidateReference(ctx context.Context, pluginID string, ro
 	if g == nil || g.ctrl == nil {
 		return noGraphHistoryError()
 	}
+	if principalOf(ctx).Kind() == invocation.KindPlugin {
+		// A plugin reads only observed resources. Let the hub refuse the
+		// absent population (or keep a watch quiet) without a catalog RPC.
+		held := g.connection(pluginID, route.Connection)
+		if held == nil || !g.observesType(held, reference.Address.Type) {
+			return nil
+		}
+	}
 	return g.ctrl.validateBoundReference(ctx, pluginID, route, reference)
+}
+
+// observesType is the single-source counterpart of observedBy. Looking up a
+// reference must not clone and sort every source of its connection.
+func (g *GraphIngest) observesType(held *ingestConnection, typ string) bool {
+	held.mu.Lock()
+	source, outdated := held.sources[typ], held.outdated
+	held.mu.Unlock()
+	if source == nil || outdated || g.clearing(source.env) {
+		return false
+	}
+	_, observing := source.observing()
+	return observing
 }
 
 // ingestReached is a type of a connection that one of its sources observes now, and the scopes it listed.

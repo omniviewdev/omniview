@@ -18,7 +18,7 @@ func TestEstateInventoryColdCursorTracksDiscoveredLayout(t *testing.T) {
 	wide := resourcev2.QueryScope{catalogInventoryAny("x"), catalogInventoryAny("y")}
 	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 	catalog.Types[0] = catalogInventoryType(estateTestKind, dims, dims, wide, wide)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	axis, values := "x", []string{"b", "a"}
 	provider.ScopeValuesFunc = func(_ context.Context, _ resourcev2.AccessRoute, dimension string) ([]string, error) {
 		if dimension == axis {
@@ -70,7 +70,7 @@ func testEstateInventoryColdNarrowScan(t *testing.T, scenario estateInventoryCol
 	typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: narrow})
 	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 	catalog.Types[0] = typ
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 		return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
 	}

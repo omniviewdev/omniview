@@ -119,12 +119,14 @@ jobs:
           bash -n build/darwin/build-universal.sh
           bash -n build/darwin/verify-release-package.sh
 
-  # The caches of a pull request come from main (a cache saved on a pull request is visible to that branch only), and main no longer runs the pull request's jobs on a push (N34): these two jobs, at night, save
-  # the Go build cache and the pnpm store under the keys `Go checks`, `Go lint` and the UI jobs restore (go.sum, pnpm-lock.yaml), so that a pull request starts warm. They fail when the install or the build does.
+  # Only the default branch publishes native Go snapshots. PR checks, lint and C02 are readers.
   cache-primer-go:
     name: Go build cache primer
     if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-24.04
+    env:
+      GOWORK: "off"
+      GOFLAGS: ""
     timeout-minutes: 30
     container:
       image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
@@ -154,35 +156,45 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
-
-      # The same commands as `Go checks` on a pull request, except the tests: what they build and compile is what the cache then holds (go.sum is its key).
       # A pull request runs `go test -short` (the slow tests skip themselves, rule 40 of docs/ui-next/AGENTS.md); this runs EVERY test and none from the result cache (`-count=1`): it is the Go safety net, and this workflow is on the `ci-main-red` list.
       - name: Build
         run: task check:go-build GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       - name: Vet
         run: task check:go-vet GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
+
+      # Save before executing tests. Never publish their results or let a cache failure skip them.
+      - name: Check native snapshot size
+        id: snapshot
+        if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.go-cache.outputs.hit != 'true' }}
+        continue-on-error: true
+        env:
+          CACHE_PATHS: ${{ steps.go-cache.outputs.paths }}
+          LIMIT_KIB: 4194304 # 4 GiB
+        run: |
+          size=0
+          while IFS= read -r directory; do
+            kib=$(du -sk "$directory" | cut -f1)
+            size=$((size + kib))
+          done <<< "$CACHE_PATHS"
+          echo "Native snapshot: $size KiB"
+          if (( size <= LIMIT_KIB )); then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Native Go snapshot exceeds 4 GiB; not publishing"
+          fi
+
+      - name: Publish native Go snapshot
+        if: ${{ steps.snapshot.outputs.publish == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.go-cache.outputs.paths }}
+          key: ${{ steps.go-cache.outputs.key }}
 
       - name: Test (every test, no -short)
         run: task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -count=1
@@ -309,12 +321,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
 
+      # Production tags and -trimpath use different objects. Do not publish a second host snapshot.
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@v2

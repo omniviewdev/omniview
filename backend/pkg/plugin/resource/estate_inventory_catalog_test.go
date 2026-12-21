@@ -139,7 +139,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "ready", "unstarted")
 		owner := invocation.NewScope(invocation.KindWindow)
-		provider.CatalogFunc = catalogInventoryMixedDefinition
+		provider.setCatalog(catalogInventoryMixedDefinition)
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 			if operation == "resource.ScopeValues" && target.Scope["dimension"] == "queue" {
 				return errors.New("forbidden discovery")
@@ -190,11 +190,11 @@ func TestEstateInventoryBroadCatalogProofPreservesBothIncarnations(t *testing.T)
 		enumerate := resourcev2.QueryScope{catalogInventoryAny("realm"), catalogInventoryOneOf("filter", "live")}
 		typ := catalogInventoryType(estateTestKind, []resourcev2.Dimension{realm, slot}, []resourcev2.Dimension{realm, filter}, get, enumerate)
 		typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationDelete, Scope: get})
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 			catalog.Types[0] = typ
 			return catalog, nil
-		}
+		})
 		provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 			return nil, resourcev2.NewError("UNSUPPORTED", "No realm discovery.")
 		}
@@ -274,9 +274,9 @@ func TestEstateInventoryCatalogContinuesPastActiveScopeBudget(t *testing.T) {
 		for i := width - 1; i >= 0; i-- {
 			catalog.Types = append(catalog.Types, catalogInventoryType(kind(i), nil, nil, nil, nil))
 		}
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return catalog, nil
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			switch req.Target.Type {
 			case kind(0):
@@ -307,7 +307,7 @@ func TestEstateInventoryRequalifiesRetainedScopesOutsideUnfingerprintedTour(t *t
 		entered, release := make(chan struct{}), make(chan struct{})
 		resume := sync.OnceFunc(func() { close(release) })
 		var plans atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
 			if call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" && plans.Add(1) == 2 {
 				close(entered)
@@ -317,7 +317,7 @@ func TestEstateInventoryRequalifiesRetainedScopesOutsideUnfingerprintedTour(t *t
 				return withdrawn, nil
 			}
 			return present, nil
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, req.Target.Type, nil), nil
 		}
@@ -405,7 +405,7 @@ func TestEstateInventoryIntersectsLargeFiniteCatalogScopes(t *testing.T) {
 		catalog.Types = append(catalog.Types, catalogInventoryType(catalogInventoryFinite, zones, zones,
 			resourcev2.QueryScope{catalogInventoryOneOf("zone", get...)},
 			resourcev2.QueryScope{catalogInventoryOneOf("zone", enumerate...)}))
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if req.Target.Type == estateTestKind {
 				return estateTestPage(req, "unrelated-visible", nil), nil
@@ -510,7 +510,7 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 		resourcev2.Capability{Operation: resourcev2.OperationDelete, Scope: get})
 	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 	catalog.Types[0] = typ
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 		return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
 	}

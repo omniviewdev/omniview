@@ -124,9 +124,9 @@ func TestActualGetEnvelopePreservesCanonicalScalars(t *testing.T) {
 		record.Body.Map = map[string]resourcev2.Value{"signed": {Kind: "int64", Int: "-9223372036854775808"}, "unsigned": {Kind: "uint64", Uint: "18446744073709551615"}, "timestamp": {Kind: "timestamp", Timestamp: "2026-10-30T12:34:56.123456789Z"}, "negativeZero": {Kind: "double", Double: math.Copysign(0, -1)}}
 		return record, nil
 	}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		return canonicalTestCatalog("native", "objects"), nil
-	}
+	})
 	registerMockPlugin(ctrl, "p1", provider)
 	resolved := admittedReadTarget(t, ctrl, "p1", "route", "objects")
 	reference := canonicalTestRecord("native", resolved.Target.Authority, "objects", "id").Reference
@@ -148,13 +148,13 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 	calls := 0
 	streaming := false
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("native", "objects")
 		if streaming {
 			catalog.Revision = "streaming"
 		}
 		return catalog, nil
-	}
+	})
 	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		return []sdkaction.Descriptor{{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, Streaming: streaming}}, nil
 	}
@@ -206,9 +206,9 @@ func TestActionMetadataRetirementCannotReachUnaryOrStreamNativeWrite(t *testing.
 			activities := newTestActionRecorder(t, ctrl)
 			calls, discoveries := 0, 0
 			provider := &mockProvider{}
-			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				return canonicalTestCatalog("native", "objects"), nil
-			}
+			})
 			provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 				discoveries++
 				require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{"route"}))
@@ -296,7 +296,7 @@ func TestHostNativeQueryMetadataRejectsBeforeNativeWork(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	calls := 0
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("native", "objects")
 		catalog.Types[0].ModelRepresentation = "native"
 		catalog.Types[0].NativeQueries = []resourcev2.NativeQueryDescriptor{{
@@ -304,7 +304,7 @@ func TestHostNativeQueryMetadataRejectsBeforeNativeWork(t *testing.T) {
 			InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}},
 		}}
 		return catalog, nil
-	}
+	})
 	provider.NativeQueryFunc = func(context.Context, resourcev2.NativeQueryRequest) (resourcev2.SourcePage, error) {
 		calls++
 		return resourcev2.SourcePage{}, nil

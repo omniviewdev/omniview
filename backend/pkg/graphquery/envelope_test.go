@@ -623,6 +623,7 @@ func TestStatementKeysFollowTheVisibleReference(t *testing.T) {
 	for _, plugin := range []string{"kubernetes", "foreign"} {
 		c, _ := translationCall(t)
 		c.hub.handles = newHandles()
+		c.hub.watches = &registry{hub: c.hub}
 		c.principal = invocation.ForPlugin(plugin).Principal()
 		out, err := c.envelopeOf(t.Context(), raw)
 		require.NoError(t, err)
@@ -637,14 +638,14 @@ func TestStatementKeysFollowTheVisibleReference(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(out, &answer))
 		require.Len(t, answer.Graph.Nodes, 2)
-		bound := handleBinding(c.principal)
+		key := c.hub.handleKey(c.principal, false)
 		for i, id := range []string{"web-\"\\\u2028é", "node-1"} {
 			wire := answer.Graph.Nodes[i].Resource
 			var shown struct {
 				Handle Handle `json:"handle"`
 			}
 			require.NoError(t, json.Unmarshal(wire, &shown))
-			target, ok := c.hub.handles.open(shown.Handle, &bound)
+			target, ok := key.open(shown.Handle)
 			require.True(t, ok)
 			require.Equal(t, id, target.Reference.Address.ID)
 			want := Resource{PluginID: "kubernetes", Handle: shown.Handle}

@@ -48,7 +48,7 @@ function finishOrder(model: GraphModel, members: ReadonlyMap<string, Member>, sp
 
     root.cursor = 0;
     path.push(root);
-    for (let top = path.at(-1); top !== undefined; top = path.at(-1)) {
+    for (let top = path[path.length - 1]; top !== undefined; top = path[path.length - 1]) {
       const edge = model.outgoing.get(top.id)?.[top.cursor];
       if (edge === undefined) {
         top.finish = finished.length;
@@ -87,7 +87,7 @@ function assignRanks(finished: readonly Member[], pinned: boolean, fixed?: Fixed
   }
 
   for (let i = finished.length - 1; i >= 0; i -= 1) {
-    const member = finished.at(i)!;
+    const member = finished[i]!;
     const tier = member.tier;
     const held = fixed?.rank.get(member.id);
     if (held !== undefined) {
@@ -136,7 +136,7 @@ function sweep(finished: readonly Member[], roots: Member[]): void {
   for (let pass = 0; pass < SWEEPS; pass += 1) {
     spread(roots, 0);
     for (let i = finished.length - 1; i >= 0; i -= 1) {
-      const member = finished.at(i)!;
+      const member = finished[i]!;
       member.sum = 0;
       member.count = 0;
       if (member.children !== undefined) {

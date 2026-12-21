@@ -1,5 +1,5 @@
 // Provenance: carried as an engine from omniviewdev/ui at 65bbefb, packages/base-ui/src/components/data-table/utils/createAdaptiveSortedRowModel.ts
-// (last changed by 470b8f2, "Improve shared table rendering (#125)"). The body is unchanged; only this note and the file name are new.
+// (last changed upstream by 470b8f2, "Improve shared table rendering (#125)"). Stable flat permutations use verified source indexes.
 // It imports nothing but @tanstack/react-table. Register: docs/ui-next/optimisations.md T-15 and MNR-T7.
 import {
   createSortedRowModel,
@@ -76,7 +76,7 @@ function compareKeys<TFeatures extends TableFeatures, TData extends RowData>(
     const before = previous.rows[index]!;
     const after = next.rows[index]!;
     // Source positions preserve the upstream tie-breaker. Hierarchical models use the full sorter.
-    if (before.id !== after.id || before.index !== after.index || before.depth !== 0 ||
+    if (before.id !== after.id || before.index !== index || after.index !== index || before.depth !== 0 ||
       after.depth !== 0 || before.subRows.length || after.subRows.length) {
       return 'structure';
     }
@@ -230,10 +230,17 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
         const key = immutableRows(table) ? sortKey(sortable) : undefined;
         const comparison = uniqueOrder && order && input && next !== input &&
           sameSortKey(previousKey, key) ? compareKeys(input, next, previousKey) : undefined;
-        if (comparison === 'same' && order) {
-          const rows = order.map((id) => next.rowsById[id]!);
+        if (comparison === 'same' && previousResult) {
+          // compareKeys proved every source slot still has the same ID. Keep the permutation, never the old records.
+          const rows = previousResult.rows.map((row) => next.rows[row.index]!);
           input = next;
-          prepared = { ...next, rows, flatRows: rows };
+          prepared = {
+            rows,
+            flatRows: rows,
+            get rowsById() {
+              return next.rowsById;
+            },
+          };
           previousResult = prepared;
           previousKey = key;
           reusedOrder = true;

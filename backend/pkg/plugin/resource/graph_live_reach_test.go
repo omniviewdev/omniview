@@ -18,7 +18,7 @@ import (
 // reachProvider is a plugin of three types, a pod that holds the declarations a test gives, a peer and a hidden type, each read in full by the sources.
 func reachProvider(declare func(typ string) []resourcev2.RelationshipDescriptor) *demandOwnershipRelationshipProvider {
 	provider := demandOwnershipTestProvider()
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		for _, typ := range []string{"native::Peer", "native::Hidden"} {
 			catalog.Types = append(catalog.Types, canonicalTestCatalog("p1", typ).Types[0])
@@ -28,7 +28,7 @@ func reachProvider(declare func(typ string) []resourcev2.RelationshipDescriptor)
 			catalog.Types[i].Capabilities = append(catalog.Types[i].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		return catalog, nil
-	}
+	})
 	provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		return declare(typ), nil
 	}

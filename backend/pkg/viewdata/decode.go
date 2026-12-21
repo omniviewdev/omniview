@@ -279,6 +279,7 @@ func (r *reader) object() Binding {
 
 func (r *reader) graph() Binding {
 	var b GraphBinding
+	readText(r, "plugin", &b.Plugin)
 	readText(r, "read", &b.Read)
 	b.Request, _ = r.take("request")
 	return b
@@ -350,10 +351,18 @@ func (b GraphBinding) validate() error {
 	if err := checkVerb("read", b.Read); err != nil {
 		return err
 	}
+	if err := checkText("plugin", b.Plugin, false); err != nil {
+		return err
+	}
+	// The plugin member is charged only when it is written, so a binding without one keeps the whole allowance it always had.
+	marked := 0
+	if b.Plugin != "" {
+		marked = len(b.Plugin) + len(`"plugin":"",`)
+	}
 	switch {
 	case len(b.Request) == 0:
 		return refuse("request", reasonRequired)
-	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read):
+	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read)-marked:
 		return overCap(memberBinding, MaxBindingBytes, "bytes")
 	case b.Request.Kind() != jsontext.KindBeginObject || resourcev2.ValidateJSON(b.Request) != nil:
 		return refuse("request", "must be an object")
