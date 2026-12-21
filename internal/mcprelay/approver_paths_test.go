@@ -202,7 +202,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 func settingsRelay(t *testing.T, person *relayApprover) (*Relay, *ServiceWrapper, context.Context, func(), string) {
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
-		Broker: actions.NewBroker(person, automationNeverAnswers(t)),
+		Broker: actions.NewBroker(person, automationNeverAnswers(t)), Notifier: new(recordingNotifier),
 	})
 	require.NoError(t, relay.loadConfig())
 	windows, window, closeWindow := newSettingsTestWindow(t)
@@ -254,10 +254,10 @@ func openSettingsRig(t *testing.T, person *relayApprover) relayRig {
 func openCredentialRig(t *testing.T, person *relayApprover) relayRig {
 	relay, service, window, closeWindow, owner := settingsRelay(t, person)
 	var copied atomic.Int32
-	relay.clipboard = func(string) bool {
+	notifierOf(relay).setClipboard(func(string) bool {
 		copied.Add(1)
 		return true
-	}
+	})
 	relay.mu.Lock()
 	endpoint, started := relay.endpointLocked(), relay.configRevision
 	relay.mu.Unlock()

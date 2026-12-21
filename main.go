@@ -1247,6 +1247,7 @@ func main() {
 		Recorder:            agentRecorder,
 		HostTools:           []mcprelay.HostTools{devTools.MCPTools(), graphTools},
 		Access:              graphAccess,
+		Notifier:            mcprelay.NewWailsNotifier(),
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
 			if meta, metaErr := pluginManager.GetPluginMeta(pluginID); metaErr == nil {

@@ -18,7 +18,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -341,7 +340,7 @@ func relayWorkers(t require.TestingT) map[string]string {
 func TestAnIdleRelayDiscoversNothingInAnHour(t *testing.T) {
 	before := relayWorkers(t)
 	f := newDiscoveryFixture(t)
-	require.NoError(t, f.relay.ServiceStartup(t.Context(), application.ServiceOptions{}))
+	require.NoError(t, f.relay.Start(t.Context()))
 	t.Cleanup(func() { require.NoError(t, f.relay.ServiceShutdown()) })
 	settle(f.relay)
 	reads, lists := f.connections.reads.Load(), f.counted.lists.Load()
