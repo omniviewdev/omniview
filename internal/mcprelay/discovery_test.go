@@ -509,6 +509,7 @@ func TestABurstOfEveryKindOfSignalCostsOneMoreDiscovery(t *testing.T) {
 func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	rediscover(f.relay)
 	told := make(chan string, 16)
 	session := f.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(_ context.Context, req *mcp.ToolListChangedRequest) {
 		wire, err := json.Marshal(req.Params)
@@ -666,6 +667,7 @@ func TestDiscoveryRetainsOnlyStillConfiguredIDs(t *testing.T) {
 	settle(f.relay)
 	require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "test is still configured")
 	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", AccessBlocked))
+	rediscover(f.relay)
 	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces", "the deleted prod profile cannot keep the tool listed")
 }
 

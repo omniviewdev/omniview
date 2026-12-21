@@ -261,7 +261,7 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "c1", AccessAllowed))
-	h.relay.resync()
+	rediscover(h.relay)
 	return &conformanceWorld{
 		h: h, say: say, session: h.connect(t, nil), graphNames: len(named), writes: writes,
 		route: laneTools(t, inner, ResourceReaders{Logs: logs, Metrics: metrics}),

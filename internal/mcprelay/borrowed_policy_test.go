@@ -99,6 +99,38 @@ func TestAMainEraDecisionForABorrowedConnectionNeverWidens(t *testing.T) {
 	}
 }
 
+// Only a document saved before borrowed connections were decided for their owner is carried. A decision the person makes now for a
+// plugin's own connection is that connection's alone: a discovery never copies it to a connection that an owner lends under the
+// same id.
+func TestADecisionForThePluginsOwnConnectionIsNeverCarriedToALoan(t *testing.T) {
+	h, _ := newHubHarnessWith(t, hubDeclared(), map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}, nil)
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", AccessBlocked))
+	rediscover(h.relay)
+	cfg := relaySettingsConfig(h.relay)
+	borrowed := Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"}
+	require.False(t, cfg.hasRow(borrowed), "the own connection's block is not a row of the loan")
+	require.Equal(t, AccessInherit, cfg.scopedPolicy(borrowed).Access)
+}
+
+// A discovery that changes nothing of what applies does not withdraw the question that the person is answering: a settings change
+// that waits on them is saved when they approve it.
+func TestADiscoveryWhileThePersonDecidesKeepsTheQuestion(t *testing.T) {
+	var h *harness
+	var during atomic.Bool
+	approver := settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
+		if during.Load() {
+			rediscover(h.relay) // the discovery that a change before this one asked for, published while the person decides
+		}
+		return true, nil
+	})
+	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}
+	h, _ = newHubHarnessWith(t, hubDeclared(), lent, func(o *Options) { o.Broker = actions.NewBroker(approver) })
+	require.NoError(t, h.service.SetBlockConnectionsByDefault(h.settingsCtx, true))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "", "c1", AccessAllowed))
+	during.Store(true)
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", AccessAllowed))
+}
+
 // The restrictions carried from the old row stand once the person allows the borrowed connection under its owner.
 func TestACarriedRestrictionStandsAfterTheOwnerScopedAllowance(t *testing.T) {
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}

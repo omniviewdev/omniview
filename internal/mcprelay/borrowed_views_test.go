@@ -104,7 +104,7 @@ func TestBorrowedToolRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
 	h.relay.cfg.Global.Preset = PresetAll
 	h.relay.mu.Unlock()
 	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "stopped"})
-	h.relay.resync()
+	rediscover(h.relay)
 
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), "flux_reconcile")
