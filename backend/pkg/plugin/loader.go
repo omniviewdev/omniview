@@ -1054,7 +1054,8 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 // manifest declares it, so a reported settings is active. Credential has no controller: its own path binds it from
 // the manifest (declaresCredential), and it is listed here only when declared. What a process reports that the
 // manifest does not declare is returned apart, in the order reported; a name in it is on the host's list.
-func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) (active, undeclared []capability.Capability) {
+func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) ([]capability.Capability, []capability.Capability) {
+	var active, undeclared []capability.Capability
 	for _, c := range reported {
 		if c == capability.Settings || slices.Contains(meta.Capabilities, string(c)) {
 			active = append(active, c)

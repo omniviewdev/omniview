@@ -907,7 +907,7 @@ func startedWith(t *testing.T, declared, reported []string) (*plugintypes.Plugin
 	t.Helper()
 	pm := newTestManager(t)
 	pm.ctx = context.Background()
-	spies := map[capability.Capability]*trackingController{}
+	spies := make(map[capability.Capability]*trackingController, len(capability.Names()))
 	for _, name := range capability.Names() {
 		c := capability.Capability(name)
 		spies[c] = &trackingController{}
