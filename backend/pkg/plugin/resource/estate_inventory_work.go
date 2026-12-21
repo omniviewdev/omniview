@@ -16,6 +16,7 @@ import (
 const estateInventoryMaxCursorBytes = 8 << 10
 
 const estateInventoryInternalCode = "INTERNAL"
+const estateInventoryTimeoutCode = "TIMEOUT"
 
 type estateInventoryResult struct {
 	plan      estateInventoryPlan
@@ -70,7 +71,7 @@ func estateInventoryErrorCode(err error) string {
 	code := resourcev2.ErrorCode(err)
 	if code == estateInventoryInternalCode {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return "TIMEOUT"
+			return estateInventoryTimeoutCode
 		}
 		return telemetryutil.ErrorClass(err)
 	}
@@ -117,7 +118,7 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 		case result.err == nil:
 			lane.backoff = 0
 		case sourceTransientError(code) && !errors.Is(result.err, errInventoryStorage):
-			lane.backoff = min(estateInventoryMaxBackoff, max(estateInventoryBackoff, 2*lane.backoff))
+			lane.backoff = min(estateInventoryMaxBackoff, max(estateInventoryBackoff, lane.backoff<<1))
 			lane.ready = now.Add(max(s.options.PagePace, lane.backoff))
 		}
 	}
