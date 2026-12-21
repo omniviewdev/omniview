@@ -7,7 +7,7 @@ export type MountCard = Pick<GraphSceneNode, 'id' | 'x' | 'y' | 'box'>;
 
 /** When the next slice of cards mounts, and the clock that sizes it. A test passes its own; nothing here reads the wall clock directly. */
 export type MountScheduler = {
-  /** Runs `slice` once, in a task of its own: input and a frame the browser has waiting go first. Returns a cancel. */
+  /** Runs `slice` once, in a task of its own after the next frame: input goes first, and each slice is painted in a frame of its own. Returns a cancel. */
   readonly task: (slice: () => void) => () => void;
   readonly now: () => number;
   /** Has the browser style and lay out what a slice added, so that its cost counts in the slice's time and the next frame has only to paint it. */
@@ -15,10 +15,14 @@ export type MountScheduler = {
 };
 
 const browserScheduler: MountScheduler = {
-  // Not a frame each: a busy page gets few frames, and the slices would wait for them. Each slice styles and lays out what it added itself.
+  // In the task after a frame, not in the frame's callback: the slice then has the whole of the next frame's time, and the browser paints it before the next one.
   task: (slice) => {
-    const timer = setTimeout(slice, 0);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(slice, 0);
+    });
     return () => {
+      cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
   },
