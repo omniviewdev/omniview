@@ -100,6 +100,7 @@ type Runs struct {
 	entries   map[string]*actionHandle
 	blocked   map[string]bool
 	grants    map[string]int // The runs in flight of each grant of an automation, by the grant's id.
+	previews  map[invocation.Principal]int
 	closed    bool
 	afterFunc func(time.Duration, func()) actionTimer
 	// Remote Wails cancellation cannot synchronously reenter delivery.
@@ -113,6 +114,7 @@ func newRuns(emit func(string, ActionSnapshot)) *Runs {
 		entries:   make(map[string]*actionHandle),
 		blocked:   make(map[string]bool),
 		grants:    make(map[string]int),
+		previews:  make(map[invocation.Principal]int),
 		closed:    false,
 		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
 		emit:      emit,

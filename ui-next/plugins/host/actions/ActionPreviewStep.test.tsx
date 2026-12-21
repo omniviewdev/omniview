@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ActionDialogs } from './ActionDialogs';
@@ -42,6 +42,7 @@ function setup(descriptor: ActionDescriptor = scale) {
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
   };
   const runner = createActionRunner(store);
+  onTestFinished(runner.dispose);
   render(<ActionDialogs runner={runner} pluginName={() => 'Fixture Tools'} />);
   return { runner, item: itemOf(descriptor), user: userEvent.setup(), store };
 }
@@ -88,7 +89,6 @@ it('shows the changes of the exact inputs, then runs those inputs through the co
   expect(native.startResourceAction.mock.calls[0][0].request).toEqual(previewed);
   expect(native.previewAction).toHaveBeenCalledOnce();
   expect(native.callHostAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('allows different inputs without a preview but remembers a blocker even after another preview', async () => {
@@ -118,7 +118,6 @@ it('allows different inputs without a preview but remembers a blocker even after
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The target is locked.');
   expect(field).toHaveFocus();
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('drops an answer that arrives after an edit and never shows it', async () => {
@@ -140,7 +139,6 @@ it('drops an answer that arrives after an edit and never shows it', async () => 
   expect(within(dialog).queryByRole('region', { name: 'Preview' })).toBeNull();
   expect(within(dialog).queryByText('/spec/replicas')).toBeNull();
   expect(disabled(button(dialog, 'Continue'))).toBe(false);
-  runner.dispose();
 });
 
 it('does not continue while a preview is running, from the button or from Enter in a field', async () => {
@@ -154,7 +152,6 @@ it('does not continue while a preview is running, from the button or from Enter 
   await user.type(field, '{Enter}');
   expect(native.startResourceAction).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: 'Scale' })).toBeVisible();
-  runner.dispose();
 });
 
 it('says a blocker, disables Continue with its text, and never continues from Enter', async () => {
@@ -171,7 +168,6 @@ it('says a blocker, disables Continue with its text, and never continues from En
   await user.type(field, '{Enter}');
   await user.click(button(dialog, 'Continue'));
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it.each([
@@ -199,7 +195,6 @@ it.each([
   expect(disabled(button(dialog, 'Continue'))).toBe(true);
   expect(within(dialog).getByRole('alert')).toHaveTextContent(sentence);
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it.each([
@@ -213,7 +208,7 @@ it.each([
   const field = within(dialog).getByRole('textbox', { name: /replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
-  expect(within(dialog).getByRole('alert')).toHaveTextContent("The preview's outcome is unknown. Check the target before trying again.");
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('The preview\'s outcome is unknown. Check the target before trying again.');
   expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull();
   expect(disabled(button(dialog, 'Continue'))).toBe(true);
   await user.type(field, '{Enter}');
@@ -221,7 +216,6 @@ it.each([
   await user.type(field, '0');
   expect(button(dialog, 'Preview')).toBeVisible();
   expect(disabled(button(dialog, 'Continue'))).toBe(false);
-  runner.dispose();
 });
 
 it('does not offer to write when an explicit preview is unsupported', async () => {
@@ -233,7 +227,6 @@ it('does not offer to write when an explicit preview is unsupported', async () =
   expect(disabled(button(dialog, 'Continue'))).toBe(true);
   await user.click(button(dialog, 'Continue'));
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('refreshes the issuing catalog when preview reports a reset', async () => {
@@ -243,7 +236,6 @@ it('refreshes the issuing catalog when preview reports a reset', async () => {
   expect(store.refreshAfterReset).toHaveBeenCalledExactlyOnceWith(item);
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The available actions changed.');
   expect(disabled(button(dialog, 'Continue'))).toBe(true);
-  runner.dispose();
 });
 
 it.each(['refused', 'expired'])('rechecks the witness (%s) before sending the preview', async state => {
@@ -258,7 +250,6 @@ it.each(['refused', 'expired'])('rechecks the witness (%s) before sending the pr
   expect(authorize).toHaveBeenCalledOnce();
   expect(native.previewAction).not.toHaveBeenCalled();
   expect(disabled(button(dialog, 'Continue'))).toBe(true);
-  runner.dispose();
 });
 
 it('has no Preview step for an action that declares no dry run', async () => {
@@ -272,7 +263,6 @@ it('has no Preview step for an action that declares no dry run', async () => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
   expect(native.previewAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('drops the step when the host says the plugin cannot preview, and runs the ordinary way', async () => {
@@ -289,7 +279,6 @@ it('drops the step when the host says the plugin cannot preview, and runs the or
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
-  runner.dispose();
 });
 
 it('previews and confirms by keyboard alone', async () => {
@@ -318,7 +307,6 @@ it('previews and confirms by keyboard alone', async () => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
   expect(native.startResourceAction.mock.calls[0][0].request).toEqual(native.previewAction.mock.calls[0][1]);
-  runner.dispose();
 });
 
 it('asks nothing when the dialog is closed, and the closed question is aborted', async () => {
@@ -332,7 +320,6 @@ it('asks nothing when the dialog is closed, and the closed question is aborted',
   expect(signal.aborted).toBe(true);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('opens an action that takes no parameters in preview mode, previews at once, and runs only on Continue', async () => {
@@ -346,7 +333,6 @@ it('opens an action that takes no parameters in preview mode, previews at once, 
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
-  runner.dispose();
 });
 
 it('refuses to open preview mode for an action with no dry run, and calls nothing', async () => {
@@ -358,7 +344,6 @@ it('refuses to open preview mode for an action with no dry run, and calls nothin
   expect(screen.queryByRole('dialog', { name: 'Restart' })).toBeNull();
   expect(native.previewAction).not.toHaveBeenCalled();
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  runner.dispose();
 });
 
 it('draws plugin text as inert data', async () => {
@@ -371,5 +356,4 @@ it('draws plugin text as inert data', async () => {
   const result = await within(dialog).findByRole('region', { name: 'Preview' });
   expect(result.querySelector('img')).toBeNull();
   expect(within(result).getAllByText(payload, { exact: false }).length).toBeGreaterThan(0);
-  runner.dispose();
 });

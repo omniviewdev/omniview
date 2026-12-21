@@ -49,11 +49,35 @@ func lostPreviewReply(err error) bool {
 	return err != nil && actionOutcomeUnknown(err) && unexpectedPreviewResult(err)
 }
 
+// Window previews have the same per-owner bound as runs but never allocate a
+// run or retain a handle. Automations still share their grant's run budget.
+func (r *Runs) reservePreview(ctx context.Context) (func(), error) {
+	request, _ := invocation.FromContext(ctx)
+	owner := request.Principal()
+	if owner.Kind() != invocation.KindWindow {
+		return r.reserveGrant(ctx)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.previews[owner] >= actionRealmQuota {
+		return nil, tooManyActions()
+	}
+	r.previews[owner]++
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.previews[owner]--
+		if r.previews[owner] == 0 {
+			delete(r.previews, owner)
+		}
+	}, nil
+}
+
 func (h *Hub) previewAdmitted(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
 	if err := requireRuledCaller(ctx); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
-	release, err := h.runs.reserveGrant(ctx)
+	release, err := h.runs.reservePreview(ctx)
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}

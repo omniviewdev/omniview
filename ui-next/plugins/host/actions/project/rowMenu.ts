@@ -1,6 +1,6 @@
 import { isIconName, type MenuItem } from '@omniviewdev/kit';
 import { needsParameters } from '../parameters';
-import type { ActionItemV1 } from '../types';
+import { canPreview, type ActionItemV1 } from '../types';
 
 type RowMenuSections = {
   readonly regular: readonly MenuItem[];
@@ -56,7 +56,7 @@ export function projectRowMenu(
         select(item);
       },
     });
-    if (preview !== undefined && item.descriptor.preview === 'dryRun' && !needsParameters(item.descriptor)) {
+    if (preview !== undefined && canPreview(item) && !needsParameters(item.descriptor)) {
       section.push({
         kind: 'action', id: `${PREFIX}:preview:${id}`, label: `Preview ${label}`, icon: 'eye',
         destructive: false, disabled: disabledReason, onSelect: () => {

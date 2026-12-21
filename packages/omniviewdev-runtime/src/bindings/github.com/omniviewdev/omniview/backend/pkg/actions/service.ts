@@ -57,8 +57,8 @@ export function ListPinned(pluginID: string, route: $models.CatalogRoute, typ: s
  * `{"changes":[…],"warnings":[…],"blockers":[…]}`. It never runs the action. It
  * opens no approval, activity record, journal entry or stream. The request is
  * decoded as a unary run request is, so an origin, a context or an operation ID
- * is refused. Only an authenticated window may ask; an agent, a plugin or an
- * automation has no path here.
+ * is refused. Only an authenticated window may ask. Plugin page code shares
+ * that window's JavaScript realm and can call this binding as the window.
  */
 export function Preview(pluginID: string, encoded: string): $CancellablePromise<string> {
     return $Call.ByID(2385742367, pluginID, encoded);

@@ -1,6 +1,7 @@
 @layer ov.shell {
   .result {
     min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .changes {

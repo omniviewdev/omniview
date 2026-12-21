@@ -73,7 +73,7 @@ export function decodeActionPreview(encoded: string): ActionPreview {
 /**
  * Ask what an action would change. The host calls only the action's dry-run arm: it never runs the action, never asks
  * for a confirmation and never records an activity. A blocker is part of the answer; a refusal or a failure rejects.
- * Host only: plugin pages do not preview. Never export this from a shared module.
+ * Never export this client from a shared module. Plugin pages can still call the binding in the window's realm.
  */
 export async function previewAction(pluginID: string, request: HostActionRequest, signal?: AbortSignal): Promise<ActionPreview> {
   const encoded = encodeActionRequestJSON(request, [pluginID, 'preview']);

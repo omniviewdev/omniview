@@ -251,8 +251,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 // `{"changes":[…],"warnings":[…],"blockers":[…]}`. It never runs the action. It
 // opens no approval, activity record, journal entry or stream. The request is
 // decoded as a unary run request is, so an origin, a context or an operation ID
-// is refused. Only an authenticated window may ask; an agent, a plugin or an
-// automation has no path here.
+// is refused. Only an authenticated window may ask. Plugin page code shares
+// that window's JavaScript realm and can call this binding as the window.
 func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string, error) {
 	ctx, _, err := s.admit(ctx)
 	if err != nil {

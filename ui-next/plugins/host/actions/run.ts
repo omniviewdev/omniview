@@ -9,7 +9,7 @@ import {
 import type { PreviewAsk } from './ActionParameters';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
+import { BUILTIN_DELETE_ACTION, canPreview, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
 type LiveOptions = {
@@ -157,15 +157,38 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
 }
 
 /** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
-function previewFor(item: ActionItemV1, revision: string | undefined): PreviewAsk | undefined {
-  if (item.descriptor.preview !== 'dryRun') {
+function previewFor(
+  item: ActionItemV1, revision: string | undefined, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
+): PreviewAsk | undefined {
+  if (!canPreview(item)) {
     return undefined;
   }
 
   const { ref: { target: { pluginID } } } = item;
-  return (value, signal) => {
+  return async (value, signal) => {
     const request = requestFor(item, revision === undefined ? value : bindSourceRevision(value, revision));
-    return withHostActionConnectionReady(pluginID, request.route, () => previewAction(pluginID, request, signal));
+    let sent = false;
+    try {
+      return await withHostActionConnectionReady(pluginID, request.route, () => {
+        signal.throwIfAborted();
+        check();
+        sent = true;
+        return previewAction(pluginID, request, signal);
+      }, beforeDispatch);
+    } catch (error) {
+      const { code } = parseAppError(error);
+      if (code === 'RESET_REQUIRED') {
+        store.refreshAfterReset(item);
+      }
+
+      // A missing or unreadable reply after dispatch cannot prove the plugin did nothing.
+      if (sent && (code === undefined || code === 'ACTIVITY_OBSERVATION_LOST' || code === 'PARTIAL_RESULT' ||
+          code === 'TIMEOUT' || code === 'CANCELLED' || code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR')) {
+        return 'unknown';
+      }
+
+      throw error;
+    }
   };
 }
 
@@ -674,8 +697,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         rejectRevisionMismatch(supplied, revision);
       }
 
+      const beforeDispatch = authorize === undefined ? undefined : async () => {
+        check();
+        if (!await authorize()) {
+          throw new RunIssue(stale);
+        }
+      };
+
       const previewFirst = options?.preview === true;
-      const dryRun = previewFor(item, revision);
+      const dryRun = previewFor(item, revision, store, check, beforeDispatch);
       // Only an action that declares a dry run, asked for by a person with no input already in hand, opens in preview mode.
       if (previewFirst && (dryRun === undefined || retryOf !== undefined || supplied !== undefined)) {
         throw new RunIssue(stale);
@@ -691,12 +721,6 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       // Close the form; the triggering control shows the wait while the host confirms and dispatches.
       show(null);
       setPending(new Set([actionPendingKey(item)]));
-      const beforeDispatch = authorize === undefined ? undefined : async () => {
-        check();
-        if (!await authorize()) {
-          throw new RunIssue(stale);
-        }
-      };
 
       if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
         const { route } = envelope.request.request;

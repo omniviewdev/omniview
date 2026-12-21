@@ -1,6 +1,6 @@
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import { needsParameters } from '../parameters';
-import type { ActionItemV1 } from '../types';
+import { canPreview, type ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
 /** Opens the parameters dialog of an action that declares a dry run, with its preview started. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
@@ -83,7 +83,7 @@ export function projectPalette(
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
     });
     // With no parameters the action runs without a dialog, so a second row opens one to preview in.
-    if (item.descriptor.preview === 'dryRun' && !needsParameters(item.descriptor)) {
+    if (canPreview(item) && !needsParameters(item.descriptor)) {
       rows.push({
         id: `${id}:preview`, kind: 'command', noun: 'Action', title: `Preview ${label}`, context: contexts[level], keywords: description,
         icon, unavailable: item.disabledReason, order,
