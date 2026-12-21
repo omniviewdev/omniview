@@ -2,6 +2,7 @@ import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
+import { PluginIdentityContext } from '../context/plugins/PluginIdentityContext';
 import { parseAppError } from '../errors/parseAppError';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
@@ -99,7 +100,10 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const context = React.useContext(PluginContext);
   // A graph binding is read through the graph's own view, under a plugin's page only, with the plugin of the page written into it. Outside a plugin's page it is refused, and reads nothing.
   const isGraph = binding?.source === 'graph';
-  const graphBinding = isGraph && context ? pageGraphBinding(binding as PluginGraphBinding, context.pluginId) : undefined;
+  // The plugin is the host's: the id of the mount that drew this code (`PluginIdentityContext`), or the context of a page that has one. Never anything in the binding.
+  const identity = React.useContext(PluginIdentityContext);
+  const graphPlugin = identity ?? context?.pluginId;
+  const graphBinding = isGraph && graphPlugin !== undefined ? pageGraphBinding(binding as PluginGraphBinding, graphPlugin) : undefined;
   const graph = useGraphBinding(graphBinding);
   // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names. The hooks below read nothing for it.
   const refused = binding !== undefined && !isGraph && !served.includes(binding.source);
@@ -170,7 +174,7 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
       if (!(error instanceof CancelledError)) throw error;
     });
   }, [registry, open, source, viewKey, generation]);
-  if (refused || isGraph && !context) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  if (refused || isGraph && graphPlugin === undefined) return { data: undefined, state: unsupported, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),

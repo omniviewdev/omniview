@@ -1,5 +1,5 @@
 import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, type LinkHandler } from '@omniviewdev/kit';
-import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
+import { PluginContext, PluginIdentityContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
@@ -78,7 +78,7 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
   return isWithdrawn ? null : (
     <ExtensionAuthorityContext.Provider value={null}>
       <ExtensionMenuNavigationContext.Provider value={null}>
-        <PluginContext.Provider value={undefined}>
+        <PluginContext.Provider value={undefined}><PluginIdentityContext.Provider value={undefined}>
           <TabsProvider store={null}>
             <PanelProvider panel={null}>
               <PaletteProvider palette={null}>
@@ -90,7 +90,7 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
               </PaletteProvider>
             </PanelProvider>
           </TabsProvider>
-        </PluginContext.Provider>
+        </PluginIdentityContext.Provider></PluginContext.Provider>
       </ExtensionMenuNavigationContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );

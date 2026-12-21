@@ -2,6 +2,7 @@ import { Suspense, useState, useSyncExternalStore, type ComponentType, type Reac
 import type { Route } from '../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PlacementBoundary } from '../../page';
+import { PluginMount } from './PluginMount';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook
 // (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts (at most `INTENT_LIFETIME_MS`) and a moment after.
@@ -271,7 +272,7 @@ function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchR
     <PlacementBoundary placement={`${request.route.plugin} prefetch ${request.route.contribution}`} plugin={request.route.plugin} resetKey={request.key} fallback={silent}>
       <Suspense fallback={null}>
         <Scope>
-          <Warm usePrefetch={found.usePrefetch} context={found.context} />
+          <PluginMount plugin={request.route.plugin}><Warm usePrefetch={found.usePrefetch} context={found.context} /></PluginMount>
         </Scope>
       </Suspense>
     </PlacementBoundary>
