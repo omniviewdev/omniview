@@ -134,7 +134,7 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
 
 const scalar = (value: unknown): string | number | boolean | undefined => (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) ? value : undefined);
 
-type Ref = { readonly id: string; readonly kind: FieldKind };
+type Ref = { readonly id: string; readonly kind: FieldKind; /** The values a select chooses from, to tell which of them are truthy. */ readonly options?: readonly Option[] };
 
 /**
  * A declared condition as the form model's condition, over local ids. A leaf names a sibling setting; one that is not drawn, is a secret, or compares a value that is not a text, a number or a switch cannot be
@@ -175,7 +175,17 @@ function conditionOf(raw: HostCondition | null | undefined, refs: ReadonlyMap<st
   }
 
   const wanted = raw.truthy !== false;
-  return ref.kind === 'boolean' ? { field, equals: wanted } : { field, empty: !wanted };
+  if (ref.kind === 'boolean') {
+    return { field, equals: wanted };
+  }
+
+  // A select that offers `false`, `0` or an empty text has a value that is not empty and still not truthy: it is judged by the options it offers.
+  if (ref.kind === 'select' && ref.options?.some((option) => !option.value) === true) {
+    const values = ref.options.map((option) => option.value).filter((value) => Boolean(value) === wanted);
+    return values.length > 0 ? { field, in: values } : !wanted;
+  }
+
+  return { field, empty: !wanted };
 }
 
 /** The condition with the sentence a disabled field says when it fails. */
@@ -388,8 +398,9 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
     // Conditions name sibling settings by the id the setting has in its category.
     const refs = new Map<string, Ref>();
     for (const item of drawable) {
-      refs.set(item.key, { id: item.id, kind: item.drawn.kind });
-      refs.set(item.setting.id, { id: item.id, kind: item.drawn.kind });
+      const ref: Ref = { id: item.id, kind: item.drawn.kind, ...(item.drawn.options === undefined ? {} : { options: item.drawn.options }) };
+      refs.set(item.key, ref);
+      refs.set(item.setting.id, ref);
     }
 
     const placed = new Map<string, Spec[]>();

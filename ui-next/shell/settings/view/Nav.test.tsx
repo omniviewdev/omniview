@@ -113,6 +113,20 @@ describe('the settings navigation', () => {
     expect(screen.getByRole('button', { name: /Timeouts.*Network/ })).toBeInTheDocument();
   });
 
+  it('opens a group result on its first visible setting, and tells a page and a group of one name apart', async () => {
+    const m = mount([
+      page('network', 'Network', 'core', { specs: [
+        { id: 'n.a', label: 'Alpha', group: 'Network', hidden: true },
+        { id: 'n.b', label: 'Beta', group: 'Network' },
+      ] }),
+    ], 'network');
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'netw');
+    const results = screen.getAllByRole('button').filter((button) => button.hasAttribute('data-settings-result-page'));
+    expect(results).toHaveLength(2);
+    await m.user.click(results[1]!);
+    expect(m.onResult).toHaveBeenCalledWith('network', 'n.b', expect.anything());
+  });
+
   it('marks the result Enter would choose as the selected row, and moves the mark with the focus', async () => {
     const m = mount();
     await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'e');

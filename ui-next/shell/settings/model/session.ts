@@ -251,12 +251,18 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     const { form } = state;
+    // The drafts the person had when Revert began are the ones it discards: a value typed while the host answers is theirs to keep.
+    const drafts = new Map(reverting.flatMap((id) => {
+      const field = form.field(id);
+      return field?.dirty ? [[id, field.value] as const] : [];
+    }));
     try {
       const values = await commitPatch(Object.fromEntries(reverting.map((id) => [id, baseline[id]!])));
       if (!disposed && values !== null) {
         form.rebase(values);
-        for (const id of reverting) {
-          if (form.field(id)?.dirty) {
+        for (const [id, draft] of drafts) {
+          const field = form.field(id);
+          if (field?.dirty && sameValue(field.value, draft)) {
             form.revert(id);
           }
         }

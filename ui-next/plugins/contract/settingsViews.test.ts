@@ -36,6 +36,14 @@ describe('what a bundle may register for Settings', () => {
     expect(found.problems).toHaveLength(3);
   });
 
+  it('draws neither of two views under one id even when the second comes after the cap was reached', () => {
+    const caps = PLACEMENTS['settings-editor'].caps.contributor;
+    const ids = Array.from({ length: caps }, (_, index) => `e${String(index)}`);
+    const found = admitSettingsViews({ extensionRegistrations: [...ids.map((id) => editor(id)), editor('e0')] });
+    expect([...found.editors.keys()]).toEqual(ids.slice(1));
+    expect(found.problems).toHaveLength(1);
+  });
+
   it('survives an exports object that throws when read', () => {
     const hostile = Object.defineProperty({}, 'extensionRegistrations', { get: () => {
       throw new Error('no'); 

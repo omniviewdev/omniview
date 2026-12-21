@@ -36,6 +36,8 @@ export type PageProps = {
   /** How many settings of the page changed in this session, and the command that puts them back. The header shows "Revert changes" only when both are given and there is a change. */
   readonly changes?: number | undefined;
   readonly onRevert?: (() => void) | undefined;
+  /** The last revert did not go through: the header says so, until the next attempt. */
+  readonly revertFailed?: boolean | undefined;
 };
 
 function ancestorsOf(page: PageView, pages: readonly PageView[]): readonly PageView[] {
@@ -53,7 +55,7 @@ function ancestorsOf(page: PageView, pages: readonly PageView[]): readonly PageV
   return chain;
 }
 
-export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, onRevert }: PageProps) {
+export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, onRevert, revertFailed = false }: PageProps) {
   const { form, session } = page;
   const slots = useContext(SettingsSlots);
   const level = headingLevel === 'h2' ? 'h3' : 'h4';
@@ -107,6 +109,7 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
           {onRevert !== undefined && changes > 0 ? (
             <button type="button" className={styles.revert} data-settings-part="revert" onClick={onRevert}>Revert changes</button>
           ) : null}
+          {revertFailed ? <span role="alert">Couldn’t revert the changes.</span> : null}
         </div>
         {page.description === '' ? null : (
           <Text as="p" variant="caption" tone="muted">
