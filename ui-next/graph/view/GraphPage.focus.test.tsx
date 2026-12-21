@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createElement, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { Activity, createElement, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import { subjectFromJSON } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -47,8 +47,16 @@ function Place({ tabs, id, children }: { readonly tabs: TabsStore; readonly id: 
   return <DrawnPageContext value={drawn}>{children}</DrawnPageContext>;
 }
 
-/** A window with one Graph tab, over fakes, and the window's page context over its tabs. `follow`: the page is drawn for the place its tab is at, as it moves; else for the one it was opened at, and is held there. */
-function mount(follow = false) {
+/** The page host's retaining of a tab that is not on screen: its page is kept and its effects are let go of. */
+const visibility: { set: (mode: 'visible' | 'hidden') => void } = { set: () => undefined };
+function Retained({ children }: { readonly children: ReactNode }) {
+  const [mode, setMode] = useState<'visible' | 'hidden'>('visible');
+  visibility.set = setMode;
+  return <Activity mode={mode}>{children}</Activity>;
+}
+
+/** A window with one Graph tab, over fakes, and the window's page context over its tabs. `follow`: the page is drawn for the place its tab is at, as it moves; else for the one it was opened at, and is held there. `retained`: the page can be hidden and shown again, as a retained tab is. */
+function mount(follow = false, retained = false) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -75,7 +83,8 @@ function mount(follow = false) {
   const location = tabs.getSnapshot().tabs[tabId].location;
   const drawn: DrawnPage = { id: tabId, location, current: () => tabs.getSnapshot().tabs[tabId]?.location === location };
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
-  const body = createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() });
+  const shown = createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() });
+  const body = retained ? <Retained>{shown}</Retained> : shown;
   const view = render(
     <MenuHost>
       <LinkProvider handler={handler}>
@@ -162,6 +171,39 @@ describe('the Graph page and the page context', () => {
 
     choose(/^s1\b/u);
     expect(made.parts.get(made.tabId)).toBeUndefined();
+  });
+
+  it('says nothing of a retained page when it is shown again, until the page has been told again and has read again: every notification across hiding and showing', async () => {
+    const made = mount(false, true);
+    await ready(made);
+    choose(/^s1\b/u);
+    expect(made.source.get()?.focus).toBeDefined();
+
+    const told: Array<string | undefined> = [];
+    made.source.subscribe(() => {
+      const focus = made.source.get()?.focus;
+      told.push(focus?.kind === 'resource' ? focus.reference.address.id : undefined);
+    });
+    act(() => {
+      visibility.set('hidden');
+    });
+    expect(made.source.get()?.focus, 'a page that is not shown leaves no focus').toBeUndefined();
+
+    const reads = made.history.calls.neighbourhood.length;
+    act(() => {
+      visibility.set('visible');
+    });
+    expect(made.source.get()?.focus, 'what the page held is what it read before it was away').toBeUndefined();
+    expect(told.filter((said) => said !== undefined), 'at no notification').toEqual([]);
+
+    await act(async () => {
+      for (const call of made.history.calls.neighbourhood.slice(reads)) {
+        call.resolve(READ);
+      }
+
+      await settle();
+    });
+    expect(made.source.get()?.focus).toMatchObject({ kind: 'resource', label: 's1' });
   });
 
   it('never says a resource it selected under a request it has not yet moved to: every notification of the record, through a step to another connection, another resource, and Back', async () => {
