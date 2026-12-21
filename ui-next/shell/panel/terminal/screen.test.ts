@@ -3475,6 +3475,15 @@ describe('the behaviour the person\'s settings give the emulator', () => {
     expect(loader.engines[0]?.options.optionIsMeta).toBe(wanted);
   });
 
+  it('makes the emulator with the word separators the person chose', async () => {
+    const prefs = fakePreferences({ wordSeparators: '/:' });
+    const { screen, host, loader, settle } = rig({ preferences: prefs.source, layout: async () => Promise.resolve(true) });
+    screen.mount(host);
+    screen.show();
+    await settle();
+    expect(loader.engines[0]?.options.wordSeparators).toBe('/:');
+  });
+
   it('is Option as Meta off for auto when the screen is given no way to read the layout, and when reading it fails', async () => {
     for (const layout of [undefined, async (): Promise<boolean | undefined> => Promise.reject(new Error('refused'))]) {
       const prefs = fakePreferences({ macOptionIsMeta: 'auto' });
@@ -3509,14 +3518,17 @@ describe('the behaviour the person\'s settings give the emulator', () => {
     expect(engine().behaviours).toEqual([]);
     prefs.change({ cursorBlink: true });
     await settle();
-    expect(engine().behaviours).toEqual([{ scrollback: 5000, cursorBlink: true, optionIsMeta: true }]);
+    expect(engine().behaviours).toEqual([{ scrollback: 5000, cursorBlink: true, optionIsMeta: true, wordSeparators: DEFAULT_PREFERENCES.wordSeparators }]);
     prefs.change({ scrollback: 100 });
     await settle();
-    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: true });
+    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: true, wordSeparators: DEFAULT_PREFERENCES.wordSeparators });
     prefs.change({ macOptionIsMeta: 'off' });
     await settle();
-    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: false });
-    expect(engine().behaviours).toHaveLength(3);
+    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: false, wordSeparators: DEFAULT_PREFERENCES.wordSeparators });
+    prefs.change({ wordSeparators: '/:' });
+    await settle();
+    expect(engine().behaviours.at(-1)).toMatchObject({ wordSeparators: '/:' });
+    expect(engine().behaviours).toHaveLength(4);
     expect(loader.engines).toHaveLength(1);
     expect(engine().appearances).toHaveLength(0);
     expect(engine().disposed()).toBe(0);

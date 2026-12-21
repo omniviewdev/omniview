@@ -124,7 +124,7 @@ describe('a person\'s choice', () => {
   const key = (code: string, over: Record<string, unknown> = {}) => ({ code, key: code.slice(-1).toLowerCase(), metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, ...over });
 
   it('replaces every default row of the command, keeps its contexts, and leaves the others alone', () => {
-    const keymap = createKeymap({ platform: 'mac', nativeWindow: true, commands: new Map([['host.tab.close', 'Mod+Shift+Y']]) });
+    const keymap = createKeymap({ platform: 'mac', nativeWindow: true, commands: new Map([['host.tab.close', { chords: ['Mod+Shift+Y'] }]]) });
     expect(keymap.route('tabs', key('KeyW'))).toBeUndefined();
     expect(keymap.route('tabs', key('KeyW', { metaKey: false, ctrlKey: true, altKey: true }))).toBeUndefined();
     expect(keymap.route('tabs', key('KeyY', { shiftKey: true }))?.command).toBe('host.tab.close');
@@ -134,7 +134,7 @@ describe('a person\'s choice', () => {
   });
 
   it('can leave a command without a chord, and binds one that had none in the global context', () => {
-    const keymap = createKeymap({ platform: 'other', nativeWindow: true, commands: new Map<string, string | null>([['host.panel.toggle', null], ['host.appearance.changeTheme', 'Mod+Alt+T']]) });
+    const keymap = createKeymap({ platform: 'other', nativeWindow: true, commands: new Map([['host.panel.toggle', { chords: [] }], ['host.appearance.changeTheme', { chords: ['Mod+Alt+T'] }]]) });
     expect(keymap.route('panel', { ...key('KeyJ'), metaKey: false, ctrlKey: true })).toBeUndefined();
     expect(keymap.chordOf('host.panel.toggle')).toBeUndefined();
     expect(keymap.find({ ...key('KeyT'), metaKey: false, ctrlKey: true, altKey: true }, ['global'])?.command).toBe('host.appearance.changeTheme');
@@ -203,7 +203,7 @@ describe('the lookup of a key', () => {
     expect(keymap.binds(press('KeyC', 'c', { ctrlKey: true }))).toBe(false);
     expect(keymap.binds(press('KeyJ', 'j'))).toBe(false);
     expect(keymap.binds(press('KeyT', 't', { ctrlKey: true, shiftKey: true }))).toBe(false);
-    const chosen = createKeymap({ platform: 'other', nativeWindow: true, commands: new Map([['host.panel.toggle', 'F8'], ['host.panel.maximize', 'Alt+Shift+P']]) });
+    const chosen = createKeymap({ platform: 'other', nativeWindow: true, commands: new Map([['host.panel.toggle', { chords: ['F8'] }], ['host.panel.maximize', { chords: ['Alt+Shift+P'] }]]) });
     expect(chosen.binds(press('F8', 'F8'))).toBe(true);
     expect(chosen.binds(press('KeyP', 'p', { altKey: true, shiftKey: true }))).toBe(true);
     expect(chosen.route('panel', press('F8', 'F8'))?.command).toBe('host.panel.toggle');

@@ -632,7 +632,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     if (bindings !== undefined) {
       commands.push({
         id: 'host.settings.keymap',
-        title: 'Keyboard',
+        title: 'Keymap',
         context: 'Window',
         icon: 'settings',
         run: () => {

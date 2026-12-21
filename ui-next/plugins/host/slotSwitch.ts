@@ -1,5 +1,5 @@
 // The slot overlay's switch (EX5b): whether the window numbers the places where plugins may extend it and says who fills each. One switch for the window, off at start and kept nowhere: it is not a setting, it is how a developer looks at the window for a while. The layer that draws
-// it (`SlotOverlay.tsx`) is mounted only while this is on, so a window with it off does nothing for it but hold this object. Framework-free. Its chord is `host.extensions.slots` in the keymap (`internal/keymap/defaults.json`).
+// it (`SlotOverlay.tsx`) is mounted only while this is on, so a window with it off does nothing for it but hold this object. Framework-free. Its chord is `host.extensions.slots` in the keymap (`internal/keymap/schemes/omniview.json`).
 
 export type SlotSwitch = {
   /** Whether the overlay is on. */

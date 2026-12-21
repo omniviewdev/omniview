@@ -7,6 +7,7 @@ import type { TerminalMark, TerminalModes, TerminalReplay } from './feed';
 import { findDecorations } from './findColours';
 import { createScreen, SCROLLBACK, type ScreenDeps, type TerminalScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
+import { DEFAULT_WORD_SEPARATORS } from './preferences';
 import { fakeTerminalFeed, type FakeTerminalFeed } from './testing';
 import { createXtermEngine } from './xtermEngine';
 import './canvasStandIn';
@@ -3297,6 +3298,20 @@ describe('the behaviour of a real emulator', () => {
     const { terminal, close } = made_({ scrollback: 321, cursorBlink: true, optionIsMeta: true });
     expect(terminal.options).toMatchObject({ scrollback: 321, macOptionIsMeta: true, cursorBlink: false });
     close();
+  });
+
+  it('is made with the word separators it was given, and takes new ones live: a double click stops at them', () => {
+    const own = made_({ wordSeparators: '/:' });
+    expect(own.terminal.options.wordSeparator).toBe('/:');
+    own.engine.setBehaviour({ scrollback: 50, cursorBlink: false, optionIsMeta: false, wordSeparators: ' ' });
+    expect(own.terminal.options.wordSeparator).toBe(' ');
+    own.engine.setBehaviour({ scrollback: 50, cursorBlink: false, optionIsMeta: false });
+    expect(own.terminal.options.wordSeparator).toBe(' ');
+    own.close();
+
+    const plain = made_();
+    expect(plain.terminal.options.wordSeparator).toBe(DEFAULT_WORD_SEPARATORS);
+    plain.close();
   });
 
   it('blinks only with the focus and the setting both: the emulator is told to blink when it has the focus and told to stop when it has not, whatever the setting is (jsdom draws nothing, so the timer itself is counted by the probe in real browsers)', () => {

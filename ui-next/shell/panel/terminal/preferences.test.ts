@@ -37,20 +37,27 @@ describe('what the page reads of the snapshot', () => {
       gpuAcceleration: 'auto',
       copyOnSelect: false,
       multiLinePasteWarning: 'auto',
+      confirmOnExit: true,
+      wordSeparators: ' ()[]{}\',"`',
     });
   });
 
   it('is every value the host holds, and cursorBlink is read from the new tool\'s own key, never from the legacy one', () => {
     const read = preferencesOf(
-      snapshotOf({ fontFamily: '"Fira Code", monospace', fontSize: 15, lineHeight: 1.2, scrollback: 20_000, cursorStyle: 'bar', cursorBlink: true, blinkingCursor: false, macOptionIsMeta: 'on', bell: 'off', gpuAcceleration: 'off', copyOnSelect: true, multiLinePasteWarning: 'always' }),
+      snapshotOf({ fontFamily: '"Fira Code", monospace', fontSize: 15, lineHeight: 1.2, scrollback: 20_000, cursorStyle: 'bar', cursorBlink: true, blinkingCursor: false, macOptionIsMeta: 'on', bell: 'off', gpuAcceleration: 'off', copyOnSelect: true, multiLinePasteWarning: 'always', confirmOnExit: false, wordSeparators: '/:' }),
     );
-    expect(read).toEqual({ fontFamily: '"Fira Code", monospace', fontSize: 15, lineHeight: 1.2, scrollback: 20_000, cursorStyle: 'bar', cursorBlink: false, macOptionIsMeta: 'on', bell: 'off', gpuAcceleration: 'off', copyOnSelect: true, multiLinePasteWarning: 'always' });
+    expect(read).toEqual({ fontFamily: '"Fira Code", monospace', fontSize: 15, lineHeight: 1.2, scrollback: 20_000, cursorStyle: 'bar', cursorBlink: false, macOptionIsMeta: 'on', bell: 'off', gpuAcceleration: 'off', copyOnSelect: true, multiLinePasteWarning: 'always', confirmOnExit: false, wordSeparators: '/:' });
     expect(preferencesOf(snapshotOf({ cursorBlink: false, blinkingCursor: true })).cursorBlink).toBe(true);
   });
 
   it('holds a value to the producer\'s bounds even when the host sent one outside them (a file edited by hand, an older host)', () => {
-    const read = preferencesOf(snapshotOf({ fontSize: 1000, lineHeight: 0, scrollback: 1_000_000_000, cursorStyle: 'beam', macOptionIsMeta: 'yes', bell: 'audible', gpuAcceleration: 1, copyOnSelect: 'true', multiLinePasteWarning: 'ask' }));
+    const read = preferencesOf(snapshotOf({ fontSize: 1000, lineHeight: 0, scrollback: 1_000_000_000, cursorStyle: 'beam', macOptionIsMeta: 'yes', bell: 'audible', gpuAcceleration: 1, copyOnSelect: 'true', multiLinePasteWarning: 'ask', confirmOnExit: 'no', wordSeparators: 4 }));
     expect(read).toEqual(DEFAULT_PREFERENCES);
+    expect(preferencesOf(snapshotOf({ wordSeparators: '' })).wordSeparators).toBe('');
+    expect(preferencesOf(snapshotOf({ wordSeparators: 'a'.repeat(65) })).wordSeparators).toBe(DEFAULT_PREFERENCES.wordSeparators);
+    expect(preferencesOf(snapshotOf({ wordSeparators: 'a'.repeat(64) })).wordSeparators).toBe('a'.repeat(64));
+    expect(preferencesOf(snapshotOf({ wordSeparators: 'a\nb' })).wordSeparators).toBe(DEFAULT_PREFERENCES.wordSeparators);
+    expect(preferencesOf(snapshotOf({ wordSeparators: '\u001b[' })).wordSeparators).toBe(DEFAULT_PREFERENCES.wordSeparators);
     expect(preferencesOf(snapshotOf({ fontSize: 5 })).fontSize).toBe(12);
     expect(preferencesOf(snapshotOf({ fontSize: 72 })).fontSize).toBe(72);
     expect(preferencesOf(snapshotOf({ fontSize: 6.5 })).fontSize).toBe(12);

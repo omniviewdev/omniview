@@ -287,6 +287,40 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     })();
   };
 
+  /**
+   * Whether the settings say that closing a running terminal asks (`confirmOnExit`). The first question starts following the host's settings (the store is kept current by the host's events from then on, and asks nothing before a terminal
+   * is closed) and is answered from what the store holds, which asks: a person who turned the question off is asked once more at most, and a terminal is never closed unasked for want of an answer.
+   */
+  let following = false;
+  const confirms = (): boolean => {
+    if (!following) {
+      following = true;
+      preferences.subscribe(() => undefined);
+    }
+
+    return preferences.getSnapshot().confirmOnExit;
+  };
+
+  const questionOfSession = (id: SessionId): CloseQuestion | undefined | Promise<CloseQuestion | undefined> => {
+    const snapshot = sessions.recordOf(id)?.snapshot;
+    const feed = sessions.feedOf(id);
+    if (snapshot?.state !== 'running' || feed?.busy === undefined) {
+      return closeQuestionOf(snapshot);
+    }
+
+    const ask = feed.busy.bind(feed);
+    // What the feed knew of the typing when the host was asked: how many calls it had taken, and whether any typing was still on its way to the process.
+    const typedBefore = feed.inputs?.();
+    const onItsWayBefore = feed.inputsSettled?.() === false;
+    const asked = (async (): Promise<TerminalBusy> => ask())();
+    return answered(asked).then((busy) => {
+      // An `idle` is true of the moment the host looked, and typing may have started a program since or not have reached the shell yet. It is not one to close on unless the feed says that nothing was typed meanwhile (it counts
+      // the calls of the typing, and none came) and that nothing was on its way, when the host was asked or now: then it is the general question, as for a host that cannot tell.
+      const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false || sessions.feedOf(id) !== feed);
+      return closeQuestionOf(sessions.recordOf(id)?.snapshot, doubtful ? { state: 'unknown' } : busy);
+    });
+  };
+
   const guard = createCloseGuard({
     // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `IsBusy`: one call, no polling), and asks
     // only when something runs, the host cannot tell, or typing may have started a program that its answer does not know (an `idle` is true of the moment the host looked); one that cannot say is asked the general question at once.
@@ -295,23 +329,8 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         return undefined;
       }
 
-      const snapshot = sessions.recordOf(id)?.snapshot;
-      const feed = sessions.feedOf(id);
-      if (snapshot?.state !== 'running' || feed?.busy === undefined) {
-        return closeQuestionOf(snapshot);
-      }
-
-      const ask = feed.busy.bind(feed);
-      // What the feed knew of the typing when the host was asked: how many calls it had taken, and whether any typing was still on its way to the process.
-      const typedBefore = feed.inputs?.();
-      const onItsWayBefore = feed.inputsSettled?.() === false;
-      const asked = (async (): Promise<TerminalBusy> => ask())();
-      return answered(asked).then((busy) => {
-        // An `idle` is true of the moment the host looked, and typing may have started a program since or not have reached the shell yet. It is not one to close on unless the feed says that nothing was typed meanwhile (it counts
-        // the calls of the typing, and none came) and that nothing was on its way, when the host was asked or now: then it is the general question, as for a host that cannot tell.
-        const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false || sessions.feedOf(id) !== feed);
-        return closeQuestionOf(sessions.recordOf(id)?.snapshot, doubtful ? { state: 'unknown' } : busy);
-      });
+      // The person turned the question off (`confirmOnExit`): a terminal closes at once, and nothing is asked of the host.
+      return confirms() ? questionOfSession(id) : undefined;
     },
     // A close that waited for the host and found nothing running is made by the guard, and the focus follows it as it does after the shell's own close paths: the neighbour tab, or the tool's tab when it was the last.
     // It follows only when the focus belonged to the session that closes at the press and still does when the close is made (its tab, or its body while it is on screen): a person who moved to another tab, the splitter or a

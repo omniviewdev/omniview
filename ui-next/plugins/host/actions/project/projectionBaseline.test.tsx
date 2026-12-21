@@ -16,7 +16,7 @@ import { PluginHost } from '../../PluginHost';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import { projectBulk } from './bulk';
-import { memoryBindings, memoryHost } from '../../../../shell/chords/testing';
+import { customDocument, memoryBindings, memoryHost } from '../../../../shell/chords/testing';
 import { provideKeymapBindings } from '../../../../shell/chords/windowBindings';
 import { actionChordKey, projectChords } from './chords';
 import { projectExtensionAction } from './extension';
@@ -310,9 +310,9 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
 });
 
 it('filters warm palette actions without rendering the list or dispatching the binding from its search box', async () => {
-  const accepted = await memoryBindings({ host: memoryHost({ version: 1, bindings: [{
+  const accepted = await memoryBindings({ host: memoryHost(customDocument({
     kind: 'action', pluginID, action: rebuild.id, scope: 'type', resourceType: type.type, chord: 'Alt+Shift+F8', revision: 'accepted',
-  }] }) });
+  })) });
   provideKeymapBindings(window, accepted.bindings);
   const workspace = await openWindow();
   const calls = workspace.traffic();

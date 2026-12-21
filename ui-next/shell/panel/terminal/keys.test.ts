@@ -237,7 +237,7 @@ describe('the keys that jump to a command', () => {
   });
 });
 
-// The pane chords (the `host.panel.pane.*` rows of `internal/keymap/defaults.json`) belong to the window: the terminal neither takes them nor stops them, so the shell never receives an escape sequence for them.
+// The pane chords (the `host.panel.pane.*` rows of `internal/keymap/schemes/omniview.json`) belong to the window: the terminal neither takes them nor stops them, so the shell never receives an escape sequence for them.
 describe('the pane chords', () => {
   it('are the window\'s on a Mac: Command Option with the arrows and the brackets', () => {
     for (const code of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'BracketLeft', 'BracketRight']) {

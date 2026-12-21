@@ -395,6 +395,24 @@ describe('the close question follows what runs in the session (IsBusy: the host 
     r.stop();
   });
 
+  it.each([[false, 0, true], [true, 1, false]] as const)('follows confirmOnExit=%s: the host is asked %s times, and the session closes without a dialog: %s', async (confirm, asks, closes) => {
+    const store = createPanelStore();
+    store.registerTool(TERMINAL_TOOL);
+    const preferences = { ...DEFAULT_PREFERENCES_SOURCE, getSnapshot: () => ({ ...DEFAULT_PREFERENCES, confirmOnExit: confirm }) };
+    const terminals = createTerminals(store, { preferences });
+    const stop = terminals.sessions.attach();
+    const busy = vi.fn(async (): Promise<TerminalBusy> => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
+    const feed = { ...fakeTerminalFeed({ busy }) };
+    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', open: () => feed });
+    render(terminals.prompt);
+    terminals.store.closeSession(opened?.id ?? '');
+    await settle();
+    expect(busy).toHaveBeenCalledTimes(asks);
+    expect(store.getSnapshot().sessions[opened?.id ?? ''] === undefined).toBe(closes);
+    expect(screen.queryByRole('alertdialog') !== null).toBe(!closes);
+    stop();
+  });
+
   it('asks, and names the program, when the host says something runs; the session is still there until the person says yes, and then it closes', async () => {
     const r = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
     r.terminals.store.closeSession(r.id);

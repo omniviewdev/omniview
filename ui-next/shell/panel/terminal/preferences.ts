@@ -27,7 +27,14 @@ export type TerminalPreferences = {
   readonly gpuAcceleration: Tristate;
   readonly copyOnSelect: boolean;
   readonly multiLinePasteWarning: PasteWarning;
+  /** Whether closing a terminal that has a program running asks first. */
+  readonly confirmOnExit: boolean;
+  /** The characters a double click stops at. */
+  readonly wordSeparators: string;
 };
+
+/** The emulator's own set of word separators, which the host declares as the default of `wordSeparators`. */
+export const DEFAULT_WORD_SEPARATORS = ' ()[]{}\',"`';
 
 /** The defaults the host declares, which a terminal is made with until the host has answered (and when it cannot). `cursorBlink` is the new tool's: the host declares `blinkingCursor` off, and the legacy `cursorBlink` stays on. */
 export const DEFAULT_PREFERENCES: TerminalPreferences = Object.freeze({
@@ -42,10 +49,12 @@ export const DEFAULT_PREFERENCES: TerminalPreferences = Object.freeze({
   gpuAcceleration: 'auto',
   copyOnSelect: false,
   multiLinePasteWarning: 'auto',
+  confirmOnExit: true,
+  wordSeparators: DEFAULT_WORD_SEPARATORS,
 });
 
 /** The host's bounds (`internal/settings/terminal.go`). */
-const BOUNDS = Object.freeze({ fontSize: { min: 6, max: 72 }, lineHeight: { min: 1, max: 2 }, scrollback: { min: 0, max: 100_000 }, fontFamily: 256 });
+const BOUNDS = Object.freeze({ fontSize: { min: 6, max: 72 }, lineHeight: { min: 1, max: 2 }, scrollback: { min: 0, max: 100_000 }, fontFamily: 256, wordSeparators: 64 });
 
 /** The generic families of CSS: written bare, as the keyword is. Every other name is written in quotes. */
 const GENERIC_FAMILIES = ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong'];
@@ -91,6 +100,11 @@ const whole = (value: unknown, min: number, max: number, fallback: number): numb
 
 const inRange = (value: unknown, min: number, max: number, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback);
 
+/** The host holds the separators to sixty-four printable characters; a value that is not that is the default. An empty string is allowed: no character ends a word. */
+function separators(value: unknown, fallback: string): string {
+  return typeof value === 'string' && [...value].length <= BOUNDS.wordSeparators && !/[\p{Cc}\uFFFD]/u.test(value) ? value : fallback;
+}
+
 function oneOf<T extends string>(value: unknown, words: readonly T[], fallback: T): T {
   return words.find((word) => word === value) ?? fallback;
 }
@@ -116,6 +130,8 @@ export function preferencesOf(snapshot: HostSnapshot | undefined): TerminalPrefe
     gpuAcceleration: oneOf(read('gpuAcceleration'), ['auto', 'on', 'off'], defaults.gpuAcceleration),
     copyOnSelect: read('copyOnSelect') === true,
     multiLinePasteWarning: oneOf(read('multiLinePasteWarning'), ['auto', 'always', 'never'], defaults.multiLinePasteWarning),
+    confirmOnExit: read('confirmOnExit') !== false,
+    wordSeparators: separators(read('wordSeparators'), defaults.wordSeparators),
   };
 }
 

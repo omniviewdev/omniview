@@ -26,7 +26,7 @@ export type Scalar = string | number | boolean;
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /** One choice. `value` is what is stored; `label` is what is shown. */
-export type Option = { readonly value: Scalar; readonly label: string; readonly description?: string | undefined; readonly disabled?: boolean | string | undefined };
+export type Option = { readonly value: Scalar; readonly label: string; readonly description?: string | undefined; readonly disabled?: boolean | string | undefined; readonly group?: string | undefined };
 
 /** Options that are too many to list come from a PROVIDER the host registers by name: asked with the query, aborted when the query moves on, bounded (see `OptionProvider`). */
 export type OptionsSource = readonly Option[] | { readonly provider: string; readonly params?: Json | undefined; readonly limit?: number | undefined };
@@ -134,6 +134,14 @@ export type FieldSpec = {
   readonly keywords?: readonly string[] | undefined;
   /** Presentation hints the view may follow and may ignore: `multiline`, `slider`, `segmented`, `cards`, `switch`, `checkbox`. */
   readonly display?: string | undefined;
+  /** A custom editor, by name: `theme-picker`, `host:<slot>` (drawn by the owning page), `plugin:<id>`. Unknown: the kind's own control. */
+  readonly editor?: string | undefined;
+  /** The id of the section (group) the field is placed in. */
+  readonly group?: string | undefined;
+  /** Rarely needed: a section of only advanced fields starts collapsed. */
+  readonly advanced?: boolean | undefined;
+  /** What a disabled field says when `enabledWhen` is false. */
+  readonly disabledReason?: string | undefined;
   readonly mono?: boolean | undefined;
 };
 
@@ -144,6 +152,11 @@ export type SectionSpec = {
   /** Rare advanced groups start collapsed (ch04: sections stay flat). */
   readonly collapsed?: boolean | undefined;
   readonly visibleWhen?: Condition | undefined;
+  /** The id of the enclosing section (a nested group). */
+  readonly parent?: string | undefined;
+  readonly order?: number | undefined;
+  /** 0 for a page's own section, 1 and 2 for nested groups. */
+  readonly depth?: 0 | 1 | 2 | undefined;
   readonly fields: readonly FieldSpec[];
 };
 
@@ -248,7 +261,10 @@ export type FieldSpecView = {
   readonly extensions: readonly string[];
   readonly item?: 'text' | 'path' | 'url' | undefined;
   readonly display: string;
+  readonly editor?: string | undefined;
   readonly mono: boolean;
+  /** Extra words a search finds the field by. */
+  readonly keywords?: readonly string[] | undefined;
   /** The field is asked of the host: a check is declared. */
   readonly remote: boolean;
 };

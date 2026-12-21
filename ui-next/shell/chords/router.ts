@@ -10,7 +10,7 @@ import { keymapOf } from './bindings';
 //
 // A route does not match a chord itself: it asks the window's keymap (`../core/keymap/keymap.ts`, `Keymap.route`) for the commands of its contexts and runs what it is told. There is no other
 // dispatcher and no other listener: one `keydown` listener for each phase, here. To make a host command bindable, give it a palette id (`plugins/host/palette.ts`); add a row to
-// `internal/keymap/defaults.json` only if it has a default chord, and a route here only if it needs a phase of its own.
+// `internal/keymap/schemes/omniview.json` only if it has a default chord, and a route here only if it needs a phase of its own.
 const PHASE = {
   'terminal-clear': 'window-capture',
   settings: 'window-capture',

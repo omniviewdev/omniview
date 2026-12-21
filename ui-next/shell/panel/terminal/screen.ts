@@ -221,8 +221,8 @@ const muted = (text: string): string => `\u001b[0m\r\n\u001b[90m${text}\u001b[0m
 /** What of the person's settings changes how the emulator looks: the font names, the size, the line height and the cursor. */
 const lookOf = (preferences: TerminalPreferences): string => JSON.stringify([preferences.fontFamily, preferences.fontSize, preferences.lineHeight, preferences.cursorStyle]);
 
-/** What of the person's settings changes how the emulator behaves: the blink, the scrollback and Option as Meta. */
-const behaviourOf = (preferences: TerminalPreferences): string => JSON.stringify([preferences.cursorBlink, preferences.scrollback, preferences.macOptionIsMeta]);
+/** What of the person's settings changes how the emulator behaves: the blink, the scrollback, Option as Meta and the word separators. */
+const behaviourOf = (preferences: TerminalPreferences): string => JSON.stringify([preferences.cursorBlink, preferences.scrollback, preferences.macOptionIsMeta, preferences.wordSeparators]);
 
 /** What the transcript gets between an ended process and its restart, before the muted line: the soft terminal reset (`DECSTR`) after the modes a program may have left on are switched off by name (mouse tracking and its encodings, focus events, bracketed paste, application cursor keys: DECSTR resets none of the mouse), and the way out of the alternate screen that keeps the normal screen's cursor (`?47l`: `?1049l` would restore a saved cursor that DECSTR has reset, to the top). */
 const SEPARATOR = '\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p';
@@ -1009,7 +1009,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     const asked = resolveMeta(person.macOptionIsMeta);
     const meta = typeof asked === 'boolean' ? asked : await asked;
     if (mine === behaviours && !disposed && engine !== undefined) {
-      engine.setBehaviour({ scrollback: person.scrollback, cursorBlink: person.cursorBlink, optionIsMeta: meta });
+      engine.setBehaviour({ scrollback: person.scrollback, cursorBlink: person.cursorBlink, optionIsMeta: meta, wordSeparators: person.wordSeparators });
     }
   }
 
@@ -1084,7 +1084,7 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     readerMode = deps.screenReader.getSnapshot();
     const person = preferences.getSnapshot();
     const look = deps.appearance(host);
-    const made = factory({ cols: INITIAL.cols, rows: INITIAL.rows, scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback, appearance: look, screenReaderMode: readerMode, cursorBlink: person.cursorBlink, optionIsMeta: metaAtStart, gpu: person.gpuAcceleration });
+    const made = factory({ cols: INITIAL.cols, rows: INITIAL.rows, scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback, appearance: look, screenReaderMode: readerMode, cursorBlink: person.cursorBlink, optionIsMeta: metaAtStart, wordSeparators: person.wordSeparators, gpu: person.gpuAcceleration });
     engine = made;
     appliedLook = lookOf(person);
     appliedBehaviour = startBehaviour;
