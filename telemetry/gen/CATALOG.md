@@ -239,7 +239,9 @@ messages; never uploaded).
 | `omniview.graph.statement.v1` | head | host | `cut`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `result_bytes` | `omniview.error.go_type` | core | never |
 | `omniview.resource.v2.resource_ancillary.call` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
 | `omniview.resource.v2.resource_ancillary.cancel_action` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.resource.v2.resource_ancillary.server_call` | head | plugin | - | - | core | never |
 | `omniview.resource.v2.resource_provider.call` | head | host, plugin | `rpc.method`, `rpc.response.status_code`, `rpc.system.name` | `server.address`, `server.port` | core | never |
+| `omniview.resource.v2.resource_provider.server_call` | head | plugin | - | - | core | never |
 | `omniview.sdk.credential.v1.credential_binding.bind` | head | host, plugin | `omniview.credential.failure_code`, `rpc.grpc.status_code` | - | core | never |
 | `omniview.sdk.credential.v1.credential_host.get` | head | host, plugin | `omniview.credential.failure_code`, `rpc.grpc.status_code` | - | core | never |
 | `omniview.sdk.credential.v1.credential_host.invalidate` | head | host, plugin | `omniview.credential.failure_code`, `rpc.grpc.status_code` | - | core | never |
@@ -465,18 +467,20 @@ Metrics never carry install or session IDs.
 | `omniview.operation.active` | updown_counter | `{operation}` | - | - | core | never |
 | `omniview.operation.calls` | counter | `{call}` | - | - | core | never |
 | `omniview.plugin.active` | updown_counter | `{plugin}` | - | - | core | never |
-| `omniview.plugin.crashes` | counter | `{crash}` | - | - | core | never |
+| `omniview.plugin.crashes` | counter | `{crash}` | - | `plugin` | core | never |
 | `omniview.plugin.health` | gauge | `1` | - | `plugin`, `state` | core | never |
+| `omniview.plugin.health.observations` | counter | `{observation}` | - | `plugin`, `state` | core | never |
 | `omniview.plugin.health.probe.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.plugin.health.probes` | counter | `{probe}` | - | - | core | never |
+| `omniview.plugin.health.reason_observations` | counter | `{observation}` | - | `plugin`, `reason` | core | never |
 | `omniview.plugin.health.reasons` | gauge | `{report}` | - | `plugin`, `reason` | core | never |
 | `omniview.plugin.install.duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
 | `omniview.plugin.installs` | counter | `{install}` | - | - | core | never |
-| `omniview.plugin.load_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | - | core | never |
+| `omniview.plugin.load_duration` | histogram | `ms` | 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000 | `plugin` | core | never |
 | `omniview.plugin.manifest.telemetry_rejected` | counter | `{load}` | - | `omniview.plugin.id` | core | never |
-| `omniview.plugin.process.cpu_time` | counter | `s` | - | - | core | never |
-| `omniview.plugin.process.memory_rss` | gauge | `By` | - | - | core | never |
-| `omniview.plugin.quarantines` | counter | `{quarantine}` | - | - | core | never |
+| `omniview.plugin.process.cpu_time` | counter | `s` | - | `plugin` | core | never |
+| `omniview.plugin.process.memory_rss` | gauge | `By` | - | `plugin` | core | never |
+| `omniview.plugin.quarantines` | counter | `{quarantine}` | - | `plugin` | core | never |
 | `omniview.plugin.stream.events` | counter | `{event}` | - | - | core | never |
 | `omniview.process.cpu.utilization` | histogram | `%` | exponential | `omniview.process.type`, `omniview.app.state` | core | never |
 | `omniview.process.cpu_time` | counter | `s` | - | - | core | never |

@@ -108,7 +108,7 @@ func (s *Service) startHub(ctx context.Context) error {
 		Upload:      upload,
 		UploadLogs:  uploadLogs,
 		OnError:     s.hubError,
-		Observer:    s.windows,
+		Observer:    s.field.observe(s.windows),
 		StoreRate:   s.hubs.storeRate,
 		Keep:        s.hubs.keep,
 	})

@@ -1271,6 +1271,7 @@ metrics:
     unit: "{crash}"
     owner: core
     expires: never
+    attributes: [plugin]
   omniview.plugin.health:
     instrument: gauge
     unit: "1"
@@ -1278,6 +1279,20 @@ metrics:
     expires: never
     attributes: [plugin, state]
     note: readiness a plugin reports (starting, ready, degraded or failing), one series per plugin; absent when the plugin reports none (plans/03 section 2.11)
+  omniview.plugin.health.observations:
+    instrument: counter
+    unit: "{observation}"
+    owner: core
+    expires: never
+    attributes: [plugin, state]
+    note: latest fresh readiness snapshot per collection interval; not unique installations or poll totals
+  omniview.plugin.health.reason_observations:
+    instrument: counter
+    unit: "{observation}"
+    owner: core
+    expires: never
+    attributes: [plugin, reason]
+    note: presence of a closed reason in a fresh readiness snapshot; not the lifetime count
   omniview.plugin.health.probe.duration:
     instrument: histogram
     unit: "ms"
@@ -1313,6 +1328,7 @@ metrics:
     buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
     owner: core
     expires: never
+    attributes: [plugin]
   omniview.plugin.manifest.telemetry_rejected:
     instrument: counter
     unit: "{load}"
@@ -1325,16 +1341,19 @@ metrics:
     unit: "s"
     owner: core
     expires: never
+    attributes: [plugin]
   omniview.plugin.process.memory_rss:
     instrument: gauge
     unit: "By"
     owner: core
     expires: never
+    attributes: [plugin]
   omniview.plugin.quarantines:
     instrument: counter
     unit: "{quarantine}"
     owner: core
     expires: never
+    attributes: [plugin]
   omniview.plugin.stream.events:
     instrument: counter
     unit: "{event}"
@@ -2730,6 +2749,18 @@ spans:
     sources: [host, plugin]
     attributes: [rpc.method, rpc.response.status_code, rpc.system.name, server.address, server.port]
     note: plugin gRPC client span from otelgrpc (omniview.resource.v2.ResourceAncillary/CancelAction)
+  omniview.resource.v2.resource_provider.server_call:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+    note: field histogram operation for the plugin server side of ResourceProvider/Call, separate from host client time
+  omniview.resource.v2.resource_ancillary.server_call:
+    owner: core
+    expires: never
+    sources: [plugin]
+    attributes: []
+    note: field histogram operation for the plugin server side of ResourceAncillary/Call
   omniview.resource.v2.resource_provider.call:
     owner: core
     expires: never

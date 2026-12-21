@@ -40,11 +40,13 @@ type fieldDelivery struct {
 }
 
 type fieldSession struct {
-	level    privacy.Level
-	since    time.Time
-	resource *resourcepb.Resource
-	queue    *fieldspool.Queue
-	metrics  *privacy.PolicyMetricExporter
+	level          privacy.Level
+	since          time.Time
+	resource       *resourcepb.Resource
+	queue          *fieldspool.Queue
+	metrics        *privacy.PolicyMetricExporter
+	healthSnapshot time.Time // protected by pluginDiagnostics
+	durations      *fieldDurations
 }
 
 // SetFieldGateway selects the hosted fallback for a packaged UI Next installation before Init.
@@ -123,8 +125,13 @@ func (s *Service) configureField(ctx context.Context, cfg Config, since time.Tim
 	}
 	// Drop the partial interval accumulated before consent. The local cumulative
 	// reader is independent and must not be reset with this reader.
+	var durations *fieldDurations
 	if level == privacy.LevelAll {
 		if err = f.reader.ForceFlush(ctx); err != nil {
+			return err
+		}
+		durations, err = newFieldDurations()
+		if err != nil {
 			return err
 		}
 	}
@@ -139,7 +146,7 @@ func (s *Service) configureField(ctx context.Context, cfg Config, since time.Tim
 		semconv.ServiceVersion(s.version), telemetrykeys.AttrChannel.String("feature-ui-next"))
 	res := new(resourcepb.Resource)
 	res.Attributes = store.AttributesToOTLP(attrs)
-	dst := &fieldSession{level: level, since: since, queue: q, metrics: nil, resource: res}
+	dst := &fieldSession{level: level, since: since, queue: q, metrics: nil, resource: res, durations: durations, healthSnapshot: time.Time{}}
 	dst.metrics = privacy.NewPolicyMetricExporter(fieldMetrics{noopMetricExporter: noopMetricExporter{}, dst: dst}, privacy.ExporterOptions{
 		Policy: policy, Level: level, Destination: privacy.DestUpload,
 		Scrubber: nil, SlowThreshold: 0, MaxValueLen: 0, OnDrop: nil,
@@ -189,7 +196,7 @@ func (s *Service) buildMeters(opts ...sdkmetric.Option) *sdkmetric.MeterProvider
 	if s.field.base != "" {
 		reader := new(fieldReader)
 		reader.service = s
-		s.field.reader = sdkmetric.NewPeriodicReader(reader, sdkmetric.WithInterval(time.Minute))
+		s.field.reader = sdkmetric.NewPeriodicReader(reader, sdkmetric.WithInterval(time.Minute), sdkmetric.WithProducer(reader))
 		opts = append(opts, sdkmetric.WithReader(s.field.reader))
 	}
 	return meterProvider(s.resource, opts...)
@@ -199,6 +206,17 @@ type fieldReader struct {
 	noopMetricExporter
 	service *Service
 	last    fieldspool.Stats
+}
+
+// Produce samples only host-defined readiness observations. The local diagnostics
+// producer also carries plugin-defined names, labels and lifetime aggregates,
+// which cannot be treated as deltas from the field reader's consent interval.
+func (r *fieldReader) Produce(context.Context) ([]metricdata.ScopeMetrics, error) {
+	dst := r.service.field.active.Load()
+	if dst == nil || dst.level != privacy.LevelAll {
+		return nil, nil
+	}
+	return dst.fieldPluginHealth(), nil
 }
 
 func (fieldReader) Temporality(sdkmetric.InstrumentKind) metricdata.Temporality {
@@ -220,6 +238,11 @@ func (r *fieldReader) Export(ctx context.Context, rm *metricdata.ResourceMetrics
 	if dst.level != privacy.LevelAll {
 		return nil
 	}
+	var durations metricdata.ResourceMetrics
+	if err := dst.durations.reader.Collect(ctx, &durations); err != nil {
+		return err
+	}
+	rm.ScopeMetrics = append(rm.ScopeMetrics, durations.ScopeMetrics...)
 	return dst.metrics.Export(ctx, rm)
 }
 
