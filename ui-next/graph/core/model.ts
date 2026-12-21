@@ -200,6 +200,8 @@ export type GraphSnapshot = {
   readonly now: string;
   /** The graph shows now and the host tells the page when it changes: the page is live, and follows now. */
   readonly following: boolean;
+  /** What is drawn is an answer the page has reason to take as the graph now: the last read answered, and the page was told of changes ever since (`lapsed`), with none owed. A read that failed again, a page the host stopped telling and then told again, and a graph waiting for a read that is owed are not; it is current again with the read that answers. */
+  readonly current: boolean;
   /** The host tells the page of changes of the connection it shows: false while the host has not granted what the page follows with, has let go of it, or the page's events do not reach it. A page with nothing to follow is live. */
   readonly live: boolean;
   /** The graph is being read again, and has been for a while: a read that is quick is not announced, and one that was announced stays for a moment (`UPDATING_AFTER_MS`, `UPDATING_LEAST_MS`). */
@@ -560,6 +562,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let rebindFeed = false;
   /** The graph is to be read again though no signal came: what the host told cannot be applied to it, or the host did not keep the page told for a while. */
   let graphOwed = false;
+  /** The page was not told of changes (`told`) since the graph that is held was read, or was when it was: what is held may have missed what came meanwhile, until a read that answers while the page is told, or a change applied to it. */
+  let lapsed = false;
   /**
    * How many times what the page holds of the graph was found not to be what a read gives (`invalidations`), and how many of them a read that answered has made good (`made`). The graph that is drawn is read again until they are as many, though the read may fail: what the host told meanwhile is not
    * applied to a graph that is out of date, and a failed read does not make it current.
@@ -1266,6 +1270,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       ui,
       now: nowInstant,
       following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live') && told,
+      current: graph.kind === 'ready' && graph.stale === undefined && !lapsed && !graphOwed && (request.compare === undefined || compareView.kind === 'ready'),
       live: told,
       follows: followed,
       updating,
@@ -1716,6 +1721,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read, at, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        lapsed = !told;
         projection.receive(read);
         if (projection.attributes.length > 0) {
           hold();
@@ -1812,6 +1818,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         compareView = { kind: 'ready', data };
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read: data.read, at: from, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        lapsed = !told;
         projection.receive(data.read);
         if (to === 'live') {
           nowMs = millisOf(settled) ?? clock.now();
@@ -2690,6 +2697,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const retell = (): void => {
     const carried = followed.feed === undefined ? heardState.info : heardState.feed;
     told = (followed.info === undefined && followed.feed === undefined) || keptCurrent(carried);
+    lapsed ||= !told;
   };
 
   const bindingKey = (binding: unknown): string | undefined => (binding === undefined ? undefined : JSON.stringify(binding));
@@ -2894,6 +2902,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     // Nothing that the pages told is a change of what the graph holds, so the graph is as it was and only the instant it is complete up to moves.
     graph = { kind: 'ready', data: { ...data, settled }, stale: undefined };
+    lapsed = !told;
     nowMs = millisOf(settled) ?? nowMs;
     return true;
   }

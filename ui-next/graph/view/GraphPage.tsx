@@ -12,7 +12,7 @@ import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
 import { useRecordingActivity } from '../recordingActivity';
-import { GRAPH_PAGE } from '../route';
+import { GRAPH_PAGE, requestOf } from '../route';
 import { LANDMARK } from '../words';
 import { Centre } from './Centre';
 import { Explorer } from './Explorer';
@@ -71,6 +71,8 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const params = route === undefined || route.kind === 'extension-view' ? NO_PARAMS : route.params;
   const memory = usePageMemory(tabs, tabId);
   const drawn = useDrawnPage();
+  // The request the route says: the model takes it in an effect after the page is drawn for a route, so for a moment the model holds another.
+  const routed = useMemo(() => requestOf(params).request, [params]);
   const [model] = useState(() =>
     createGraphModel(
       {
@@ -133,7 +135,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const three = state.access.kind === 'ready' && state.request.view !== 'query';
   return (
     <div className={styles.page} data-panes={three ? 'three' : 'two'}>
-      <GraphFocus state={state} />
+      <GraphFocus state={state} drawn={routed} />
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />
       <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} />
       {three ? <Details model={model} state={state} say={say} timeZone={timeZone} /> : null}
