@@ -1,0 +1,179 @@
+package graphquery
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
+)
+
+// The cases that the Graph page's applier of changes is held to. Each is a neighbourhood as the hub answers it, the changes that the hub tells of what happened next, and the neighbourhood
+// as the hub answers it then. The page applies the changes to the first in place only when the result is the third, and reads again otherwise; a case that says `readAgain` is one where
+// the changes cannot say what the hub's answer is, and the page must not apply it. The window reads the file as the hub's own words: the page's test (`ui-next/graph/core/delta.golden.test.ts`)
+// loads it, and `GRAPHQUERY_UPDATE_GOLDEN=1 go test ./backend/pkg/graphquery/ -run TestTheDeltaCases` writes it again from the hub.
+
+// deltaCase is one case of the file.
+type deltaCase struct {
+	Name string `json:"name"`
+	// Steps is how far the walk went each way, and MaxNodes the most nodes it was asked to hold.
+	Steps    int `json:"steps"`
+	MaxNodes int `json:"maxNodes"`
+	// Links says whether the walk followed the links that keys make.
+	Links bool `json:"links"`
+	// Since is the instant the first answer is complete up to, which the changes are applied after, and empty when the changes are all of the history.
+	Since Instant `json:"since"`
+	// ReadAgain says that the changes cannot say what the second answer is: the page must read, and never apply.
+	ReadAgain bool            `json:"readAgain"`
+	Before    Neighbourhood   `json:"before"`
+	Changes   Changes         `json:"changes"`
+	After     Neighbourhood   `json:"after"`
+	Why       json.RawMessage `json:"why"`
+}
+
+type deltaSpec struct {
+	name      string
+	steps     int
+	maxNodes  int
+	why       string
+	readAgain bool
+	// setup runs before the first read, and change between it and the second.
+	setup  func(f *fixture)
+	change func(f *fixture)
+}
+
+const deltaRoot = "web-0"
+
+func (f *fixture) deltaPopulation(typ string) graphhistory.Population {
+	return graphhistory.Population{Environment: f.env, Type: typ, Scope: ""}
+}
+
+func (f *fixture) deltaNode(name string) graphhistory.Ref {
+	return graphhistory.Ref{Environment: f.env, Type: "nodes", Scope: "", Name: name}
+}
+
+// updatePod records the root pod again, owned by the replica set and holding the edges given besides.
+func (f *fixture) updatePod(revision string, edges ...graphhistory.Edge) {
+	set := graphhistory.Ref{Environment: f.env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
+	all := append([]graphhistory.Edge{edgeOf(set, "owns", graphhistory.SenseInverse)}, edges...)
+	f.ref.Advance(time.Second)
+	require.NoError(f.t, f.ref.Update(f.deltaPopulation("pods"), []graphhistory.Upsert{upsertOf(namespaceDefault, deltaRoot, revision, "uid-"+deltaRoot, all...)}, nil))
+}
+
+func (f *fixture) updateNodes(upserts []graphhistory.Upsert, removes []graphhistory.Remove) {
+	f.ref.Advance(time.Second)
+	require.NoError(f.t, f.ref.Update(f.deltaPopulation("nodes"), upserts, removes))
+}
+
+func (f *fixture) runsOn(name string) graphhistory.Edge {
+	return edgeOf(f.deltaNode(name), "runs_on", graphhistory.SenseForward)
+}
+
+func (f *fixture) runsOnWith(name, facts string) graphhistory.Edge {
+	held := f.runsOn(name)
+	held.Attributes = json.RawMessage(facts)
+	return held
+}
+
+func deltaSpecs() []deltaSpec {
+	return []deltaSpec{
+		{
+			name: "a fact of the root changes", steps: 1, why: "no resource and no relationship came or went: the answer is the same", readAgain: false,
+			change: func(f *fixture) { f.updatePod("9", f.runsOn("node-1")) },
+		},
+		{
+			name: "a resource comes and a relationship places it", steps: 1, why: "a declared relationship of a type the read holds, and the answer was not cut", readAgain: false,
+			change: func(f *fixture) {
+				f.updateNodes([]graphhistory.Upsert{upsertOf("", "node-2", "1", "")}, nil)
+				f.updatePod("2", f.runsOn("node-1"), f.runsOn("node-2"))
+			},
+		},
+		{
+			name: "the answer was cut by the node limit and a resource goes", steps: 1, maxNodes: 2, why: "the room that it frees is for a resource that the changes do not tell", readAgain: true,
+			change: func(f *fixture) {
+				f.updatePod("2")
+				f.updateNodes(nil, []graphhistory.Remove{{Scope: "", Name: "node-1", Incarnation: "", EventTime: ""}})
+			},
+		},
+		{
+			name: "a relationship names a resource that the history does not hold, and the history comes to hold it", steps: 1, why: "the name was a node that no state is held of, and now a state is", readAgain: true,
+			setup:  func(f *fixture) { f.updatePod("2", f.runsOn("node-1"), f.runsOn("node-3")) },
+			change: func(f *fixture) { f.updateNodes([]graphhistory.Upsert{upsertOf("", "node-3", "1", "")}, nil) },
+		},
+		{
+			name: "a resource goes and a relationship that is held names it", steps: 1, why: "the history keeps the relationship: a read holds the name again, as a resource that no state is held of", readAgain: true,
+			change: func(f *fixture) {
+				f.updateNodes(nil, []graphhistory.Remove{{Scope: "", Name: "node-1", Incarnation: "", EventTime: ""}})
+			},
+		},
+		{
+			name: "a resource is recreated as another object", steps: 1, why: "the relationships it had are not told", readAgain: true,
+			setup: func(f *fixture) { f.updateNodes([]graphhistory.Upsert{upsertOf("", "node-1", "1", "uid-node-1")}, nil) },
+			change: func(f *fixture) {
+				f.updateNodes([]graphhistory.Upsert{upsertOf("", "node-1", "1", "uid-node-1-again")}, nil)
+			},
+		},
+		{
+			name: "two relationships join the same ends and one goes", steps: 1, why: "they differ in facts that the changes do not carry: which of them went is not told", readAgain: true,
+			setup: func(f *fixture) {
+				f.updatePod("2", f.runsOnWith("node-1", `{"path":"/a"}`), f.runsOnWith("node-1", `{"path":"/b"}`))
+			},
+			change: func(f *fixture) { f.updatePod("3", f.runsOnWith("node-1", `{"path":"/a"}`)) },
+		},
+		{
+			name: "the facts of a relationship change", steps: 1, why: "an edge that ended and one that began, and the changes carry no facts", readAgain: true,
+			setup:  func(f *fixture) { f.updatePod("2", f.runsOnWith("node-1", `{"path":"/a"}`)) },
+			change: func(f *fixture) { f.updatePod("3", f.runsOnWith("node-1", `{"path":"/b"}`)) },
+		},
+		{
+			name: "a relationship that a resource declared goes", steps: 1, why: "one relationship of the identity is held, and nothing that it frees is told", readAgain: false,
+			setup:  func(f *fixture) { f.updatePod("2", f.runsOn("node-1")) },
+			change: func(f *fixture) { f.updatePod("3") },
+		},
+	}
+}
+
+func TestTheDeltaCasesAreWhatTheHubSays(t *testing.T) {
+	cases := make([]deltaCase, 0, len(deltaSpecs())+1)
+	for _, spec := range deltaSpecs() {
+		f := newFixture(t, false)
+		if spec.setup != nil {
+			spec.setup(f)
+		}
+		request := NeighbourhoodRequest{Target: f.pod(deltaRoot), Up: spec.steps, Down: spec.steps, MaxNodes: spec.maxNodes}
+		before, err := f.hub.Neighbourhood(f.ctx, f.principal, request)
+		require.NoError(t, err, spec.name)
+		spec.change(f)
+		changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod(deltaRoot), Up: spec.steps, Down: spec.steps, From: before.Settled})
+		require.NoError(t, err, spec.name)
+		after, err := f.hub.Neighbourhood(f.ctx, f.principal, request)
+		require.NoError(t, err, spec.name)
+		cases = append(cases, deltaCase{
+			Name: spec.name, Steps: spec.steps, MaxNodes: spec.maxNodes, Links: false, Since: before.Settled, ReadAgain: spec.readAgain, Before: before, Changes: changes, After: after, Why: mustJSON(t, spec.why),
+		})
+	}
+
+	// A neighbourhood that follows links: the changes of a window of the history hold the relationship that keys made, which no resource declared.
+	web := gadget()
+	far := widget("far", farName, false, false)
+	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{web, far}, 1)
+	root := w.byID("gadget")
+	scope := invocation.NewScope(invocation.KindWindow)
+	before, err := w.read(scope, "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksOff}, WithPerson())
+	require.NoError(t, err)
+	principal, ctx := w.callerFor(OperationChanges, scope, root)
+	changes, err := w.hub.Changes(ctx, principal, ChangesRequest{Target: w.target(root), Up: 1, Down: 1}, WithPerson())
+	require.NoError(t, err)
+	after, err := w.read(scope, "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, WithPerson())
+	require.NoError(t, err)
+	cases = append(cases, deltaCase{
+		Name: "a relationship that keys made comes", Steps: 1, MaxNodes: 0, Links: true, Since: "", ReadAgain: true, Before: before, Changes: changes, After: after,
+		Why: mustJSON(t, "no resource declared it, and the history omits the links that only the live index knows"),
+	})
+
+	requireGoldenOf(t, "deltaCases.json", cases)
+}

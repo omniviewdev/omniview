@@ -37,7 +37,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { readCarriers, type Carrier } from './carriers';
 import { CARRIERS_STATEMENT, JOINS_STATEMENT } from './catalogStatements';
 import { readJoins, type Join } from './joins';
-import { applyChanges, holdsChange, type Changes } from './delta';
+import { applyChanges, holdsChange, NOTHING_TOLD, type Changes, type Told } from './delta';
 import { cancellable, createLane, type Cancellable } from './lane';
 import type { createCheck } from './language/check';
 import { explainOf } from './names';
@@ -515,6 +515,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let baseSettled = '';
   /** The graph is to be read again though no signal came: what the host told cannot be applied to it, or the host did not keep the page told for a while. */
   let graphOwed = false;
+  /**
+   * How many times what the page holds of the graph was found not to be what a read gives (`invalidations`), and how many of them a read that answered has made good (`made`). The graph that is drawn is read again until they are as many, though the read may fail: what the host told meanwhile is not
+   * applied to a graph that is out of date, and a failed read does not make it current.
+   */
+  let invalidations = 0;
+  let made = 0;
+  /** What the changes applied to the graph that is drawn have ended: a resource or a relationship that comes after it ended is not the one that was there, in whatever delivery it comes. It is the graph's, and a read starts it again. */
+  let feedTold: Told = NOTHING_TOLD;
+  /** Which of the bindings that the host withholds it has said so of, and not said otherwise since: a denial is one episode however many times the host says it again, and the graph is let go of once for it. */
+  const denied = { info: false, feed: false };
   let coverage: CoverageHeld = IDLE_COVERAGE;
   let changes: ChangesHeld = IDLE_CHANGES;
   let details: Details | undefined;
@@ -1502,6 +1512,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       graphBase = '';
       compareBase = '';
       graphOwed = false;
+      made = invalidations;
+      feedTold = NOTHING_TOLD;
       ghost = undefined;
       readingAgain(false);
       return;
@@ -1529,12 +1541,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // carries facts is read again for each change instead, at most once in `FACTS_GAP_MS`: a change tells no fact, so there is nothing to apply.
     const facts = projection.attributes.length > 0;
     const applies = !facts && followed.feed !== undefined && 'target' in followed.feed.request;
-    const key = startable(rereads.graph, graphLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', told && request.at === undefined && !applies && !(facts && factsWait !== undefined), graphOwed && shown && told, projection.requested);
+    // A read that failed leaves the graph out of date: it is read again for the next thing the host tells, and nothing is applied to it until a read has answered.
+    const failedOwed = invalidations > made && graph.kind === 'ready' && graph.stale !== undefined && signals > rereads.graph.seen;
+    const key = startable(rereads.graph, graphLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', told && request.at === undefined && !applies && !(facts && factsWait !== undefined), (graphOwed || failedOwed) && shown && told, projection.requested);
     if (key === undefined) {
       return;
     }
 
     graphOwed = false;
+    const invalidated = invalidations;
+    const feedCounted = feedHeld?.latest?.deltas.length ?? 0;
     projection.started();
     const { attributes, currentStatus: liveStatus, recordedStatus } = projection;
 
@@ -1558,6 +1574,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const read = shown && was.kind === 'ready' && sameNeighbourhood(was.data.read, outcome.answer) ? was.data.read : outcome.answer;
         const settled = outcome.answer.settled ?? '';
         baseSettled = at === undefined ? settled : '';
+        if (at === undefined) {
+          // Made good as far as it was known when the read began: what was found since is still owed.
+          made = Math.max(made, invalidated);
+          feedTold = NOTHING_TOLD;
+          if (feedHeld?.latest !== undefined) {
+            // What the host told before the read began is in the read, or is older than it: it is not applied to it.
+            feedHeld.firstApplied = true;
+            feedHeld.applied = Math.max(feedHeld.applied, feedCounted);
+          }
+        }
+
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read, at, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
         projection.receive(read);
@@ -2306,6 +2333,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     graphBase = '';
     baseSettled = '';
     graphOwed = false;
+    made = invalidations;
+    feedTold = NOTHING_TOLD;
+    denied.info = false;
+    denied.feed = false;
     feedHeld = undefined;
     projection.receive(undefined);
     recordedStatusRead = false;
@@ -2407,14 +2438,27 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** Whether the host withholds what a binding answers: the page lost its access to what it follows, or what it follows is gone. */
   const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
 
-  /** What the host withholds of what the page follows is no longer the page's to show: the graph that was drawn of it is let go of, and read again, which the host refuses or answers as it says now. Whether it was let go of. */
+  /**
+   * What the host withholds of what the page follows is no longer the page's to show: every graph that was drawn of it (the one that shows now, the one of a time in the past, and the two of a comparison) is let go of, the reads that are in flight are ended, and the graph is read again,
+   * which the host refuses or answers as it says now. Whether anything was let go of.
+   *
+   * A denial is one EPISODE: from the first time the host withholds a binding until it answers that binding otherwise. The page is let go of once for it. The feed is bound again when the graph has been read, and the host that goes on withholding it says so again: that is the same
+   * episode, and nothing more is let go of or read for it.
+   */
   const letGoOfGraph = (): boolean => {
-    if (graph.kind !== 'ready' || request.at !== undefined || request.compare !== undefined) {
+    if (graph.kind !== 'ready' && compareView.kind !== 'ready' && !graphLane.busy() && !compareLane.busy()) {
       return false;
     }
 
+    graphLane.stop();
+    compareLane.stop();
     graph = { kind: 'loading' };
+    compareView = compareView.kind === 'off' ? compareView : { kind: 'loading' };
+    ghost = undefined;
+    graphBase = '';
+    compareBase = '';
     retries.graph += 1;
+    invalidations += 1;
     return true;
   };
 
@@ -2457,8 +2501,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const was = told;
     heardState.info = heard.state;
+    const starts = withholds(heard.state) && !denied.info;
+    denied.info = withholds(heard.state);
     if (withholds(heard.state)) {
-      const letGo = letGoOfGraph();
+      const letGo = starts && letGoOfGraph();
       recordingHeard = undefined;
       retell();
       follow();
@@ -2482,6 +2528,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         epoch += 1;
         signals += 1;
         graphOwed = true;
+        invalidations += 1;
         changed = true;
       }
 
@@ -2513,11 +2560,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // A binding waits for its first page after every settled read. That wait is no loss of coverage: retiring the status for it would blank the marks on every loading to ready change.
     const starting = held.live === undefined && heard.data === undefined && (heard.state.phase === 'loading' || heard.state.phase === 'idle');
     const retired = !starting && !live && retireStatus();
-    let again = held.live === false && live;
+    // The page that was told before and is not now, and is told again, has missed what came between. The first time the host answers is no such time, and neither is a binding that was loading before it answered.
+    let again = held.ready && held.live === false && live;
     held.live = live;
     heardState.feed = heard.state;
+    const starts = withholds(heard.state) && !denied.feed;
+    denied.feed = withholds(heard.state);
     if (withholds(heard.state)) {
-      const letGo = letGoOfGraph();
+      const letGo = starts && letGoOfGraph();
       follow();
       retell();
       if (letGo || told !== was) {
@@ -2549,6 +2599,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     if (again) {
       graphOwed = true;
+      invalidations += 1;
     }
 
     if (news || again) {
@@ -2574,26 +2625,30 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   function applyFeed(): boolean {
     const held = feedHeld;
     const asked = followed.feed;
-    if (held?.latest === undefined || asked === undefined || !('target' in asked.request) || projection.attributes.length > 0 || graph.kind !== 'ready' || graphOwed || graphLane.busy() || request.at !== undefined || request.compare !== undefined) {
+    // A graph that is out of date (what the host told cannot be applied to it, or a read that was to make it current failed) is applied nothing: what is told stays unconsumed until a read has answered.
+    if (held?.latest === undefined || asked === undefined || !('target' in asked.request) || projection.attributes.length > 0 || graph.kind !== 'ready' || graph.stale !== undefined || invalidations > made || graphOwed || graphLane.busy() || request.at !== undefined || request.compare !== undefined) {
       return false;
     }
 
     const feed = held.latest;
     const pages: Changes[] = [...(held.firstApplied ? [] : [feed.first]), ...feed.deltas.slice(held.applied)];
-    held.firstApplied = true;
-    held.applied = feed.deltas.length;
     if (pages.length === 0) {
       return false;
     }
 
     const { data } = graph;
-    // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it.
-    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())), most: MAX_NODES });
+    // What the graph is complete up to moves with the pages that are applied: a page that is told again, at or before it, is in it. The page is the graph's only once it is applied, or the read that replaces the graph has answered.
+    // The graph follows the walk of the host as it is asked for it: the one it asks for, which follows the links that keys make.
+    const done = applyChanges(data.read, pages, { after: parseInstant(data.settled), steps: depthOf(accessOf(setupFor())), most: MAX_NODES, links: true, told: feedTold });
     if (done.kind === 'again') {
       graphOwed = true;
+      invalidations += 1;
       return false;
     }
 
+    held.firstApplied = true;
+    held.applied = feed.deltas.length;
+    feedTold = done.told;
     // The page is as of the latest instant the host says the changes are complete up to.
     const settled = pages.reduce((latest, page) => ((parseInstant(page.settled ?? '') ?? 0n) > (parseInstant(latest) ?? 0n) ? (page.settled ?? latest) : latest), data.settled);
     if (done.read === data.read && settled === data.settled) {

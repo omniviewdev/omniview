@@ -17,6 +17,7 @@ const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sp
 const BIGGER = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed'), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2), edge(0, 3)]);
 const OBSERVED = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
 const TEN_MINUTES = 10 * 60 * 1000;
+const QUIET = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
 
 /** The fake clock's start, in milliseconds, and an instant `after` milliseconds from it, as the history writes one (microseconds). */
 const START = 1_700_000_000_000;
@@ -1521,9 +1522,61 @@ describe('a graph that shows now, and the changes the host tells of the resource
     made.bindings.more(deltaOf({ edges: [edgeChange('removed', instant(3_000), ['sprockets', 's1'], ['gadgets', 'g1'])] }));
     expect(drawnOf(made).map((entry) => entry.label).sort(), 'what the relationship that went was the only path to is not in the graph').toEqual(['s1', 's2', 'w1']);
 
-    made.bindings.more(deltaOf({ nodes: [nodeChange('removed', instant(4_000), 'sprockets', 's1')] }));
+    made.bindings.more(deltaOf({ nodes: [nodeChange('removed', instant(4_000), 'sprockets', 's1')], edges: [edgeChange('removed', instant(4_000), CENTRE_END, ['sprockets', 's1'])] }));
     expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['s2', 'w1']);
     expect(made.model.getSnapshot().scene?.read).toEqual({ resources: 2, relationships: 1 });
+  });
+
+  it('reads the graph again, once, for a resource that went and that a relationship it holds still names: the history keeps the name', async () => {
+    const made = await followed();
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ nodes: [nodeChange('removed', instant(2_000), 'sprockets', 's1')] }));
+
+    expect(counts(made).neighbourhood).toBe(reads + 1);
+  });
+
+  it('reads the graph again, once, for a resource that comes again in another delivery than the one that told it went', async () => {
+    const made = await followed();
+    made.bindings.more(deltaOf({ settled: instant(2_000), nodes: [nodeChange('removed', instant(2_000), 'sprockets', 's1')], edges: [edgeChange('removed', instant(2_000), CENTRE_END, ['sprockets', 's1'])] }));
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['s2', 'w1']);
+    const reads = counts(made).neighbourhood;
+
+    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('added', instant(3_000), 'sprockets', 's1')], edges: [edgeChange('added', instant(3_000), CENTRE_END, ['sprockets', 's1'])] }));
+
+    expect(counts(made).neighbourhood, 'its relationships are not told: only a read says what it is').toBe(reads + 1);
+  });
+
+  it('reads the graph again, and applies nothing, while the changes that cannot be applied have not been made good by a read: a read that fails leaves it out of date', async () => {
+    const made = await followed();
+    const reads = counts(made).neighbourhood;
+    made.bindings.more(deltaOf({ settled: instant(2_000), edges: [{ ...edgeChange('added', instant(2_000), CENTRE_END, ['sprockets', 's1']), kind: 'modified' }] }));
+    expect(counts(made).neighbourhood, 'a change of a relationship is read').toBe(reads + 1);
+    made.host.calls.neighbourhood.at(-1)?.reject(new Error('boom'));
+    await settle();
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', stale: { kind: 'other' } });
+
+    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('added', instant(3_000), 'sprockets', 'late')], edges: [edgeChange('added', instant(3_000), CENTRE_END, ['sprockets', 'late'])] }));
+
+    expect(drawnOf(made).map((entry) => entry.label).sort(), 'nothing is applied to a graph that is out of date').toEqual(['s1', 's2', 'w1']);
+    expect(made.model.getSnapshot().graph, 'and it still says so').toMatchObject({ kind: 'ready', stale: { kind: 'other' } });
+    expect(counts(made).neighbourhood, 'it is read again for what the host tells next').toBe(reads + 2);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(BIGGER, 4_000));
+    await settle();
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', stale: undefined });
+    expect(drawnOf(made).map((entry) => entry.label).sort()).toEqual(['s1', 's2', 's3', 'w1']);
+  });
+
+  it('reads the graph again for a delta that has more to come, and for a window that reaches before the history', async () => {
+    const reads = async (delta: GraphWatchDelta): Promise<number> => {
+      const made = await followed();
+      const before = counts(made).neighbourhood;
+      made.bindings.more(delta);
+      return counts(made).neighbourhood - before;
+    };
+
+    expect(await reads(deltaOf({ more: true, settled: instant(2_000) }))).toBe(1);
+    expect(await reads(deltaOf({ coverage: { ...QUIET, beforeHistoryStart: true } }))).toBe(1);
   });
 
   it('reads the graph again, once, when a relationship goes and a resource that stays stands farther from the centre: it is not drawn at the step it had', async () => {
@@ -1692,6 +1745,41 @@ describe('a graph that shows now, and the changes the host tells of the resource
     await settle();
     made.advance(FACTS_GAP_MS);
     expect(counts(made).neighbourhood).toBe(reads);
+  });
+});
+
+describe('what the page does when the host withholds what it follows', () => {
+  const DENIED = { ...LIVE_STATE, phase: 'denied' } as const;
+
+  it('lets go of the graph of a time in the past as it does of the one that shows now', async () => {
+    const past = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: instant(-3_600_000) } });
+    past.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    expect(past.model.getSnapshot().graph.kind).toBe('ready');
+    const reads = counts(past).neighbourhood;
+
+    past.bindings.say('info', info(), DENIED);
+
+    expect(past.model.getSnapshot().graph.kind, 'what was drawn is not drawn').toBe('loading');
+    expect(counts(past).neighbourhood, 'and it is asked').toBe(reads + 1);
+  });
+
+  it('lets go of the graph once for a denial, however many times the host says it, and reads a bounded number of times while the feed stays denied and the reads succeed', async () => {
+    const made = await followed();
+    const reads = counts(made).neighbourhood;
+
+    for (let times = 0; times < 4; times += 1) {
+      made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED);
+      made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000 + times));
+      await settle();
+    }
+
+    expect(counts(made).neighbourhood, 'one episode: one read').toBe(reads + 1);
+    expect(made.model.getSnapshot().graph.kind).toBe('ready');
+
+    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, LIVE_STATE);
+    made.bindings.say('changes', { first: NO_CHANGES, deltas: [] }, DENIED);
+    expect(counts(made).neighbourhood, 'a feed that was answered and is withheld again is another episode').toBe(reads + 2);
   });
 });
 
