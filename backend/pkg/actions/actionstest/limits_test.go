@@ -36,7 +36,10 @@ func TestSearchLimitsHoldTheFirstSentenceToOneHundredAndSixtyCharacters(t *testi
 	require.NoError(t, actionstest.SearchLimits(descriptor(strings.Repeat("é", 159)+".")), "160 characters pass, counted as characters")
 	require.Error(t, actionstest.SearchLimits(descriptor(strings.Repeat("é", 160)+".")))
 	require.NoError(t, actionstest.SearchLimits(descriptor("Short. "+strings.Repeat("x", 500))), "only the first sentence is held to 160")
-	require.Error(t, actionstest.SearchLimits(descriptor("Short. "+strings.Repeat("x", 1025))), "the whole description is held to 1,024")
+	// This copy is compared with the SDK's authoring rules at the pin bump.
+	const lead = "Short. "
+	require.NoError(t, actionstest.SearchLimits(descriptor(lead+strings.Repeat("x", 1024-len(lead)))), "a description of exactly 1,024 characters is admitted")
+	require.Error(t, actionstest.SearchLimits(descriptor(lead+strings.Repeat("x", 1025-len(lead)))), "a description of 1,025 characters is refused")
 }
 
 func TestSearchLimitsHoldTheLabelToSixtyFourCharacters(t *testing.T) {

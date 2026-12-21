@@ -80,6 +80,8 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 		// What an agent reads of a tool is held to the limits that a descriptor's search text keeps (a label, and a description whose first sentence is short): the host catalog drops a tool that breaks them.
 		require.NoError(t, actionstest.SearchLimits(tool.Descriptor), id)
 		assert.False(t, tool.Streaming, id)
+		// A dry-run declaration would silently remove a tool from agents: the relay offers only tools with no preview.
+		assert.Empty(t, tool.Preview, id)
 		assert.NotNil(t, tool.ParamsSchema, id)
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
