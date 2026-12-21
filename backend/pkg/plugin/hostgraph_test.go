@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -26,7 +27,7 @@ type hostGraphLifecycle struct {
 	failure error
 }
 
-func (l *hostGraphLifecycle) ServeHostGraph(_ context.Context, service sdkhostgraph.Service) (func(), error) {
+func (l *hostGraphLifecycle) ServeHostGraph(_ context.Context, service sdkhostgraph.Service, _ ...grpc.ServerOption) (func(), error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.failure != nil {

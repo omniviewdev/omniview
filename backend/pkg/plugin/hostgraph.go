@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -55,7 +56,7 @@ func (pm *pluginManager) bindHostGraph(id string, backend plugintypes.PluginBack
 		return err
 	}
 	client, ok := raw.(interface {
-		ServeHostGraph(context.Context, sdkhostgraph.Service) (func(), error)
+		ServeHostGraph(context.Context, sdkhostgraph.Service, ...grpc.ServerOption) (func(), error)
 	})
 	if !ok {
 		return fmt.Errorf("plugin %s has invalid host graph lifecycle provider", id)

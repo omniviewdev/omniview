@@ -1,15 +1,12 @@
 package resource
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -27,7 +23,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkgraph "github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph/hostgraphtest"
-	pb "github.com/omniviewdev/plugin-sdk/proto/v1/hostgraph"
 )
 
 func rigWidget(name string) *resourcev2.ResourceReference {
@@ -397,190 +392,11 @@ func sentenceOf(t *testing.T, err error) string {
 	return classified.Message
 }
 
-// recordedConformance is the test that Conform is given: it keeps what Conform reports of the golden reads, by the name of the case that each message begins with, and leaves the watches' own
-// failures (which stop the test) to the real one.
-type recordedConformance struct {
-	testing.TB
-	mu     sync.Mutex
-	failed map[string]bool
-}
-
-func (r *recordedConformance) Errorf(format string, args ...any) {
-	// Do not absorb a second failure (in particular a private run ID) just
-	// because a golden comparison of this name is already expected to fail.
-	if !strings.HasPrefix(format, "%s: the answer differs from the golden fixture\n") {
-		r.TB.Errorf(format, args...)
-		return
-	}
-	name := fmt.Sprint(args[0])
-	r.mu.Lock()
-	r.failed[name] = true
-	r.mu.Unlock()
-}
-
-// The SDK double fixes a walk edge order and insertion order within a commit.
-// Sort only contiguous ties of a single class. The reference stamps the frames
-// of a fixture step in the preceding half millisecond (see hostGraphRig.before).
-// Check the step and the original chronology before Mask clears timestamps.
-func orderChanges[T interface{ GetAt() *timestamppb.Timestamp }](want, got []T, compare func(T, T) int) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	for i := range want {
-		if want[i].GetAt() == nil || got[i].GetAt() == nil {
-			return false
-		}
-		at := got[i].GetAt().AsTime()
-		if d := want[i].GetAt().AsTime().Sub(at); d < 0 || d > 500*time.Microsecond || i > 0 && at.Before(got[i-1].GetAt().AsTime()) {
-			return false
-		}
-	}
-	if compare != nil {
-		for _, rows := range [][]T{want, got} {
-			for len(rows) != 0 {
-				end := 1
-				for end < len(rows) && proto.Equal(rows[0].GetAt(), rows[end].GetAt()) {
-					end++
-				}
-				slices.SortFunc(rows[:end], compare)
-				rows = rows[end:]
-			}
-		}
-	}
-	return true
-}
-
-func fixtureOrder(want, got *pb.ChangesResponse) bool {
-	return orderChanges(want.GetNodes(), got.GetNodes(), func(a, b *pb.NodeChange) int {
-		return cmp.Or(cmp.Compare(a.GetDepth(), b.GetDepth()), strings.Compare(a.GetResource().GetAddressKey(), b.GetResource().GetAddressKey()))
-	}) && orderChanges(want.GetEdges(), got.GetEdges(), func(a, b *pb.EdgeChange) int {
-		return cmp.Or(strings.Compare(a.GetSource().GetAddressKey(), b.GetSource().GetAddressKey()), strings.Compare(a.GetTarget().GetAddressKey(), b.GetTarget().GetAddressKey()))
-	}) && orderChanges(want.GetRuns(), got.GetRuns(), nil)
-}
-
-func fixtureChanges(name string, want, got *pb.ChangesResponse) bool {
-	if name == "diff_widget" {
-		for _, node := range want.GetNodes() {
-			if node.GetResource().GetReference().GetAddress().GetId() == "g2" {
-				node.Depth = 1
-			}
-		}
-	} else if !fixtureOrder(want, got) {
-		return false
-	}
-	if name != "changes_populations" {
-		for _, edge := range want.GetEdges() {
-			edge.GetSource().GetReference().Incarnation = nil
-			edge.GetTarget().GetReference().Incarnation = nil
-		}
-	}
-	return true
-}
-
-func fixtureNeighbourhood(name string, want, got *pb.NeighbourhoodResponse) {
-	switch name {
-	case "neighbourhood_both":
-		for _, message := range []*pb.NeighbourhoodResponse{want, got} {
-			slices.SortFunc(message.GetEdges(), func(a, b *pb.Edge) int {
-				return cmp.Or(cmp.Compare(a.GetSource(), b.GetSource()), cmp.Compare(a.GetTarget(), b.GetTarget()))
-			})
-		}
-	case "neighbourhood_at_first_commit":
-		for _, node := range want.GetNodes() {
-			if node.GetResource().GetReference().GetAddress().GetId() == "g2" {
-				node.State = string(sdkgraph.NodeRemoved)
-			}
-		}
-	}
-}
-
-// Only the expected message is corrected. Nodes, versions and node changes
-// carry incarnations. Find matches and edge ends (including Diff) do not.
-// In Standard, g2 alone is gone now and is the one neighbour in the diff.
-func matchesFixture(golden hostgraphtest.Case, got proto.Message) bool {
-	want := golden.Response
-	switch fixture := want.(type) {
-	case *pb.NeighbourhoodResponse:
-		actual, ok := got.(*pb.NeighbourhoodResponse)
-		if !ok {
-			return false
-		}
-		fixtureNeighbourhood(golden.Name, fixture, actual)
-	case *pb.ChangesResponse:
-		actual, ok := got.(*pb.ChangesResponse)
-		if !ok || !fixtureChanges(golden.Name, fixture, actual) {
-			return false
-		}
-	case *pb.FindResponse:
-		for _, match := range fixture.GetMatches() {
-			match.GetResource().GetReference().Incarnation = nil
-		}
-	}
-	hostgraphtest.Mask(got, true)
-	hostgraphtest.Mask(want, true)
-	return proto.Equal(want, got)
-}
-
-func TestHostGraphFixtureExceptionsPreserveUnrelatedFields(t *testing.T) {
-	rig := newHostGraphRig(t, false)
-	rig.load(hostgraphtest.Standard())
-	conn := rig.connect(rig.process)
-	cases, err := hostgraphtest.Cases()
-	require.NoError(t, err)
-	for _, golden := range cases {
-		switch golden.Name {
-		case "changes_resource", "changes_populations", "diff_widget", "neighbourhood_at_first_commit":
-		default:
-			continue
-		}
-		got := golden.Response.ProtoReflect().New().Interface()
-		require.NoError(t, conn.Invoke(t.Context(), rigServicePath+golden.Method, golden.Request, got))
-		switch actual := got.(type) {
-		case *pb.ChangesResponse:
-			nodes := actual.GetNodes()
-			switch golden.Name {
-			case "changes_resource":
-				nodes[0].GetResource().GetReference().Incarnation = nil
-			case "changes_populations":
-				nodes[0], nodes[2] = nodes[2], nodes[0]
-			case "diff_widget":
-				nodes[0].Depth = 2
-			}
-		case *pb.NeighbourhoodResponse:
-			actual.GetNodes()[0].State = "removed"
-		}
-		assert.False(t, matchesFixture(golden, got), golden.Name)
-	}
-}
-
-// Check the seven v0.55.0 fixture differences separately before running the
-// SDK suite, which retires the process. Loose instants do not relax chronology.
+// The SDK's contract, held to this host with no exception: every golden read and every watch check.
 func TestHostGraphConformsToTheSDKContract(t *testing.T) {
 	rig := newHostGraphRig(t, false)
 	rig.load(hostgraphtest.Standard())
-	conn := rig.connect(rig.process)
-	known := []string{"neighbourhood_both", "changes_populations", "changes_resource", "find_labels", "find_prefix", "diff_widget", "neighbourhood_at_first_commit"}
-	cases, err := hostgraphtest.Cases()
-	require.NoError(t, err)
-	// The answers of the cases that differ are read first: the contract ends by retiring the process, which answers nothing afterwards.
-	for _, golden := range cases {
-		if !slices.Contains(known, golden.Name) {
-			continue
-		}
-		got := golden.Response.ProtoReflect().New().Interface()
-		require.NoError(t, conn.Invoke(t.Context(), rigServicePath+golden.Method, golden.Request, got), golden.Name)
-		if !matchesFixture(golden, got) {
-			t.Errorf("%s: more than the known difference\nwant: %s\ngot: %s", golden.Name, protojson.Format(golden.Response), protojson.Format(got))
-		}
-	}
-	recorded := &recordedConformance{TB: t, mu: sync.Mutex{}, failed: make(map[string]bool)}
-	hostgraphtest.Conform(recorded, conn, true, &hostGraphDriver{rig: rig, process: rig.process, staged: nil})
-	for _, golden := range cases {
-		assert.Equal(t, slices.Contains(known, golden.Name), recorded.failed[golden.Name], "%s: the known differences are exactly the cases that differ", golden.Name)
-	}
-	for name := range recorded.failed {
-		assert.Contains(t, known, name, "unexpected fixture failure")
-	}
+	hostgraphtest.Conform(t, rig.connect(rig.process), true, &hostGraphDriver{rig: rig, process: rig.process, staged: nil})
 }
 
 // A plugin names no plugin but its own: every other is refused in one answer before the host is asked anything, whether the other plugin has a connection that is open or not, so that a refusal tells

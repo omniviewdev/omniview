@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -59,6 +60,6 @@ func (*NativeLifecycle) ServeActivities(context.Context, activity.Reporter) (fun
 
 // ServeHostGraph explicitly declines the host graph binding. A native backend is product-owned code in the host's own
 // process: it reads the graph as the host does, and has no plugin principal to read it as.
-func (*NativeLifecycle) ServeHostGraph(context.Context, hostgraph.Service) (func(), error) {
+func (*NativeLifecycle) ServeHostGraph(context.Context, hostgraph.Service, ...grpc.ServerOption) (func(), error) {
 	return nil, status.Error(codes.Unimplemented, "Native backend does not read the host graph as a plugin.")
 }
