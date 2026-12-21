@@ -2,6 +2,7 @@ import type { LinkedResource, VisualRef } from '@omniviewdev/kit';
 import { recordedOfVersion, versionAt, visualOf, type RecordedVersion, type RecordedWhen, type Scene, type SceneEdge, type SceneNode, type SceneStub } from '@omniviewdev/runtime/api';
 import type { GraphEndReason, GraphHistoryNodeState, GraphResource, GraphVersion } from '@omniviewdev/runtime/models';
 import { GRAPH_KIT } from '../kit';
+import { INSPECTOR } from '../words';
 import { edgeFactsOf, nodeFactsOf, type EdgeFacts, type NodeFacts } from './disclosure';
 
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
@@ -14,7 +15,7 @@ import { edgeFactsOf, nodeFactsOf, type EdgeFacts, type NodeFacts } from './disc
 export type Other = { readonly id: string; readonly name: string; readonly type: string; readonly state: GraphHistoryNodeState; readonly visual: VisualRef; readonly resource: LinkedResource | undefined; readonly stub: boolean };
 
 /** What a person is told of an end of a relationship by name: its name, and for a stub, which has none, the kind of it in words. */
-export const nameOf = (end: Pick<Other, 'name' | 'stub' | 'type'>, kindName: (type: string) => string): string => (end.stub ? kindName(end.type) : end.name);
+export const nameOf = (end: Pick<Other, 'name' | 'stub' | 'type'>, kindName: (type: string) => string): string => (end.stub ? INSPECTOR.stubNamed(kindName(end.type)) : end.name);
 
 /** A relationship of the selected node: which way it reads from the node (`out`: the node is its source; `up`: its target), and the other end. */
 export type Relation = { readonly id: string; readonly direction: 'out' | 'up'; readonly type: string; readonly other: Other };

@@ -168,6 +168,53 @@ describe('a resource that a link brought from another plugin', () => {
   });
 });
 
+describe('a choice of links, while a comparison and the axis are drawn', () => {
+  const ROUTE = { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' };
+  const FAR_ONE = farNode('orbit', 'east', 'balancers', 'lb-1', 1);
+  const BOTH = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR_ONE], [keyEdge(0, 1)]);
+
+  async function compared(): Promise<World> {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.neighbourhood[0]?.resolve(BOTH);
+    made.host.calls.neighbourhood[1]?.resolve(BOTH);
+    made.host.calls.changes.find((call) => call.request.limit === 0)?.resolve({ nodes: [{ kind: 'modified', at: '1699995000000000', atGap: '', resource: FAR_ONE.resource }], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    await settle();
+    return made;
+  }
+
+  it('reads both times and the changes between them once for it, in the mode', async () => {
+    const made = await compared();
+    const before = { hoods: made.host.calls.neighbourhood.length, changes: made.host.calls.changes.length };
+    made.model.setLinks('off');
+    made.model.setLinks('off');
+
+    expect(made.host.calls.neighbourhood).toHaveLength(before.hoods + 2);
+    expect(made.host.calls.neighbourhood.slice(-2).map((call) => call.request.links)).toEqual(['off', 'off']);
+    expect(made.host.calls.changes.slice(before.changes).filter((call) => call.request.limit === 0)).toHaveLength(1);
+  });
+
+  it('reads the versions of a changed resource of another connection from the connection that holds it', async () => {
+    const made = await compared();
+    made.model.select({ kind: 'node', id: FAR_ONE.resource.addressKey });
+    await settle();
+
+    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({ pluginID: 'orbit', route: { connection: 'east' } });
+  });
+
+  it('reads the changes of the axis again once for it, from the start of the range', async () => {
+    const made = await followed();
+    made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] }, settled: SETTLED });
+    await settle();
+    const before = made.host.calls.changes.filter((call) => call.request.limit !== 0).length;
+    made.model.setLinks('all');
+    made.model.setLinks('all');
+
+    const axis = made.host.calls.changes.filter((call) => call.request.limit !== 0);
+    expect(axis).toHaveLength(before + 1);
+    expect(axis.at(-1)?.request).toMatchObject({ links: 'all', cursor: '' });
+  });
+});
+
 describe('the status line of a read with links', () => {
   const marksOf = (made: World): readonly string[] => {
     const state = made.model.getSnapshot();

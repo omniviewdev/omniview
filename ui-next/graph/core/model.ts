@@ -1380,7 +1380,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     updating = false;
   };
 
-  /** The resource that is selected and that the read just answered no longer holds stays where it was, as one that is gone, until another is selected. `before` is what was drawn before the answer. */
+  /** Whether a resource is of the connection the page is about. A link brings resources of other plugins and connections, which the page reads nothing of but what its own window may read of them, and keeps nothing of once it may not. */
+  const ownsResource = ({ pluginID, route }: Pick<GraphResource, 'pluginID' | 'route'>): boolean => pluginID === request.plugin && route.connection === request.connection;
+
+  /** The resource that is selected and that the read just answered no longer holds stays where it was, as one that is gone, until another is selected. `before` is what was drawn before the answer. A resource of another connection does not: it may have become a stub, or the window may no longer read it, and nothing that names it is kept. */
   const keepSelected = (before: Scene<GraphResource> | undefined): void => {
     ghost = undefined;
     if (before === undefined || selection?.kind !== 'node') {
@@ -1388,9 +1391,22 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const after = sceneNow();
-    if (after !== undefined && !after.byId.has(selection.id)) {
+    const held = before.byId.get(selection.id);
+    if (after !== undefined && !after.byId.has(selection.id) && held !== undefined && ownsResource(held.resource)) {
       ghost = ghostOf(before, selection.id);
     }
+  };
+
+  /** The window may not read the resource of another connection that is selected: the selection, what was said of it and what is held of it are let go of, and nothing is asked about its reference again. */
+  const letGoOfForeign = (): void => {
+    selection = undefined;
+    ghost = undefined;
+    details = undefined;
+    detailsBase = '';
+    compareDetailLane.stop();
+    compareDetail = { kind: 'idle' };
+    compareDetailBase = '';
+    remember();
   };
 
   const syncInfo = (view: ConnectionsView): void => {
@@ -1779,6 +1795,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         const before = shown && wasGraph.kind === 'ready' ? sceneNow() : undefined;
         const data = compareOf(outcome.answer, { a: from, b: to });
         const settled = outcome.answer.b.settled ?? '';
+        // A comparison that ends now is followed from the instant its later read is complete up to, as the graph is.
+        baseSettled = to === 'live' ? settled : '';
         compareView = { kind: 'ready', data };
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read: data.read, at: from, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
@@ -1788,6 +1806,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         keepSelected(before);
+        follow();
         if (asked.target.reference !== undefined && data.read.nodes.length > 0) {
           shared.centred(connectionKey(request), asked.target.reference.address);
         }
@@ -1837,7 +1856,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // A read of the versions up to an instant ends just after it, as the inspector's does.
     const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
     compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
-      compareDetail = outcome.ok ? { kind: 'ready', before: outcome.answer[0].versions[0], after: outcome.answer[1]?.versions[0] } : shown ? compareDetail : { kind: 'failed' };
+      if (!outcome.ok && !ownsResource(picked.resource) && invalidatesHistoryAccess(outcome.error)) {
+        letGoOfForeign();
+      } else {
+        compareDetail = outcome.ok ? { kind: 'ready', before: outcome.answer[0].versions[0], after: outcome.answer[1]?.versions[0] } : shown ? compareDetail : { kind: 'failed' };
+      }
+
       sync();
       emit();
     });
@@ -2032,7 +2056,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         return;
       }
 
-      if (!outcome.ok) {
+      if (!outcome.ok && !ownsResource(picked.resource) && invalidatesHistoryAccess(outcome.error)) {
+        letGoOfForeign();
+      } else if (!outcome.ok) {
         details = shown ? details : { kind: 'failed' };
       } else {
         const [versions, newest] = outcome.answer;
@@ -2548,7 +2574,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const subject = request.resource;
-    if (request.view === 'explore' && request.at === undefined && request.compare === undefined && subject !== undefined) {
+    // What the page draws is followed by the changes around its resource, in the mode and to the depth it was read with: the graph that shows now, and a comparison that ends now, whose reads are of the same walk.
+    if (request.view === 'explore' && subject !== undefined && ((request.at === undefined && request.compare === undefined) || request.compare === 'live')) {
       // The graph is followed from the instant it was read as of. Until it is read, there is nothing to follow it from, and a graph that cannot be read (the access failed, or the host is not reading the kind) or that names no instant is read again for each change of the
       // connection that is told: the page follows the connection, so that no change that is told is missed.
       // A page that moves to another resource lets go of the graph in the same step (`syncGraph` starts the read of it), so the feed is never bound from the instant that another resource was read as of.
@@ -2763,7 +2790,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { data } = heard;
     if (data !== undefined) {
       // A graph that carries facts is not changed by the first page of its feed (what came between the read and the host's watch): a change in it is one to read for.
-      const fresh = !held.ready && projection.attributes.length > 0 && 'target' in binding.request;
+      const fresh = !held.ready && projection.attributes.length > 0 && 'target' in binding.request && request.compare === undefined;
       if (held.ready && (data.first !== held.first || data.deltas.length < held.counted)) {
         again = true;
         // The host keeps so many deltas and then reads the first page again from the instant the feed began (the list of deltas is shorter than the one that was counted), which it scans from further back each time: the read that answers is the point to bind the feed again, from the instant that read is complete up to. That feed is established again, and one read that begins after it covers its first page.
@@ -2775,11 +2802,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         held.firstApplied = false;
       }
 
+      // An answer that is cut (the first page holds only some of the changes since the instant) is the host's word that it will tell no more of what came after it: the weak links are told so, as a first page that is read again and no delta. The feed is bound again from the instant of the read that answers, or it would never move past that page.
+      rebindFeed ||= data.first.truncation.truncated || (data.first.next ?? '') !== '';
+      // The first page of a feed that ends a comparison now is checked against what the comparison read: a change in it that the read does not hold is one to read again.
+      const comparing = request.compare === 'live' && !held.ready && readsAgain([data.first], parseInstant(baseSettled));
       held.first = data.first;
       held.ready = true;
       held.latest = data;
       // The first page of a feed that is bound now says nothing that the instants can compare with a read that began before the binding: a read again.
-      news = data.deltas.length > held.counted || fresh;
+      news = data.deltas.length > held.counted || fresh || comparing;
       held.counted = data.deltas.length;
     }
 

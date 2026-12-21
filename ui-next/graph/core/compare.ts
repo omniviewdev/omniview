@@ -1,6 +1,6 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphChanges, GraphEdge, GraphNeighbourhood, GraphNode, GraphResource } from '@omniviewdev/runtime/models';
-import { idOfEdge, visualOf, type Scene } from '@omniviewdev/runtime/api';
+import { idOfEdge, isStubId, stubNamesOf, visualOf, type Scene } from '@omniviewdev/runtime/api';
 import { unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
 
@@ -42,6 +42,8 @@ export type CompareData = {
   readonly undated: boolean;
   /** Which of the two times is before the history starts: nothing is known of it, so nothing is marked added or removed against it. */
   readonly beforeStart: { readonly a: boolean; readonly b: boolean };
+  /** The hub's index of keys does not know every type at one of the two times (`Coverage.Indexing`), so a link that is missing from it may only be unknown. */
+  readonly indexing: boolean;
 };
 
 type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphEdge };
@@ -66,18 +68,17 @@ const objectsOf = (side: GraphNeighbourhood, keys: readonly string[]): ReadonlyM
 };
 
 /**
- * What a node of a read is called in the union of two: the key of its address. A stub stands for a resource that the caller may not read and names none, so it has no key, and two of them are not one thing: each is called by the read and the place it has in it,
- * and no mark is made of it (nothing says that it was added or removed, only that something the caller may not read was linked then or now).
+ * What a node of a read is called in the union of two: the key of its address. A stub stands for a resource that the caller may not read and names none: it is called by what can be seen of it (`stubNamesOf`: the resource the link reaches it from, its plugin and type, and the
+ * kind, rule and strength of the link), so the same stub at both times is one node, and a link to one that was added or removed is marked as any relationship is. No mark is made of the stub itself: it is no resource, and nothing says what it is.
  */
-const keysOf = (side: GraphNeighbourhood, end: 'a' | 'b'): string[] => side.nodes.map((node, index) => (node.stub === undefined || node.stub === null ? node.resource.addressKey : `${STUB_KEY}${end}\u0000${String(index)}`));
-
-/** The start of what a stub is called here: no key of an address begins with it (they are JSON). */
-const STUB_KEY = 'stub\u0000';
-const isStub = (key: string): boolean => key.startsWith(STUB_KEY);
+const keysOf = (side: GraphNeighbourhood): string[] => {
+  const named = stubNamesOf(side.nodes, side.edges);
+  return side.nodes.map((node, index) => named.get(index) ?? node.resource.addressKey);
+};
 
 export function compareOf(read: CompareRead, ends: { readonly a: string; readonly b: string }): CompareData {
-  const keysA = keysOf(read.a, 'a');
-  const keysB = keysOf(read.b, 'b');
+  const keysA = keysOf(read.a);
+  const keysB = keysOf(read.b);
   const objectsA = objectsOf(read.a, keysA);
   const objectsB = objectsOf(read.b, keysB);
   // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then. A resource that a read holds only because a relationship names it (the history holds no state of it
@@ -145,7 +146,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   const replaced = new Set<string>();
   const unknown = new Set<string>();
   for (const [key, node] of merged) {
-    if (isStub(key)) {
+    if (isStubId(key)) {
       continue;
     }
 
@@ -184,7 +185,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
 
   const edges = new Map<string, GraphMark>();
   for (const [id, edge] of unionEdges) {
-    if ((idsA.has(id) && idsB.has(id)) || unknown.has(edge.source) || unknown.has(edge.target) || isStub(edge.source) || isStub(edge.target)) {
+    if ((idsA.has(id) && idsB.has(id)) || unknown.has(edge.source) || unknown.has(edge.target)) {
       continue;
     }
 
@@ -206,6 +207,7 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
     truncation: { a: read.a.truncation.causes, b: read.b.truncation.causes },
     undated,
     beforeStart: { a: read.a.coverage.beforeHistoryStart, b: read.b.coverage.beforeHistoryStart },
+    indexing: (read.a.coverage.indexing?.length ?? 0) > 0 || (read.b.coverage.indexing?.length ?? 0) > 0,
   };
 }
 

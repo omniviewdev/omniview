@@ -170,9 +170,13 @@ describe('what the drawing offers to the pointer', () => {
       expect(canPreviewNode({ state: 'present', form, members: undefined })).toBe(false);
     }
 
-    for (const state of ['removed', 'last-seen', 'unknown', 'unavailable', 'group'] as const) {
+    for (const state of ['removed', 'last-seen', 'unavailable', 'group'] as const) {
       expect(canPreviewNode({ state, form: 'card', members: undefined })).toBe(false);
     }
+
+    // A node that is only referred to, or that the caller may not read, is drawn as `unknown` and has a card that says what it is.
+    expect(canPreviewNode({ state: 'unknown', form: 'card', members: undefined })).toBe(true);
+    expect(canPreviewNode({ state: 'unknown', form: 'stack', members: undefined })).toBe(false);
 
     expect(canPreviewNode({ state: 'present', form: 'card', members: [member] })).toBe(false);
     expect(canPreviewEdge(uses, 'full')).toBe(true);
@@ -202,7 +206,7 @@ describe('what the drawing offers to the pointer', () => {
     ];
     const scene = sceneOf([api, odd, pill, dot, ...folded], []);
     const { update } = mount({ scene });
-    expect(marked('data-ov-graph-node').sort()).toEqual(['api', 'dot', 'pill', odd.id].sort());
+    expect(marked('data-ov-graph-node').sort()).toEqual(['api', 'dot', 'pill', 'unknown', odd.id].sort());
     update({ scene, nodeHover: false });
     expect(marked('data-ov-graph-node')).toEqual([]);
   });

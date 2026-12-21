@@ -236,6 +236,22 @@ describe('the Graph page: links', () => {
     expect(within(rows.getByRole('rowheader', { name: /^secrets\b/u }).closest('tr') ?? document.body).queryByRole('button', { name: /^Open/u })).toBeNull();
   });
 
+  it('withholds the details of a resource of another connection: what its connection keeps of them is not known to this page', async () => {
+    const made = mount();
+    await ready(made, LINKED);
+    const rows = list();
+    fireEvent.click(within(rows.getByRole('rowheader', { name: /^lb-1\b/u })).getByRole('button'));
+    await act(async () => {
+      made.history.calls.history.at(-1)?.resolve(versions([version('1000', '', { labels: { app: 'checkout-label' } })]));
+      await settle();
+    });
+
+    const panel = details();
+    expect(panel.getByRole('heading', { name: 'lb-1' })).toBeDefined();
+    expect(panel.queryByText(/checkout-label/u)).toBeNull();
+    expect(panel.getByRole('img', { name: 'Details withheld' })).toBeDefined();
+  });
+
   it('says by one mark that the links are not all known yet while the hub lists a connection, and by no name of it', async () => {
     const made = mount();
     await ready(made, { ...LINKED, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'listing' }] } });
@@ -1692,6 +1708,19 @@ describe('the Graph page: the comparison of two times', () => {
       await settle();
     });
     expect(screen.getByText('Nothing changed')).toBeDefined();
+  });
+
+  it('does not say that nothing changed while the links of either time are not all known, and says by the one mark that they are not', async () => {
+    const incomplete = { ...THEN, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
+    const seen = await comparing({ then: THEN, now: incomplete, changes: changePage() });
+    await act(async () => {
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      await settle();
+    });
+
+    expect(screen.queryByText('Nothing changed')).toBeNull();
+    expect(screen.getByText('No change found')).toBeDefined();
+    expect(screen.getAllByRole('img', { name: 'Links incomplete' }).length).toBeGreaterThan(0);
   });
 
   it('says how a resource that changed stands at the two times, by comparing the versions it had at each', async () => {

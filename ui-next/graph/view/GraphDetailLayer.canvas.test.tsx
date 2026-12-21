@@ -193,7 +193,7 @@ it('opens the card of a line with its facts, and reads why it links its ends onl
   const view = render(draw(made));
   hover(graph().querySelector('path[data-ov-graph-edge]') ?? graph());
   const preview = screen.getByRole('dialog', { name: 'w1 owns s1, details' });
-  for (const said of ['Strength', 'Strong', 'Source', 'Recorded', 'Direction', 'Forward']) {
+  for (const said of ['Strength', 'Sure', 'Source', 'Recorded', 'Direction', 'Forward']) {
     expect(preview.textContent, said).toContain(said);
   }
 

@@ -271,6 +271,23 @@ it('does not promote an unavailable selector, its scope or an equivalence to a n
   expect(scene.lanes).toEqual([{ tier: 0, label: 'item' }, { tier: 1, label: 'item' }]);
 });
 
+it('offers a lens no choice for a stub that a page draws, and puts it in no frame, lane or boundary', () => {
+  const fixture = read(
+    [
+      resource('item', 'a', 0, ''),
+      { ...resource('item', 'c', -1, 'hidden'), stub: { plugin: 'acme', type: 'other' } },
+      resource('item', 'd', 1, ''),
+    ],
+    [['c', 'a', 'selects'], ['a', 'd', 'same_resource']],
+  );
+  const scene = sceneOf(fixture, { ...options, lens: graphLenses.traffic, words: { ...options.words, stub: 'Not readable' } });
+
+  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['a', 'd', 'other']);
+  expect(scene.centreRoles).toEqual([]);
+  expect(scene.boundaries).toEqual([]);
+  expect(scene.groups).toEqual([]);
+});
+
 it('keeps both directed references of a dependency cycle in the downward spine for the layout to mark', () => {
   const scene = sceneOf(serviceDependencies, { ...options, lens: graphLenses.dependencies });
   const labels = new Map(scene.nodes.map(({ id, label }) => [id, label]));
@@ -384,10 +401,8 @@ it('does not expose unavailable identities or status facts through frames or bou
   expect(graphAttributes(lens, true)).toEqual(['status', 'statusRole', 'zone']);
   const scene = sceneOf(fixture, { ...options, lens, liveStatus: true, isStatusRole });
   expect(scene.byId.has(stub.resource.addressKey)).toBe(false);
-  // The withheld host is drawn as its kind and none of its name, and is in no frame or boundary.
-  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['hidden host', 'unresolved-name', 'web']);
-  // Each of the two relationships is drawn, the one that reaches the withheld host as well, and each reads into the pod.
-  expect(scene.edges.map(({ to }) => to)).toEqual([pod.resource.addressKey, pod.resource.addressKey]);
+  expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['unresolved-name', 'web']);
+  expect(scene.edges.map(({ to }) => to)).toEqual([pod.resource.addressKey]);
   expect(scene.groups.map(({ label }) => label)).toEqual(['public']);
   expect(scene.nodes.find(({ label }) => label === 'unresolved-name')?.groupId).toBeUndefined();
   expect(boundaryMembers(scene)).toEqual({ visible: ['web'], 'status=Ready': ['web'], 'statusRole=success': ['web'] });

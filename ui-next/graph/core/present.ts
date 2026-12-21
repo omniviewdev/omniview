@@ -221,6 +221,11 @@ export function compareMarksOf(state: GraphSnapshot, say: Say): readonly BadgePr
     marks.push({ icon: 'circle-dashed', count: data.counts.unknown, label: COMPARE.marks.unknown, description: COMPARE.unknown(data.counts.unknown) });
   }
 
+  // The hub's index of keys did not know every type at one of the two times: a link that is missing from either may only be unknown.
+  if (data.indexing) {
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
+  }
+
   const start = historyStartOf(state);
   if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
     marks.push({ icon: 'history', label: STATUS_LINE.marks.beforeStart(say.moment(start)).label, description: COMPARE.beforeStart });
@@ -347,7 +352,7 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
 
   // The hub's live index of keys does not know every type the caller may read: a link that such a type would make is missing from what is drawn, which is not that there is none. One mark, naming no connection and no type.
   if (read.coverage.indexing !== undefined && read.coverage.indexing.length > 0) {
-    marks.push({ icon: 'circle-dashed', ...STATUS_LINE.marks.linksIndexing });
+    marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
   }
 
   if (truncated) {
@@ -527,6 +532,13 @@ export function recordedMarksOf(row: RecordedRow, say: Say): readonly BadgeProps
   const older = olderDetailsMark(row, say);
   return older === undefined ? marks : [...marks, older];
 }
+
+/**
+ * Whether the page knows what the host keeps of the details of a resource's kind. It reads what is recorded of its own connection alone (`Info`), so it knows nothing of the kinds of another plugin or connection that a link brought: the details of such a resource are
+ * withheld until the page can say what its connection keeps of them, and none is shown.
+ */
+export const detailsKnownOf = (state: Pick<GraphSnapshot, 'request'>, resource: { readonly pluginID: string; readonly route: { readonly connection: string } }): boolean =>
+  resource.pluginID === state.request.plugin && resource.route.connection === state.request.connection;
 
 /** What the host keeps of the labels and the facts of the resources of a kind: nothing is said when the history is not ready for the connection, or the host does not follow the kind. */
 export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryDetails | undefined {

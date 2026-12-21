@@ -148,19 +148,33 @@ describe('the list of changes', () => {
 });
 
 describe('a resource the caller may not read', () => {
-  const holding = (stubs: number) => {
-    const ends = Array.from({ length: stubs }, (_, index) => index + 1);
-    return neighbourhood([node('widgets', 'w1', 0), ...ends.map(() => stubNode('other', 'gizmos', 1))], ends.map((end) => keyEdge(0, end)));
-  };
+  /** The widget, and a stub of another plugin reached by each of the rules given. */
+  const holding = (...rules: string[]) => neighbourhood([node('widgets', 'w1', 0), ...rules.map(() => stubNode('other', 'gizmos', 1))], rules.map((rule, index) => keyEdge(0, index + 1, 'strong', 'network.address', rule)));
+  const stubs = (data: ReturnType<typeof compareOf>) => data.read.nodes.filter((held) => held.stub !== undefined);
 
-  it('is drawn at the time it was linked, is neither added nor removed, and is no resource of the comparison: two of them are two nodes', () => {
-    const data = compareOf(read(holding(2), holding(1)), ENDS);
+  it('is one node when it is at both times, with one line that is not marked: the same link is the same stub, whatever place it has in either read', () => {
+    const later = neighbourhood([node('widgets', 'w1', 0), node('sprockets', 's9', 1), stubNode('other', 'gizmos', 1)], [edge(0, 1), keyEdge(0, 2, 'strong', 'network.address', 'shared')]);
+    const data = compareOf(read(holding('shared'), later), ENDS);
 
-    expect(data.read.nodes.filter((held) => held.stub !== undefined)).toHaveLength(3);
+    expect(stubs(data)).toHaveLength(1);
+    expect([...data.marks.edges.entries()]).toEqual([[expect.any(String), 'added']]);
+    expect(data.read.edges.filter((line) => line.origin === 'keys')).toHaveLength(1);
+  });
+
+  it('marks a link to it that was added or removed as any relationship is, and no resource: it is neither counted nor marked itself', () => {
+    const data = compareOf(read(holding('gone', 'kept'), holding('kept', 'new')), ENDS);
+
+    expect(stubs(data)).toHaveLength(3);
     expect(data.marks.nodes.size).toBe(0);
-    expect(data.marks.edges.size).toBe(0);
     expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, replaced: 0, unknown: 0 });
-    expect(data.read.edges).toHaveLength(3);
+    expect([...data.marks.edges.values()].sort()).toEqual(['added', 'removed']);
+  });
+
+  it('is marked by nothing when it is the same at both times', () => {
+    const data = compareOf(read(holding('shared'), holding('shared')), ENDS);
+
+    expect(stubs(data)).toHaveLength(1);
+    expect(data.marks.edges.size).toBe(0);
   });
 });
 

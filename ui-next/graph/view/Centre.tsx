@@ -38,6 +38,7 @@ const LEGEND: GraphLegend = {
     { kind: 'node', state: 'removed', label: CANVAS.keyRemoved },
     { kind: 'node', state: 'last-seen', label: CANVAS.keyLastSeen },
     { kind: 'node', state: 'unknown', label: CANVAS.keyUnresolved },
+    { kind: 'node', state: 'unknown', label: CANVAS.keyStub },
   ],
 };
 

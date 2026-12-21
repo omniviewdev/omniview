@@ -87,7 +87,7 @@ function StubCard(props: CardProps) {
       <div className={styles.cardHead}>
         <ResourceRef kind={kind} type={inspected.visual.type} state="stub" />
       </div>
-      <Marks marks={[{ icon: 'eye-off', ...INSPECTOR.marks.stub }]} focusable={false} />
+      <Marks marks={[{ icon: 'shield-off', ...INSPECTOR.marks.stub }]} focusable={false} />
     </div>
   );
 }

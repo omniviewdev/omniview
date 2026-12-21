@@ -1,7 +1,7 @@
 import { Badge, Button, EmptyState, InspectorPanel, Notice, Pending, ResourceRef, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
 import { nameOf, type Details, type EdgeInspector, type NodeInspector, type StubInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
+import { detailsKnownOf, inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, NO_PAGE, relationshipSense, relationshipTitle, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
 import { Marks } from './Marks';
@@ -62,7 +62,10 @@ function Relationships({ state, inspector }: { readonly state: GraphSnapshot; re
             <li key={relation.id} className={styles.relation}>
               <span className={styles.relationWord}>{relationshipSense(relation.type, relation.direction)}</span>
               {relation.other.stub ? (
-                <ResourceRef kind={state.kindName(relation.other.type)} type={relation.other.visual.type} state="stub" />
+                <>
+                  <ResourceRef kind={state.kindName(relation.other.type)} type={relation.other.visual.type} state="stub" />
+                  <Badge icon="shield-off" {...INSPECTOR.marks.stub} focusable={false} />
+                </>
               ) : (
                 <ResourceRef
                   kind={state.kindName(relation.other.type)}
@@ -112,7 +115,7 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
       {mark === undefined ? null : <Marks marks={[mark]} />}
       {node.unresolved || state.selection === undefined ? null : <DetailsState model={model} details={details} />}
       {ready?.scanCut === true ? <Marks marks={[{ icon: 'circle-half', tone: 'warning', ...INSPECTOR.marks.timesScan }]} /> : null}
-      {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
+      {ready === undefined ? null : detailsKnownOf(state, node.resource) ? <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} /> : <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />}
       <Relationships state={state} inspector={inspector} />
     </InspectorPanel>
   );
@@ -124,7 +127,7 @@ export function StubDetails({ state, inspector, onClose }: Pick<Props, 'state'> 
   return (
     <InspectorPanel title={kind} visual={inspector.visual} rows={[{ label: INSPECTOR.kind, value: kind }]} onClose={onClose}>
       <ResourceRef kind={kind} type={inspector.visual.type} state="stub" />
-      <Marks marks={[{ icon: 'eye-off', ...INSPECTOR.marks.stub }]} />
+      <Marks marks={[{ icon: 'shield-off', ...INSPECTOR.marks.stub }]} />
     </InspectorPanel>
   );
 }

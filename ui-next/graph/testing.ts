@@ -79,11 +79,11 @@ export const stubNode = (plugin: string, type: string, depth: number): GraphNode
 });
 
 /** A link that keys made, from the node at `source` to the one at `target`: `strength` says whether it is sure, and `kind` is the kind of key. */
-export const keyEdge = (source: number, target: number, strength: 'strong' | 'weak' = 'strong', kind = 'network.address'): GraphEdge => ({
+export const keyEdge = (source: number, target: number, strength: 'strong' | 'weak' = 'strong', kind = 'network.address', rule = 'shared-address'): GraphEdge => ({
   ...edge(source, target, 'linked', '', ''),
   sense: 'symmetric',
   origin: 'keys',
-  via: { kind, value: 'value', rule: 'shared-address', strength },
+  via: { kind, value: 'value', rule, strength },
 });
 
 /** A node as the history gives it when it records which object held the name at the time read: the same node, with the incarnation of that object. */

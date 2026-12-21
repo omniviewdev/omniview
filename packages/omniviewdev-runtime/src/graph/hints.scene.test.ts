@@ -129,9 +129,7 @@ describe('the operator neighbourhood in the public graph scene', () => {
     };
     const scene = sceneOf(read, { ...flow, graphVisuals: pgoVisuals() });
 
-    // The withheld owner is drawn as the kind of it and nothing of its name, and what its plugin declares of it applies to none of the resources.
-    expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['PostgresCluster', 'orders-0', 'orders-1']);
-    expect(scene.nodes.some(({ label }) => label === 'orders')).toBe(false);
+    expect(scene.nodes.map(({ label }) => label).sort()).toEqual(['orders-0', 'orders-1']);
     expect(edgeIn(scene, replicates.type)).toMatchObject({ role: 'reference' });
   });
 

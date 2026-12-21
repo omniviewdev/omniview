@@ -8,6 +8,7 @@ export { roleOf } from './roles';
 export { ghostOf, hueOf, idOfEdge, projectGraph, sceneOf, visualOf, withGhost } from './scene';
 export type { GraphProjection, GraphProjectionEdge, GraphProjectionOptions, NamedResource, Scene, SceneEdge, SceneGhost, SceneKindFacet, SceneNode, SceneOptions, SceneRelationshipFacet, SceneStub, SceneWords } from './scene';
 export type { GraphKit } from './kit';
+export { isStubId, stubNamesOf } from './stubs';
 export { axisChangesOf, joinTail, joinVersions, membersOf, sameNeighbourhood, settledMillis } from './refresh';
 export type { ChangesTail } from './refresh';
 export { defaultVersionRow, gapSpansOf, instantOfVersionRow, notedGroups, versionDetailOf, versionRowsOf, versionsCompare } from './versions';

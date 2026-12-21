@@ -52,11 +52,12 @@ type GraphHoverProps = {
 };
 
 /**
- * The present originals a flow draws as themselves. A stack or a summary stands for several, and a node that is gone, last seen or not shown yet has nothing live to say.
+ * The originals a flow draws as themselves that have something to say now: a present one, and one that is only referred to or that the caller may not read (`unknown`), whose card is its kind and nothing more. A stack or a summary stands for several, and a node that is gone,
+ * last seen or not shown yet has nothing live to say. A preview opens nothing: whether a node can be opened is `live`, and is not this.
  * The same test marks a card on the screen (`data-ov-graph-node`) and decides whether a rest on it asks the caller, so the two cannot disagree.
  */
 export function canPreviewNode({ state, form, members }: Pick<GraphSceneNode, 'state' | 'form' | 'members'>): boolean {
-  return state === 'present' && members === undefined && (form === 'card' || form === 'pill' || form === 'dot');
+  return (state === 'present' || state === 'unknown') && members === undefined && (form === 'card' || form === 'pill' || form === 'dot');
 }
 
 /** A connection of its own that is present and drawn at this zoom. A merged line stands for several originals, so none of them is its preview. */

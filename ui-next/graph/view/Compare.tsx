@@ -2,7 +2,7 @@ import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, 
 import { versionsCompare } from '@omniviewdev/runtime/api';
 import { nameOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { compareMarksOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
+import { compareMarksOf, detailsKnownOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
 import { GRAPH_KIT } from '../kit';
 import { CANVAS, COMPARE, dimensionLabel, HISTORY, INSPECTOR, relationshipTitle, relationshipWord, VERSION_WORDS } from '../words';
 import { StubDetails } from './Inspector';
@@ -78,7 +78,7 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 
       if (rows.rows.every((row) => row.kind !== 'change')) {
         const { data } = view;
-        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0;
+        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0 && !data.indexing;
         return <ChangeList {...frame} state="empty" why={whole ? 'observed' : 'not-observed'} title={whole ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
       }
 
@@ -247,7 +247,7 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         }}
       >
         {shown === undefined ? null : <Marks marks={[shown]} />}
-        {mark === 'changed' ? <Versions model={model} state={state} timeZone={timeZone} type={address.type} /> : null}
+        {mark !== 'changed' ? null : detailsKnownOf(state, node.resource) ? <Versions model={model} state={state} timeZone={timeZone} type={address.type} /> : <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />}
       </InspectorPanel>
     );
   }

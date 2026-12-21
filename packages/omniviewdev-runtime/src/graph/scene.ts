@@ -9,6 +9,7 @@ import type { GraphKit } from './kit';
 import { flowPolicy, isStatusFact, STATUS_SINCE, type FlowPolicy, type GraphLens } from './lenses';
 import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
 import { isCoreRelation, isEquivalence, roleOf } from './roles';
+import { stubNamesOf } from './stubs';
 
 // The filters apply to the read. A lens then changes how the remaining resources are drawn, not their identities or what the inspector holds.
 // Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
@@ -19,7 +20,7 @@ export type SceneWords = {
   readonly relationship: (type: string) => string;
   /** What a node that is not simply present is called, in the list's State column and to a screen reader: removed, replaced since, last known, or only referenced (`unresolved`: the history holds no state of it). */
   readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
-  /** What a stub is called on its card, in the list's State column and to a screen reader: a resource that a link reaches and the caller may not read. Without it the card says no more than the part's own words for a thing that was not observed. */
+  /** What a stub is called on its card, in the list's State column and to a screen reader: a resource that a link reaches and the caller may not read. A scene draws stubs only for a caller that gives it: without it a stub is not in the scene, and neither is the relationship that reaches it. */
   readonly stub?: string;
   /** The caller's words for the recorded counts and the whole seconds of age that the host says as chips. Without them it says none. */
   readonly chips?: {
@@ -96,7 +97,7 @@ export type SceneNode<Resource extends ReadResource = ReadResource> = {
 
 /**
  * A node that stands for a resource that a link reaches and the caller may not read: the plugin and the kind of it, and nothing else. It is never a resource, so it is not among the nodes of `Scene.byId`, has no reference, and nothing is read of it or opened from it.
- * Its id is its place in the read (`stub\0<index>`): nothing in it makes a name, an address or a key.
+ * Its id is made of what can be seen of it (`stubNamesOf`): the resource the link reaches it from, its plugin and type, and the kind, rule and strength of the link. Never its place in the read, and never what the hub withheld.
  */
 export type SceneStub = { readonly id: string; readonly plugin: string; readonly type: string; readonly depth: number };
 
@@ -266,7 +267,7 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
   return { hints, roles, hasTiers };
 }
 
-/** The scene of a read. A node that is a stub is a node of its own (`Scene.stubs`), never a resource: it is no part of the counts of what was read, of the kinds, or of what the page holds of resources. */
+/** The scene of a read. A node that is a stub is a node of its own (`Scene.stubs`), never a resource, when the caller gives the words for one (`SceneWords.stub`): it is no part of the counts of what was read, of the kinds, or of what the page holds of resources. Without the words it is not in the scene. */
 export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
   const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
@@ -274,11 +275,15 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   const all: SceneNode<Resource>[] = [];
   const ids: Array<string | undefined> = [];
   const stubbed = new Map<string, SceneStub>();
-  for (const node of read.nodes) {
+  const named = options.words.stub === undefined ? undefined : stubNamesOf(read.nodes, read.edges);
+  for (const [index, node] of read.nodes.entries()) {
     if (node.stub !== undefined && node.stub !== null) {
-      const id = `stub\u0000${String(ids.length)}`;
+      const id = named?.get(index);
       ids.push(id);
-      stubbed.set(id, { id, plugin: node.stub.plugin, type: node.stub.type, depth: node.depth });
+      if (id !== undefined) {
+        stubbed.set(id, { id, plugin: node.stub.plugin, type: node.stub.type, depth: node.depth });
+      }
+
       continue;
     }
 
