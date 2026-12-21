@@ -142,8 +142,9 @@ export function failureWords(failure: LoadFailure): FailureWords {
 export class IncompatibleBundleError extends Error {
   readonly names: readonly string[];
 
-  constructor(names: readonly string[]) {
-    super(`The bundle imports ${names.join(', ')}, which this version does not serve`);
+  /** `instead` is what a plugin does in place of a name that this version served before and no longer does. */
+  constructor(names: readonly string[], instead?: string) {
+    super(`The bundle imports ${names.join(', ')}, which this version does not serve${instead === undefined ? '' : `. ${instead}`}`);
     this.name = 'IncompatibleBundleError';
     this.names = names;
   }

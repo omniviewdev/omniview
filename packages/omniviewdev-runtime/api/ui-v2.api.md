@@ -42,13 +42,6 @@ export interface AccessRoute {
     connection: string;
 }
 
-// @public (undocumented)
-export interface AcquiredResourcePage {
-    // (undocumented)
-    page: ResourceView;
-    request: HostEnumerateRequest;
-}
-
 // @public
 export interface ActionAvailability {
     // (undocumented)
@@ -3080,38 +3073,6 @@ export function useResolvedResourceTarget(input: ResolveTargetRequest & {
     refetch: (options?: RefetchOptions) => Promise<QueryObserverResult<ResolvedResourceTarget, Error>>;
     fetchStatus: FetchStatus;
 };
-
-// @public
-export const useResources: (input: UseResourcesOptions) => {
-    resources: UseQueryResult<HostSourcePage, Error>;
-    acquired: AcquiredResourcePage | undefined;
-    isAcquiredRequestCurrent: boolean;
-    refreshAcquiredPage: (options?: RefetchOptions) => Promise<QueryObserverResult<HostSourcePage, Error>>;
-    view: {
-        continuity: SourceContinuity;
-        coverage?: SourceCoverage;
-        count: Count;
-        viewGeneration: string;
-        readonly readableGeneration?: string;
-    } | undefined;
-    source: HostSourceStatus | undefined;
-    isLive: boolean;
-    isSyncing: boolean;
-    isSynced: boolean;
-    sourceError: boolean;
-};
-
-// @public (undocumented)
-export interface UseResourcesOptions {
-    collection?: boolean;
-    // (undocumented)
-    enabled?: boolean;
-    live?: boolean;
-    // (undocumented)
-    pluginID?: string;
-    // (undocumented)
-    request?: HostEnumerateRequest;
-}
 
 // @public
 export const useResourceTypes: (input: {

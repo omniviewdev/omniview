@@ -12,10 +12,6 @@
       "since": 0
     },
     {
-      "key": "export:AcquiredResourcePage",
-      "since": 0
-    },
-    {
       "key": "export:ActionAvailability",
       "since": 0
     },
@@ -1084,10 +1080,6 @@
       "since": 0
     },
     {
-      "key": "export:UseResourcesOptions",
-      "since": 0
-    },
-    {
       "key": "export:UseTableMetricObservationOptions",
       "since": 0
     },
@@ -1364,10 +1356,6 @@
       "since": 0
     },
     {
-      "key": "export:useResources",
-      "since": 0
-    },
-    {
       "key": "export:useTableMetricObservation",
       "since": 0
     },
@@ -1413,14 +1401,6 @@
     },
     {
       "key": "member:AccessRoute.connection",
-      "since": 0
-    },
-    {
-      "key": "member:AcquiredResourcePage.page",
-      "since": 0
-    },
-    {
-      "key": "member:AcquiredResourcePage.request",
       "since": 0
     },
     {
@@ -5893,26 +5873,6 @@
     },
     {
       "key": "member:UseMetricObservationOptions.targets",
-      "since": 0
-    },
-    {
-      "key": "member:UseResourcesOptions.collection",
-      "since": 0
-    },
-    {
-      "key": "member:UseResourcesOptions.enabled",
-      "since": 0
-    },
-    {
-      "key": "member:UseResourcesOptions.live",
-      "since": 0
-    },
-    {
-      "key": "member:UseResourcesOptions.pluginID",
-      "since": 0
-    },
-    {
-      "key": "member:UseResourcesOptions.request",
       "since": 0
     },
     {

@@ -40,18 +40,16 @@ export type {
 
 // What the plugin's backend publishes about a connection (the server's version and address, the API groups that did not answer; HM3): a read that subscribes and fetches, and never connects.
 // A fact is current, stale (its last value and why it is not fresh) or unavailable (and why): a page says which, never a value it does not have.
-// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResources`). The main entry's `useConnectionMetadata(pluginID, connectionID)` is a shipped API that
+// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResolvedResourceTarget`). The main entry's `useConnectionMetadata(pluginID, connectionID)` is a shipped API that
 // plugins of the previous UI call positionally, so it is not changed: this entry's function is a thin wrapper over it (`./useConnectionMetadata`), one cache and one subscription for both.
 export { useConnectionMetadata } from './useConnectionMetadata';
 export type { UseConnectionMetadataOptions } from './useConnectionMetadata';
 export type { ConnectionMetadataState } from '../hooks/connection/useConnectionMetadata';
 export type { ConnectionMetadataEntry, ConnectionMetadataError, ConnectionMetadataSnapshot, ConnectionMetadataValue } from '../connection/metadata';
 
-// The catalog, the resolved target and the records of a collection.
+// The catalog and the resolved target. The records of a collection are read through `useBinding`, below; `useResources` is the main entry's, for the old app.
 export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
-export { useResources } from '../hooks/resource/useResources';
-export type { AcquiredResourcePage, UseResourcesOptions } from '../hooks/resource/useResources';
 
 // What a panel reads, as a plain value (`omniview.binding/v1`), and the one state it is in. `useBinding(binding, projection?)` answers `{ data, state, refresh }`: the records of a `resources` binding, or the one record (or none) of an `object` binding, and a `DataState` that
 // says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`), who answers it and a failure in

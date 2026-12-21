@@ -56,7 +56,7 @@ The hooks. The runtime's store of the views of a window moves with the methods: 
 
 | Hook today | Replacement | When it moves |
 | --- | --- | --- |
-| `useResources({ pluginID, request, collection: true, live })` for a collection | `useBinding({ source: 'resources', plugin, connection, type, scope, representation, updates })` | The Kubernetes plugin's collection hooks move with its first data PR, and the AWS plugin's with its own. `useResources` leaves the plugin entry (`ui/v2`) and the contribution runtime when no plugin imports it there; the main entry keeps it for the old app. |
+| `useResources({ pluginID, request, collection: true, live })` for a collection | `useBinding({ source: 'resources', plugin, connection, type, scope, representation, updates })` | The Kubernetes plugin's collection hooks move with its first data PR, and the AWS plugin's with its own. `useResources` has left the plugin entry (`ui/v2`) and the contribution runtime (see "`useResources` is gone from the plugin entry"); the main entry keeps it for the old app. |
 | `useKindObject`'s name-scoped read of one object (plugin code) | `useBinding({ source: 'object', plugin, subject })` | The plugin moves it, after its catalog declares the dimension that selects the ID (`SelectsID`) for the type. Without the declaration, the host reads the collection that holds the object. |
 
 A view that `useBinding` opens holds no resolved target, so the host gives its records the label it makes itself and tells it back with the open (`targetId` of the answer). A view of a binding that follows its source issues extension roots under that label, as a view of a resolved target does: see "The record" below.
@@ -300,6 +300,28 @@ What a list does: nothing. A list never opens a schema binding, and opening one 
 What a plugin changes: a plugin that imported `resolveResourceSchema` from `@omniviewdev/runtime/ui/v2` reads its schema through `useBinding` with a `schema` binding. The Kubernetes plugin moves in the PR that moves its data hooks (V3 PR 11), and no other plugin PR re-vendors the host between this change and that one: until then a re-vendored host breaks the editor's schema help of that plugin, which is why neither is done alone. `useEditorSchema` and `useSchemaFields` in the main entry are the old app's, and stay.
 
 Why: one path for schemas. A plugin page asked for a resolved target, then for its schema, and the runtime kept its own cache and its own fence against a target that changed under it. The host holds the answer once for every reader, tells a window only what changed, and reads again on the event that says the catalog changed.
+
+## `useResources` is gone from the plugin entry (BREAKING)
+
+Removed:
+
+- In `@omniviewdev/runtime/ui/v2`: the function `useResources` and the types `UseResourcesOptions` and `AcquiredResourcePage`.
+- In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
+- The surface snapshot items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2` (revision 12).
+
+Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is refused when the host loads its bundle: SystemJS would hand it `undefined` and it would fail with "is not a function" at its first render, so the loader reads the bundle's text before it runs. The plugin's page says "This plugin was built for another version of the app. Update it."; the details and the log say "The bundle imports useResources from @omniviewdev/runtime/ui/v2, which this version does not serve. Read the data through `useBinding` with a `resources` or `object` binding." A contribution that names it does not build (the published types no longer have it).
+
+Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with its signature and its behaviour, for the old app (`ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`), and for plugins of the previous UI. It is existing code on the binding store, not a wrapper of `useBinding`.
+
+| Removed | Replacement |
+| --- | --- |
+| `useResources({ pluginID, request, collection: true, live })` | `useBinding({ source: 'resources', plugin, connection, type, scope, representation, updates })`. `data` is the records; `state` is the `DataState`. |
+| `useResources({ pluginID, request, collection: false })` for a page, or the first page of a list | `useBinding` with `first: 'page'` on a `resources` binding (the early first page), or a `resources` binding whose projection names the columns. |
+| `useResources` for the one object of a detail page | `useBinding({ source: 'object', plugin, subject })`. |
+| `resources.refetch`, `refreshAcquiredPage` | `refresh()` of the result of `useBinding`. |
+| `UseResourcesOptions`, `AcquiredResourcePage` | `Binding`, `ResourcesBinding`, `ObjectBinding`, `BindingResult`. Part 2 maps the flags. |
+
+The Kubernetes plugin's last read through it moved with `Kind detail object reads through an object binding` (omniview-plugin-kubernetes #468), and the AWS plugin's with V3 PR 15 (omniview-plugin-aws #31). Neither imports it. The Vault plugin never did, and the Containers plugin imports it from the main entry.
 
 ## The record: a display name, facts, a body cut to what the reader names, and no route or label in each record
 
