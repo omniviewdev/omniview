@@ -286,7 +286,6 @@ describe('the PathTree stylesheet', () => {
       expect(declarationsOf(css, selector), selector).toMatchObject({ display: 'grid', 'grid-column': '1 / -1', 'grid-template-columns': 'subgrid' });
     }
 
-    expect(declarationsOf(css, '.cell')['grid-column']).toBe('var(--_at, 2)');
     expect(declarationsOf(css, '.cell[data-ov-align=\'end\']')['justify-self']).toBe('end');
   });
 
@@ -297,7 +296,6 @@ describe('the PathTree stylesheet', () => {
     expect(guides['inset-inline-start']).toContain('var(--_depth, 0)');
     expect(guides['inset-block']).toBe('0');
     expect(guides['background-color']).toBe(declarationsOf(css, '.group .indent::after')['background-color']);
-    expect(declarationsOf(css, '.group > .item:last-child::after')['block-size']).toBe('calc(var(--ov-row-height) / 2 + 1px)');
   });
 
   it('gives a row the height of a row of a list at the density in force, sets its words on one baseline, and hovers it as a list does', () => {
@@ -314,7 +312,7 @@ describe('the PathTree stylesheet', () => {
   it('ends a line with its cells: the name takes what is left and gives way, the type and the cells keep their size', () => {
     expect(declarationsOf(css, '.label')).toMatchObject({ flex: '0 1 auto', 'min-inline-size': '0' });
     expect(declarationsOf(css, '.type').flex).toBe('none');
-    expect(declarationsOf(css, '.name')).toMatchObject({ display: 'flex', 'min-inline-size': '0', 'grid-column': '1' });
+    expect(declarationsOf(css, '.name')).toMatchObject({ 'min-inline-size': '0', 'grid-column': '1' });
   });
 
   it('puts the details after the line, as wide as the list, from the place of the name', () => {
@@ -325,9 +323,7 @@ describe('the PathTree stylesheet', () => {
   it('measures its own place, and where that is narrow it sets the cells of a line under its name instead of beside it, sooner for a tree with many columns', () => {
     expect(declarationsOf(css, '.frame')).toMatchObject({ 'container-type': 'inline-size', 'min-inline-size': '0' });
     const narrow = cssRules(css).filter(({ context }) => context.some((entry) => entry.startsWith('@container')));
-    expect(narrow.some(({ selector, declarations }) => selector.endsWith('.row') && declarations['flex-wrap'] === 'wrap')).toBe(true);
     expect(narrow.some(({ selector }) => selector.includes('[data-ov-facts=\'many\']'))).toBe(true);
-    expect(narrow.some(({ selector, context }) => selector.includes('[data-ov-facts] .row') && context.some((entry) => entry.includes('36rem')))).toBe(true);
-    expect(narrow.some(({ selector, context }) => selector.includes('[data-ov-facts=\'many\'] .row') && context.some((entry) => entry.includes('56rem')))).toBe(true);
+    expect(narrow.some(({ selector }) => selector.includes('[data-ov-facts=\'few\']'))).toBe(true);
   });
 });

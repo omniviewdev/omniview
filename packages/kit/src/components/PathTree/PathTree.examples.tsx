@@ -5,7 +5,7 @@ const COLUMNS: readonly PathTreeColumn[] = [
   { id: 'source', label: 'Source' },
   { id: 'subpath', label: 'Part' },
   { id: 'object', label: 'Object' },
-  { id: 'access', label: 'Access' },
+  { id: 'access', label: 'Access', align: 'end' },
 ];
 
 const Kind = ({ icon, children }: { readonly icon: 'file-cog' | 'hard-drive' | 'folder' | 'key-round' | 'box'; readonly children: string }) => (
@@ -15,11 +15,11 @@ const Kind = ({ icon, children }: { readonly icon: 'file-cog' | 'hard-drive' | '
 );
 
 const LOCATIONS: readonly PathTreeRow[] = [
-  { path: '/', type: <Kind icon="box">Image</Kind>, cells: { source: 'image', access: <AccessChip mode="read-only" /> } },
-  { path: '/etc/app/app.ini', type: <Kind icon="file-cog">Settings</Kind>, cells: { source: 'app-settings', subpath: 'app.ini', object: <Chip size="small" mono>app-settings</Chip>, access: <AccessChip mode="read-only" /> } },
-  { path: '/etc/app/provisioning/providers.yaml', type: <Kind icon="file-cog">Settings</Kind>, cells: { source: 'app-providers', subpath: 'provider.yaml', object: <Chip size="small" mono>app-provisioning-providers</Chip>, access: <AccessChip mode="read-only" /> } },
-  { path: '/etc/app/provisioning/datasources', type: <Kind icon="folder">Scratch</Kind>, cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
-  { path: '/tmp', type: <Kind icon="folder">Scratch</Kind>, cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
+  { path: '/', icon: 'box', type: 'Image', cells: { source: 'image', access: <AccessChip mode="read-only" /> } },
+  { path: '/etc/app/app.ini', icon: 'file-cog', type: 'Settings', cells: { source: 'app-settings', subpath: 'app.ini', object: 'app-settings', access: <AccessChip mode="read-only" /> } },
+  { path: '/etc/app/provisioning/providers.yaml', icon: 'file-cog', type: 'Settings', cells: { source: 'app-providers', subpath: 'provider.yaml', object: 'app-provisioning-providers', access: <AccessChip mode="read-only" /> } },
+  { path: '/etc/app/provisioning/datasources', icon: 'folder', type: 'Scratch', cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
+  { path: '/tmp', icon: 'folder', type: 'Scratch', cells: { source: 'node disk', access: <AccessChip mode="read-write" /> } },
   { path: '/var/lib/data', icon: 'hard-drive', cells: { source: 'data-0', access: <AccessChip mode="read-write" /> } },
 ];
 
@@ -77,7 +77,7 @@ export const LongNames = () => (
   <div className={styles.narrow}>
     <PathTree
       label="Locations"
-      columns={[{ id: 'access', label: 'Access' }]}
+      columns={[{ id: 'access', label: 'Access', align: 'end' }]}
       rows={[
         { path: '/var/lib/containers/storage/layer-7d8c6f49b-x7k2m', type: <Kind icon="hard-drive">Disk</Kind>, cells: { access: <AccessChip mode="read-write" /> } },
         { path: '/srv/exports/reports/quarterly-summary-of-everything.csv', cells: { access: <AccessChip mode="read-only" /> } },
@@ -93,7 +93,7 @@ export const PathsOnly = () => (
   </div>
 );
 
-/** Where the tree is narrow, the cells of a line stand under its name instead of beside it, from the place of the name. */
+/** In a narrow pane, the last end-aligned cell stays beside the path. Other facts stack under the path with their labels. */
 export const Narrow = () => (
   <div className={styles.compact}>
     <PathTree label="Locations" columns={COLUMNS} rows={LOCATIONS.slice(0, 4)} />
