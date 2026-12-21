@@ -88,6 +88,12 @@ const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
   'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
 
+// An automatic update that would add plugin code to a data-only plugin waits for a person.
+const HELD_BACK_UPDATE: ReleaseFailure = {
+  title: 'Automatic update held back',
+  detail: 'An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+};
+
 // Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
 function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
   if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
@@ -221,7 +227,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     }
 
     const plugin = model.row(pluginID)?.plugin;
-    const refusal = manifestRefusal(parseAppError(error), true);
+    const problem = parseAppError(error);
+    const refusal = problem.type === 'omniview:plugin/theme-consent-mismatch' ? HELD_BACK_UPDATE : manifestRefusal(problem, true);
     if (plugin !== undefined && refusal !== undefined) {
       store.notify({ severity: 'error', title: refusal.title, detail: `${plugin.name}: ${refusal.detail}` });
     }

@@ -69,6 +69,19 @@ func TestArchiveUpdateCodeConsentMatrix(t *testing.T) {
 	}
 }
 
+// The window that asks for an unselected update may have no release review, so its
+// refusal says what happened to the plugin and names no place to go.
+func TestUnreviewedCodeUpdateSentenceNamesNoScreen(t *testing.T) {
+	record := plugintypes.NewPluginRecord("sample", config.PluginMeta{
+		ID: "sample", Version: "1.0.0", Capabilities: []string{"checks"},
+	}, lifecycle.PhaseRunning)
+	err := keepUnreviewedUpdateDataOnly(record, &config.PluginMeta{ID: "sample", Version: "2.0.0", Capabilities: []string{"resource"}})
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
+	require.Equal(t, "This release adds plugin code to a plugin that had none, so the installed version was kept.", problem.Detail)
+}
+
 func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient("").WithHostReleaseChannel("feature-abc")

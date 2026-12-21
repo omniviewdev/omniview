@@ -195,6 +195,29 @@ func TestManager_StartDevServer_AlreadyRunning(t *testing.T) {
 	assert.Zero(t, mgr.ports.GetPort("same"))
 }
 
+func TestManager_StartDevServer_RunningServerReportsItsStateWithoutItsInstallation(t *testing.T) {
+	mgr := newTestManager(t)
+	source := managedSourceFixture(t, "same")
+	inst, _, _ := newTestInstance(t, "same")
+	inst.devPath = source
+	mgr.instances["same"] = inst
+	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
+	state, err := mgr.StartDevServer("same")
+	require.NoError(t, err)
+	assert.Equal(t, inst.generation, state.Generation)
+}
+
+func TestManager_StartDevServer_LinkWithoutInstallationSaysToLinkAgain(t *testing.T) {
+	mgr := newTestManager(t)
+	source := managedSourceFixture(t, "gone")
+	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
+	_, err := mgr.StartDevServer("gone")
+	require.ErrorIs(t, err, errLinkedInstallationMissing)
+	assert.Contains(t, err.Error(), "link the plugin's source folder again")
+	assert.NotContains(t, err.Error(), "openat")
+	assert.Empty(t, mgr.instances)
+}
+
 func TestManager_StartDevServer_PluginNotFound(t *testing.T) {
 	mgr := newTestManager(t)
 	mgr.pluginRef = &mockPluginRef{err: errors.New("not found")}

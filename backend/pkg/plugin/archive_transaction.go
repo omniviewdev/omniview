@@ -627,9 +627,20 @@ func themeConsentMismatch() error {
 		"Package is not data-only", "This change requires consent to install plugin code. Nothing was installed. Review the release and contact the registry administrator.")
 }
 
+// unreviewedCodeUpdate is the refusal of an update that was not chosen in a release
+// review: the person's window cannot be assumed to have a place to review it, so the
+// sentence says only what happened to the plugin.
+func unreviewedCodeUpdate() error {
+	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
+		"Update not installed", "This release adds plugin code to a plugin that had none, so the installed version was kept.")
+}
+
 // A version number alone cannot grant permission to run plugin code.
 func keepUnreviewedUpdateDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
-	return checkCodeConsent(current != nil && current.Metadata.IsDataOnly(), candidate)
+	if current != nil && current.Metadata.IsDataOnly() && !candidate.IsDataOnly() {
+		return unreviewedCodeUpdate()
+	}
+	return nil
 }
 
 func checkCodeConsent(requireDataOnly bool, candidate *config.PluginMeta) error {

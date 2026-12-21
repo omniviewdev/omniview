@@ -892,6 +892,19 @@ describe('registry', () => {
     });
   });
 
+  it('reports an automatic update held back because the release adds plugin code', async () => {
+    const { notices, h } = await mount(four);
+    const held = JSON.stringify({ type: 'omniview:plugin/theme-consent-mismatch', title: CANARY, status: 422, detail: CANARY });
+    act(() => {
+      h.events.emit('plugin/update_error', { pluginID: 'alpha', error: held });
+    });
+    expect(toastsOf(notices)[0]?.record).toMatchObject({
+      title: 'Automatic update held back',
+      text: 'Alpha: An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+    });
+    expect(JSON.stringify(toastsOf(notices))).not.toContain(CANARY);
+  });
+
   it('shows a refused local manifest without claiming that a previous installation exists', async () => {
     const pick = vi.fn<NonNullable<PluginsPageDeps['local']>['pick']>().mockRejectedValue(new Error(manifestError));
     const { notices } = await mount([], { entries: [], local: { pick, install: vi.fn() } });

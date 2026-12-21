@@ -222,6 +222,10 @@ func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevS
 	return m.startDevServer(pluginID, devPath)
 }
 
+// errLinkedInstallationMissing is what a saved development link answers once its
+// installation is gone: the source cannot stand in for it, so the plugin is linked again.
+var errLinkedInstallationMissing = errors.New("the installation of this linked plugin is missing; link the plugin's source folder again")
+
 // Pin theme links and all data-only links to their installed declarations.
 // Edits to source data must not grant permission to start a producer.
 func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta, error) {
@@ -240,7 +244,7 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 	} else if m.pluginRef != nil {
 		// A saved link whose installation disappeared is not a new source.
 		if linked, _, _ := m.pluginRef.GetDevPluginInfo(id); linked {
-			return config.PluginMeta{}, err
+			return config.PluginMeta{}, errLinkedInstallationMissing
 		}
 	}
 	return themepack.LoadPluginMetadata(source)
@@ -261,6 +265,16 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if err != nil {
 		return DevServerState{}, err
 	}
+	// A running dev server reports its state whatever became of its installation.
+	m.mu.Lock()
+	if inst, exists := m.instances[pluginID]; exists {
+		m.mu.Unlock()
+		if inst.devPath != devPath {
+			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
+		}
+		return inst.State(), nil
+	}
+	m.mu.Unlock()
 	metadata, err := m.startupMetadata(pluginID, devPath)
 	if err != nil {
 		return DevServerState{}, fmt.Errorf("load development metadata: %w", err)
@@ -276,6 +290,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	}
 	m.mu.Lock()
 	if inst, exists := m.instances[pluginID]; exists {
+		// A stop that failed put its instance back while the source was validated.
 		m.mu.Unlock()
 		if inst.devPath != devPath {
 			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
