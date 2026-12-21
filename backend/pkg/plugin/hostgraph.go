@@ -81,8 +81,12 @@ func (pm *pluginManager) bindHostGraph(id string, backend plugintypes.PluginBack
 }
 
 func (pm *pluginManager) retireHostGraph(id string) {
+	pm.detachHostGraph(id).stop()
+}
+
+func (pm *pluginManager) detachHostGraph(id string) callbackServer {
 	if pm.hostGraph == nil {
-		return
+		return nil
 	}
 	pm.hostGraph.mu.Lock()
 	process, ok := pm.hostGraph.processes[id]
@@ -91,6 +95,6 @@ func (pm *pluginManager) retireHostGraph(id string) {
 	if ok {
 		// Retire the generation before its callback server stops: the watches end with the end of the file, and no call of it is admitted again.
 		process.service.Retire()
-		process.stop()
 	}
+	return process.stop
 }
