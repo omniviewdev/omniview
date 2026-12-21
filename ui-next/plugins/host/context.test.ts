@@ -280,6 +280,17 @@ describe('the record of each kind of page', () => {
     expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
   });
 
+  it('says no scope of a detail page whose identity names two dimensions: the window\'s choice is not the object\'s, as the search\'s ranking has it', () => {
+    const rack = { ...zone, dimension: 'rack', label: 'Rack' } as const;
+    const pair = stub('detail', { definition: { kind: 'Pair', identity: { name: 'name', facets: ['zone', 'rack'] } } });
+    const s = scene({ entries: [{ id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: { ...contribution, scopes: [zone, rack], pages: { ...contribution.pages, pair } } }] });
+    s.scopes.set('acme', 'north', zone, ['west']);
+    s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east', rack: 'r1' }));
+    expect(record(s).scope).toBeUndefined();
+    s.open(route('pair', { connection: 'north', name: 'p1', zone: 'east' }));
+    expect(record(s).scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+  });
+
   it('reads an extension view that names no connection in none, whatever connections the plugin has, and with no scope', () => {
     const s = scene({ known: connectionStore([north]) });
     s.scopes.set('acme', 'north', zone, ['east']);
