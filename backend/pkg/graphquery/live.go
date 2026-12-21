@@ -326,18 +326,25 @@ func (c *call) unreadWithin(request NeighbourhoodRequest, depth int) []Unread {
 				}
 				reached = append(reached, typ)
 				next = append(next, typ)
-				i := slices.IndexFunc(primary.Unobserved, func(unobserved access.Unobserved) bool { return unobserved.Type == typ })
-				if i < 0 {
-					continue
+				if gap, unobserved := unreadType(primary, typ); unobserved {
+					unread = append(unread, gap)
 				}
-				reason := UnreadPending
-				if primary.Unobserved[i].Reason == access.Refused {
-					reason = UnreadRefused
-				}
-				unread = append(unread, Unread{Connection: primary.Connection, Type: typ, Reason: reason})
 			}
 		}
 		frontier = next
 	}
 	return unread
+}
+
+// unreadType says whether the connection is not reading a type, and why.
+func unreadType(connection *access.Connection, typ string) (Unread, bool) {
+	i := slices.IndexFunc(connection.Unobserved, func(unobserved access.Unobserved) bool { return unobserved.Type == typ })
+	if i < 0 {
+		return Unread{Connection: "", Type: "", Reason: ""}, false
+	}
+	reason := UnreadPending
+	if connection.Unobserved[i].Reason == access.Refused {
+		reason = UnreadRefused
+	}
+	return Unread{Connection: connection.Connection, Type: typ, Reason: reason}, true
 }
