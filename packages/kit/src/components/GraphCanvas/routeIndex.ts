@@ -26,7 +26,7 @@ function spreadOf(items: readonly PlacedNode[], start: number, end: number): [nu
   let y0 = Infinity;
   let y1 = -Infinity;
   for (let i = start; i < end; i += 1) {
-    const { x, y } = items.at(i)!;
+    const { x, y } = items[i]!;
     if (x < x0) {
       x0 = x;
     }
@@ -55,7 +55,7 @@ export function routeIndex(nodes: Iterable<PlacedNode>): RouteIndex | undefined 
   const items = [...nodes];
   function build(start: number, end: number, x0: number, x1: number, y0: number, y1: number): RouteIndex {
     if (end - start === 1) {
-      const item = items.at(start)!;
+      const item = items[start]!;
       const { box } = item;
       return {
         item, left: undefined, right: undefined,
@@ -76,10 +76,10 @@ export function routeIndex(nodes: Iterable<PlacedNode>): RouteIndex | undefined 
     let highY0 = Infinity;
     let highY1 = -Infinity;
     for (let i = start; i < end; i += 1) {
-      const item = items.at(i)!;
+      const item = items[i]!;
       const { x, y } = item;
       if ((alongX ? x : y) < middle) {
-        items[i] = items.at(cut)!;
+        items[i] = items[cut]!;
         items[cut] = item;
         cut += 1;
         if (x < lowX0) {
@@ -328,10 +328,10 @@ export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: 
     return undefined;
   }
 
-  const a = points.at(0)!;
-  const b = points.at(1)!;
-  const c = points.at(2)!;
-  const d = points.at(3)!;
+  const a = points[0]!;
+  const b = points[1]!;
+  const c = points[2]!;
+  const d = points[3]!;
 
   return visit(index, undefined, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, 18, from, to, mode)?.item;
 }

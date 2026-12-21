@@ -46,7 +46,7 @@ function fan(fans: Fans, node: PlacedNode, rank: number, side: number, pin: Pin)
   }
 
   for (let i = 0; i < list.length; i += 1) {
-    const other = list.at(i)!;
+    const other = list[i]!;
     if (other.rank === rank && other.side === side) {
       other.pins.push(pin);
       return;
@@ -63,7 +63,7 @@ function joinFans(starts: Fans, finishes: Fans): void {
   for (const [end, fans] of [['from', starts], ['to', finishes]] as const) {
     fans.forEach((list, node) => {
       for (let i = 0; i < list.length; i += 1) {
-        const { rank, side, pins } = list.at(i)!;
+        const { rank, side, pins } = list[i]!;
         if (pins.length > 1) {
           candidates.push([`${end}:${String(rank)}:${String(side)}:${node.id}`, pins]);
         }
@@ -73,13 +73,13 @@ function joinFans(starts: Fans, finishes: Fans): void {
 
   candidates.sort(([a, left], [b, right]) => right.length - left.length || compare(a, b));
   for (let i = 0; i < candidates.length; i += 1) {
-    const [id, pins] = candidates.at(i)!;
+    const [id, pins] = candidates[i]!;
     let leader: Pin | undefined;
     let distinct = false;
     let low = Infinity;
     let high = -Infinity;
     for (let j = 0; j < pins.length; j += 1) {
-      const pin = pins.at(j)!;
+      const pin = pins[j]!;
       if (pin.ends.trunk !== undefined) {
         continue;
       }
@@ -105,7 +105,7 @@ function joinFans(starts: Fans, finishes: Fans): void {
 
     leader.cross = (low + high) / 2;
     for (let j = 0; j < pins.length; j += 1) {
-      const pin = pins.at(j)!;
+      const pin = pins[j]!;
       if (pin.ends.trunk === undefined) {
         pin.ends.trunk = id;
         if (pin !== leader) {
@@ -133,7 +133,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     const box = attachment(node);
     let count = 0;
     for (let i = 0; i < pins.length; i += 1) {
-      if (pins.at(i)!.joined === undefined) {
+      if (pins[i]!.joined === undefined) {
         count += 1;
       }
     }
@@ -149,7 +149,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
     const step = count === 1 ? 0 : Math.min(length / (count + 1), (length - 2 * CORNER) / (count - 1));
     let cross = (low + high - (count - 1) * step) / 2;
     for (let i = 0; i < pins.length; i += 1) {
-      const pin = pins.at(i)!;
+      const pin = pins[i]!;
       if (pin.joined === undefined) {
         pin.ends[pin.end] = down ? { x: cross, y: main } : { x: main, y: cross };
         cross += step;
@@ -158,7 +158,7 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
 
     if (count < pins.length) {
       for (let i = 0; i < pins.length; i += 1) {
-        const pin = pins.at(i)!;
+        const pin = pins[i]!;
         if (pin.joined !== undefined) {
           pin.ends[pin.end] = pin.joined.ends[pin.end];
         }
@@ -178,7 +178,7 @@ export function ports({ edges, byId, flow, options }: RoutingInput): ReadonlyMap
   const finishes: Fans = new Map();
   const result = new Map<string, Ports>();
   for (let i = 0; i < edges.length; i += 1) {
-    const edge = edges.at(i)!;
+    const edge = edges[i]!;
     if (edge.from === edge.to) {
       continue;
     }

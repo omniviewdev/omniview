@@ -88,7 +88,7 @@ function pathInView(path: GraphScenePath, box: GraphRect): boolean {
   // Reuse picking's samples of the painted cubic or rounded turns, not the controls or just the end-to-end chord.
   const points = pathPolyline(path);
   for (let i = 1; i < points.length; i += 1) {
-    if (crosses(points.at(i - 1)!, points.at(i)!, box)) {
+    if (crosses(points[i - 1]!, points[i]!, box)) {
       return true;
     }
   }
@@ -100,7 +100,7 @@ function pathInView(path: GraphScenePath, box: GraphRect): boolean {
 function retain<T>(items: readonly T[], keep: (item: T) => boolean): readonly T[] {
   let kept: T[] | undefined;
   for (let i = 0; i < items.length; i += 1) {
-    const item = items.at(i)!;
+    const item = items[i]!;
     if (keep(item)) {
       kept?.push(item);
     } else {

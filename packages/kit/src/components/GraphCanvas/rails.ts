@@ -45,7 +45,7 @@ function sameCorridor(a: Link['corridor'], b: Link['corridor']): boolean {
   }
 
   for (let i = 0; i < a.length; i += 1) {
-    if (!samePoint(a.at(i)!, b.at(i)!)) {
+    if (!samePoint(a[i]!, b[i]!)) {
       return false;
     }
   }
@@ -78,8 +78,8 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   }
 
   for (let i = 1; i < bands.length; i += 1) {
-    const a = bands.at(i - 1)!;
-    const b = bands.at(i)!;
+    const a = bands[i - 1]!;
+    const b = bands[i]!;
     open(a.rank, b.rank, a.end, b.start);
     before.set(b.rank, a.rank);
   }
@@ -87,7 +87,7 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
   const links = new Map<string, Link>();
   const dirty = new Set<string>();
   for (let i = 0; i < input.edges.length; i += 1) {
-    const { id, from, to } = input.edges.at(i)!;
+    const { id, from, to } = input.edges[i]!;
     const ends = ports.get(id);
     if (ends === undefined) {
       continue;
@@ -98,7 +98,7 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
     // A live spine link can join two survivors in the final band. Their trailing
     // faces open onto free space until another band arrives, not onto a new rank.
     if (ends.spine && fromRank === toRank && !openings.has(fromRank)) {
-      open(fromRank, undefined, bands.at(-1)!.end, Infinity);
+      open(fromRank, undefined, bands[bands.length - 1]!.end, Infinity);
     }
 
     const fromGap = ends.spine && fromRank > toRank ? before.get(fromRank)! : fromRank;
@@ -150,7 +150,7 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
   const down = input.options.direction === 'down';
   const { ends, corridor } = link;
   const port = part === 0 ? ends.from : ends.to;
-  const other = corridor === undefined ? ends.to : corridor.at((part === 0) === (link.fromRank < link.toRank) ? 0 : -1)!;
+  const other = corridor === undefined ? ends.to : corridor[(part === 0) === (link.fromRank < link.toRank) ? 0 : corridor.length - 1]!;
   const a = down ? port.x : port.y;
   const b = down ? other.x : other.y;
   let { low, high } = opening;
@@ -228,13 +228,13 @@ function colour(spans: Rail[], { low, high }: Opening): number {
   let needed = 0;
   let first = 0;
   while (first < spans.length) {
-    const head = spans.at(first)!;
+    const head = spans[first]!;
     let left = head.low;
     let right = head.high;
     let limit = windowEnd(head);
     let next = first + 1;
-    while (next < spans.length && windowStart(spans.at(next)!) < limit) {
-      const span = spans.at(next)!;
+    while (next < spans.length && windowStart(spans[next]!) < limit) {
+      const span = spans[next]!;
       left = Math.max(left, span.low);
       right = Math.min(right, span.high);
       limit = Math.min(limit, windowEnd(span));
@@ -255,7 +255,7 @@ function sameTracks(a: readonly number[], b: readonly number[]): boolean {
   }
 
   for (let i = 0; i < a.length; i += 1) {
-    if (a.at(i) !== b.at(i)) {
+    if (a[i] !== b[i]) {
       return false;
     }
   }

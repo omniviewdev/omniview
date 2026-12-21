@@ -135,7 +135,7 @@ function sameSecondLineBox(old: CanvasNode, node: CanvasNode): boolean {
 
   const a = Math.min(lengthOf(old.sublabel), SUBLABEL_MAX_CHARS);
   const b = Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS);
-  return a === b || Math.max(a, b) <= Math.min(lengthOf(node.label), LABEL_LEVELS.at(SUBLABEL_LEVELS - 1)!);
+  return a === b || Math.max(a, b) <= Math.min(lengthOf(node.label), LABEL_LEVELS[SUBLABEL_LEVELS - 1]!);
 }
 
 /**
@@ -150,8 +150,8 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
 
   let byId: Map<string, CanvasNode> | undefined;
   for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes.at(i)!;
-    const old = before.nodes.at(i)!;
+    const node = nodes[i]!;
+    const old = before.nodes[i]!;
     if (node === old) {
       continue;
     }

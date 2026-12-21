@@ -128,9 +128,9 @@ function crowded(grid: Grid, x0: number, y0: number, x1: number, y1: number, exc
       }
 
       for (let i = 0; i < cell.length; i += 1) {
-        const at = cell.at(i)!;
-        const other = grid.boxes.at(at)!;
-        if (other.x0 < x1 && x0 < other.x1 && other.y0 < y1 && y0 < other.y1 && grid.ids.at(at) !== except) {
+        const at = cell[i]!;
+        const other = grid.boxes[at]!;
+        if (other.x0 < x1 && x0 < other.x1 && other.y0 < y1 && y0 < other.y1 && grid.ids[at] !== except) {
           return true;
         }
       }
@@ -149,8 +149,8 @@ function neighbours(grid: Grid, box: GraphRect, pad: number): number {
     for (let cy = Math.floor((box.y0 - pad) / CELL); cy <= lastY; cy += 1) {
       const cell = grid.cells.get(cx * STRIDE + cy);
       for (let i = 0; cell !== undefined && i < cell.length; i += 1) {
-        const at = cell.at(i)!;
-        if (!seen.includes(at) && overlaps(grid.boxes.at(at)!, box, pad)) {
+        const at = cell[i]!;
+        if (!seen.includes(at) && overlaps(grid.boxes[at]!, box, pad)) {
           seen.push(at);
         }
       }
@@ -191,7 +191,7 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
     // identical labels or a deeper group already folded into the innermost drawn frame.
     let frame: string | undefined;
     for (let i = groups.length - 1; i >= 0; i -= 1) {
-      const group = groups.at(i)!;
+      const group = groups[i]!;
       if (contains(group.box, box)) {
         frame = group.id;
         break;
@@ -291,7 +291,7 @@ export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoun
       }
     }
 
-    const parts = split(layout, cards, choice.memberIds, down, MARGINS.at(shown)!);
+    const parts = split(layout, cards, choice.memberIds, down, MARGINS[shown]!);
     for (const [i, part] of parts.entries()) {
       runs.push({ ...choice, memberIds: part.memberIds, box: part.box, part: i + 1, parts: parts.length, ...tag(part, choice.label, parts.length, cards, tags, headings) });
     }

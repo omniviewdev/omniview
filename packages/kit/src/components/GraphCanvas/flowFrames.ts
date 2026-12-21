@@ -46,8 +46,8 @@ export function gapOffsets(bands: ReadonlyArray<Readonly<Band>>, required: Reado
 
   const cuts: Array<{ at: number; shift: number }> = [];
   for (let i = 1; i < bands.length; i += 1) {
-    const before = bands.at(i - 1)!;
-    const width = bands.at(i)!.start - before.end;
+    const before = bands[i - 1]!;
+    const width = bands[i]!.start - before.end;
     const need = required.get(before.rank);
     if (need !== undefined && width > 0 && width < need) {
       cuts.push({ at: before.end + width / 2, shift: need - width });
@@ -70,14 +70,14 @@ export function gapOffsets(bands: ReadonlyArray<Readonly<Band>>, required: Reado
     let hi = cuts.length;
     while (lo < hi) {
       const mid = Math.floor((lo + hi) / 2);
-      if (cuts.at(mid)!.at <= main) {
+      if (cuts[mid]!.at <= main) {
         lo = mid + 1;
       } else {
         hi = mid;
       }
     }
 
-    return lo === 0 ? 0 : cuts.at(lo - 1)!.shift;
+    return lo === 0 ? 0 : cuts[lo - 1]!.shift;
   };
 }
 
@@ -115,7 +115,7 @@ function makeFrame(group: GraphGroup | undefined): Frame {
  * each side half of that gap and pad the rest. This is how much taller than its body a card with `leaves` docked is
  * reserved. The body box itself stays what routing and drawing use. */
 export function dockPad(box: GraphRect, leaves: number): number {
-  const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves).at(0)!.y1 - box.y1;
+  const reach = leaves === 0 ? 0 : flowDockBoxes(box, leaves)[0]!.y1 - box.y1;
   return 2 * Math.max(0, reach - ROW_GAP / 2);
 }
 
@@ -156,7 +156,7 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const children = ranks.children.get(id);
     if (children !== undefined) {
       for (let i = children.length - 1; i >= 0; i -= 1) {
-        pending.push(children.at(i)!);
+        pending.push(children[i]!);
       }
     }
   }
@@ -170,7 +170,7 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
 function reserveLeaves(members: ReadonlyMap<string, Member>, ranks: FlowRanks, count: 1 | 2): void {
   for (const [parent, children] of ranks.children) {
     for (let i = children.length - 1; i >= 0; i -= 1) {
-      const id = children.at(i)!;
+      const id = children[i]!;
       if (ranks.children.has(id)) {
         continue;
       }
@@ -250,7 +250,7 @@ export function packSiblings(frames: readonly Span[], anchored = false): number 
   }
 
   if (frames.length === 1) {
-    const only = frames.at(0)!;
+    const only = frames[0]!;
     if (!anchored) {
       only.offset = 0;
     }
@@ -264,25 +264,25 @@ export function packSiblings(frames: readonly Span[], anchored = false): number 
   const peak = new Float64Array(4 * starts.length);
   const cover = new Float64Array(peak.length);
   function extent(frame: Span, edge?: number, index = 1, lo = 0, hi = starts.length - 1): number {
-    const full = frame.first <= starts.at(lo)! && starts.at(hi)! <= frame.last;
+    const full = frame.first <= starts[lo]! && starts[hi]! <= frame.last;
     if (edge !== undefined) {
-      peak[index] = Math.max(peak.at(index)!, edge);
+      peak[index] = Math.max(peak[index]!, edge);
       if (full) {
         cover[index] = edge;
       }
     }
 
     if (full) {
-      return peak.at(index)!;
+      return peak[index]!;
     }
 
     const mid = Math.floor((lo + hi) / 2);
-    let limit = cover.at(index)!;
-    if (frame.first <= starts.at(mid)!) {
+    let limit = cover[index]!;
+    if (frame.first <= starts[mid]!) {
       limit = Math.max(limit, extent(frame, edge, index * 2, lo, mid));
     }
 
-    if (starts.at(mid + 1)! <= frame.last) {
+    if (starts[mid + 1]! <= frame.last) {
       limit = Math.max(limit, extent(frame, edge, index * 2 + 1, mid + 1, hi));
     }
 
@@ -295,14 +295,14 @@ export function packSiblings(frames: readonly Span[], anchored = false): number 
     extent(frame, frame.offset + frame.width + FRAME_GAP);
   }
 
-  return peak.at(1)! - FRAME_GAP;
+  return peak[1]! - FRAME_GAP;
 }
 
 /** A band exists only for an occupied rank. A wrapped row can likewise be absent from a later band. */
 function measure(frames: readonly Frame[], down: boolean, scale: number): Island {
   const bands = new Map<number, LocalBand>();
   for (let i = frames.length - 1; i >= 0; i -= 1) {
-    const frame = frames.at(i)!;
+    const frame = frames[i]!;
     const own = packForest(frame.members, frame.roots, frame.ownWidth, scale);
     frame.ownWidth = own;
     const inner = packSiblings(frame.children);
@@ -348,7 +348,7 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
     cursor = band.end + band.after + RANK_GAP;
   }
 
-  return { frames, bands, width: frames.at(0)!.width, length: cursor - RANK_GAP };
+  return { frames, bands, width: frames[0]!.width, length: cursor - RANK_GAP };
 }
 
 /** Give a wide run the same share of the width after wrapping as before. The target preserves area at the viewport's aspect. */
@@ -406,7 +406,7 @@ function place(islands: readonly Island[], members: ReadonlyMap<string, Member>,
       length = 0;
     }
 
-    island.frames.at(0)!.offset = cross;
+    island.frames[0]!.offset = cross;
     for (const band of island.bands.values()) {
       const start = main + band.start;
       const end = main + band.end;
@@ -482,7 +482,7 @@ export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowO
     const frame = pending.pop()!;
     all.push(frame);
     for (let i = frame.children.length - 1; i >= 0; i -= 1) {
-      const child = frame.children.at(i)!;
+      const child = frame.children[i]!;
       child.top = frame.top ?? child;
       child.depth = frame.depth + 1;
       pending.push(child);
@@ -496,7 +496,7 @@ export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowO
   }
 
   for (let i = all.length - 1; i > 0; i -= 1) {
-    measureSpan(all.at(i)!, down);
+    measureSpan(all[i]!, down);
   }
 
   root.children = root.children.filter((child) => child.first <= child.last);
