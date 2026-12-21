@@ -107,6 +107,25 @@ describe('the per-tab store', () => {
     expect(listener).toHaveBeenCalledTimes(6);
   });
 
+  it('holds beside a selection the scope it was read in: the same selection read in another scope is a change, and a scope with no selection is held for nothing', () => {
+    const { a, store, listener, put } = world();
+    const selection = { count: 1, subjects: [subject('g-1')] };
+    put(a, { selection, selectionScope: 'north' });
+    expect(store.get(a)?.selectionScope).toBe('north');
+    put(a, { selection, selectionScope: 'north' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    put(a, { selection, selectionScope: 'south' });
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(store.get(a)?.selectionScope).toBe('south');
+    // A scope that is not text, or is more than the store holds, is none.
+    put(a, { selection, selectionScope: 7 as unknown as string });
+    expect(store.get(a)?.selectionScope).toBeUndefined();
+    put(a, { selection, selectionScope: 'x'.repeat(5000) });
+    expect(store.get(a)?.selectionScope).toBeUndefined();
+    put(a, { focus: subject('g-1'), selectionScope: 'north' });
+    expect(store.get(a)).not.toHaveProperty('selectionScope');
+  });
+
   it('holds no selection that is cleared: a count of nothing and no subjects is no selection', () => {
     const { a, store, put } = world();
     put(a, { selection: { count: 0, subjects: [] } });

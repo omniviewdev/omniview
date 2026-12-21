@@ -1,23 +1,24 @@
 import { MenuHost } from '@omniviewdev/kit';
 import type { HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Context from '../../shell/core/context';
 import type { PageContextV1, TabContextStore } from '../../shell/core/context';
+import type * as Page from './context';
+import type { PageContextSource } from './context';
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { TabsStore } from '../../shell';
 import { admitOrThrow } from '../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
-import { usePageContext } from './context';
 import { PluginHost } from './PluginHost';
 
 // The selection of a list reaches the per-tab store through the real host: the rows a person checks, the references an action from the same page would target, and nothing else. The plugin and its rows are invented (Acme, widgets).
 
 // The window's store is made inside the host: it is the real one, wrapped to count what is told to its listeners and to hand the test the tabs it follows.
-const seen = vi.hoisted(() => ({ store: undefined as undefined | TabContextStore, tabs: undefined as undefined | TabsStore, told: 0 }));
+const seen = vi.hoisted(() => ({ store: undefined as undefined | TabContextStore, tabs: undefined as undefined | TabsStore, source: undefined as undefined | PageContextSource, told: 0 }));
 vi.mock('../../shell/core/context', async (original) => {
   const real = await original<typeof Context>();
   return {
@@ -32,6 +33,17 @@ vi.mock('../../shell/core/context', async (original) => {
         seen.tabs = tabs as TabsStore;
         return store.attach(tabs);
       } };
+    },
+  };
+});
+
+vi.mock('./context', async (original) => {
+  const real = await original<typeof Page>();
+  return {
+    ...real,
+    createPageContext: (deps: Parameters<typeof real.createPageContext>[0]) => {
+      seen.source = real.createPageContext(deps);
+      return seen.source;
     },
   };
 });
@@ -56,11 +68,14 @@ const row = (name: string, record: HostRecord | null = observed(name)): Row => (
 const names = (count: number) => Array.from({ length: count }, (_, index) => `w${String(index + 1).padStart(2, '0')}`);
 const noShells = Object.freeze([]);
 
-/** The record of the page on screen, as the last draw of the list page was given it. */
-const latest: { current: PageContextV1 | undefined } = { current: undefined };
+/** The record of the page on screen. */
+const latest = (): PageContextV1 | undefined => seen.source?.get();
+
+/** What the page has now: its rows, what its records say in place of what the rows carry (a row key to a record, or `undefined` for none), and whether it is being read again or throws. */
+type Delivery = { readonly rows: readonly Row[]; readonly records: ReadonlyMap<string, HostRecord | undefined>; readonly refreshing: boolean; readonly failing: boolean };
 
 function scenario(initial: readonly Row[]) {
-  let rows = initial;
+  let delivery: Delivery = { rows: initial, records: new Map(), refreshing: false, failing: false };
   let reads = 0;
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
@@ -68,17 +83,22 @@ function scenario(initial: readonly Row[]) {
     return () => listeners.delete(listener);
   };
 
-  const snapshot = () => rows;
+  const snapshot = () => delivery;
   const widgets = widgetPage('Widgets', function useWidgets(context) {
     const current = useSyncExternalStore(subscribe, snapshot);
-    latest.current = usePageContext().context;
-    const list = answering(current)(context);
+    if (current.failing) {
+      throw new Error('The page fails');
+    }
+
+    const list = answering(current.rows)(context);
+    // As a plugin's page writes it: the function that answers for a row is made again when what it answers from changes, and the rows are the same objects.
+    const record = useCallback((item: Widget) => {
+      reads += 1;
+      return current.records.has(item.key) ? current.records.get(item.key) : (item as Row).observed;
+    }, [current.records]);
     return {
-      ...list, typeTarget, selectionActions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }],
-      record: (item: Widget) => {
-        reads += 1;
-        return (item as Row).observed;
-      },
+      ...list, typeTarget, record, selectionActions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }],
+      source: { ...list.source, refreshing: current.refreshing },
     };
   });
   const entry = {
@@ -102,14 +122,28 @@ function scenario(initial: readonly Row[]) {
     reads: () => reads,
     parts: () => seen.store?.get(tab()),
     update(next: readonly Row[]) {
-      act(() => {
-        rows = next;
-        for (const listener of listeners) {
-          listener();
-        }
-      });
+      change({ rows: next });
+    },
+    /** What the records say now, with the rows the same objects: `undefined` withdraws a record. */
+    answer(patch: Readonly<Record<string, HostRecord | undefined>>) {
+      change({ records: new Map([...delivery.records, ...Object.entries(patch)]) });
+    },
+    refreshing(on: boolean) {
+      change({ refreshing: on });
+    },
+    fail() {
+      change({ failing: true });
     },
   };
+
+  function change(patch: Partial<Delivery>) {
+    act(() => {
+      delivery = { ...delivery, ...patch };
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+  }
 }
 
 const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
@@ -120,7 +154,7 @@ beforeEach(() => {
   seen.store = undefined;
   seen.tabs = undefined;
   seen.told = 0;
-  latest.current = undefined;
+  seen.source = undefined;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(4000);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
 });
@@ -146,7 +180,7 @@ describe('what is selected in a list, in the per-tab store', () => {
       { kind: 'resource', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'workshop', type: 'widget', scope: [], id: 'w04' }, incarnation: 'birth:w04' }, label: 'Widget w04' },
     ]);
     // The record of the page on screen carries it too.
-    expect(latest.current?.selection?.count).toBe(3);
+    expect(latest()?.selection?.count).toBe(3);
   });
 
   it('names the first twenty checked rows in the list\'s order, whatever the order they were checked in, and counts them all', async () => {
@@ -197,7 +231,7 @@ describe('what is selected in a list, in the per-tab store', () => {
     expect(parts()?.selection?.count).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
     expect(parts()?.selection).toBeUndefined();
-    expect(latest.current?.selection).toBeUndefined();
+    expect(latest()?.selection).toBeUndefined();
     fireEvent.click(everything());
     expect(parts()?.selection?.count).toBe(2);
     fireEvent.click(everything());
@@ -236,7 +270,7 @@ describe('what is selected in a list, in the per-tab store', () => {
   it('holds nothing of the rows but their references and names', async () => {
     const { parts } = scenario([row('w01'), row('w02')]);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
-    const text = JSON.stringify([parts(), latest.current]);
+    const text = JSON.stringify([parts(), latest()]);
     expect(text).not.toContain('SECRET-ROW');
     expect(text).toContain('Widget w01');
   });
@@ -255,5 +289,61 @@ describe('what is selected in a list, in the per-tab store', () => {
       seen.tabs?.close(first);
     });
     expect(seen.store?.get(first)).toBeUndefined();
+  });
+});
+
+describe('what a bulk action from the page would target now', () => {
+  it('drops a row whose record was withdrawn, with the row object the same', async () => {
+    const { parts, answer } = scenario([row('w01'), row('w02')]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    expect(addressIds(parts()?.selection?.subjects)).toEqual(['w01', 'w02']);
+    answer({ w01: undefined });
+    expect(parts()?.selection?.count).toBe(2);
+    expect(addressIds(parts()?.selection?.subjects)).toEqual(['w02']);
+    expect(addressIds(latest()?.selection?.subjects)).toEqual(['w02']);
+  });
+
+  it('carries the new incarnation of a row that was replaced under the same key, never the old one', async () => {
+    const { parts, answer } = scenario([row('w01'), row('w02')]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select w01' }));
+    answer({ w01: observed('w01', { incarnation: 'birth:again' }) });
+    const subjects = parts()?.selection?.subjects ?? [];
+    expect(JSON.stringify(subjects)).not.toContain('birth:w01');
+    expect(subjects.flatMap((subject) => (subject.kind === 'resource' ? [subject.reference.incarnation] : []))).toEqual(['birth:again']);
+  });
+
+  it('drops a row whose record is now of another connection', async () => {
+    const { parts, answer } = scenario([row('w01'), row('w02')]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    answer({ w02: observed('w02', { connection: 'south' }) });
+    expect(parts()?.selection?.count).toBe(2);
+    expect(addressIds(parts()?.selection?.subjects)).toEqual(['w01']);
+  });
+
+  it('names no row while the list is read again, and names the rows again from what it answers when it has', async () => {
+    const { parts, answer, refreshing } = scenario([row('w01'), row('w02')]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    expect(addressIds(parts()?.selection?.subjects)).toEqual(['w01', 'w02']);
+    refreshing(true);
+    expect(parts()?.selection?.count).toBe(2);
+    expect(parts()?.selection?.subjects).toEqual([]);
+    // What the read brought: one record gone, one replaced.
+    answer({ w01: undefined, w02: observed('w02', { incarnation: 'birth:again' }) });
+    expect(parts()?.selection?.subjects).toEqual([]);
+    refreshing(false);
+    expect(addressIds(parts()?.selection?.subjects)).toEqual(['w02']);
+    expect(JSON.stringify(parts()?.selection)).not.toContain('birth:w02');
+  });
+
+  it('holds no selection behind the page that failed after it was made', async () => {
+    const { parts, fail } = scenario([row('w01'), row('w02')]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    expect(parts()?.selection?.count).toBe(2);
+    fail();
+    expect(await screen.findByText('This page failed to display.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(parts()?.selection).toBeUndefined();
+    });
+    expect(latest()?.selection).toBeUndefined();
   });
 });
