@@ -14,6 +14,7 @@ import (
 // TestArchiveReplacementConcurrentAuthorityAccess exercises real archive publication
 // while a retained authority resolver continues durable resource observations.
 func TestArchiveReplacementConcurrentAuthorityAccess(t *testing.T) {
+	t.Parallel()
 	pm := newTestManager(t)
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, pm.pluginsRoot.MkdirAll("flux/assets", 0755))

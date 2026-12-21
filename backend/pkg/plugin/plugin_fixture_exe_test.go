@@ -195,7 +195,7 @@ func pluginFixtureArchiveEntries(t testing.TB, behaviour *pluginFixtureBehaviour
 	t.Helper()
 	entries := []tarEntry{
 		{name: "bin/", mode: 0o755, dir: true},
-		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, body: string(pluginFixtureExecutable(t))},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
 	}
 	if behaviour != nil {
 		entries = append(entries, tarEntry{name: "bin/" + pluginFixtureSpecFile, mode: 0o644, body: string(behaviour.json(t))})

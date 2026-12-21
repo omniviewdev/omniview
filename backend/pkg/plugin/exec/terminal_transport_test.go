@@ -280,7 +280,10 @@ func TestAClientThatNeverAcknowledgesStillGetsEveryByteInOrder(t *testing.T) {
 	}
 	fx := newTerminalFixture(t)
 	client := fx.withClient()
-	script := `awk 'BEGIN { for (i = 0; i < 1048576; i++) printf "%08d\n", i }'`
+	// Buffer awk through a pipe instead of flushing each record to the PTY.
+	// Write CRLF explicitly so output processing cannot split a newline
+	// expansion at the PTY's high-water mark.
+	script := `stty -opost && awk 'BEGIN { for (i = 0; i < 1048576; i++) printf "%08d\r\n", i }' | cat`
 	info := fx.open(fx.page(1), terminal.Options{Command: append(shell(t), "-c", script)})
 
 	require.Eventually(t, func() bool { return len(client.endsOf(info.ID)) == 1 }, 120*time.Second, 20*time.Millisecond, "the CLOSE never reached the client")

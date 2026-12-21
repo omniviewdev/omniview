@@ -341,7 +341,6 @@ func TestSubscriptionsARequestForASubscriptionThatIsBeingAdmittedAgainAwaitsThat
 // told that it subscribed: it is told what a read of that content is told, and its first subscription ends with nothing sent.
 func TestSubscriptionsADuplicateSubscribeAwaitsTheAdmissionAgainThatALoweredKeyBegan(t *testing.T) {
 	f := newSubscriptionsFixture(t)
-	closeIdleConnections(t)
 	f.watched.refuse = func(call BoundRead, uri string) error {
 		if uri == fixtureContext && call.Sharing() == SharingOff {
 			return ErrNotFound

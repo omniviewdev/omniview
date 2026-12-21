@@ -267,12 +267,20 @@ func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
 	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(relay.stopListener)
+	cleanupRelayListener(t, relay)
 
 	status := service.GetStatus()
 	require.True(t, status.Running, status.Error)
 	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: store, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}
+}
+
+func cleanupRelayListener(t *testing.T, relay *Relay) {
+	t.Helper()
+	t.Cleanup(relay.stopListener)
+	// Run after client sessions close but before stopping the listener. A speculative
+	// dial that never sent a request otherwise holds Shutdown until the header timeout.
+	t.Cleanup(http.DefaultClient.CloseIdleConnections)
 }
 
 type bearerTransport struct{ token string }
@@ -815,7 +823,7 @@ func TestRelayHTTPUsesHostControllerRoutesAndPreservesIntegers(t *testing.T) {
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, PresetAll))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(relay.stopListener)
+	cleanupRelayListener(t, relay)
 	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
 	for _, scope := range []string{"plugin", "connection"} {
