@@ -7,12 +7,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkhostgraph "github.com/omniviewdev/plugin-sdk/pkg/v1/hostgraph"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
+
+// hostGraphBindTimeout bounds the negotiation of the binding with the plugin process.
+const hostGraphBindTimeout = 10 * time.Second
 
 // The host graph of a plugin's backend: the graph that the host records of the plugin's own connections, which the plugin reads and follows through the SDK's hostgraph package. The host serves it to each
 // process it starts, once for each generation of the process, as it serves the activity reporter ([activityBinding]): the plugin's lifecycle client opens a callback server for the service and asks the
@@ -33,7 +37,10 @@ type hostGraphBinding struct {
 
 // ConfigureHostGraph connects the host graph to the plugins that the manager starts: each process generation is served the service that the server issues for it.
 func ConfigureHostGraph(manager Manager, server *resource.HostGraphServer) {
-	pm := manager.(*pluginManager)
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		panic("ConfigureHostGraph requires the plugin manager")
+	}
 	pm.hostGraph = &hostGraphBinding{mu: sync.Mutex{}, server: server, processes: make(map[string]hostGraphProcess)}
 }
 
@@ -55,7 +62,7 @@ func (pm *pluginManager) bindHostGraph(id string, backend plugintypes.PluginBack
 	}
 
 	service := pm.hostGraph.server.Process(id, uuid.NewString())
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hostGraphBindTimeout)
 	defer cancel()
 	stop, err := client.ServeHostGraph(ctx, service)
 	if err != nil {

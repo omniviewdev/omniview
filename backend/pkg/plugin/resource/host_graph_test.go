@@ -269,7 +269,7 @@ func TestHostGraphAnswersDoNotChangeWithAnotherPluginsLinkedResources(t *testing
 		for i := range got.Nodes {
 			got.Nodes[i].Resource.Handle = ""
 		}
-		got.Page.Settled, got.Page.Coverage.HistoryStart = time.Time{}, time.Time{}
+		got.Settled, got.Coverage.HistoryStart = time.Time{}, time.Time{}
 		for i := range got.Edges {
 			got.Edges[i].From, got.Edges[i].To = time.Time{}, time.Time{}
 		}
@@ -357,7 +357,7 @@ func TestHostGraphAGenerationHoldsSixteenWatchesAndEndsThemWhenRetired(t *testin
 	rig.process.Retire()
 	for _, stream := range streams {
 		_, recvErr := stream.Recv()
-		assert.ErrorIs(t, recvErr, io.EOF, "a watch of a retired generation ends with the end of the file")
+		require.ErrorIs(t, recvErr, io.EOF, "a watch of a retired generation ends with the end of the file")
 	}
 	_, err = graph.Info(ctx, sdkgraph.InfoRequest{PluginID: "", Connection: rigConnection})
 	require.Error(t, err)

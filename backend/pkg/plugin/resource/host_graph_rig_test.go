@@ -74,7 +74,7 @@ type hostGraphRig struct {
 	links   []hostgraphtest.Link
 }
 
-var rigTypes = []string{"widgets", "gadgets", "sprockets"}
+func rigTypes() []string { return []string{"widgets", "gadgets", "sprockets"} }
 
 // newHostGraphRig builds the host over an empty history, with one connection of the plugin acme. With a neighbour, the plugin gadgetco has a connection too, which the history will hold resources of.
 func newHostGraphRig(t *testing.T, neighbour bool) *hostGraphRig {
@@ -102,7 +102,7 @@ func newHostGraphRig(t *testing.T, neighbour bool) *hostGraphRig {
 		return out
 	}
 	connections := []accesstest.Connection{{
-		Key: access.Key{Plugin: rigPlugin, Connection: rigConnection}, Provider: rigPlugin, Observed: observed(rig.env, rigConnection, rigTypes...), Unobserved: nil,
+		Key: access.Key{Plugin: rigPlugin, Connection: rigConnection}, Provider: rigPlugin, Observed: observed(rig.env, rigConnection, rigTypes()...), Unobserved: nil,
 	}}
 	if neighbour {
 		rig.other = environment("ENV-OTHER")
@@ -111,9 +111,7 @@ func newHostGraphRig(t *testing.T, neighbour bool) *hostGraphRig {
 		})
 	}
 	settings := &historySettings{enabled: true, depth: 2, inactive: false}
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(caller invocation.Principal, operation string, target invocation.Target) error {
-		return access.AuthorizePlugin(caller, operation, target)
-	}))
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(access.AuthorizePlugin))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	ingest := new(GraphIngest)
 	rig.admission = NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, settings, ingest, logging.NewNop())
@@ -185,58 +183,71 @@ func (r *hostGraphRig) load(world hostgraphtest.World) {
 			changed[resource.Type] = append(changed[resource.Type], r.upsert(resource))
 		}
 		for _, ref := range step.Remove {
-			delete(r.current, resourceKey(ref))
-			removed[ref.Type] = append(removed[ref.Type], graphhistory.Remove{Scope: "", Name: ref.Name, Incarnation: "", EventTime: ""})
-			// The history keeps a relationship of a resource until the resource that holds it declares it no more, so a resource that held a relationship to what has gone declares it no more.
-			var kept []hostgraphtest.Link
-			ended := make(map[string]hostgraphtest.Resource)
-			for _, link := range r.links {
-				if resourceKey(link.To) != resourceKey(ref) && resourceKey(link.From) != resourceKey(ref) {
-					kept = append(kept, link)
-					continue
-				}
-				if holder, held := r.current[resourceKey(link.From)]; held && resourceKey(link.To) == resourceKey(ref) {
-					ended[resourceKey(link.From)] = holder
-				}
-			}
-			r.links = kept
-			for _, holder := range ended {
-				changed[holder.Type] = append(changed[holder.Type], r.upsert(holder))
-			}
+			r.remove(ref, changed, removed)
 		}
-		for _, typ := range rigTypes {
-			if n == 0 {
-				require.NoError(r.t, r.history.BeginSnapshot(r.population(typ)))
-				require.NoError(r.t, r.history.SnapshotPart(r.population(typ), changed[typ]))
-				require.NoError(r.t, r.history.EndSnapshot(r.population(typ), true))
-			} else if len(changed[typ])+len(removed[typ]) > 0 {
-				require.NoError(r.t, r.history.Update(r.population(typ), changed[typ], removed[typ]))
-			}
-		}
+		r.commit(n == 0, changed, removed)
 		for _, run := range step.Runs {
-			stamp := r.history.Clock()
-			links := []graphhistory.ActionLink{{
-				Node: r.ref(run.Target), Incarnation: r.incarnationOf(run.Target), Role: graphhistory.ActionRoleTarget, Disposition: "",
-			}}
-			for _, affected := range run.Affected {
-				links = append(links, graphhistory.ActionLink{
-					Node: r.ref(affected), Incarnation: r.incarnationOf(affected), Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted,
-				})
-			}
-			record := graphhistory.ActionRun{
-				Environment: r.env, RunID: run.ID, PluginID: world.Plugin, ActionID: run.ActionID, DescriptorDigest: rigDigest, ParamsHash: rigDigest, ActorKind: "person",
-				SessionLabel: "", Origin: nil, Outcome: run.Outcome, RetryOf: "", ParentID: "", Started: stamp, Finished: stamp, Admitted: "", Recorded: "", Incomplete: false, Links: links,
-			}
-			if origin := run.Origin; origin != nil {
-				record.Origin = &graphhistory.ActionOrigin{
-					Kind: origin.Kind, CheckID: origin.CheckID, CheckVersion: origin.CheckVersion, FindingID: origin.FindingID, FixID: origin.FixID, EvidenceHash: rigDigest,
-					OfRun: origin.OfRun,
-				}
-			}
-			require.NoError(r.t, r.history.RecordActionRun(ctx, record))
+			r.record(ctx, world.Plugin, run)
 		}
 	}
 	require.True(r.t, r.history.Drain(time.Minute), "the history told the hub of every commit")
+}
+
+// remove takes a resource out of the world. The history keeps a relationship of a resource until the resource that holds it declares it no more, so a resource that held a relationship to what has gone
+// declares it no more.
+func (r *hostGraphRig) remove(ref hostgraphtest.Ref, changed map[string][]graphhistory.Upsert, removed map[string][]graphhistory.Remove) {
+	delete(r.current, resourceKey(ref))
+	removed[ref.Type] = append(removed[ref.Type], graphhistory.Remove{Scope: "", Name: ref.Name, Incarnation: "", EventTime: ""})
+	var kept []hostgraphtest.Link
+	ended := make(map[string]hostgraphtest.Resource)
+	for _, link := range r.links {
+		if resourceKey(link.To) != resourceKey(ref) && resourceKey(link.From) != resourceKey(ref) {
+			kept = append(kept, link)
+			continue
+		}
+		if holder, held := r.current[resourceKey(link.From)]; held && resourceKey(link.To) == resourceKey(ref) {
+			ended[resourceKey(link.From)] = holder
+		}
+	}
+	r.links = kept
+	for _, holder := range ended {
+		changed[holder.Type] = append(changed[holder.Type], r.upsert(holder))
+	}
+}
+
+// commit gives the history what a step changed: the first step is the listing of every population, and the others are the changes that a source reports.
+func (r *hostGraphRig) commit(first bool, changed map[string][]graphhistory.Upsert, removed map[string][]graphhistory.Remove) {
+	for _, typ := range rigTypes() {
+		switch {
+		case first:
+			require.NoError(r.t, r.history.BeginSnapshot(r.population(typ)))
+			require.NoError(r.t, r.history.SnapshotPart(r.population(typ), changed[typ]))
+			require.NoError(r.t, r.history.EndSnapshot(r.population(typ), true))
+		case len(changed[typ])+len(removed[typ]) > 0:
+			require.NoError(r.t, r.history.Update(r.population(typ), changed[typ], removed[typ]))
+		}
+	}
+}
+
+// record gives the history an action run of the world, stamped at the clock of the history.
+func (r *hostGraphRig) record(ctx context.Context, plugin string, run hostgraphtest.Run) {
+	stamp := r.history.Clock()
+	links := []graphhistory.ActionLink{{Node: r.ref(run.Target), Incarnation: r.incarnationOf(run.Target), Role: graphhistory.ActionRoleTarget, Disposition: ""}}
+	for _, affected := range run.Affected {
+		links = append(links, graphhistory.ActionLink{
+			Node: r.ref(affected), Incarnation: r.incarnationOf(affected), Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted,
+		})
+	}
+	record := graphhistory.ActionRun{
+		Environment: r.env, RunID: run.ID, PluginID: plugin, ActionID: run.ActionID, DescriptorDigest: rigDigest, ParamsHash: rigDigest, ActorKind: "person",
+		SessionLabel: "", Origin: nil, Outcome: run.Outcome, RetryOf: "", ParentID: "", Started: stamp, Finished: stamp, Admitted: "", Recorded: "", Incomplete: false, Links: links,
+	}
+	if origin := run.Origin; origin != nil {
+		record.Origin = &graphhistory.ActionOrigin{
+			Kind: origin.Kind, CheckID: origin.CheckID, CheckVersion: origin.CheckVersion, FindingID: origin.FindingID, FixID: origin.FixID, EvidenceHash: rigDigest, OfRun: origin.OfRun,
+		}
+	}
+	require.NoError(r.t, r.history.RecordActionRun(ctx, record))
 }
 
 func (r *hostGraphRig) incarnationOf(ref hostgraphtest.Ref) string {

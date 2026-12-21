@@ -23,6 +23,12 @@ import (
 // population, no live source followed, and runs without who made them or with what. A handle that an answer gives opens for this generation of this plugin and for nobody else (the hub binds it to the holder
 // of the principal), so that it stops opening when the process ends.
 
+// The classes of a call that the audit and the words of the SDK name besides those the package already has.
+const (
+	hostGraphCancelledCode   = "CANCELLED"
+	hostGraphGrantDeniedCode = "GRANT_DENIED"
+)
+
 // The words of what a call came to, as the audit of the host records it.
 const (
 	hostGraphSucceeded = "succeeded"
@@ -102,7 +108,7 @@ func (p *HostGraphProcess) isRetired() bool {
 func (p *HostGraphProcess) require(ctx context.Context) error {
 	request, admitted := invocation.FromContext(ctx)
 	if !admitted || request.Principal() != p.principal || !request.OwnedBy(ctx) {
-		return resourcev2.NewError("FORBIDDEN", "The graph is read for the plugin that made the call.")
+		return resourcev2.NewError(forbiddenCode, "The graph is read for the plugin that made the call.")
 	}
 	return nil
 }
@@ -123,9 +129,9 @@ func outcomeOf(err error) string {
 		return hostGraphSucceeded
 	}
 	switch graphErrorCode(err) {
-	case "FORBIDDEN", "UNAUTHORIZED", "PERMISSION_DENIED", "GRANT_DENIED":
+	case forbiddenCode, "UNAUTHORIZED", "PERMISSION_DENIED", hostGraphGrantDeniedCode:
 		return hostGraphRefused
-	case "CANCELLED":
+	case hostGraphCancelledCode:
 		return hostGraphCancelled
 	}
 	return hostGraphFailed
@@ -134,12 +140,12 @@ func outcomeOf(err error) string {
 // The codes that the SDK says a call can end with. Another code of the host is told in the nearest of them: the class of the connection that cannot be read.
 func sdkCodeOf(code string) string {
 	switch code {
-	case "FORBIDDEN", "NOT_FOUND", "INVALID_REQUEST", "RESOURCE_LIMIT", "RESET_REQUIRED", "UNAVAILABLE", "TIMEOUT", "CANCELLED", "INTERNAL":
+	case forbiddenCode, "NOT_FOUND", scopeCodeInvalidRequest, "RESOURCE_LIMIT", "RESET_REQUIRED", "UNAVAILABLE", graphTimeoutCode, hostGraphCancelledCode, graphInternalCode:
 		return code
-	case "CONNECTION_ERROR", "CERTIFICATE_ERROR":
+	case graphConnectionCode, "CERTIFICATE_ERROR":
 		return "UNAVAILABLE"
 	}
-	return "INTERNAL"
+	return graphInternalCode
 }
 
 // hostGraphError is the error of a call as the plugin is told it: the class of what failed and the host's sentence of the class, as a window is told it, and never the text of an error that the host
@@ -154,7 +160,7 @@ func hostGraphError(err error) error {
 	var app *apperror.AppError
 	var classified *resourcev2.ResourceOperationError
 	if !errors.As(err, &app) && !errors.As(err, &classified) {
-		return resourcev2.NewError("INTERNAL", apperror.ResourceSentence("INTERNAL"))
+		return resourcev2.NewError(graphInternalCode, apperror.ResourceSentence(graphInternalCode))
 	}
 	words := apperror.ForResource(err, "")
 	code := sdkCodeOf(words.Code)
@@ -165,7 +171,7 @@ func hostGraphError(err error) error {
 }
 
 func forbiddenPlugin() error {
-	return resourcev2.NewError("FORBIDDEN", "A plugin reads the graph of its own connections only.")
+	return resourcev2.NewError(forbiddenCode, "A plugin reads the graph of its own connections only.")
 }
 
 // noTarget names no connection: the target of a call that is about none, and of the admission that opens a handle.
