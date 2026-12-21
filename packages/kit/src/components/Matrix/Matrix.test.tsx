@@ -22,6 +22,25 @@ const COLUMNS: readonly MatrixHeader[] = [
 
 type Cell = MatrixProps['cell'];
 
+it('keeps denied regions visible but out of inspection and clears the previous detail', () => {
+  render(<examples.Comparison />);
+  const control = screen.getByRole('combobox', { name: 'Inspect region' });
+  const denied = screen.getByRole('row', { name: /ap-south-1/ });
+  expect(within(denied).getAllByRole('img', { name: 'Access denied' })).toBeTruthy();
+  expect(within(control).queryByRole('option', { name: 'ap-south-1' })).toBeNull();
+  expect(screen.getByRole('cell', { name: /eu-west-1, .*: not applicable/ })).toBeDefined();
+  expect(screen.getByRole('img', { name: 'No observation' })).toBeDefined();
+
+  fireEvent.change(control, { target: { value: 'east' } });
+  const detail = screen.getByRole('status');
+  expect(detail.textContent).toContain('14:12');
+  fireEvent.change(control, { target: { value: 'west' } });
+  expect(detail.textContent).toContain('Ireland');
+  expect(detail.textContent).not.toContain('14:12');
+  fireEvent.change(control, { target: { value: '' } });
+  expect(detail.textContent).toBe('');
+});
+
 describe('Matrix header hues', () => {
   it('draw a swatch in the hue of the row or the column before its name, for the eye only', () => {
     render(
