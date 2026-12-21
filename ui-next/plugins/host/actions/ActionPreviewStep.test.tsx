@@ -216,6 +216,15 @@ it.each([
   await user.type(field, '0');
   expect(button(dialog, 'Preview')).toBeVisible();
   expect(disabled(button(dialog, 'Continue'))).toBe(false);
+
+  await user.type(field, '{Backspace}');
+  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('The preview\'s outcome is unknown. Check the target before trying again.');
+  expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull();
+  expect(field).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await user.click(button(dialog, 'Continue'));
+  expect(native.startResourceAction).not.toHaveBeenCalled();
 });
 
 it('does not offer to write when an explicit preview is unsupported', async () => {
