@@ -9,25 +9,32 @@ import type { PageContextV1, PageInput, PageKindV1, PanelToolV1, ScopeDimensionV
 // It bounds each member where it enters, chooses what a record may hold by the page's kind (a host fact: never by a plugin, a resource type or a resource key), measures the whole record against 8 KiB of UTF-8 JSON, and answers
 // the record it was given (`before`) for an input whose bounded result equals it, member by member, so a change that changes no member makes no record, and a member that did not change is the same object in the new record.
 
-/** What each page kind has: a subject of which arm, a focus, a selection. The keys are the kinds. A custom page and the host's pages are about no subject (a custom page says its own with `describe`, later); an extension view and the host's pages have no focus. */
-type Holds = { readonly subject: SubjectV1['kind'] | undefined; readonly focus: boolean; readonly selection: boolean };
+/**
+ * What each page kind has: a subject of which arm, a focus, a selection, and whether its focus may be of another connection than the page's (`linked`). A custom page and the host's pages are about no subject (a custom page says its own with `describe`,
+ * later); an extension view and the host's pages have no focus.
+ */
+type Holds = { readonly subject: SubjectV1['kind'] | undefined; readonly focus: boolean; readonly selection: boolean; readonly linked: boolean };
 
-/** The arm of subject a page of each kind is about: a list is about a type, a detail page and the graph about a resource, an overview and an extension view about a connection. */
+/**
+ * The arm of subject a page of each kind is about: a list is about a type, a detail page and the graph about a resource, an overview and an extension view about a connection.
+ *
+ * Evidence is of the page: its subject, its focus and its selection are of the plugin and the connection the page is read in, and what is of another is refused, since a record that holds it describes something that is not on screen. There are two
+ * named exceptions. The graph page's focus may be of another connection (`linked`): the links of a graph reach across connections. The bottom panel's subject is not the page's evidence at all (a session is opened in its own connection); it is held as it is.
+ */
 const HOLDS: Readonly<Record<PageKindV1, Holds>> = {
-  list: { subject: 'type', focus: true, selection: true },
-  'filter-list': { subject: 'type', focus: true, selection: true },
-  detail: { subject: 'resource', focus: true, selection: false },
-  overview: { subject: 'connection', focus: true, selection: false },
-  custom: { subject: undefined, focus: true, selection: false },
-  graph: { subject: 'resource', focus: true, selection: false },
-  'extension-view': { subject: 'connection', focus: false, selection: false },
-  host: { subject: undefined, focus: false, selection: false },
+  list: { subject: 'type', focus: true, selection: true, linked: false },
+  'filter-list': { subject: 'type', focus: true, selection: true, linked: false },
+  detail: { subject: 'resource', focus: true, selection: false, linked: false },
+  overview: { subject: 'connection', focus: true, selection: false, linked: false },
+  custom: { subject: undefined, focus: true, selection: false, linked: false },
+  graph: { subject: 'resource', focus: true, selection: false, linked: true },
+  'extension-view': { subject: 'connection', focus: false, selection: false, linked: false },
+  host: { subject: undefined, focus: false, selection: false, linked: false },
 };
 
 const TOOLS: Readonly<Record<PanelToolV1, true>> = { logs: true, terminal: true, problems: true, operations: true, activity: true, ports: true };
 
-/** How many places of a list of dimensions, and of values, are looked at to find those that can be held: more than the record holds, so that an entry that cannot be held does not hide one that can, and still bounded. */
-const SCAN_DIMENSIONS = 8;
+/** How many places of a list of values are looked at to find those that can be held: more than the record holds, and still bounded. The rest are counted, not read. */
 const SCAN_VALUES = 64;
 
 type Panel = { readonly tool: PanelToolV1; readonly subject?: SubjectV1 };
@@ -47,37 +54,56 @@ type Draft = {
 
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length <= PAGE_CONTEXT_LIMITS.identifier;
 
-function admitScope(value: unknown): ScopeDimensionV1[] | undefined {
-  const entries = ownList(value, SCAN_DIMENSIONS);
+/**
+ * The scope as a draft: `{ scope }`, or `undefined` when it is not one that can be held, which is no record for the page. A scope is the choice a person made, and a record that leaves part of it out reads as a wider choice, so nothing is left out quietly:
+ * a malformed one (a dimension that is empty, too long, repeated or not text; values that are not a list of text) is refused; a page in more than 2 dimensions is refused (the host's scope model has one); and a value that is not held (past the
+ * first 16, or longer than the host allows) is counted in `omitted`, so that a dimension whose values all went says so and never reads as a choice of nothing. Scope text is never cut.
+ */
+function admitScope(value: unknown): { readonly scope: ScopeDimensionV1[] | undefined } | undefined {
+  if (value === undefined || value === null) {
+    return { scope: undefined };
+  }
+
+  const entries = ownList(value, PAGE_CONTEXT_LIMITS.dimensions);
+  if (entries === undefined || entries.length > PAGE_CONTEXT_LIMITS.dimensions || entries.items.length !== entries.length) {
+    return undefined;
+  }
+
   const scope: ScopeDimensionV1[] = [];
-  for (const entry of entries ?? []) {
+  for (const entry of entries.items) {
     const members = dataOf(entry, ['dimension', 'values']);
     const dimension = members?.[0];
-    if (typeof dimension !== 'string' || dimension === '' || dimension.length > PAGE_CONTEXT_LIMITS.label || scope.some((held) => held.dimension === dimension)) {
-      continue;
-    }
-
     const listed = ownList(members?.[1], SCAN_VALUES);
-    if (listed === undefined) {
-      continue;
+    if (typeof dimension !== 'string' || dimension === '' || dimension.length > PAGE_CONTEXT_LIMITS.scopeText || scope.some((held) => held.dimension === dimension) || listed === undefined) {
+      return undefined;
     }
 
-    // A value over the bound is left out, never cut: a cut value would name another. A dimension with no value held keeps its place, since a choice of nothing is not a choice of everything.
     const values: string[] = [];
-    for (let at = 0; at < listed.length && values.length < PAGE_CONTEXT_LIMITS.values; at += 1) {
-      const item = listed[at];
-      if (typeof item === 'string' && item.length <= PAGE_CONTEXT_LIMITS.label) {
+    for (const item of listed.items) {
+      if (typeof item !== 'string') {
+        return undefined;
+      }
+
+      if (item.length <= PAGE_CONTEXT_LIMITS.scopeText && values.length < PAGE_CONTEXT_LIMITS.values) {
         values.push(item);
       }
     }
 
-    scope.push({ dimension, values });
-    if (scope.length === PAGE_CONTEXT_LIMITS.dimensions) {
-      break;
+    // What was looked at and not an entry of data (a hole, an accessor) is not a value; what was not looked at is counted.
+    if (listed.items.length !== Math.min(listed.length, SCAN_VALUES)) {
+      return undefined;
     }
+
+    const omitted = listed.length - values.length;
+    scope.push(omitted === 0 ? { dimension, values } : { dimension, values, omitted });
   }
 
-  return scope.length === 0 ? undefined : scope;
+  return { scope: scope.length === 0 ? undefined : scope };
+}
+
+/** Whether a subject is of the page: its connection is the one the page is read in, and a type is of the page's plugin. A page that is read in no connection has no subject that is of it. */
+function isOfPage(subject: SubjectV1 | undefined, plugin: string, connection: string | undefined): boolean {
+  return subject !== undefined && subject.route.connection === connection && (subject.kind !== 'type' || subject.plugin === plugin);
 }
 
 function admitPanel(value: unknown): Panel | undefined {
@@ -109,25 +135,33 @@ function bound(input: unknown): Draft | undefined {
     return undefined;
   }
 
+  const scoped = admitScope(scope);
+  if (scoped === undefined) {
+    return undefined;
+  }
+
   const pageKind = kind as PageKindV1;
   const crumbList: string[] = [];
-  for (const crumb of ownList(crumbs, PAGE_CONTEXT_LIMITS.crumbs) ?? []) {
+  for (const crumb of ownList(crumbs, PAGE_CONTEXT_LIMITS.crumbs)?.items ?? []) {
     if (typeof crumb === 'string') {
       crumbList.push(cut(crumb, PAGE_CONTEXT_LIMITS.crumb));
     }
   }
 
   const holds = HOLDS[pageKind];
+  const readIn = typeof connection === 'string' && connection !== '' ? connection : undefined;
   const aboutSubject = admitSubjectForRecord(subject);
   const aboutFocus = holds.focus ? admitSubjectForRecord(focus) : undefined;
+  const selected = holds.selection ? admitSelection(selection) : undefined;
   return {
     visit,
     page: { plugin, contribution, kind: pageKind, title: cut(title, PAGE_CONTEXT_LIMITS.title), crumbs: crumbList },
-    connection: typeof connection === 'string' && connection !== '' ? connection : undefined,
-    subject: aboutSubject?.kind === holds.subject ? aboutSubject : undefined,
-    focus: aboutFocus,
-    selection: holds.selection ? admitSelection(selection) : undefined,
-    scope: admitScope(scope),
+    connection: readIn,
+    subject: aboutSubject?.kind === holds.subject && isOfPage(aboutSubject, plugin, readIn) ? aboutSubject : undefined,
+    focus: holds.linked || isOfPage(aboutFocus, plugin, readIn) ? aboutFocus : undefined,
+    // One subject of another connection makes the selection one of another page: the count is of that page's rows too.
+    selection: selected?.subjects.every((held) => isOfPage(held, plugin, readIn)) ? selected : undefined,
+    scope: scoped.scope,
     panel: admitPanel(panel),
     unsaved: unsaved === true,
   };
@@ -139,7 +173,7 @@ const samePage = (a: PageContextV1['page'], b: PageContextV1['page']): boolean =
   a.plugin === b.plugin && a.contribution === b.contribution && a.kind === b.kind && a.title === b.title && sameList(a.crumbs, b.crumbs);
 
 const sameScope = (a: readonly ScopeDimensionV1[] | undefined, b: readonly ScopeDimensionV1[] | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((entry, at) => entry.dimension === b[at]?.dimension && sameList(entry.values, b[at]?.values ?? [])));
+  a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((entry, at) => entry.dimension === b[at]?.dimension && entry.omitted === b[at]?.omitted && sameList(entry.values, b[at]?.values ?? [])));
 
 const samePanel = (a: Panel | undefined, b: Panel | undefined): boolean => a === b || (a !== undefined && b !== undefined && a.tool === b.tool && sameLabelled(a.subject, b.subject));
 
@@ -241,7 +275,7 @@ function freezeDraft(draft: Draft, before: PageContextV1 | undefined): PageConte
   const scope =
     draft.scope === undefined || draft.scope === before?.scope
       ? draft.scope
-      : Object.freeze(draft.scope.map((entry) => Object.freeze({ dimension: entry.dimension, values: Object.freeze([...entry.values]) })));
+      : Object.freeze(draft.scope.map((entry) => Object.freeze({ dimension: entry.dimension, values: Object.freeze([...entry.values]), ...(entry.omitted === undefined ? {} : { omitted: entry.omitted }) })));
   const panel = draft.panel === undefined || draft.panel === before?.panel ? draft.panel : Object.freeze({ ...draft.panel });
   return Object.freeze({
     v: 1,

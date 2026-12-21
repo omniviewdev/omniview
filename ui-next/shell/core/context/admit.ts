@@ -1,4 +1,4 @@
-import { admitSubject, dataOf, subjectKey, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { admitSubject, dataOf, lengthOf, subjectKey, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { PAGE_CONTEXT_LIMITS } from './limits';
 import type { SelectionV1 } from './types';
 
@@ -37,25 +37,33 @@ export function sameLabelled(a: SubjectV1 | undefined, b: SubjectV1 | undefined)
   return key !== undefined && key === keyOf(b);
 }
 
+/** The first entries of an array that are plain data, and the whole length it declares. */
+export type OwnList = { readonly items: readonly unknown[]; readonly length: number };
+
 /**
- * The first `limit` entries of an array that are plain data, in order. The length is read once, at most `limit` places are looked at, and a hole, an accessor or a member that is only inherited is skipped, so an array of a million entries costs
- * `limit` reads and an array that is hooked (an iterator, an accessor) is never run. `undefined` for what is not an array.
+ * The first `limit` entries of an array that are plain data, in order, and the length it declares. The length is read once, as the own data it is (a Proxy that says -1 is not an empty array: it is refused), at most `limit` places are looked at, and a
+ * hole, an accessor or a member that is only inherited is skipped, so an array of a million entries costs `limit` reads and an array that is hooked (an iterator, an accessor) is never run. `undefined` for what is not an array, for a length that is not
+ * one, and for an array that throws when it is read (a Proxy, a revoked one): nothing that reads page data can throw.
  */
-export function ownList(value: unknown, limit: number): unknown[] | undefined {
-  if (!Array.isArray(value)) {
+export function ownList(value: unknown, limit: number): OwnList | undefined {
+  const length = lengthOf(value);
+  if (length === undefined) {
     return undefined;
   }
 
-  const found: unknown[] = [];
-  const length: number = value.length;
-  for (let at = 0; at < length && at < limit; at += 1) {
-    const held = Object.getOwnPropertyDescriptor(value, at);
-    if (held !== undefined && 'value' in held) {
-      found.push(held.value);
+  try {
+    const items: unknown[] = [];
+    for (let at = 0; at < length && at < limit; at += 1) {
+      const held = Object.getOwnPropertyDescriptor(value, at);
+      if (held !== undefined && 'value' in held) {
+        items.push(held.value);
+      }
     }
-  }
 
-  return found;
+    return { items, length };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Text cut at `units` UTF-16 units, before the lead of a surrogate pair rather than through it. */
@@ -77,20 +85,17 @@ export function admitSelection(value: unknown): SelectionV1 | undefined {
 
   const [count, listed] = members;
   const entries = ownList(listed, PAGE_CONTEXT_LIMITS.subjects);
-  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || entries === undefined) {
+  // A list longer than the count says more rows are selected than are, whatever is cut from it: that is refused before the list is cut.
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || entries === undefined || entries.length > count) {
     return undefined;
   }
 
   const subjects: SubjectV1[] = [];
-  for (const entry of entries) {
+  for (const entry of entries.items) {
     const subject = admitSubjectForRecord(entry);
     if (subject?.kind === 'resource') {
       subjects.push(subject);
     }
-  }
-
-  if (count < subjects.length) {
-    return undefined;
   }
 
   return count === 0 ? undefined : { count, subjects };

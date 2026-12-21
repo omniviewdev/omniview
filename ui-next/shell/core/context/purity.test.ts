@@ -69,7 +69,7 @@ describe('the scanner of these tests', () => {
       expect(GLOBALS.exec(codeOf(code)), code).not.toBeNull();
     }
 
-    for (const code of ['const note = "document"', "const note = 'window'", 'const note = `setTimeout`', '// globalThis', 'a.document', 'const location: string = ""']) {
+    for (const code of ['const note = "document"', 'const note = \'window\'', 'const note = `setTimeout`', '// globalThis', 'a.document', 'const location: string = ""']) {
       expect(GLOBALS.exec(codeOf(code)), code).toBeNull();
     }
   });

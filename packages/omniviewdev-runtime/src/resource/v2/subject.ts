@@ -149,52 +149,90 @@ const absent = (value: unknown): boolean => value === undefined || value === nul
  * nothing is read twice, so a value that changes when it is read cannot show two faces.
  */
 export function dataOf(value: unknown, keys: readonly string[]): unknown[] | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-
-  const members: unknown[] = [];
-  for (const key of keys) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (descriptor === undefined) {
-      if (key in value) {
-        return undefined;
-      }
-
-      members.push(undefined);
-    } else if ('value' in descriptor) {
-      members.push(descriptor.value);
-    } else {
+  try {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       return undefined;
     }
-  }
 
-  return members;
+    const members: unknown[] = [];
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === undefined) {
+        if (key in value) {
+          return undefined;
+        }
+
+        members.push(undefined);
+      } else if ('value' in descriptor) {
+        members.push(descriptor.value);
+      } else {
+        return undefined;
+      }
+    }
+
+    return members;
+  } catch {
+    // An object whose own traps throw (a Proxy), or one that was revoked, is not data.
+    return undefined;
+  }
 }
 
-/** The address of its JSON, within Go's ceilings, or `undefined`. The scope is walked by index over a length read once and its entries are copied as they are admitted; an iterator, a sparse hole or an accessor is not trusted. */
-function addressOfJSON(value: unknown): ResourceAddress | undefined {
+/**
+ * The length of an array, read as the own data it is, once: `undefined` for what is not an array, an array whose `length` is an accessor, and a length that is not a whole number of an array's range (a Proxy can say -1 or 1.5, and must not read as an
+ * empty array). Never throws.
+ */
+export function lengthOf(list: unknown): number | undefined {
+  try {
+    if (!Array.isArray(list)) {
+      return undefined;
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(list, 'length');
+    const length: unknown = descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+    return typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 && length <= 0xffff_ffff ? length : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The address of its JSON, within Go's ceilings and within `maxUnits` UTF-16 units of text (the caller's own budget), or `undefined`. The scope's length is read once, as data, and a scope that cannot fit the budget is refused before an entry is read (each entry
+ * holds at least a unit); entries are then copied as they are admitted and the budget is charged for each, so what is over it is never copied past the entry that goes over. An iterator, a sparse hole or an accessor is not trusted.
+ */
+function addressOfJSON(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): ResourceAddress | undefined {
   const members = dataOf(value, ['provider', 'authority', 'type', 'scope', 'id']);
   if (members === undefined) {
     return undefined;
   }
 
   const [provider, authority, type, scope, id] = members;
-  if (typeof provider !== 'string' || typeof authority !== 'string' || typeof type !== 'string' || typeof id !== 'string' || !Array.isArray(scope)) {
+  const length = lengthOf(scope);
+  if (typeof provider !== 'string' || typeof authority !== 'string' || typeof type !== 'string' || typeof id !== 'string' || length === undefined || length > MAX_SCOPE_ENTRIES) {
     return undefined;
   }
 
-  const { length } = scope;
-  if (length > MAX_SCOPE_ENTRIES) {
+  let units = provider.length + authority.length + type.length + id.length;
+  if (units > maxUnits || length > maxUnits - units) {
     return undefined;
   }
 
   let used = charged(charged(charged(charged(0, provider), authority), type), id);
   const entries: ScopeEntry[] = [];
   for (let at = 0; at < length && used <= MAX_ADDRESS_BYTES; at += 1) {
-    const held = Object.getOwnPropertyDescriptor(scope, at);
+    let held: PropertyDescriptor | undefined;
+    try {
+      held = Object.getOwnPropertyDescriptor(scope, at);
+    } catch {
+      return undefined;
+    }
+
     const entry = held !== undefined && 'value' in held ? dataOf(held.value, ['dimension', 'value']) : undefined;
     if (entry === undefined || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
+      return undefined;
+    }
+
+    units += entry[0].length + entry[1].length;
+    if (units > maxUnits) {
       return undefined;
     }
 
@@ -394,7 +432,7 @@ function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
   }
 
   const held = dataOf(reference, ['address', 'incarnation']);
-  const address = addressOfJSON(held?.[0]);
+  const address = addressOfJSON(held?.[0], maxUnits);
   const incarnation = held?.[1];
   if (address === undefined || (!absent(incarnation) && typeof incarnation !== 'string')) {
     return undefined;

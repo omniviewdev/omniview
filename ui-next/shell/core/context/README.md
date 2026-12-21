@@ -11,10 +11,20 @@ A page writes part of it (its focus), and plugin code runs in the same JavaScrip
 | File | What it is |
 | --- | --- |
 | `active.ts` | `activePageOf(state, before?)`: the tab on screen, its visit, its location and the tab. The same object while those are the same objects, so a reader is told nothing by a change of another tab. |
-| `store.ts` | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab. Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here. |
+| `store.ts` | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab, bound to the page instance (below). Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip, or the place its page was drawn for, loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here. |
 | `derive.ts` | `derivePageContext(input, before)`: bounds the input, chooses what the page's kind may hold, measures the record, and answers `before` for an input that changes no member. |
 | `admit.ts` | Where data enters: own data members read once, no getter, no inherited member, no iterator; lists looked at only up to their bound. Used by the store and the deriver. |
 | `types.ts`, `limits.ts` | The record and its bounds (`PAGE_CONTEXT_LIMITS`). |
+
+## Parts belong to a page instance
+
+A tab keeps its id through a navigation, a reload, and a close and reopen, and a page that the tab has left can still be running. So a page writes with the instance it was drawn for, not with a tab id:
+
+- `store.instance(tab, location)` answers the instance of the place the tab is at now: the same object while the tab stays at that place (same `key` and `generation`: a change of sub-tab is not a new instance, a navigation and a reload are), and `undefined` for a tab that is not open, a place the tab has left, or a store that is not attached.
+- `store.set(instance, parts)` writes nothing for an instance the tab has left. The instance is checked against the tabs as they are, before the page's data is read and again after it (reading a hostile object can run its own code).
+- `store.get(tab)` answers the parts of the page the tab is at; a navigation or a reload drops them, a close drops them, and a reopen that brings the id back holds nothing and gives the old page no way to write.
+
+**For PR 3 (`usePageContext`): respect `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page must get its instance from the `Location` it was drawn for (`DrawnPage.location`), once when it is drawn, and write with that; it must not ask for "the tab's current instance" at the time it writes. Then a held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page.
 
 ## What a page kind may hold
 
@@ -30,13 +40,15 @@ A page writes part of it (its focus), and plugin code runs in the same JavaScrip
 
 A member the kind does not hold is dropped; so is a subject of another arm. The panel (`tool`, and its subject when the shown session names a resource or a connection) is held for every kind. The deriver chooses by the page's kind, a fact the host knows. It never chooses by a plugin, a resource type or a resource key.
 
+**Evidence is of the page.** The subject, the focus and the selection must be of the connection the page is read in, and a type of the page's plugin; what is of another is refused (a selection with one subject of another connection is refused whole), because a record that holds it describes something that is not on screen. A page read in no connection holds no evidence. Two cases are named and separate: the graph page's focus may be of another connection (the links of a graph reach across connections), and the panel's subject is the shown session's own and is held whatever page is on screen.
+
 ## The bounds
 
 Applied where data enters, so what is held is already within them.
 
 - Title 120 UTF-16 units, at most 8 crumbs (the first 8) of 80, a label 120. A cut never splits a surrogate pair.
 - At most 20 selection subjects (the first 20 places of the list); the count stays whole. A selection needs a whole count of at least the subjects it holds, and a count of nothing and no subject is no selection.
-- At most 2 scope dimensions of at most 16 values; the texts are at most 120. A text over the bound is left out, never cut: a cut value would name another one. A dimension that chose nothing stays, since a choice of nothing is not a choice of everything.
+- Scope: at most 16 values of a dimension are held, and the texts (the dimension and each value) are at most 253 units, the most the host allows. A value that is not held (past the 16th, or longer) is counted in the dimension's `omitted`, so a dimension whose values all went says so and never reads as a choice of nothing. Scope text is never cut. A page scoped in more than 2 dimensions, and a scope that is malformed (an empty, repeated or too long dimension, values that are not text), have no record: a part of the scope left out would read as a wider choice.
 - An identifier (plugin, contribution, connection) is at most 512 units. A longer one gives no record rather than a cut one that names another thing.
 - A subject has to have a `subjectKey` (Go would accept it), and its text alone has to fit the record: a subject of more UTF-16 units than 8,192 is refused before any text is made of it.
 - The record is at most 8 KiB of UTF-8 JSON. Over it, members go in this order until it fits: the selection's subjects from the end (the count stays), the panel's subject, the focus, the subject. What the person is on matters more than what they selected. A record that does not fit without all four is `undefined`.

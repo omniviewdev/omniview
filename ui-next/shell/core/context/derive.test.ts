@@ -589,6 +589,7 @@ describe('derivePageContext, input that throws when it is read', () => {
   const trap = () => {
     throw new Error('trap');
   };
+
   const hostile = () => new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap, ownKeys: trap });
   const revoked = () => {
     const held = Proxy.revocable([], {});
@@ -614,7 +615,7 @@ describe('derivePageContext, input that throws when it is read', () => {
       ['crumbs revoked', { page: { plugin: 'acme-plugin', contribution: 'gadgets', kind: 'list', title: 'Gadgets', crumbs: revoked() as unknown as string[] } }],
     ];
     for (const [name, change] of members) {
-      expect(() => derive({ ...input('list'), ...change } as PageInput), name).not.toThrow();
+      expect(() => derive({ ...input('list'), ...change }), name).not.toThrow();
     }
 
     // The page and its other members survive a member that cannot be read.

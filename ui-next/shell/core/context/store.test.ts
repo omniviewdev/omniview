@@ -25,6 +25,7 @@ function world() {
     const location = h.state().tabs[tab]?.location;
     return location === undefined ? undefined : store.instance(tab, location);
   };
+
   /** A write from the page the tab is at now. */
   const put = (tab: string, parts: TabParts) => {
     const page = at(tab);
@@ -34,6 +35,7 @@ function world() {
 
     store.set(page, parts);
   };
+
   return { h, a: a ?? '', b: b ?? '', store, stop, listener, at, put };
 }
 
@@ -134,7 +136,7 @@ describe('the parts belong to the page instance', () => {
   it('keeps the parts of a tab that moves, is shown and hidden, or changes what is not identity (a sub-tab)', () => {
     const { a, b, h, store, listener, put } = world();
     put(a, { focus: subject('g-1') });
-    const page = store.instance(a, h.state().tabs[a]!.location);
+    const page = store.instance(a, h.state().tabs[a].location);
     listener.mockClear();
 
     h.store.reorder(a, 0);
@@ -142,7 +144,7 @@ describe('the parts belong to the page instance', () => {
     h.store.activate(a);
     // The same place, another sub-tab: the route changes, the key does not.
     h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { tab: 'events' } });
-    expect(h.state().tabs[a]?.location.route.params).toEqual({ tab: 'events' });
+    expect(h.state().tabs[a].location.route).toMatchObject({ params: { tab: 'events' } });
 
     expect(store.get(a)?.focus).toEqual(subject('g-1'));
     expect(listener).not.toHaveBeenCalled();
@@ -178,7 +180,7 @@ describe('the parts belong to the page instance', () => {
 
   it('refuses a write from a page instance the tab has left, and gives the new page its own', () => {
     const { a, h, store, listener, at } = world();
-    const first = h.state().tabs[a]!.location;
+    const first = h.state().tabs[a].location;
     const held = at(a)!;
     store.set(held, { focus: subject('g-1') });
 
@@ -209,15 +211,15 @@ describe('the parts belong to the page instance', () => {
 
     expect(at(a)).toBe(at(a));
     expect(at(a)).not.toBe(at(b));
-    expect(store.instance(a, h.state().tabs[b]!.location)).toBeUndefined();
-    expect(store.instance('never-opened', h.state().tabs[a]!.location)).toBeUndefined();
+    expect(store.instance(a, h.state().tabs[b].location)).toBeUndefined();
+    expect(store.instance('never-opened', h.state().tabs[a].location)).toBeUndefined();
   });
 
   it('keeps nothing for a closed tab, and a reopened tab that comes back with its id holds nothing and cannot be written to by its old page', () => {
     const { a, h, store, at } = world();
     const old = at(a)!;
     store.set(old, { focus: subject('g-1') });
-    const location = h.state().tabs[a]!.location;
+    const location = h.state().tabs[a].location;
     h.store.close(a);
 
     // A page's effect that runs after its tab closed writes nothing.
@@ -258,7 +260,7 @@ describe('the parts belong to the page instance', () => {
   it('holds nothing before it is attached and nothing after the stop of its attach', () => {
     const h = boot();
     const [a] = h.openAll(['instances']);
-    const location = h.state().tabs[a ?? '']!.location;
+    const location = h.state().tabs[a ?? ''].location;
     const store = createTabContextStore();
     expect(store.instance(a ?? '', location)).toBeUndefined();
 
@@ -289,14 +291,14 @@ describe('the parts belong to the page instance', () => {
     const [b] = second.openAll(['volumes']);
     const store = createTabContextStore();
     const stopFirst = store.attach(first.store);
-    const pageA = store.instance(a ?? '', first.state().tabs[a ?? '']!.location)!;
+    const pageA = store.instance(a ?? '', first.state().tabs[a ?? ''].location)!;
     store.set(pageA, { focus: subject('g-1') });
 
     const stopSecond = store.attach(second.store);
     expect(store.get(a ?? '')).toBeUndefined();
     store.set(pageA, { focus: subject('g-1') });
     expect(store.get(a ?? '')).toBeUndefined();
-    const pageB = store.instance(b ?? '', second.state().tabs[b ?? '']!.location)!;
+    const pageB = store.instance(b ?? '', second.state().tabs[b ?? ''].location)!;
     store.set(pageB, { focus: subject('g-2') });
     expect(store.get(b ?? '')).toBeDefined();
 

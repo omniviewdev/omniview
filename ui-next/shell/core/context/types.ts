@@ -8,7 +8,12 @@ export type PanelToolV1 = 'logs' | 'terminal' | 'problems' | 'operations' | 'act
 export type SelectionV1 = { readonly count: number; readonly subjects: readonly SubjectV1[] };
 
 /** One dimension of the scope the page is read in, and the values chosen in it. */
-export type ScopeDimensionV1 = { readonly dimension: string; readonly values: readonly string[] };
+export type ScopeDimensionV1 = {
+  readonly dimension: string;
+  readonly values: readonly string[];
+  /** How many chosen values are not in `values` (past the first 16, or longer than the host allows). Absent when none. A dimension with no `values` and an `omitted` chose something; one with neither chose nothing. */
+  readonly omitted?: number;
+};
 
 /**
  * One bounded, serialisable record of the page on screen. A hint, never authority: a page writes part of it and plugin code shares the window's JavaScript realm, so nothing may treat it as proof of what the person is looking at.
