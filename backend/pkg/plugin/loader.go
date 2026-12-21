@@ -208,7 +208,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 			info := existing.ToInfo()
 			pm.recordsMu.RUnlock()
 			if opts == nil || !opts.dependencyOwner {
-				if ctrl, ok := pm.connfullControllers[capability.Resource].(interface{ PromoteDependencyStart(string) }); ok {
+				if ctrl, promotable := pm.connfullControllers[capability.Resource].(interface{ PromoteDependencyStart(string) }); promotable {
 					ctrl.PromoteDependencyStart(id)
 				}
 			}

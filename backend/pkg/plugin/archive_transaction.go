@@ -719,7 +719,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
-	if verification.dataOnlyTheme && !(actualMetadata.DeclaresThemes() && actualMetadata.IsDataOnly()) {
+	if verification.dataOnlyTheme && (!actualMetadata.DeclaresThemes() || !actualMetadata.IsDataOnly()) {
 		return false, themeConsentMismatch()
 	}
 	if version != "" {

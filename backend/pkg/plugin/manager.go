@@ -225,7 +225,7 @@ func NewManager(
 		extensionsOff: extensionStartupDisabled(),
 		recordsMu:     sync.RWMutex{},
 		records:       make(map[string]*plugintypes.PluginRecord),
-		connlessControllers: map[capability.Capability]plugintypes.Controller{
+		connlessControllers: map[capability.Capability]plugintypes.Controller{ //nolint:exhaustive // The capabilities whose controllers start by name, with no connection; the others have no controller here.
 			capability.Settings:  settingsController,
 			capability.Exec:      execController,
 			capability.Networker: networkerController,
@@ -234,7 +234,7 @@ func NewManager(
 			capability.Metric:    metricController,
 			capability.Tools:     toolsController,
 		},
-		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{
+		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
 		},
 		managers:           managers,
