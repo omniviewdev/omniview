@@ -11,14 +11,14 @@ import (
 func TestOnlyLiveReportPageMayAccessDraft(t *testing.T) {
 	h := newTestHarness(t, "", 0)
 	ctx := callFrom(ReportWindowName)
-	require.False(t, OwnsReportPage(h.service, ctx))
+	require.False(t, OwnsReportPage(ctx, h.service))
 	_, err := h.service.OpenReport(ReportLaunch{})
 	require.NoError(t, err)
-	require.True(t, OwnsReportPage(h.service, ctx))
-	require.False(t, OwnsReportPage(h.service, callFrom(MainWindowName)))
-	require.False(t, OwnsReportPage(h.service, t.Context()))
+	require.True(t, OwnsReportPage(ctx, h.service))
+	require.False(t, OwnsReportPage(callFrom(MainWindowName), h.service))
+	require.False(t, OwnsReportPage(t.Context(), h.service))
 	require.NoError(t, h.service.Close(ReportWindowName))
-	require.False(t, OwnsReportPage(h.service, ctx))
+	require.False(t, OwnsReportPage(ctx, h.service))
 }
 
 func TestOpenReportKeepsOneWindowAndTellsItTheLaunch(t *testing.T) {

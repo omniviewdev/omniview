@@ -1379,11 +1379,11 @@ func main() {
 		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
-			if serverBuild || !window.OwnsReportPage(windowService, ctx) {
+			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
 			}
-			_, scope, err := authenticatedWindows.AdmitCaller(ctx)
-			return err == nil && authenticatedWindows.HostWindow(scope.Principal())
+			_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
+			return admitErr == nil && authenticatedWindows.HostWindow(scope.Principal())
 		})),
 		application.NewService(crashsend.NewBinding(crashFlow)),
 	}

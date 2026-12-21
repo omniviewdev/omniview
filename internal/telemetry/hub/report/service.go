@@ -181,7 +181,7 @@ func New(cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil, created: "", prepared: nil}
+	return &Service{cfg: cfg, mu: sync.Mutex{}, draft: nil, created: "", prepared: nil, gen: 0}
 }
 
 // windowItems are the items the include list offers. The sent ledger is not one of them.
@@ -406,7 +406,7 @@ func (s *Service) freeze(form Form, extra Support) (frozen, error) {
 	if err = d.b.SetExtra(ex); err != nil {
 		return frozen{}, err
 	}
-	f := frozen{b: d.b.Subset(func(id bundle.ItemID) bool { return d.enabled[id] }), d: d, gen: s.gen, plugin: d.plugin}
+	f := frozen{b: d.b.Subset(func(id bundle.ItemID) bool { return d.enabled[id] }), d: d, gen: s.gen, plugin: d.plugin, fingerprint: ""}
 	if d.enabled[bundle.ItemCrashes] {
 		choices := crashChoices(d.b)
 		for _, c := range choices {

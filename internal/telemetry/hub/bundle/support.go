@@ -79,13 +79,13 @@ func (b *Bundle) SetExtra(e Extra) error {
 		doc.Attachments = append(doc.Attachments, Attachment{
 			Path: path, MediaType: im.MediaType, Width: w, Height: h, Bytes: int64(len(im.Data)), SHA256: hex.EncodeToString(sum[:]),
 		})
-		files = append(files, File{Name: path, Data: im.Data})
+		files = append(files, File{Name: path, Data: im.Data, Records: 0})
 	}
 	data, err := marshal(doc, true)
 	if err != nil {
 		return err
 	}
-	b.extra = append([]File{{Name: SupportFile, Data: data}}, files...)
+	b.extra = append([]File{{Name: SupportFile, Data: data, Records: 0}}, files...)
 	return nil
 }
 
@@ -109,6 +109,6 @@ func (b *Bundle) WithoutContact() (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	cp.extra = append([]File{{Name: SupportFile, Data: data}}, b.extra[1:]...)
+	cp.extra = append([]File{{Name: SupportFile, Data: data, Records: 0}}, b.extra[1:]...)
 	return &cp, nil
 }

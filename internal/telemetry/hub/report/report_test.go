@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 )
 
 func long(n int, unit string) string { return strings.Repeat(unit, n) }

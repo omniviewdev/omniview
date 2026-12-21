@@ -57,22 +57,24 @@ func Review(data []byte) (*Reviewed, error) {
 		if err = checkEntry(f, files); err != nil {
 			return nil, err
 		}
-		total += f.UncompressedSize64
-		if total > MaxExpandedBytes {
+		size := f.UncompressedSize64
+		if size > MaxExpandedBytes || size > MaxExpandedBytes-total {
 			return nil, fmt.Errorf("the archive expands to more than %d bytes", MaxExpandedBytes)
 		}
+		total += size
 		rc, openErr := f.Open()
 		if openErr != nil {
 			return nil, fmt.Errorf("entry %q cannot be read: %w", f.Name, openErr)
 		}
-		body, readErr := io.ReadAll(io.LimitReader(rc, int64(f.UncompressedSize64)+1))
+		body, readErr := io.ReadAll(io.LimitReader(rc, int64(size)+1))
 		_ = rc.Close()
 		if readErr != nil || uint64(len(body)) != f.UncompressedSize64 {
 			return nil, fmt.Errorf("entry %q does not match its declared size", f.Name)
 		}
 		files[f.Name] = body
 	}
-	r := &Reviewed{Files: files}
+	r := new(Reviewed)
+	r.Files = files
 	if err = json.Unmarshal(files["manifest.json"], &r.Manifest); err != nil || r.Manifest.Format != Format {
 		return nil, errors.New("manifest.json is missing or is not omniview-bundle/v1")
 	}
@@ -154,21 +156,9 @@ func (r *Reviewed) checkSupport() error {
 	if len(doc.Attachments) > MaxImages {
 		return fmt.Errorf("more than %d attachments", MaxImages)
 	}
-	listed := map[string]bool{}
-	for i, a := range doc.Attachments {
-		body, found := r.Files[a.Path]
-		if !found || listed[a.Path] || !imagePathRE.MatchString(a.Path) || a.Path != ImagePath(i, a.MediaType) {
-			return fmt.Errorf("attachment %q is not a valid image entry", a.Path)
-		}
-		listed[a.Path] = true
-		sum := sha256.Sum256(body)
-		if a.Bytes != int64(len(body)) || a.SHA256 != hex.EncodeToString(sum[:]) {
-			return fmt.Errorf("attachment %q does not match its digest", a.Path)
-		}
-		w, h, err := CheckImage(a.MediaType, body)
-		if err != nil || w != a.Width || h != a.Height {
-			return fmt.Errorf("attachment %q is not the image it declares", a.Path)
-		}
+	listed, err := r.checkAttachments(doc.Attachments)
+	if err != nil {
+		return err
 	}
 	for name := range r.Files {
 		if strings.HasPrefix(name, "images/") && !listed[name] {
@@ -177,4 +167,26 @@ func (r *Reviewed) checkSupport() error {
 	}
 	r.Support = &doc
 	return nil
+}
+
+// checkAttachments verifies each attachment is a distinct, well-formed image entry matching its digest and
+// dimensions. It returns the set of attachment paths.
+func (r *Reviewed) checkAttachments(attachments []Attachment) (map[string]bool, error) {
+	listed := map[string]bool{}
+	for i, a := range attachments {
+		body, found := r.Files[a.Path]
+		if !found || listed[a.Path] || !imagePathRE.MatchString(a.Path) || a.Path != ImagePath(i, a.MediaType) {
+			return nil, fmt.Errorf("attachment %q is not a valid image entry", a.Path)
+		}
+		listed[a.Path] = true
+		sum := sha256.Sum256(body)
+		if a.Bytes != int64(len(body)) || a.SHA256 != hex.EncodeToString(sum[:]) {
+			return nil, fmt.Errorf("attachment %q does not match its digest", a.Path)
+		}
+		w, h, err := CheckImage(a.MediaType, body)
+		if err != nil || w != a.Width || h != a.Height {
+			return nil, fmt.Errorf("attachment %q is not the image it declares", a.Path)
+		}
+	}
+	return listed, nil
 }

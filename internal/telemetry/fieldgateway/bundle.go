@@ -6,8 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -20,11 +18,24 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/report"
 )
 
+// userError is a message shown to the user verbatim, so it keeps sentence
+// capitalization and punctuation.
+type userError string
+
+func (e userError) Error() string { return string(e) }
+
+const (
+	bundleTimeout     = 25 * time.Second
+	defaultRetryAfter = 60
+	attempts          = 2
+)
+
 var (
 	receiptID          = regexp.MustCompile(`^ovr_[0123456789abcdefghjkmnpqrstvwxyz]{16}$`)
-	errDeliveryUnknown = errors.New("We couldn't confirm delivery. Retry this report or save a bundle.")
-	errOversize        = errors.New("This report is too large. Remove an attachment or diagnostic item and review again.")
-	errDenied          = errors.New("The reporting service refused this submission. Save a bundle instead.")
+	errDeliveryUnknown = userError("We couldn't confirm delivery. Retry this report or save a bundle.")
+	errOversize        = userError("This report is too large. Remove an attachment or diagnostic item and review again.")
+	errDenied          = userError("The reporting service refused this submission. Save a bundle instead.")
+	errRegister        = userError("Could not register with the reporting service. Try again later.")
 )
 
 // SendBundle shares install registration with the field exporter, not its
@@ -33,7 +44,7 @@ func (c *Client) SendBundle(ctx context.Context, upload report.Upload, version, 
 	if len(upload.Data) > report.MaxArchive {
 		return "", errOversize
 	}
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
 	defer cancel()
 	select {
 	case c.gate <- struct{}{}:
@@ -57,62 +68,81 @@ func (c *Client) SendBundle(ctx context.Context, upload report.Upload, version, 
 		return "", errOversize
 	}
 	client := http.Client{CheckRedirect: stopRedirect}
-	for attempt := range 2 {
-		token, expires, current := c.ids.TokenFor(id)
-		if !current {
-			return "", errDenied
-		}
-		if attempt != 0 || token == "" || !expires.After(time.Now()) {
-			if delay, failure := c.renew(ctx, id); failure != nil {
-				if delay > 0 {
-					return "", c.waitForRetry(delay)
-				}
-				return "", errors.New("Could not register with the reporting service. Try again later.")
-			}
-			token = c.last.Token
+	for attempt := range attempts {
+		token, tokenErr := c.bundleToken(ctx, id, attempt != 0)
+		if tokenErr != nil {
+			return "", tokenErr
 		}
 		body := io.MultiReader(bytes.NewReader(prefix), bytes.NewReader(upload.Data), bytes.NewReader(suffix))
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/bundle", body)
-		if err != nil {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/bundle", body)
+		if reqErr != nil {
 			return "", errDenied
 		}
 		req.ContentLength = int64(length)
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := client.Do(req)
-		if err != nil {
-			return "", errDeliveryUnknown
+		receipt, retry, outcome := c.postBundle(&client, req)
+		if !retry {
+			return receipt, outcome
 		}
-		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
-		_ = resp.Body.Close()
-		switch resp.StatusCode {
-		case http.StatusUnauthorized:
-			continue
-		case http.StatusForbidden:
-			// Intake can be disabled independently of install registration.
-			// Do not revoke OTLP credentials for a reports-only restriction.
-			return "", errDenied
-		case http.StatusRequestEntityTooLarge:
-			return "", errOversize
-		case http.StatusTooManyRequests:
-			seconds, parseErr := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 32)
-			if parseErr != nil || seconds == 0 {
-				seconds = 60
-			}
-			return "", c.waitForRetry(time.Duration(seconds) * time.Second)
-		}
-		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			return "", errDenied
-		}
-		var result struct {
-			ID string `json:"report_id"`
-		}
-		if resp.StatusCode/100 != 2 || readErr != nil || len(data) > maxResponse || json.Unmarshal(data, &result) != nil || !receiptID.MatchString(result.ID) {
-			return "", errDeliveryUnknown
-		}
-		return result.ID, nil
 	}
 	return "", errDenied
+}
+
+// bundleToken returns a bearer token, renewing registration when forced or
+// when the cached token is missing or expired.
+func (c *Client) bundleToken(ctx context.Context, id string, force bool) (string, error) {
+	token, expires, current := c.ids.TokenFor(id)
+	if !current {
+		return "", errDenied
+	}
+	if force || token == "" || !expires.After(time.Now()) {
+		if delay, failure := c.renew(ctx, id); failure != nil {
+			if delay > 0 {
+				return "", c.waitForRetry(delay)
+			}
+			return "", errRegister
+		}
+		token = c.last.Token
+	}
+	return token, nil
+}
+
+// postBundle performs one upload. retry reports a 401 that warrants renewing
+// the token and trying again.
+func (c *Client) postBundle(client *http.Client, req *http.Request) (string, bool, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false, errDeliveryUnknown
+	}
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	_ = resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return "", true, nil
+	case http.StatusForbidden:
+		// Intake can be disabled independently of install registration.
+		// Do not revoke OTLP credentials for a reports-only restriction.
+		return "", false, errDenied
+	case http.StatusRequestEntityTooLarge:
+		return "", false, errOversize
+	case http.StatusTooManyRequests:
+		seconds, parseErr := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 32)
+		if parseErr != nil || seconds == 0 {
+			seconds = defaultRetryAfter
+		}
+		return "", false, c.waitForRetry(time.Duration(seconds) * time.Second)
+	}
+	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError {
+		return "", false, errDenied
+	}
+	var result struct {
+		ID string `json:"report_id"`
+	}
+	if resp.StatusCode/100 != 2 || readErr != nil || len(data) > maxResponse || json.Unmarshal(data, &result) != nil || !receiptID.MatchString(result.ID) {
+		return "", false, errDeliveryUnknown
+	}
+	return result.ID, false, nil
 }
 
 func (c *Client) waitForRetry(delay time.Duration) error {
@@ -121,7 +151,7 @@ func (c *Client) waitForRetry(delay time.Duration) error {
 }
 
 func retryMessage(delay time.Duration) error {
-	return fmt.Errorf("Report limit reached. Try again in %s.", delay.Truncate(time.Second).String())
+	return userError("Report limit reached. Try again in " + delay.Truncate(time.Second).String() + ".")
 }
 
 // Frame the reviewed bytes without allocating a second copy of the archive.

@@ -34,7 +34,7 @@ func TestBundleRegistrationRefreshAndReviewedBytes(t *testing.T) {
 		assert.Equal(t, "/v1/bundle", r.URL.RequestURI())
 		if sent.Add(1) == 1 {
 			assert.Equal(t, "Bearer first", r.Header.Get("Authorization"))
-			w.WriteHeader(401)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		assert.Equal(t, "Bearer second", r.Header.Get("Authorization"))

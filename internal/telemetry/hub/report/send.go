@@ -94,7 +94,6 @@ type prepared struct {
 }
 
 var (
-	impactValues = []string{"", "blocked", "degraded", "cosmetic"}
 	priorRE      = regexp.MustCompile(`^ovr_[0123456789abcdefghjkmnpqrstvwxyz]{16}$`)
 	pluginMetaRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
@@ -147,13 +146,15 @@ func plainLine(s string, limit int, what string) error {
 // bundleExtra checks the answers and decodes the images.
 func (e Support) bundleExtra() (bundle.Extra, error) {
 	out := bundle.Extra{
-		Expected: e.Expected, Frequency: strings.TrimSpace(e.Frequency), Impact: e.Impact,
+		Expected: e.Expected, Frequency: strings.TrimSpace(e.Frequency), Impact: e.Impact, Images: nil,
 		Email: strings.TrimSpace(e.Email), PriorReport: strings.TrimSpace(e.PriorReport), AllowAI: e.AllowAI,
 	}
 	if len(e.Expected) > maxExpectedBytes || !utf8.ValidString(e.Expected) {
 		return out, fmt.Errorf("the expected result can have at most %d bytes", maxExpectedBytes)
 	}
-	if !slices.Contains(impactValues, e.Impact) {
+	switch e.Impact {
+	case "", "blocked", "degraded", "cosmetic":
+	default:
 		return out, errors.New("the impact must be blocked, degraded or cosmetic")
 	}
 	if err := plainLine(out.Frequency, maxFrequencyBytes, "the frequency"); err != nil {
@@ -229,7 +230,7 @@ func (s *Service) Prepare(form Form, extra Support) (Prepared, error) {
 	}
 	b := f.b
 	if b.Item(bundle.ItemFlight) != nil {
-		return Prepared{}, errors.New("Flight recordings can only be saved locally. Deselect the recording to send this report.")
+		return Prepared{}, errors.New("flight recordings can only be saved locally; deselect the recording to send this report")
 	}
 	// Subset shares selected evidence, but the local capture and session are
 	// properties of the collector, not consent to correlate a private report.
@@ -261,15 +262,15 @@ func (s *Service) Prepare(form Form, extra Support) (Prepared, error) {
 	if b.Report.Plugin != f.plugin || !pluginMetaRE.MatchString(f.plugin) {
 		f.plugin = ""
 	}
+	final := finalOf(b, reviewed)
 	p := &prepared{
 		revision: uuid.NewString(), code: hex.EncodeToString(raw), bundle: b,
+		form: final.Form, extra: final.Extra, cancel: nil, sending: false, receipt: nil,
 		up: Upload{
 			Data: buf.Bytes(), SubmissionID: uuid.NewString(), DeletionSHA256: hex.EncodeToString(digest[:]),
 			Kind: kindOf(b.Category), Fingerprint: f.fingerprint, PluginID: f.plugin,
 		},
 	}
-	final := finalOf(b, reviewed)
-	p.form, p.extra = final.Form, final.Extra
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.draft != f.d || s.gen != f.gen {
@@ -365,10 +366,11 @@ func clip(s string, n int) string {
 
 // finalOf describes what was frozen: the scrubbed text as it is in the archive and the images as they are in it.
 func finalOf(b *bundle.Bundle, r *bundle.Reviewed) Prepared {
-	out := Prepared{Form: Form{
+	var out Prepared
+	out.Form = Form{
 		Category: string(b.Category), Title: b.Report.Title, Description: b.Report.Description,
 		Steps: b.Report.Steps, Plugin: b.Report.Plugin,
-	}}
+	}
 	doc := r.Support
 	out.Extra = Support{
 		Expected: doc.Expected, Frequency: doc.Frequency, Impact: doc.Impact, Email: doc.Email,

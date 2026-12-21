@@ -8,7 +8,7 @@ import (
 
 // OwnsReportPage checks the live native instance, not a caller-supplied window name.
 // Keep this off Service's method set: it is only for host authorization.
-func OwnsReportPage(s *Service, ctx context.Context) bool {
+func OwnsReportPage(ctx context.Context, s *Service) bool {
 	if s == nil {
 		return false
 	}

@@ -25,8 +25,8 @@ func zipOf(t *testing.T, entries map[string]string, order ...string) []byte {
 func TestReviewRefusesUnsafeArchives(t *testing.T) {
 	manifest := `{"format":"omniview-bundle/v1","files":[{"name":"report.json","bytes":2}],"items":[]}`
 	good := map[string]string{"manifest.json": manifest, "report.json": "{}"}
-	_, err := Review(zipOf(t, good, "manifest.json", "report.json"))
-	require.NoError(t, err)
+	_, goodErr := Review(zipOf(t, good, "manifest.json", "report.json"))
+	require.NoError(t, goodErr)
 
 	cases := map[string][]byte{
 		"traversal":  zipOf(t, map[string]string{"manifest.json": manifest, "report.json": "{}", "../x": "y"}, "manifest.json", "report.json", "../x"),

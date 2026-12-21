@@ -23,18 +23,38 @@ const (
 	jpegEOI         = "\xff\xd9"
 	pngChunkHeader  = 8
 	pngChunkTrailer = 4
+
+	jpegSOS  = 0xda
+	jpegAPP0 = 0xe0
+	jpegDQT  = 0xdb
+	jpegSOF0 = 0xc0
+	jpegSOF1 = 0xc1
+	jpegSOF2 = 0xc2
+	jpegDHT  = 0xc4
+	jpegDRI  = 0xdd
+	// jpegLenField is the size of a segment's length field, which its length counts.
+	jpegLenField = 2
 )
 
-// pngAllowed are the chunks a report image may hold. Text, EXIF, ICC and animation chunks are refused.
-var pngAllowed = map[string]bool{"IHDR": true, "PLTE": true, "IDAT": true, "IEND": true, "tRNS": true, "sRGB": true, "gAMA": true, "cHRM": true, "pHYs": true}
+// pngAllowed reports whether a report image may hold a PNG chunk. Text, EXIF, ICC and animation chunks are refused.
+func pngAllowed(name string) bool {
+	switch name {
+	case "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "sRGB", "gAMA", "cHRM", "pHYs":
+		return true
+	}
+	return false
+}
 
 // CheckImage verifies a final PNG or JPEG: its type matches the bytes, it holds no metadata segment,
 // its size and dimensions are inside the limits, and it decodes. It returns the dimensions.
-func CheckImage(mediaType string, data []byte) (width, height int, err error) {
+func CheckImage(mediaType string, data []byte) (int, int, error) {
 	if len(data) == 0 || len(data) > MaxImageBytes {
 		return 0, 0, fmt.Errorf("an image must hold 1 to %d bytes", MaxImageBytes)
 	}
-	var cfg image.Config
+	var (
+		cfg image.Config
+		err error
+	)
 	switch mediaType {
 	case MediaTypePNG:
 		if err = checkPNGChunks(data); err != nil {
@@ -82,7 +102,7 @@ func checkPNGChunks(data []byte) error {
 			return errors.New("the PNG does not start with its header")
 		}
 		first = false
-		if !pngAllowed[name] {
+		if !pngAllowed(name) {
 			return fmt.Errorf("the PNG holds a %q chunk: images carry pixels only", name)
 		}
 		ended = name == "IEND"
@@ -105,20 +125,20 @@ func checkJPEGSegments(data []byte) error {
 		}
 		m := data[pos+1]
 		n := int(binary.BigEndian.Uint16(data[pos+2:]))
-		if n < 2 || pos+2+n > len(data) {
+		if n < jpegLenField || pos+jpegLenField+n > len(data) {
 			return errors.New("the JPEG is malformed")
 		}
-		switch {
-		case m == 0xda: // start of scan: pixels only from here
+		switch m {
+		case jpegSOS: // start of scan: pixels only from here
 			return nil
-		case m == 0xe0: // JFIF header
+		case jpegAPP0: // JFIF header
 			if n < 7 || string(data[pos+4:pos+8]) != "JFIF" {
 				return errors.New("the JPEG holds an application segment: images carry pixels only")
 			}
-		case m == 0xdb, m == 0xc0, m == 0xc1, m == 0xc2, m == 0xc4, m == 0xdd:
+		case jpegDQT, jpegSOF0, jpegSOF1, jpegSOF2, jpegDHT, jpegDRI:
 		default:
 			return fmt.Errorf("the JPEG holds segment 0x%02x: images carry pixels only", m)
 		}
-		pos += 2 + n
+		pos += jpegLenField + n
 	}
 }

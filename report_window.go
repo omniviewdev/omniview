@@ -31,7 +31,7 @@ func newReportService(stateRoot, channel string, svc *telemetry.Service, core *s
 	client := sync.OnceValues(func() (*fieldgateway.Client, error) {
 		ids, err := svc.Identity()
 		if err != nil {
-			return nil, errors.New("The local reporting identity is unavailable. Save a bundle instead.")
+			return nil, errors.New("local reporting identity unavailable; save a bundle instead")
 		}
 		return fieldgateway.New(reportGateway, ids, nil), nil
 	})
