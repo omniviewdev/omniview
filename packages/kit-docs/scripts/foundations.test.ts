@@ -49,6 +49,14 @@ describe('the values of the tokens', () => {
     assert.equal(valuesOf('--ov-hover-row').void, '#FFFFFF10');
   });
 
+  test('documents the resting edge alongside borders and preserves high contrast', () => {
+    const edges = valuesOf('--ov-border-rest');
+    assert.equal(edges.void, '#40434A');
+    assert.equal(edges['high-contrast-dark'], valuesOf('--ov-border-control')['high-contrast-dark']);
+    assert.equal(edges['high-contrast-light'], valuesOf('--ov-border-control')['high-contrast-light']);
+    assert.ok(tokens.groups.find(({ id }) => id === 'border')?.tokens.includes(find('--ov-border-rest')));
+  });
+
   test('every colour role of every theme is in the file, and as the theme writes it', () => {
     for (const [group, roles] of Object.entries(COLOR_ROLE_GROUPS)) {
       for (const role of roles) {

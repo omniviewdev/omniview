@@ -40,7 +40,9 @@ export function FilterDock({ children, memory, opened }: { readonly children: Re
       <div className={styles.dock} style={{ '--_width': `${String(width)}px` }}>
         <div className={styles.handle} role="separator" aria-label="Resize filters" aria-orientation="vertical" tabIndex={0}
           aria-controls={id} aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={width} aria-valuetext={`${String(width)} pixels`}
-          onDoubleClick={() => commit(DEFAULT)}
+          onDoubleClick={() => {
+            commit(DEFAULT);
+          }}
           onKeyDown={(event) => {
             const step = event.shiftKey ? 64 : 16;
             switch (event.key) {

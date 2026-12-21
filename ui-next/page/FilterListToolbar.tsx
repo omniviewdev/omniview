@@ -649,8 +649,12 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       <ListFilterInspector
         container={container}
         open={open}
-        onOpen={() => setOpen(true)}
-        onClose={() => setOpen(false)}
+        onOpen={() => {
+          setOpen(true);
+        }}
+        onClose={() => {
+          setOpen(false);
+        }}
         summary={props.summary}
         onClearFields={() => {
           setChangeProblem(commit({ ...applied, clauses: EMPTY }));

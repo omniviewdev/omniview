@@ -13,6 +13,7 @@ import {
   LINE_HEIGHTS, RADII, SHADOWS, SPACING, SURFACE_FILLS, TEXT_SIZES, TOKEN_PREFIX,
 } from '../../kit/tokens/manifest.ts';
 import { THEME_DEFINITIONS } from '../../kit/tokens/themes.ts';
+import { restingBorder } from '../../kit/src/theme/renderThemeRule.ts';
 import { DEFAULT_THEME_ID, TOKEN_NAMES } from '../../kit/src/generated/tokenNames.ts';
 import type { TokenUse } from './tokenUsage.ts';
 
@@ -157,6 +158,12 @@ export function buildTokens({ revision, manifest, users, fallbackDescriptions }:
       values.set(prefixed(role), { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors[role]])) });
     }
   }
+  values.set(prefixed('border-rest'), {
+    by: 'theme',
+    values: Object.fromEntries(THEME_DEFINITIONS.map(({ id, colors, scheme }) => [
+      id, restingBorder(colors['border-control'], colors['bg-island'], scheme, id.startsWith('high-contrast-')),
+    ])),
+  });
   values.set(prefixed('surface-backdrop'), { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors['bg-window'].slice(0, 7)])) });
   for (const [role, { colour }] of Object.entries(SURFACE_FILLS)) {
     values.set(prefixed(`surface-${role}`), { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors[colour]])) });
@@ -188,6 +195,7 @@ export function buildTokens({ revision, manifest, users, fallbackDescriptions }:
     const description = described.get(id) ?? fallbackDescriptions[id];
     if (!description) throw new Error(`The token group "${id}" has no description: add a JSDoc comment above it in tokens/manifest.ts or a line to content/tokens.ts`);
     const names = roles.map(prefixed);
+    if (id === 'border') names.push(prefixed('border-rest'));
     names.forEach((name) => placed.add(name));
     groups.push({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: 'color', description, tokens: names.map(entry) });
   }

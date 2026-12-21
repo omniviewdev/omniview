@@ -286,7 +286,9 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
             data-ov-variant="ghost"
             data-ov-size="compact"
             data-ov-add-condition=""
-            onClick={() => onAdding(row.first)}
+            onClick={() => {
+              onAdding(row.first);
+            }}
           >
             <Icon name="plus" size={12} />
             {`Add condition · ${row.count} fields`}
