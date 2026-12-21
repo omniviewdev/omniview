@@ -262,6 +262,26 @@ func TestByteCapOverFourteenBusyDays(t *testing.T) {
 	assert.Positive(t, s.Stats().Evicted)
 }
 
+func TestFailedMetricWriteCountsPointsAndRecovers(t *testing.T) {
+	dir := t.TempDir()
+	s := openTest(t, dir, newClock(t0), nil)
+	path := filepath.Join(dir, string(SignalMetrics))
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.WriteFile(path, nil, 0600))
+	s.WriteMetrics(metricsMsg(3))
+	flush(t, s)
+	st := s.Stats()
+	require.Equal(t, uint64(1), st.Dropped[DropWrite])
+	require.Equal(t, uint64(3), st.DroppedPoints[DropWrite])
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0700))
+	s.WriteMetrics(metricsMsg(1))
+	flush(t, s)
+	st = s.Stats()
+	require.Equal(t, uint64(1), st.Written)
+	require.Equal(t, uint64(3), st.DroppedPoints[DropWrite])
+}
+
 func TestQueueOverflowDropsOldest(t *testing.T) {
 	dir := t.TempDir()
 	clock := newClock(t0)
@@ -270,11 +290,14 @@ func TestQueueOverflowDropsOldest(t *testing.T) {
 	defer release()
 	s.WriteLogs(logsReq(t0, logspb.SeverityNumber_SEVERITY_NUMBER_WARN, "first", nil))
 	<-blocked // the writer holds the first record
-	for range 7 {
+	s.WriteMetrics(metricsMsg(5))
+	for range 6 {
 		s.WriteLogs(logsReq(t0, logspb.SeverityNumber_SEVERITY_NUMBER_WARN, "later", nil))
 	}
 	st := s.Stats()
 	assert.Equal(t, uint64(3), st.Dropped[DropQueueFull])
+	assert.Equal(t, uint64(5), st.DroppedPoints[DropQueueFull])
+	assert.Equal(t, st.QueueCapacity, st.Queued)
 	assert.Equal(t, 4, st.Queued)
 	release()
 	flush(t, s)

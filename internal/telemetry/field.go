@@ -185,16 +185,14 @@ func (d *fieldSession) logs(records []sdklog.Record) error {
 	return d.enqueue(sent.SignalLogs, req)
 }
 
-func (s *Service) buildMeters(local sdkmetric.Reader) *sdkmetric.MeterProvider {
-	opts := []sdkmetric.Option{sdkmetric.WithResource(s.resource), sdkmetric.WithCardinalityLimit(metricCardinalityLimit),
-		sdkmetric.WithReader(local), sdkmetric.WithView(ExponentialViews()...)}
+func (s *Service) buildMeters(opts ...sdkmetric.Option) *sdkmetric.MeterProvider {
 	if s.field.base != "" {
 		reader := new(fieldReader)
 		reader.service = s
 		s.field.reader = sdkmetric.NewPeriodicReader(reader, sdkmetric.WithInterval(time.Minute))
 		opts = append(opts, sdkmetric.WithReader(s.field.reader))
 	}
-	return sdkmetric.NewMeterProvider(opts...)
+	return meterProvider(s.resource, opts...)
 }
 
 type fieldReader struct {

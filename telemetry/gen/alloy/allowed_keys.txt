@@ -95,6 +95,7 @@ omniview.crash.fingerprint
 omniview.crash.kind
 omniview.credential.failure_code
 omniview.development
+omniview.display.refresh_class
 omniview.error.code
 omniview.error.fingerprint
 omniview.error.message
@@ -107,6 +108,7 @@ omniview.op.domain
 omniview.op.name
 omniview.outcome
 omniview.plugin.id
+omniview.probe.workload
 omniview.process.type
 omniview.query.category
 omniview.report.mode

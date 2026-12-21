@@ -37,6 +37,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -998,7 +999,8 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	ctx, span := tracer.Start(ctx, "resource.CheckConnection")
+	ctx, span := tracer.Start(ctx, "resource.CheckConnection",
+		trace.WithAttributes(telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInteractive)))
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	provider, err := c.getLifecycle(ctx, pluginID)
@@ -1112,7 +1114,8 @@ func (c *controller) DiscoverConnectionStates(ctx context.Context, pluginID stri
 func (c *controller) readConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectionInventoryTimeout)
 	defer cancel()
-	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates")
+	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates",
+		telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInventory))
 	var target invocation.Target
 	ctx, err := c.admit(ctx, "resource.GetAllConnectionStates", target)
 	defer end(&err)

@@ -346,6 +346,7 @@ func TestLowDiskStopsStoreWrites(t *testing.T) {
 	require.NoError(t, f.h.Flush(context.Background()))
 	require.Zero(t, aggregateCount(t, f.h.Store()))
 	require.Equal(t, uint64(2), f.h.Status().Dropped[DropLowDisk], "one span and one aggregate series")
+	require.Equal(t, uint64(1), f.h.Status().DroppedPoints[DropLowDisk], "only the aggregate is a point")
 
 	f.free.Store(plentyFree)
 	f.h.tick(context.Background())

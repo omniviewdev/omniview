@@ -6,6 +6,7 @@
 // LoAF entries, which also name the script that blocked, so a long frame is attributed to a plugin by the host's own
 // module map. WKWebView and WebKitGTK have neither LoAF nor Event Timing: there the rAF gap is the measure.
 
+import type { DisplayRefreshClass } from '../../telemetry/gen/ts/telemetry.gen';
 import type { PageEnv, PerfEntryLike, PerfObserverLike } from './env';
 import { supports } from './env';
 import type { Attrs, Recorder } from './types';
@@ -44,6 +45,55 @@ export type FrameSamplerStats = {
 
 const BUDGET_WINDOW = 120;
 
+// Estimate effective cadence, not panel hardware. A missed vsync can double a gap exactly:
+// do not accept a slower band without a display signal. Reject late callbacks and throttling.
+class RefreshEstimate {
+  value: DisplayRefreshClass = 'unknown';
+  #fastestHz = 0;
+  #mean = 0;
+  #samples = 0;
+  #misses = 0;
+
+  reset(): void {
+    this.value = 'unknown';
+    this.#fastestHz = 0;
+    this.#samples = 0;
+    this.#misses = 0;
+  }
+
+  observe(gap: number, lag: number): void {
+    const usable = gap >= 2 && gap <= 18 && lag < gap / 4;
+    if (!usable || (this.#samples && Math.abs(gap - this.#mean) > this.#mean * 0.06)) {
+      this.#samples = 0;
+    }
+
+    if (usable) {
+      this.#samples = Math.min(24, this.#samples + 1);
+      this.#mean += (gap - this.#mean) / this.#samples;
+    }
+
+    if (this.#samples < 24) {
+      // Preserve the class on isolated stalls, including the very frames measured as long.
+      if (usable && this.value !== 'unknown' && Math.abs(gap * this.#fastestHz - 1000) <= 60) {
+        this.#misses = 0;
+      } else if (++this.#misses >= 8) {
+        this.value = 'unknown';
+      }
+
+      return;
+    }
+
+    this.#misses = 0;
+    const hz = 1000 / this.#mean;
+    this.#fastestHz = Math.max(this.#fastestHz, hz);
+    if (hz < this.#fastestHz * 0.94) {
+      this.value = 'unknown';
+    } else {
+      this.value = hz >= 139 ? 'r144+' : hz >= 85 ? 'r90-120' : 'r60';
+    }
+  }
+}
+
 export class FrameSampler {
   readonly #o: Required<Omit<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>> & Pick<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>;
   readonly #cleanups: Array<() => void> = [];
@@ -62,6 +112,7 @@ export class FrameSampler {
   #flushSelf = 0;
   /** Frozen attribute sets per surface: the aggregator keys a frozen object once (metrics.ts), so a tick allocates nothing. */
   readonly #attrsBySurface = new Map<string, Attrs>();
+  readonly #refresh = new RefreshEstimate();
   readonly #stats: FrameSamplerStats = { frames: 0, longFrames: 0, droppedGaps: 0, selfMsTotal: 0, selfMsMax: 0, ticks: 0, running: false, degraded: false, source: 'raf' };
 
   constructor(opts: FrameSamplerOptions) {
@@ -90,9 +141,18 @@ export class FrameSampler {
       this.#update();
     };
 
+    const recalibrate = () => {
+      this.#refresh.reset();
+    };
+
+    if (env.onScreenChange) {
+      this.#cleanups.push(env.onScreenChange(recalibrate));
+    }
+
     const opts = { capture: true, passive: true };
     this.#cleanups.push(
       env.on('document', 'visibilitychange', update),
+      env.on('window', 'resize', recalibrate),
       env.on('window', 'focus', activity),
       env.on('window', 'blur', update),
       env.on('window', 'pointerdown', activity, opts),
@@ -187,6 +247,7 @@ export class FrameSampler {
 
     this.#rafId = undefined;
     this.#lastT = undefined;
+    this.#refresh.reset();
   }
 
   readonly #tick = (t: number): void => {
@@ -199,12 +260,15 @@ export class FrameSampler {
       const gap = t - last;
       if (gap > this.#o.maxGapMs || gap <= 0) {
         this.#stats.droppedGaps++;
+        this.#refresh.reset();
       } else {
+        this.#refresh.observe(gap, s0 - t);
         const surface = this.#o.getSurface();
         let attrs = this.#attrsBySurface.get(surface);
-        if (!attrs) {
-          attrs = Object.freeze({ [ATTR.UI_SURFACE]: surface, [ATTR.MEASURE_SOURCE]: 'raf' });
-          if (this.#attrsBySurface.size < 64) {
+        if (attrs?.[ATTR.REFRESH_CLASS] !== this.#refresh.value) {
+          const cache = attrs !== undefined || this.#attrsBySurface.size < 64;
+          attrs = Object.freeze({ [ATTR.UI_SURFACE]: surface, [ATTR.MEASURE_SOURCE]: 'raf', [ATTR.REFRESH_CLASS]: this.#refresh.value });
+          if (cache) {
             this.#attrsBySurface.set(surface, attrs);
           }
         }
@@ -223,7 +287,7 @@ export class FrameSampler {
     } else if (this.#wantRun()) {
       this.#rafId = env.raf(this.#tick);
     } else {
-      this.#lastT = undefined;
+      this.#halt();
     }
 
     const self = env.now() - s0;
@@ -278,7 +342,11 @@ export class FrameSampler {
         continue;
       }
 
-      const attrs: Record<string, string> = { [ATTR.UI_SURFACE]: this.#o.getSurface(), [ATTR.MEASURE_SOURCE]: 'loaf' };
+      const attrs: Record<string, string> = {
+        [ATTR.UI_SURFACE]: this.#o.getSurface(),
+        [ATTR.MEASURE_SOURCE]: 'loaf',
+        [ATTR.REFRESH_CLASS]: this.#refresh.value,
+      };
       if (this.#o.resolvePlugin && e.scripts?.length) {
         let worst = e.scripts[0];
         for (const s of e.scripts) {

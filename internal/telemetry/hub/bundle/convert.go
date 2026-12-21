@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -479,7 +480,7 @@ func histogramToProto[N int64 | float64](h metricdata.Histogram[N]) *metricspb.H
 			Attributes:        store.AttributesToOTLP(p.Attributes.ToSlice()),
 			StartTimeUnixNano: unixNanos(p.StartTime), TimeUnixNano: unixNanos(p.Time),
 			Count: p.Count, Sum: &sum, Min: optional(p.Min), Max: optional(p.Max),
-			BucketCounts: p.BucketCounts, ExplicitBounds: p.Bounds,
+			BucketCounts: slices.Clone(p.BucketCounts), ExplicitBounds: slices.Clone(p.Bounds),
 		})
 	}
 	return out
@@ -497,10 +498,10 @@ func expHistogramToProto[N int64 | float64](h metricdata.ExponentialHistogram[N]
 			Scale: p.Scale, ZeroCount: p.ZeroCount, ZeroThreshold: p.ZeroThreshold,
 		}
 		if len(p.PositiveBucket.Counts) > 0 {
-			dp.Positive = &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: p.PositiveBucket.Offset, BucketCounts: p.PositiveBucket.Counts}
+			dp.Positive = &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: p.PositiveBucket.Offset, BucketCounts: slices.Clone(p.PositiveBucket.Counts)}
 		}
 		if len(p.NegativeBucket.Counts) > 0 {
-			dp.Negative = &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: p.NegativeBucket.Offset, BucketCounts: p.NegativeBucket.Counts}
+			dp.Negative = &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: p.NegativeBucket.Offset, BucketCounts: slices.Clone(p.NegativeBucket.Counts)}
 		}
 		out.DataPoints = append(out.DataPoints, dp)
 	}

@@ -41,16 +41,17 @@ func (q *queue) init(size int) {
 	q.progress = make(chan struct{})
 }
 
-func (q *queue) push(r record) pushResult {
+func (q *queue) push(r record) (pushResult, record) {
+	var discarded record
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
-		return pushClosed
+		return pushClosed, r
 	}
 	res := pushOK
 	q.enqueued++
 	if q.n == len(q.buf) {
-		q.buf[q.head] = zeroRecord
+		discarded = q.buf[q.head]
 		q.head = (q.head + 1) % len(q.buf)
 		q.n--
 		q.advanceLocked(1)
@@ -63,7 +64,7 @@ func (q *queue) push(r record) pushResult {
 	case q.notify <- struct{}{}:
 	default:
 	}
-	return res
+	return res, discarded
 }
 
 func (q *queue) popAll() []record {
@@ -77,11 +78,6 @@ func (q *queue) popAll() []record {
 	}
 	q.head, q.n = 0, 0
 	return out
-}
-
-// dropAll empties the queue and returns how many records it held.
-func (q *queue) dropAll() int {
-	return len(q.popAllProcessed())
 }
 
 func (q *queue) popAllProcessed() []record {

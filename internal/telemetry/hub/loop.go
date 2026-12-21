@@ -42,10 +42,20 @@ func (h *Hub) writeAggregates(aggs []sampling.Aggregate) {
 		return
 	}
 	if reason := h.storeBlocked(); reason != "" {
-		h.countDrop(reason, len(aggs))
+		h.countPointDrop(reason, len(aggs))
 		return
 	}
 	h.store.WriteMetrics(sampling.AggregatesToOTLP(h.res, aggs))
+}
+
+func (h *Hub) countPointDrop(reason string, n int) {
+	if n <= 0 {
+		return
+	}
+	h.dropMu.Lock()
+	h.drops[reason] += uint64(n)
+	h.pointDrops[reason] += uint64(n)
+	h.dropMu.Unlock()
 }
 
 func (h *Hub) countDrop(reason string, n int) {

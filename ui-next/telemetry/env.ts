@@ -28,6 +28,7 @@ export type PageEnv = {
   focused(): boolean;
   on(target: 'window' | 'document', type: string, fn: Listener, opts?: { capture?: boolean; passive?: boolean }): () => void;
   observeMutations?(cb: () => void): () => void;
+  onScreenChange?(cb: () => void): () => void;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
 };
@@ -52,6 +53,18 @@ export function browserEnv(): PageEnv {
       t.addEventListener(type, fn, opts);
       return () => {
         t.removeEventListener(type, fn, opts);
+      };
+    },
+    onScreenChange(cb) {
+      const screen = w.screen;
+      if (screen instanceof EventTarget) {
+        screen.addEventListener('change', cb);
+      }
+
+      return () => {
+        if (screen instanceof EventTarget) {
+          screen.removeEventListener('change', cb);
+        }
       };
     },
     observeMutations(cb) {
