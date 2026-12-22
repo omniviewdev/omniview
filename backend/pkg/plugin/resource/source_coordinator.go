@@ -339,7 +339,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if err != nil {
 		return fail(err)
 	}
-	if captured := captureCatalogAdmission(opctx, generation); captured != admission {
+	if captured := captureCatalogAdmission(opctx, generation); captured != admission.catalogAdmission {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Source admission changed during catalog acquisition."))
 	}
 	authority, err := c.resolveAuthority(ctx, pluginID, target.Route, catalog, admission, target.Type)

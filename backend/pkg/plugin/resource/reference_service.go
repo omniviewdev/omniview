@@ -53,7 +53,7 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 		return _result, err
 	}
 	defer cleanup()
-	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: input.Route, Refresh: false})
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: input.Route, Refresh: false})
 	if err != nil {
 		return _result, err
 	}
@@ -84,7 +84,8 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 	if !found {
 		return _result, resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
 	}
-	authority, err := c.resolveAuthority(ctx, pluginID, input.Route, catalog, captureCatalogAdmission(ctx, generation), descriptor.Type)
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: read}
+	authority, err := c.resolveAuthority(ctx, pluginID, input.Route, catalog, admission, descriptor.Type)
 	if err != nil {
 		return _result, err
 	}

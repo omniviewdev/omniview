@@ -25,6 +25,7 @@ func ancillaryUnsupported() error {
 type ancillaryCatalogAdmission struct {
 	catalog   resourcev2.Catalog
 	authority string
+	read      uint64 // the number of the read that got catalog
 }
 
 // admitAncillaryCatalog binds metadata admission without requiring Get support.
@@ -51,7 +52,7 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if err == nil {
 		err = c.currentGeneration(ctx, pluginID, generation)
 	}
-	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
+	admission := ancillaryCatalogAdmission{catalog: catalog, authority: "", read: order}
 	if err != nil {
 		return ctx, admission, err
 	}
@@ -60,9 +61,10 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 		c.observeHintCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
 	}
 	if typ != "" {
-		authority, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), typ)
-		if err != nil {
-			return ctx, admission, err
+		acquisition := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: order}
+		authority, resolveErr := c.resolveAuthority(ctx, pluginID, route, catalog, acquisition, typ)
+		if resolveErr != nil {
+			return ctx, admission, resolveErr
 		}
 		if err = checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
 			return ctx, admission, err

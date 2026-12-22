@@ -55,7 +55,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 	if err != nil {
 		return err
 	}
-	ctx = WithObservation(ctx, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded)})
+	ctx = WithObservation(ctx, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
 	wanted := make(map[string]struct{})
 	var first error
 	for _, descriptor := range catalog.Types {

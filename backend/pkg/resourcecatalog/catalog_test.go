@@ -371,14 +371,14 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	if err := keep.Current(first.Observation); err != nil {
 		t.Fatalf("unrelated support revision invalidated target observation: %v", err)
 	}
+	// The entry is preserved; what it was told under the earlier revision is not.
 	var calls atomic.Int32
-	unexpected := func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	again := resolve(t, keep, func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 		calls.Add(1)
-		return resourcev2.SchemaBinding{}, errors.New("preserved entry unexpectedly re-resolved")
-	}
-	again := resolve(t, keep, unexpected, nil)
-	if again != first.Schema || calls.Load() != 0 {
-		t.Fatal("unchanged target must preserve its fresh schema")
+		return bindings.resolve(ctx, request)
+	}, nil)
+	if calls.Load() != 1 || again.Document != first.Schema.Document {
+		t.Fatalf("a new revision must be asked again for the same document: %d calls", calls.Load())
 	}
 	requireCode(t, changed.Current(old.Observation), codeResetRequired, "")
 	_, err = changed.Resolve(context.Background(), bindings.resolve, nil)

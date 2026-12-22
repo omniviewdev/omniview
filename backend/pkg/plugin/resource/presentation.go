@@ -85,36 +85,24 @@ type presentationNotice struct {
 // verdict, or without one only the members that name no value. It counts each type that lost a part in catalog.Dropped.
 // The catalog's own slices and blocks are the plugin's answer, which other readers may share: a block that changes is
 // replaced in a copy.
-func (c *controller) admitPresentations(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog) resourcev2.Catalog {
+func (c *controller) admitPresentations(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAcquisition, catalog resourcev2.Catalog) resourcev2.Catalog {
 	answer, _ := ctx.Value(catalogAnswerKey{}).(*catalogAnswer)
 	// A plugin that resolves no schema has no write-only mark, and no verdict is ever made of its types.
 	schemaless := answer != nil && !c.resolvesSchemas(ctx, pluginID)
 	at := schemaRoute{pluginID: pluginID, connection: route.Connection}
-	connection := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: "", Connection: route.Connection, Epoch: admission.epoch.Epoch}
-	if admission.generation != nil {
-		connection.Generation = admission.generation.generationID
-	}
+	connection := admission.connectionKey(pluginID, route.Connection)
 	var types []resourcev2.ResourceType
 	c.presentationMu.Lock()
 	record := c.hintRouteLocked(at)
 	if answer != nil {
 		c.holdCatalogLocked(ctx, record, answer.window)
 	}
-	// An answer that a later read has replaced is not handed out: the route's own catalog is, with what was found of it.
-	if record.connection == connection && slices.Contains(record.superseded, catalog.Revision) {
-		catalog = record.catalog
-		catalog.Types = slices.Clone(catalog.Types)
-	}
+	catalog = record.currentAnswer(connection, admission.read, catalog)
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		declared := descriptor.Presentation
 		admitted, dropped := declared, false
-		verdict, known := record.verdicts[descriptor.Type]
-		held := known && !verdict.failed && verdict.decidedOf(connection, &catalog, descriptor)
-		if held {
-			authority, bound := c.boundAuthority(pluginID, route.Connection, catalog.Provider, descriptor.Type)
-			held = bound && authority == verdict.authority
-		}
+		verdict, held := c.heldVerdictLocked(record, connection, &catalog, descriptor)
 		switch {
 		case held:
 			// A block of which nothing is withheld is served as this catalog holds it.
@@ -148,6 +136,37 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 	}
 	c.noticeDroppedPresentations(ctx, pluginID, route.Connection, catalog)
 	return catalog
+}
+
+// connectionKey names the connection as it was admitted. An admission of a test may have no generation.
+func (a catalogAdmission) connectionKey(pluginID, connection string) resourcecatalog.ConnectionKey {
+	key := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: "", Connection: connection, Epoch: a.epoch.Epoch}
+	if a.generation != nil {
+		key.Generation = a.generation.generationID
+	}
+	return key
+}
+
+// heldVerdictLocked is the verdict of the type, if it was made of the type as the catalog describes it and under the
+// authority it is bound to now. presentationMu is held.
+func (c *controller) heldVerdictLocked(record *routeHints, connection resourcecatalog.ConnectionKey, catalog *resourcev2.Catalog, descriptor *resourcev2.ResourceType) (hintVerdict, bool) {
+	verdict, known := record.verdicts[descriptor.Type]
+	if !known || verdict.failed || !verdict.decidedOf(connection, catalog, descriptor) {
+		return verdict, false
+	}
+	authority, bound := c.boundAuthority(connection.PluginID, connection.Connection, catalog.Provider, descriptor.Type)
+	return verdict, bound && authority == verdict.authority
+}
+
+// currentAnswer is the catalog to hand out for one that was read as numbered: an answer that a later read has replaced is
+// not handed out, the route's own catalog is, with what was found of it.
+func (r *routeHints) currentAnswer(connection resourcecatalog.ConnectionKey, read uint64, catalog resourcev2.Catalog) resourcev2.Catalog {
+	if r.connection != connection || read >= r.order || r.catalog.Revision == catalog.Revision {
+		return catalog
+	}
+	current := r.catalog
+	current.Types = slices.Clone(current.Types)
+	return current
 }
 
 func sensitiveHistory(descriptor *resourcev2.ResourceType) bool {

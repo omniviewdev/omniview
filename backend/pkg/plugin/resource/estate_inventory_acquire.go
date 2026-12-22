@@ -196,7 +196,8 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 	expected := c.observedSearchCatalogState(epochCtx, pluginID, batch.admission.generation, bound.route)
 	request := resourcev2.CatalogRequest{Route: bound.route, Refresh: c.estateInventory.Load().claimCatalogRefresh(ctx, batch)}
 	bound.share = batch.share
-	bound.admission, bound.catalog, err = c.routeCatalogExpected(ctx, pluginID, request, &batch.admission, bound.share)
+	got, catalog, err := c.routeCatalogExpected(ctx, pluginID, request, &batch.admission, bound.share)
+	bound.admission, bound.catalog = got.catalogAdmission, catalog
 	if err != nil {
 		return ctx, bound, err
 	}
@@ -211,7 +212,7 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 		revision: &expected, authorityChanges: nil,
 		input: &catalogActionInput{revision: bound.catalog.Revision, digest: digest, fingerprinted: fingerprinted},
 	}
-	authorities, err := c.resolveCatalogAuthoritySetWithProof(epochCtx, pluginID, bound.route, bound.catalog, bound.admission, expectation)
+	authorities, err := c.resolveCatalogAuthoritySetWithProof(epochCtx, pluginID, bound.route, bound.catalog, got, expectation)
 	if err != nil {
 		return ctx, bound, err
 	}

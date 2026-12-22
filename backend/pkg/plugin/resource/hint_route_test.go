@@ -143,6 +143,11 @@ func TestADroppedVerdictIsJudgedAgainWithoutAskingThePlugin(t *testing.T) {
 	})
 }
 
+// readNow is the acquisition of a catalog that a test makes itself, as read now.
+func (c *controller) readNow(admission catalogAdmission) catalogAcquisition {
+	return catalogAcquisition{catalogAdmission: admission, read: c.hintOrder.Add(1)}
+}
+
 // parkNextCatalog holds the next catalog answer, of the catalog as it is now, until release is closed.
 func (f *presentationFixture) parkNextCatalog() (chan struct{}, chan struct{}) {
 	current := f.provider.CatalogFunc
@@ -186,6 +191,66 @@ func TestALateResolveTargetReplacesNoNewerBinding(t *testing.T) {
 
 		require.Error(t, <-late)
 		assert.Equal(t, before, f.signals(t))
+		assert.NotEmpty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
+	})
+}
+
+// Every read that can bind is ordered by when it began, whichever operation made it.
+func TestALateReadCommitsNothingOverAnExactReferencesRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := judged(t, "widgets")
+		target := ResolveTargetRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"}
+		_, err := f.ctrl.ResolveTarget(testInvocationContext(), "p1", target)
+		require.NoError(t, err)
+		parked, release := f.parkNextCatalog()
+		late := make(chan error, 1)
+		go func() {
+			_, resolveErr := f.ctrl.ResolveTarget(testInvocationContext(), "p1", target)
+			late <- resolveErr
+		}()
+		<-parked
+		f.revision = "r2"
+		_, err = f.ctrl.ResolveReference(testInvocationContext(), "p1", ResolveReferenceRequest{
+			Route: target.Route, Type: "widgets", ID: "one", Representation: "native", Scope: []resource.ScopeEntry{},
+		})
+		require.NoError(t, err)
+
+		close(release)
+
+		require.Error(t, <-late)
+		assert.Equal(t, f.catalog(t).Revision, f.ctrl.plugins["p1"].catalogBindings["conn-1"].revision)
+	})
+}
+
+// A schema read beside a list open that was made of the type as it was is not waited for when the type changes.
+func TestATypeThatChangesDuringItsReadBesideAListIsReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		declared := declaredPresentation(column("size", "spec", "size"))
+		f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+		route := resource.AccessRoute{Connection: "conn-1"}
+		answer := f.provider.ResolveSchemaFunc
+		parked, release := make(chan struct{}), make(chan struct{})
+		var taken atomic.Bool
+		f.provider.ResolveSchemaFunc = func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error) {
+			if taken.CompareAndSwap(false, true) {
+				close(parked)
+				<-release
+			}
+			return answer(ctx, request)
+		}
+		f.catalog(t)
+		f.ctrl.readHintSchema(testInvocationContext(), "p1", route, "widgets")
+		<-parked
+		changed := presentedType("widgets", declared)
+		changed.Representations = []resource.Representation{{ID: "native", Revision: "r2"}}
+		f.declared = []resource.ResourceType{changed}
+		f.catalog(t)
+
+		f.ctrl.readHintSchema(testInvocationContext(), "p1", route, "widgets")
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+
 		assert.NotEmpty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
 	})
 }

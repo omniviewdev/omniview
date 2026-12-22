@@ -16,8 +16,8 @@ import (
 // The host keeps one record of each route's hints, and it follows the route's current catalog: the catalog last
 // admitted, what a schema reading decided of each of its types (never the schema), the windows that were served it and
 // the schema reads under way beside list opens. Every admitted catalog replaces it under one lock, in the order the
-// reads were started; a verdict that was made of something else goes then, and the windows are told once. A revision
-// that a later read replaced binds no more and is served to no window. While catalog reads are under way the record of
+// reads were started; a verdict that was made of something else goes then, and the windows are told once. A window
+// whose read began before the record's is given the record's catalog. While catalog reads are under way the record of
 // a retired route keeps when it retired, so that a read from before cannot bring it back; then it is dropped.
 
 // routeHints is the record of one route. presentationMu guards it.
@@ -26,13 +26,18 @@ type routeHints struct {
 	order      uint64
 	retired    bool
 	connection resourcecatalog.ConnectionKey // the connection that catalog was read from
-	superseded []string                      // revisions that a later read replaced, the oldest first
 	catalog    resourcev2.Catalog            // zero before the first read and once the route retires
 	verdicts   map[string]hintVerdict
 	holders    map[string]application.Window // the windows served, by their owner
-	vetting    map[string]bool               // types whose schema is being read beside a list open
+	vetting    map[string]*hintFlight        // the schema reads under way beside list opens, by type
 	ctx        context.Context               //nolint:containedctx // It ends the reads made for this catalog.
 	end        context.CancelFunc
+}
+
+// hintFlight is one schema read beside a list open.
+type hintFlight struct {
+	descriptor resourcev2.ResourceType // the type as it was read for
+	stop       context.CancelFunc
 }
 
 // hintVerdict is what one reading of a type's schema decided, and what it was decided of. It holds none of the schema.
@@ -91,9 +96,6 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 	c.presentationMu.Lock()
 	record := c.hintRouteLocked(at)
 	if order < record.order {
-		if record.catalog.Revision != "" && catalog.Revision != record.catalog.Revision {
-			record.supersede(catalog.Revision)
-		}
 		c.presentationMu.Unlock()
 		return
 	}
@@ -103,10 +105,7 @@ func (c *controller) observeHintCatalog(pluginID string, route resourcev2.Access
 		record.ctx, record.end = context.WithCancel(context.Background())
 		record.vetting = nil
 	}
-	if record.catalog.Revision != "" && record.catalog.Revision != catalog.Revision {
-		record.supersede(record.catalog.Revision)
-	}
-	record.superseded = slices.DeleteFunc(record.superseded, func(revision string) bool { return revision == catalog.Revision })
+	record.dropChangedFlights(&catalog)
 	record.order, record.catalog, record.connection, record.retired = order, catalog, connection, false
 	windows := record.windows()
 	c.presentationMu.Unlock()
@@ -137,41 +136,22 @@ func (r *routeHints) dropUnmatched(connection resourcecatalog.ConnectionKey, cat
 	return gone
 }
 
-// A route that changes its revision more often than this while one read is under way is read again soon enough.
-const maxSupersededRevisions = 16
-
-func (r *routeHints) supersede(revision string) {
-	if slices.Contains(r.superseded, revision) {
-		return
+// dropChangedFlights ends the reads that are under way for a type the catalog describes otherwise: what they find is
+// not the type's, and the next list open reads it as it is.
+func (r *routeHints) dropChangedFlights(catalog *resourcev2.Catalog) {
+	for typ, flight := range r.vetting {
+		if i := typeIndex(catalog, typ); i < 0 || !reflect.DeepEqual(flight.descriptor, catalog.Types[i]) {
+			flight.stop()
+			delete(r.vetting, typ)
+		}
 	}
-	if len(r.superseded) == maxSupersededRevisions {
-		r.superseded = slices.Delete(r.superseded, 0, 1)
-	}
-	r.superseded = append(r.superseded, revision)
 }
 
-// revisionSuperseded says that a later read of the route replaced the revision and none has answered it since.
-func (c *controller) revisionSuperseded(pluginID, connection, revision string) bool {
-	c.presentationMu.Lock()
-	defer c.presentationMu.Unlock()
-	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
-	return record != nil && slices.Contains(record.superseded, revision)
-}
-
-// askCatalog asks the plugin for a route's catalog for an operation that does not make it the route's. A revision it
-// answers with after the route's catalog was read is current again.
-func (c *controller) askCatalog(ctx context.Context, pluginID string, provider ResourceProvider, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	order := c.hintOrder.Add(1)
+// askCatalog asks the plugin for a route's catalog, and numbers the read as it begins.
+func (c *controller) askCatalog(ctx context.Context, provider ResourceProvider, request resourcev2.CatalogRequest) (resourcev2.Catalog, uint64, error) {
+	read := c.hintOrder.Add(1)
 	catalog, err := provider.Catalog(ctx, request)
-	if err != nil {
-		return catalog, err
-	}
-	c.presentationMu.Lock()
-	defer c.presentationMu.Unlock()
-	if record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: request.Route.Connection}]; record != nil && order > record.order {
-		record.superseded = slices.DeleteFunc(record.superseded, func(revision string) bool { return revision == catalog.Revision })
-	}
-	return catalog, nil
+	return catalog, read, err
 }
 
 // beginCatalogRead notes a catalog read under way, until done is called.
@@ -279,16 +259,22 @@ func (c *controller) readHintSchema(caller context.Context, pluginID string, rou
 	at := schemaRoute{pluginID: pluginID, connection: route.Connection}
 	c.presentationMu.Lock()
 	record := c.hintRoutes[at]
-	if record == nil || record.vetting[typ] {
+	if record == nil || record.vetting[typ] != nil {
+		c.presentationMu.Unlock()
+		return
+	}
+	i := typeIndex(&record.catalog, typ)
+	if i < 0 {
 		c.presentationMu.Unlock()
 		return
 	}
 	if record.vetting == nil {
-		record.vetting = map[string]bool{}
+		record.vetting = map[string]*hintFlight{}
 	}
-	vetting, catalog := record.vetting, record.catalog
-	vetting[typ] = true
+	vetting, catalog, read := record.vetting, record.catalog, record.order
 	ctx, stop := context.WithCancel(context.WithoutCancel(caller))
+	flight := &hintFlight{descriptor: catalog.Types[i], stop: stop}
+	vetting[typ] = flight
 	unhook := context.AfterFunc(record.ctx, stop)
 	c.presentationMu.Unlock()
 	go func() {
@@ -296,15 +282,17 @@ func (c *controller) readHintSchema(caller context.Context, pluginID string, rou
 			unhook()
 			stop()
 			c.presentationMu.Lock()
-			delete(vetting, typ)
+			if vetting[typ] == flight {
+				delete(vetting, typ)
+			}
 			c.presentationMu.Unlock()
 		}()
-		c.vetHints(ctx, pluginID, route, catalog, typ)
+		c.vetHints(ctx, pluginID, route, catalog, read, typ)
 	}()
 }
 
 // vetHints is the read itself. A refusal or a failure is the verdict's to hear: it is published, or nothing is.
-func (c *controller) vetHints(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, typ string) {
+func (c *controller) vetHints(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, read uint64, typ string) {
 	i := typeIndex(&catalog, typ)
 	if i < 0 {
 		return
@@ -324,12 +312,13 @@ func (c *controller) vetHints(ctx context.Context, pluginID string, route resour
 		return
 	}
 	defer cleanup()
-	authority, err := c.resolveAuthority(sessionCtx, pluginID, route, catalog, captureCatalogAdmission(sessionCtx, generation), typ)
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(sessionCtx, generation), read: read}
+	authority, err := c.resolveAuthority(sessionCtx, pluginID, route, catalog, admission, typ)
 	if err != nil {
 		return
 	}
 	sessionCtx = resourcev2.WithCatalogRevision(sessionCtx, catalog.Revision)
-	entry, err := c.bindSchemaTarget(sessionCtx, pluginID, generation, request, ancillaryCatalogAdmission{catalog: catalog, authority: authority.Authority})
+	entry, err := c.bindSchemaTarget(sessionCtx, pluginID, generation, request, ancillaryCatalogAdmission{catalog: catalog, authority: authority.Authority, read: read})
 	if err != nil {
 		return
 	}
@@ -507,7 +496,7 @@ func (c *controller) forgetPresentations(pluginID, connection string) {
 		if record != nil {
 			record.end()
 			record.order, record.retired, record.catalog = c.hintOrder.Add(1), true, resourcev2.Catalog{} //nolint:exhaustruct // Nothing of the catalog is kept.
-			record.verdicts, record.holders, record.vetting, record.superseded = nil, nil, nil, nil
+			record.verdicts, record.holders, record.vetting = nil, nil, nil
 			if c.catalogReads == 0 {
 				delete(c.hintRoutes, at)
 			}

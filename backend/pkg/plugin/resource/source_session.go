@@ -341,8 +341,8 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
-	if err := s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission); err != nil {
-		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
+	if policyErr := s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission.catalogAdmission); policyErr != nil {
+		return resourcev2.Catalog{}, resourcev2.ResourceType{}, policyErr
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	selected := validatedTypeCatalog(catalog, target.Type)

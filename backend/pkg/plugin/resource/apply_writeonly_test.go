@@ -66,6 +66,45 @@ func writeOnlyApply(t *testing.T, modes applyModes, changed map[string]resourcev
 	return f, provider, f.request(t, "r1", sent)
 }
 
+// A schema answer that is still fresh says nothing of a later catalog revision, which may mark more write-only.
+func TestAWriteIsCheckedAgainstTheSchemaOfTheCurrentRevision(t *testing.T) {
+	for name, attempt := range map[string]func(t *testing.T, f *applyFixture, input actions.ApplyRequest){
+		"preview": func(t *testing.T, f *applyFixture, input actions.ApplyRequest) {
+			preview, err := f.preview(t, input)
+			require.NoError(t, err)
+			assert.Contains(t, preview.Blockers, actions.ApplyWriteOnlyRefusal)
+		},
+		"run": func(t *testing.T, f *applyFixture, input actions.ApplyRequest) {
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+			require.ErrorContains(t, err, actions.ApplyWriteOnlyRefusal)
+			assert.Empty(t, f.mutations)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, _, input := writeOnlyApply(t, applyModes{}, nil)
+				marked := f.provider.ResolveSchemaFunc
+				f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`), nil
+				}
+				before, err := f.preview(t, input)
+				require.NoError(t, err)
+				require.Empty(t, before.Blockers)
+
+				catalog := f.provider.currentCatalog()
+				f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+					out, readErr := catalog(ctx, request)
+					out.Revision = "moved"
+					return out, readErr
+				})
+				f.provider.ResolveSchemaFunc = marked
+
+				attempt(t, f, f.request(t, "r1", nil))
+			})
+		})
+	}
+}
+
 func TestAWriteThatWouldTouchAWriteOnlyValueIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		modes   applyModes

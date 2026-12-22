@@ -550,8 +550,8 @@ func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch Docume
 	return e.resolveObservation(ctx, resolve, fetch, false)
 }
 
-// ResolveForView follows catalog revisions. A support-only change preserves the target and other callers' outstanding work,
-// but a view needs a binding resolved under this revision. Failed reads are retryable on the next reader event.
+// ResolveForView is Resolve for a view: a failed read is retried on the next reader event. Both answer only of the
+// catalog revision the target has when they are called, which may mark more than an earlier one did.
 func (e *Entry) ResolveForView(ctx context.Context, resolve BindingSource, fetch DocumentSource) (Resolution, error) {
 	return e.resolveObservation(ctx, resolve, fetch, true)
 }
@@ -568,7 +568,7 @@ retry:
 		return Resolution{}, resetRequired()
 	}
 	version := e.snapshot.version
-	if cached := e.outcome; cached != nil && (!view || cached.version == version && cached.err == nil) && time.Since(cached.observed) < Freshness {
+	if cached := e.outcome; cached != nil && cached.version == version && (!view || cached.err == nil) && time.Since(cached.observed) < Freshness {
 		result, err, publication := cached.result, cached.err, cached.publication
 		if publication.Sequence != 0 {
 			publication.Descriptor = e.snapshot.descriptors[e.Type]
@@ -611,7 +611,7 @@ retry:
 	if !active {
 		return Resolution{}, resetRequired()
 	}
-	if view && flight.version != version {
+	if flight.version != version {
 		// Wait behind the preceding revision, then join or start exactly one new flight. Never label its result with a later revision.
 		goto retry
 	}

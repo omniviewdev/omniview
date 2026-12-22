@@ -279,7 +279,7 @@ func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testin
 	require.NoError(t, err)
 	admission, current, err := ctrl.routeCatalog(ctx, "p1", target.Target.Route)
 	require.NoError(t, err)
-	require.NoError(t, ctrl.sources.observeConnectionPolicies(ctx, "p1", target.Target.Route, current, admission))
+	require.NoError(t, ctrl.sources.observeConnectionPolicies(ctx, "p1", target.Target.Route, current, admission.catalogAdmission))
 	ctrl.sources.mu.Lock()
 	require.Empty(t, ctrl.sources.connectionInterests)
 	require.Len(t, ctrl.sources.interests, 1)
