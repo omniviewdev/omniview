@@ -98,6 +98,24 @@ func TestACredentialInAKeyOfADocumentIsRemoved(t *testing.T) {
 	}
 }
 
+// A document with no credential in a key is shown as agentout.Clean wrote it: the flat read of a line would take a number
+// under a key such as max_token for a secret, and break the document.
+func TestADocumentIsNotMangled(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"max_token": 4096}`:                    `{"max_token": 4096}`,
+		`{"limits":{"max_token":4096,"a":null}}`: `{"limits":{"max_token":4096,"a":null}}`,
+		`{"token":["a"]}`:                        `{"token":["[REDACTED]"]}`,
+		"{\n  \"max_token\": 4096\n}":            `{ "max_token": 4096 }`,
+		`{"example":"{\"max_token\": 4096}"}`:    `{"example":"{\"max_token\": 4096}"}`,
+	} {
+		assert.Equal(t, want, titleText(text), text)
+		assert.Equal(t, want, summaryText(text), text)
+	}
+	assert.NotContains(t, titleText(`{"a":"{\"Bearer abcdef0123456789\":1}"}`), "abcdef0123456789", "a key of a nested document")
+	assert.NotContains(t, titleText("{\"a\":\"Bearer\nabcdef0123456789\"}"), "abcdef0123456789",
+		"what is a document only once its lines are joined is read as the flat text it was")
+}
+
 // A title is one line, and a credential that a line break split is found on it.
 func TestACredentialThatALineBreakSplitsIsFound(t *testing.T) {
 	require.NotContains(t, titleText("Bearer\nabcdef0123456789abcdef"), "abcdef0123456789")

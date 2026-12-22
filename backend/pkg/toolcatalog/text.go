@@ -1,7 +1,9 @@
 package toolcatalog
 
 import (
+	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -46,12 +48,51 @@ func keywordList(words []string) []string {
 }
 
 // cleanText is s as one line that hides nothing and holds no credential that the host can find. It is cleaned as
-// agentout.Clean cleans a plugin's description, then read once more as the flat line it is kept as, so that a credential in
-// a key of a document, or one that a line break split, goes too. The cut is last: no cut parts a credential from what names
-// it, whatever stands between them.
+// agentout.Clean cleans a plugin's description, then read once more for what that leaves: a credential that a line break
+// split, in a text that is read as flat text, and one in a key of a document, which is then not shown. The cut is last: no
+// cut parts a credential from what names it, whatever stands between them.
+//
+// Both second reads go when agentout.Clean reads keys and split lines itself (#1599).
 func cleanText(s string) string {
-	line := strings.Join(strings.Fields(agentout.Clean(s, readWhole)), " ")
-	return strings.TrimSpace(cutBytes(agentout.Redact(line), descriptionBytes))
+	cleaned := agentout.Clean(s, readWhole)
+	line := strings.Join(strings.Fields(cleaned), " ")
+	// A flat read would take a number under a key such as max_token for a secret, and break the document.
+	if document, ok := decodeDocument(cleaned); !ok {
+		line = agentout.Redact(line)
+	} else if credentialInKey(document) {
+		return ""
+	}
+	return strings.TrimSpace(cutBytes(line, descriptionBytes))
+}
+
+// decodeDocument is the value of text that is a JSON object or array, as agentout.RedactText takes one.
+func decodeDocument(text string) (any, bool) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') || !json.Valid([]byte(trimmed)) {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(trimmed))
+	decoder.UseNumber()
+	var value any
+	return value, decoder.Decode(&value) == nil
+}
+
+// credentialInKey says whether a key in value, or in a document that one of its strings holds, has a credential in it.
+func credentialInKey(value any) bool {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, child := range value {
+			if agentout.Redact(key) != key || credentialInKey(child) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(value, credentialInKey)
+	case string:
+		document, ok := decodeDocument(value)
+		return ok && credentialInKey(document)
+	}
+	return false
 }
 
 // cutBytes is the first n bytes of text, fewer when n is inside a character.
