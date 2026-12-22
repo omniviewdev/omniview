@@ -286,11 +286,9 @@
   .guide {
     position: absolute;
     inset-block: 0;
-    left: 0;
-    width: 100%;
-    box-sizing: border-box;
-    border-left: 1px solid var(--ov-fg);
-    transform: translateX(min(calc(var(--_at, 0) * 100%), 100% - 1px));
+    left: clamp(0px, calc(var(--_at, 0) * 100%), 100% - 1px);
+    width: 1px;
+    background-color: var(--ov-fg);
     pointer-events: none;
   }
 
