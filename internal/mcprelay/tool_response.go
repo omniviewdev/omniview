@@ -18,8 +18,8 @@ const (
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
 	toolFailed           = "tool invocation failed"
-	// A plugin can answer any of these after it acted, so none says that nothing ran.
-	targetChanged   = "The action or its target changed. Read the catalog again before you retry."
+	// Each of these can answer a call that already acted, so none says that nothing ran and each says to check before a retry.
+	targetChanged   = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
 	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
 )

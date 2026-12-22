@@ -55,7 +55,7 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 
 	const (
 		failed      = "tool invocation failed"
-		changed     = "The action or its target changed. Read the catalog again before you retry."
+		changed     = "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry."
 		unavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
 		timedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
 	)
