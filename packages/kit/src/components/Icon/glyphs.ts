@@ -206,8 +206,8 @@ export type IconName =
   | 'wrench'
   | 'zap';
 
-/** The width of every line of every glyph, in artboard units: 1 px at 12, 1.33 at 16, 1.67 at 20, 2 at 24. The only stroke width of the registry. */
-export const STROKE = 2;
+/** The width of every line of every glyph, in artboard units: 0.75 px at 12, 1 at 16, 1.25 at 20, 1.5 at 24. The only stroke width of the registry. */
+export const STROKE = 1.5;
 
 /** What a layer is painted with: `ink` (the text colour of the context), a role pinned to a theme token, or the white of a status mark. */
 export type GlyphPaint = 'ink' | 'chevron' | 'run' | 'success' | 'error' | 'info' | 'warning' | 'warning-mark' | '#FFFFFF';
