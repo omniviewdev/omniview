@@ -1,7 +1,7 @@
 import { NumberInput, SecretInput, SegmentedControl, Select, SettingsRow, Slider, TextInput, Toggle, type IconName, type Matcher } from '@omniviewdev/kit';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
-import { useLivePreview, type LivePreview } from '../../../livePreview';
+import type { CommitResult, FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
+import { useLivePreview, type LivePreview, type SaveOutcome } from '../../../livePreview';
 import { SettingsWindowShown } from '../context';
 import { PROMPTNESS_FIELD } from '../model/adapter';
 import { SURFACE_OF } from '../model/material';
@@ -64,14 +64,17 @@ function RangeControl({ field, choose, live }: { readonly field: FieldState; rea
     return null;
   }
 
-  // The kit owns the gesture. The form auto-commits sliders, so only the final value reaches it. A setting the window can paint live also shows each step of the drag (and the saved value again on cancel) through the window's sink; the
-  // steps are never sent to the form.
+  // The kit owns the gesture. The form auto-commits sliders, so only the final value reaches it. A setting the window can paint live also shows each step of the drag through the window's sink, and tells it when a gesture ends with nothing
+  // to save; the steps are never sent to the form.
   const previews = live?.supports(field.id) === true;
   return (
     <Slider
       value={field.value} min={field.spec.min} max={field.spec.max} step={field.spec.step} unit={field.spec.unit} readOnly={!shown}
       onValueChange={previews ? (value) => {
         live?.preview(field.id, value);
+      } : undefined}
+      onCancel={previews ? () => {
+        live?.end(field.id);
       } : undefined}
       onCommit={choose}
     />
@@ -206,11 +209,23 @@ function Control({ field, form, choose, unavailableOption, live }: { readonly fi
   }
 }
 
+function saveOutcome(result: CommitResult): SaveOutcome {
+  if (result.status === 'applied' || result.status === 'same') {
+    return 'saved';
+  }
+
+  // The session going (the sheet closed) does not stop a save that was sent.
+  return result.status === 'stale' || (result.status === 'refused' && result.reason === 'disposed') ? 'unknown' : 'failed';
+}
+
 type SettingRowProps = {
   readonly form: FormStore;
   readonly session: ScopeSession;
   readonly id: string;
+  /** A short row: no help line, no reserved message lane, no "Saved." */
   readonly concise?: boolean;
+  /** A concise row that still says its help under its title. */
+  readonly helpLine?: boolean;
   readonly rollback?: boolean;
   readonly disabledReason?: string | undefined;
   readonly unavailableOption?: UnavailableOption | undefined;
@@ -233,7 +248,7 @@ export function focusSetting(row: HTMLElement): void {
   (target ?? row).focus({ preventScroll: true });
 }
 
-export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, renderControl, helpAs = 'line', matcher, divider, flash }: SettingRowProps) {
+export function SettingRow({ form, session, id, concise, helpLine, rollback, disabledReason, unavailableOption, renderControl, helpAs = 'line', matcher, divider, flash }: SettingRowProps) {
   const field = useSyncExternalStore(form.subscribe, () => form.field(id));
   const live = useLivePreview();
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
@@ -281,25 +296,30 @@ export function SettingRow({ form, session, id, concise, rollback, disabledReaso
 
   const drafted = field.dirty || field.secret?.changed === true;
   const note = drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
-  const help = !concise && field.help !== '' ? field.help : undefined;
+  const help = (!concise || helpLine) && field.help !== '' ? field.help : undefined;
   const choose: Choose = (value) => {
+    const gesture = live?.commit(id);
     const attempt = form.setValue(id, value, { commit: true });
     settle(attempt, value);
-    if (live?.supports(id) === true) {
-      // Tell the sink whether the save took, so a refused or failed one shows the saved value again at once.
-      const done = (saved: boolean) => {
-        live.release(id, saved);
-      };
+    if (gesture === undefined) {
+      return;
+    }
 
-      if (attempt.status === 'set' && attempt.commit) {
-        void attempt.commit.then((result) => {
-          done(result.status === 'applied' || result.status === 'same');
-        }, () => {
-          done(false);
-        });
-      } else {
-        done(false);
-      }
+    // Tell the sink how the save of this gesture ended.
+    const release = (outcome: SaveOutcome) => {
+      live?.release(gesture, outcome);
+    };
+
+    if (attempt.status === 'refused') {
+      release('failed');
+    } else if (attempt.status === 'noop' || !attempt.commit) {
+      release('saved');
+    } else {
+      void attempt.commit.then((result) => {
+        release(saveOutcome(result));
+      }, () => {
+        release('failed');
+      });
     }
   };
 

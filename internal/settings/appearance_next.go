@@ -74,10 +74,10 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 		id, label, description string
 		opacity                int
 	}{
-		{"chromeOpacity", "Window frame opacity", "How solid the window frame is: the top bar and the strips around the sidebar, page and panel. 0 shows the desktop through it, 100 is solid.", 62},
-		{"contentOpacity", "Sidebar and page opacity", "How solid the sidebar, the page you are working on, the inspector and the bottom panel are. 0 shows the desktop through them, 100 is solid.", 94},
-		{"menuOpacity", "Menu and popover opacity", "How solid menus, dropdowns and popovers are. 0 shows what is behind them, 100 is solid.", 90},
-		{"sheetOpacity", "Dialog and sheet opacity", "How solid dialogs, sheets and the command palette are. 0 shows what is behind them, 100 is solid.", 96},
+		{"chromeOpacity", "Window frame opacity", "How solid the window frame is: top bar, rail, status bar, gaps, and the title strips of Settings and reports. 0 shows the desktop through it.", 62},
+		{"contentOpacity", "Sidebar and page opacity", "How solid the sidebar, page, inspector and bottom panel are. The window frame lies under them, so the desktop shows only if both are see-through.", 94},
+		{"menuOpacity", "Menu and picker opacity", "How solid menus, pickers and the filter panel are. 0 shows what is behind them, 100 is solid.", 90},
+		{"sheetOpacity", "Dialog and sheet opacity", "How solid dialogs, sheets, popovers, hover cards, the command palette and the Settings window are. 0 shows what is behind them, 100 is solid.", 96},
 	} {
 		fields[surface.id] = settings.Setting{
 			ID: surface.id, Type: settings.Integer, Label: surface.label, Default: surface.opacity,

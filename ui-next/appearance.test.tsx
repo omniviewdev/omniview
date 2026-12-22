@@ -1,13 +1,14 @@
 import { useCatalogThemes, useTheme } from '@omniviewdev/kit';
 import type { CompileThemeFamily } from '@omniviewdev/kit/theme';
 import type { AppearanceSnapshot } from '@omniviewdev/runtime/api';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useAppearanceCapabilities, useThemePreview, WindowAppearance, type AppearanceSource } from './appearance';
-import { useLivePreview, type LivePreview } from './livePreview';
+import { liveSurface, useAppearanceCapabilities, useThemePreview, WindowAppearance, type AppearanceSource } from './appearance';
+import { useLivePreview, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
 import { useRegistryThemePreview } from './registryThemePreview';
+import { mount, settle, teardown } from './shell/settings/testing';
 import type { ThemeCatalogRead, ThemeCatalogSource } from './themeCatalog';
 
 const root = document.documentElement;
@@ -66,6 +67,11 @@ function Consumer() {
 
 afterEach(() => {
   cleanup();
+  // Two readers in one document each restore what the other had painted.
+  for (const name of root.getAttributeNames().filter((name) => name.startsWith('data-ov-'))) {
+    root.removeAttribute(name);
+  }
+
   vi.restoreAllMocks();
 });
 
@@ -140,38 +146,82 @@ describe('live preview of a surface percentage', () => {
     expect(clock.pending()).toBe(0);
   });
 
-  it('keeps the preview over a snapshot that arrives during the drag, and a value equal to the saved one gives the saved value back', async () => {
+  it('keeps the preview over a snapshot that arrives during the drag, even at the saved value, until the gesture ends', async () => {
     const { fx, clock, live } = await mountWithSink();
-    live.preview('appearance.chromeOpacity', 30);
-    clock.run();
-    fx.read.mockResolvedValue(snapshot(2, { menuOpacity: 50 }));
+    live.preview('appearance.chromeOpacity', 62);
+    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 40, menuOpacity: 50 }));
     await act(async () => {
       fx.change(2);
     });
-    expect(root).toHaveAttribute('data-ov-menu-opacity', '50');
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
-    live.preview('appearance.chromeOpacity', 62);
     clock.run();
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '50');
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    live.end('appearance.chromeOpacity');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '40');
+  });
+
+  it('shows the saved value again at once when the save failed, and holds the value until the host is read when it took', async () => {
+    const { fx, clock, live } = await mountWithSink();
+    live.preview('appearance.chromeOpacity', 30);
+    clock.run();
+    live.release(live.commit('appearance.chromeOpacity')!, 'failed');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    live.preview('appearance.chromeOpacity', 30);
+    clock.run();
+    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 31 }));
+    await act(async () => {
+      live.release(live.commit('appearance.chromeOpacity')!, 'saved');
+    });
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '31');
+  });
+
+  it('keeps a value of unknown fate until the next read with news', async () => {
+    const { fx, clock, live } = await mountWithSink();
+    live.preview('appearance.chromeOpacity', 30);
+    live.release(live.commit('appearance.chromeOpacity')!, 'unknown');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
+    fx.read.mockResolvedValue(snapshot(2));
+    await act(async () => {
+      fx.change(2);
+    });
     expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
   });
 
-  it('shows the saved value again at once when the save failed, and holds the value until the saved one arrives when it took', async () => {
-    const { fx, clock, live } = await mountWithSink();
+  it.each(['saved', 'failed'] as const)('ignores an earlier gesture that settles "%s" while a later one is under the thumb', async (outcome) => {
+    const { clock, live } = await mountWithSink();
     live.preview('appearance.chromeOpacity', 30);
-    clock.run();
-    live.release('appearance.chromeOpacity', false);
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
-    live.preview('appearance.chromeOpacity', 30);
-    clock.run();
-    live.release('appearance.chromeOpacity', true);
-    clock.run();
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
-    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 31 }));
+    const first = live.commit('appearance.chromeOpacity')!;
+    live.preview('appearance.chromeOpacity', 45);
     await act(async () => {
-      fx.change(2);
+      live.release(first, outcome);
     });
-    expect(root).toHaveAttribute('data-ov-chrome-opacity', '31');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '45');
+  });
+
+  it('renders nothing for a preview', async () => {
+    const fx = client();
+    fx.read.mockResolvedValue(snapshot(1));
+    const clock = frames();
+    const commits = vi.fn();
+    const sink: { current: LivePreview | undefined } = { current: undefined };
+    render(<WindowAppearance source={fx.source}><Profiler id="shell" onRender={commits}><SinkProbe into={sink} /><Consumer /></Profiler></WindowAppearance>);
+    await screen.findByText('light:no-glass:normal');
+    const before = commits.mock.calls.length;
+    sink.current!.preview('appearance.chromeOpacity', 10);
+    clock.run();
+    sink.current!.end('appearance.chromeOpacity');
+    clock.run();
+    expect(commits).toHaveBeenCalledTimes(before);
+  });
+
+  it('does not preview a row of the table that has no `live`', () => {
+    const rows = [{ setting: 'appearance.menuOpacity', preference: 'menuOpacity', attribute: 'data-ov-menu-opacity' }] as const;
+    expect(liveSurface('appearance.menuOpacity', rows)).toBeUndefined();
+    expect(liveSurface('appearance.menuOpacity')).toBeDefined();
   });
 
   it('leaves no frame outstanding when the window goes with a preview pending', async () => {
@@ -180,6 +230,257 @@ describe('live preview of a surface percentage', () => {
     expect(clock.pending()).toBe(1);
     mounted.unmount();
     expect(clock.pending()).toBe(0);
+  });
+});
+
+/** The app's windows as one channel: every listener, the sender's own included, hears every message. */
+function channel() {
+  const listeners = new Set<(message: unknown) => void>();
+  const sent: PreviewMessage[] = [];
+  const previews: PreviewChannel = {
+    send: (message) => {
+      sent.push(message);
+      for (const listener of [...listeners]) {
+        listener(message);
+      }
+    },
+    listen: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  return { previews, sent };
+}
+
+describe('a preview in another window of the app', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** `receiver` has read its appearance and paints; `sender` never gets an answer, so it paints nothing: what the root shows is the receiver's. */
+  async function twoWindows() {
+    const clock = frames();
+    const bus = channel();
+    const receiver = client();
+    receiver.read.mockResolvedValue(snapshot(1));
+    render(<WindowAppearance source={{ ...receiver.source, previews: bus.previews }}>{null}</WindowAppearance>);
+    await waitFor(() => {
+      expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    });
+    const sender = client();
+    sender.read.mockReturnValue(new Promise(() => undefined));
+    const sink: { current: LivePreview | undefined } = { current: undefined };
+    const mounted = render(<WindowAppearance source={{ ...sender.source, previews: bus.previews }}><SinkProbe into={sink} /></WindowAppearance>);
+    const step = () => {
+      // The sender's frame sends; the receiver's frame paints.
+      clock.run();
+      clock.run();
+    };
+
+    return { bus, receiver, clock, step, live: sink.current!, mounted };
+  }
+
+  it('sends the latest value once a frame and paints it once a frame there', async () => {
+    const { bus, clock, live } = await twoWindows();
+    for (const value of [10, 20, 30]) {
+      live.preview('appearance.contentOpacity', value);
+    }
+
+    expect(bus.sent).toEqual([]);
+    clock.run();
+    expect(bus.sent).toHaveLength(1);
+    expect(root).toHaveAttribute('data-ov-content-opacity', '94');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-content-opacity', '30');
+  });
+
+  it('gives the saved value back when the gesture ends there', async () => {
+    const { step, live } = await twoWindows();
+    live.preview('appearance.menuOpacity', 30);
+    step();
+    live.end('appearance.menuOpacity');
+    step();
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '90');
+  });
+
+  it('follows the save there: held until this window has read it, dropped at once when it failed', async () => {
+    const { receiver, step, live } = await twoWindows();
+    live.preview('appearance.menuOpacity', 30);
+    step();
+    live.release(live.commit('appearance.menuOpacity')!, 'failed');
+    step();
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '90');
+    live.preview('appearance.menuOpacity', 30);
+    step();
+    const token = live.commit('appearance.menuOpacity')!;
+    step();
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '30');
+    receiver.read.mockResolvedValue(snapshot(2, { menuOpacity: 31 }));
+    await act(async () => {
+      live.release(token, 'saved');
+    });
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '31');
+  });
+
+  it.each(['is closed', 'reloads or closes its page'])('drops the hold when the sending window %s mid-drag', async (how) => {
+    const { step, live, mounted } = await twoWindows();
+    live.preview('appearance.sheetOpacity', 30);
+    step();
+    if (how === 'is closed') {
+      mounted.unmount();
+    } else {
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+    }
+
+    step();
+    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
+  });
+
+  it('drops the hold of a sender that died silently when this window gets the focus', async () => {
+    const { bus, clock } = await twoWindows();
+    act(() => {
+      bus.previews.send({ from: 'gone', seq: 1, setting: 'appearance.sheetOpacity', hold: { value: 30, state: 'open' } });
+    });
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-sheet-opacity', '30');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
+  });
+
+  it('ignores a message that arrives after a later one of the same window, and one that is not a preview', async () => {
+    const { bus, clock } = await twoWindows();
+    act(() => {
+      bus.previews.send({ from: 'other', seq: 2, setting: 'appearance.sheetOpacity', hold: null });
+      bus.previews.send({ from: 'other', seq: 1, setting: 'appearance.sheetOpacity', hold: { value: 30, state: 'open' } });
+      bus.previews.send({ setting: 'appearance.sheetOpacity' } as unknown as PreviewMessage);
+    });
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-sheet-opacity', '96');
+  });
+});
+
+describe('a drag in Settings over the real reader', () => {
+  afterEach(() => {
+    teardown();
+    vi.unstubAllGlobals();
+  });
+
+  const pointer = { button: 0, isPrimary: true, pointerId: 4 };
+  const input = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Window frame opacity' });
+  const move = (value: number) => fireEvent.input(input(), { target: { value: String(value) } });
+  const painted = () => root.getAttribute('data-ov-chrome-opacity');
+
+  async function open() {
+    const fx = client();
+    fx.read.mockResolvedValue(snapshot(1));
+    const clock = frames();
+    const m = await mount({
+      values: { 'appearance.windowMaterial': 'translucent' },
+      wrapper: ({ children }) => <WindowAppearance source={fx.source}>{children}</WindowAppearance>,
+    });
+    await waitFor(() => {
+      expect(painted()).toBe('62');
+    });
+    /** Another window saves: both the settings host and the appearance reader hear of it. */
+    const elsewhere = async (value: number) => {
+      fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: value }));
+      act(() => {
+        m.host.change('appearance.chromeOpacity', value);
+      });
+      await act(async () => {
+        fx.change(2);
+      });
+      await settle(m.clock);
+    };
+
+    return { fx, clock, m, elsewhere };
+  }
+
+  it.each(['returns to the start and releases', 'presses Escape'])('shows the value saved elsewhere mid-drag when the person %s', async (how) => {
+    const { clock, m, elsewhere } = await open();
+    fireEvent.pointerDown(input(), pointer);
+    move(30);
+    await elsewhere(40);
+    clock.run();
+    expect(painted()).toBe('30');
+    if (how === 'presses Escape') {
+      fireEvent.keyDown(input(), { key: 'Escape' });
+    } else {
+      move(62);
+    }
+
+    fireEvent.pointerUp(input(), pointer);
+    clock.run();
+    expect(painted()).toBe('40');
+    expect(input().valueAsNumber).toBe(40);
+    expect(m.host.calls.commit).toEqual([]);
+  });
+
+  it.each([true, false])('keeps the second drag under the thumb when the first save settles (took: %s)', async (took) => {
+    const { fx, clock, m } = await open();
+    const first = Promise.withResolvers<void>();
+    const answer = m.host.client.commit.bind(m.host.client);
+    vi.spyOn(m.host.client, 'commit').mockImplementationOnce(async (...args) => {
+      await first.promise;
+      return answer(...args);
+    });
+    fireEvent.pointerDown(input(), pointer);
+    move(30);
+    fireEvent.pointerUp(input(), pointer);
+    fireEvent.pointerDown(input(), pointer);
+    move(45);
+    clock.run();
+    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: took ? 30 : 62 }));
+    await act(async () => {
+      if (took) {
+        first.resolve();
+      } else {
+        first.reject(new Error('disk unavailable'));
+      }
+    });
+    await settle(m.clock);
+    clock.run();
+    expect(painted()).toBe('45');
+    fireEvent.keyDown(input(), { key: 'Escape' });
+  });
+
+  it('gives the saved value back when the row goes mid-drag', async () => {
+    const { clock, m } = await open();
+    fireEvent.pointerDown(input(), pointer);
+    move(30);
+    clock.run();
+    expect(painted()).toBe('30');
+    fireEvent.click(screen.getByRole('treeitem', { name: 'General' }));
+    await settle(m.clock);
+    expect(screen.queryByRole('slider', { name: 'Window frame opacity' })).not.toBeInTheDocument();
+    clock.run();
+    expect(painted()).toBe('62');
+  });
+
+  it('holds the released value when the session is disposed before the save answers', async () => {
+    const { fx, clock, m } = await open();
+    vi.spyOn(m.host.client, 'commit').mockReturnValue(new Promise(() => undefined));
+    fireEvent.pointerDown(input(), pointer);
+    move(30);
+    fireEvent.pointerUp(input(), pointer);
+    await act(async () => {
+      m.session.dispose();
+    });
+    await settle(m.clock);
+    clock.run();
+    expect(painted()).toBe('30');
+    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 30 }));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(painted()).toBe('30');
   });
 });
 

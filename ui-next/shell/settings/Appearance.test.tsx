@@ -21,11 +21,21 @@ const move = (input: HTMLInputElement, value: number) => fireEvent.input(input, 
 
 /** A window's preview sink that records what a row sends it, for the settings it declares live. */
 function sink(live: readonly string[]) {
-  const calls: Array<readonly [string, string, number | boolean]> = [];
+  const calls: Array<readonly [string, ...Array<string | number>]> = [];
+  const gestures = new Map<number, string>();
   const value: LivePreview = {
     supports: (setting) => live.includes(setting),
     preview: (setting, percent) => calls.push(['preview', setting, percent]),
-    release: (setting, saved) => calls.push(['release', setting, saved]),
+    end: (setting) => calls.push(['end', setting]),
+    commit: (setting) => {
+      if (!live.includes(setting)) {
+        return undefined;
+      }
+
+      gestures.set(gestures.size + 1, setting);
+      return gestures.size;
+    },
+    release: (gesture, outcome) => calls.push(['release', gestures.get(gesture)!, outcome]),
   };
   const wrapper = ({ children }: PropsWithChildren) => <LivePreviewContext.Provider value={value}>{children}</LivePreviewContext.Provider>;
   return { calls, wrapper };
@@ -48,18 +58,18 @@ describe('Live preview while dragging', () => {
     fireEvent.pointerUp(input, drag);
     await settle(m.clock);
     expect(m.host.calls.commit).toEqual([{ 'appearance.chromeOpacity': 0 }]);
-    expect(live.calls.slice(4)).toEqual([['release', 'appearance.chromeOpacity', true]]);
+    expect(live.calls.slice(4)).toEqual([['release', 'appearance.chromeOpacity', 'saved']]);
   });
 
-  it('previews the saved value again on Escape, and neither commits nor releases', async () => {
+  it('ends the gesture on Escape, and neither commits nor releases', async () => {
     const live = sink(['appearance.menuOpacity']);
     const m = await mount({ values: material, wrapper: live.wrapper });
-    const input = range('Menu and popover opacity');
+    const input = range('Menu and picker opacity');
     fireEvent.pointerDown(input, drag);
     move(input, 22);
     fireEvent.keyDown(input, { key: 'Escape' });
     fireEvent.pointerUp(input, drag);
-    expect(live.calls).toEqual([['preview', 'appearance.menuOpacity', 22], ['preview', 'appearance.menuOpacity', 90]]);
+    expect(live.calls).toEqual([['preview', 'appearance.menuOpacity', 22], ['preview', 'appearance.menuOpacity', 90], ['end', 'appearance.menuOpacity']]);
     expect(m.host.calls.commit).toEqual([]);
   });
 
@@ -72,7 +82,7 @@ describe('Live preview while dragging', () => {
 
     move(range('Dialog and sheet opacity'), 40);
     await settle(m.clock);
-    expect(live.calls.at(-1)).toEqual(['release', 'appearance.sheetOpacity', false]);
+    expect(live.calls.at(-1)).toEqual(['release', 'appearance.sheetOpacity', 'failed']);
   });
 
   it('sends the sink nothing for a setting the window does not declare live, and still commits it', async () => {
@@ -89,16 +99,33 @@ describe('Live preview while dragging', () => {
 });
 
 describe('Where each background setting shows', () => {
-  it('gives each surface setting a Tab-stop mark that describes it, and keeps the sentence on the page too', async () => {
-    await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    for (const [label, words] of [['Window frame opacity', /top bar/], ['Sidebar and page opacity', /sidebar/], ['Menu and popover opacity', /menus/], ['Dialog and sheet opacity', /dialogs/], ['Window material', /desktop show through/]] as const) {
-      const mark = screen.getByRole('img', { name: `Where ${label} shows` });
-      expect(mark).toHaveAttribute('tabindex', '0');
-      expect(mark).toHaveAccessibleDescription(words);
+  const surfaces = [['Window frame opacity', /top bar/], ['Sidebar and page opacity', /sidebar/], ['Menu and picker opacity', /menus/], ['Dialog and sheet opacity', /dialogs/], ['Window material', /desktop show through/]] as const;
+
+  it('says where each shows on its row, with no reserved lane and no "Saved."', async () => {
+    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
+    for (const [, words] of surfaces) {
+      expect(screen.getByText(words)).toBeInTheDocument();
     }
 
-    // The row's own help line and the mark's hidden description: the sentence is on the page, not only behind the mark.
-    expect(screen.getAllByText(/top bar and the strips/).length).toBeGreaterThanOrEqual(2);
+    move(range('Sidebar and page opacity'), 40);
+    await settle(m.clock);
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
+  it('opens the picture from an info button, and Escape closes it alone and gives the focus back', async () => {
+    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
+    for (const [label, words] of surfaces) {
+      const button = screen.getByRole('button', { name: `Where ${label} shows` });
+      await m.user.click(button);
+      // By selector: the test setup's stand-in for the top layer leaves jsdom believing the popover is shut, which gives it no accessible name.
+      const panel = () => document.querySelector(`[role="dialog"][aria-label="Where ${label} shows"]`);
+      expect(panel()?.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toMatch(words);
+      await m.user.keyboard('{Escape}');
+      expect(panel()).toBeNull();
+      expect(button).toHaveFocus();
+    }
+
+    expect(m.onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -434,7 +461,7 @@ describe('Window material', () => {
 
   it('locks the opacity sliders while the window material is opaque, and frees them for translucent and glass', async () => {
     const m = await mount();
-    for (const name of ['Window frame opacity', 'Sidebar and page opacity', 'Menu and popover opacity', 'Dialog and sheet opacity']) {
+    for (const name of ['Window frame opacity', 'Sidebar and page opacity', 'Menu and picker opacity', 'Dialog and sheet opacity']) {
       expect(range(name)).toHaveAttribute('aria-disabled', 'true');
     }
 
@@ -486,7 +513,7 @@ describe('Window material', () => {
 
   it('takes the latest committed value on Escape during a drag, without closing Settings or sending a change', async () => {
     const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    const input = range('Menu and popover opacity');
+    const input = range('Menu and picker opacity');
     fireEvent.pointerDown(input, drag);
     move(input, 22);
     act(() => {

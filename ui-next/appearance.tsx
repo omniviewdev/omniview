@@ -7,7 +7,7 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ThemeSelection } from '../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
-import { LivePreviewContext, type LivePreview } from './livePreview';
+import { LivePreviewContext, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
 import { HOST_SCOPE } from './shell/settings/model/types';
 import { RegistryThemePreviewContext, useRegistryThemeSession } from './registryThemePreview';
 import type { FirstPaint } from './themeBootstrap';
@@ -21,7 +21,11 @@ export type AppearanceSource = {
   readonly changed: (listener: (revision: number) => void) => () => void;
   readonly reconnect: (listener: () => void) => () => void;
   readonly commitTheme?: (id: string, slot: ThemeSlot) => Promise<boolean>;
+  /** How a preview reaches the app's other windows. Absent: it paints this window alone. */
+  readonly previews?: PreviewChannel;
 };
+
+const PREVIEW_EVENT = 'appearance/preview';
 
 export type ThemePreview = {
   readonly catalog: Pick<ThemeCatalog, 'getDefinition' | 'getSnapshot' | 'subscribe'>;
@@ -44,6 +48,17 @@ const host: AppearanceSource = {
   commitTheme: async (id, slot) => {
     const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${slot}`]: id });
     return result.applied && !result.uncertain;
+  },
+  // The runtime's events reach every window of the app. Nothing is stored: a lost message is cosmetic, and focusing a window drops what it holds for another.
+  previews: {
+    send: (message) => {
+      void Events.Emit(PREVIEW_EVENT, message).catch((error: unknown) => {
+        console.warn('[appearance] a preview did not reach the other windows', error);
+      });
+    },
+    listen: (listener) => Events.On(PREVIEW_EVENT, (event) => {
+      listener(event.data);
+    }),
   },
 };
 
@@ -74,18 +89,43 @@ export function useTabLabelsSetting(): TabLabels {
 let selectionGeneration = 0;
 const materialAttribute = 'data-ov-material';
 const motionAttribute = 'data-ov-motion';
+type SurfaceRow = {
+  readonly setting: string;
+  readonly preference: 'chromeOpacity' | 'contentOpacity' | 'menuOpacity' | 'sheetOpacity';
+  readonly attribute: string;
+  readonly live?: boolean;
+};
 /**
  * The background percentages painted as attributes on the root, and the one place that says which of them preview live while a slider is dragged (`live`). Turning a setting's preview off is deleting its `live`.
- * A live preview goes through the same attribute write as a saved value, at most once a frame, and costs nothing while nobody drags: no listener, observer or timer is kept between gestures.
+ * A preview goes through the same attribute write as a saved value, at most once a frame per window, and is relayed to the app's other windows. Between gestures a window keeps only its ear on that relay: no frame, timer or observer.
  */
-const surfaces = [
+const surfaces: readonly SurfaceRow[] = [
   { setting: 'appearance.chromeOpacity', preference: 'chromeOpacity', attribute: 'data-ov-chrome-opacity', live: true },
   { setting: 'appearance.contentOpacity', preference: 'contentOpacity', attribute: 'data-ov-content-opacity', live: true },
   { setting: 'appearance.menuOpacity', preference: 'menuOpacity', attribute: 'data-ov-menu-opacity', live: true },
   { setting: 'appearance.sheetOpacity', preference: 'sheetOpacity', attribute: 'data-ov-sheet-opacity', live: true },
-] as const;
-type Surface = (typeof surfaces)[number];
-const liveSurface = (setting: string): Surface | undefined => surfaces.find((surface) => surface.live && surface.setting === setting);
+];
+export function liveSurface(setting: string, rows: readonly SurfaceRow[] = surfaces): SurfaceRow | undefined {
+  return rows.find((row) => row.live === true && row.setting === setting);
+}
+
+type HoldState = 'open' | 'sent' | 'saved';
+/** A value shown over the saved one. `from`: the window it came from, `undefined` for this one. `sent` and `saved` go with the host's next answers. */
+type Hold = { value: number; state: HoldState; readonly from: string | undefined; readonly gesture: number };
+let gestures = 0;
+
+const percentage = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+
+function isPreviewMessage(message: unknown): message is PreviewMessage {
+  if (typeof message !== 'object' || message === null || !('from' in message) || !('seq' in message) || !('setting' in message) || !('hold' in message)) {
+    return false;
+  }
+
+  const { from, seq, setting, hold } = message;
+  return typeof from === 'string' && typeof seq === 'number' && typeof setting === 'string' && (hold === null || (
+    typeof hold === 'object' && 'value' in hold && typeof hold.value === 'number' && 'state' in hold && (hold.state === 'open' || hold.state === 'sent' || hold.state === 'saved')
+  ));
+}
 
 /** Theme and controls belong in React. Updating one background percentage must not wake either one. */
 function viewOf({ preferences: p, material }: AppearanceSnapshot, selection: WindowSelection, forcedOpaque: boolean, previous: View): View {
@@ -141,11 +181,13 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
   const acceptTheme = useRef<AppearanceSource['commitTheme']>(undefined);
-  const engine = useRef<Pick<LivePreview, 'preview' | 'release'>>(undefined);
+  const engine = useRef<Omit<LivePreview, 'supports'>>(undefined);
   const livePreview = useMemo<LivePreview>(() => ({
     supports: (setting) => liveSurface(setting) !== undefined,
     preview: (setting, value) => engine.current?.preview(setting, value),
-    release: (setting, saved) => engine.current?.release(setting, saved),
+    end: (setting) => engine.current?.end(setting),
+    commit: (setting) => engine.current?.commit(setting),
+    release: (gesture, outcome) => engine.current?.release(gesture, outcome),
   }), []);
   const [previewId, setPreviewId] = useState<string>();
   const registryPreview = useRegistryThemeSession();
@@ -197,8 +239,15 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     let generation = 0;
     let queued = false;
     let live = true;
-    // A value under a person's thumb, by setting. `released`: the save was sent, and the value stays until the next saved snapshot replaces it.
-    const held = new Map<string, { value: number; released: boolean }>();
+    // Values under a person's thumb, here or in another window, by setting.
+    const held = new Map<string, Hold>();
+    const channel = source.previews;
+    const self = Math.random().toString(36).slice(2);
+    let sequence = 0;
+    // This window's holds that have changed since the other windows last heard of them.
+    const unsent = new Set<string>();
+    // The latest message heard, by window and setting.
+    const heard = new Map<string, number>();
     let frame = 0;
     let accepted: { readonly id: string; readonly slot: ThemeSlot; readonly resolve: (ok: boolean) => void } | undefined;
 
@@ -221,42 +270,136 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       }
     };
 
+    const send = (setting: string) => {
+      unsent.delete(setting);
+      const hold = held.get(setting);
+      sequence += 1;
+      channel?.send({ from: self, seq: sequence, setting, hold: hold && hold.from === undefined ? { value: hold.value, state: hold.state } : null });
+    };
+
     const paintHeld = () => {
       frame = 0;
-      if (live) {
-        paintSurfaces();
+      paintSurfaces();
+      for (const setting of unsent) {
+        send(setting);
       }
+    };
+
+    const schedule = () => {
+      frame ||= requestAnimationFrame(paintHeld);
+    };
+
+    // A gesture's end is told at once: a window being hidden or closed runs no more frames.
+    const drop = (setting: string) => {
+      held.delete(setting);
+      send(setting);
+      schedule();
     };
 
     engine.current = {
       preview: (setting, value) => {
-        const surface = liveSurface(setting);
-        if (!surface || !snapshot) {
+        if (!liveSurface(setting)) {
           return;
         }
 
-        const next = Math.max(0, Math.min(100, Math.round(value)));
-        if (next === snapshot.preferences[surface.preference]) {
-          held.delete(setting);
+        const next = percentage(value);
+        const hold = held.get(setting);
+        if (hold?.from === undefined && hold?.state === 'open') {
+          if (hold.value === next) {
+            return;
+          }
+
+          hold.value = next;
         } else {
-          held.set(setting, { value: next, released: false });
+          gestures += 1;
+          held.set(setting, { value: next, state: 'open', from: undefined, gesture: gestures });
         }
 
-        frame ||= requestAnimationFrame(paintHeld);
+        unsent.add(setting);
+        schedule();
       },
-      release: (setting, saved) => {
-        const entry = held.get(setting);
-        if (!entry) {
-          return;
+      end: (setting) => {
+        const hold = held.get(setting);
+        if (hold?.from === undefined && hold?.state === 'open') {
+          drop(setting);
+        }
+      },
+      commit: (setting) => {
+        const hold = held.get(setting);
+        if (hold?.from !== undefined || hold?.state !== 'open') {
+          return undefined;
         }
 
-        if (saved) {
-          entry.released = true;
-        } else {
-          held.delete(setting);
-          frame ||= requestAnimationFrame(paintHeld);
+        hold.state = 'sent';
+        send(setting);
+        return hold.gesture;
+      },
+      release: (gesture, outcome) => {
+        for (const [setting, hold] of held) {
+          if (hold.from !== undefined || hold.gesture !== gesture) {
+            continue;
+          }
+
+          if (outcome === 'failed') {
+            drop(setting);
+          } else if (outcome === 'saved') {
+            hold.state = 'saved';
+            send(setting);
+            refresh();
+          }
         }
       },
+    };
+
+    const hear = (message: unknown) => {
+      if (!isPreviewMessage(message) || message.from === self || !liveSurface(message.setting)) {
+        return;
+      }
+
+      const { from, seq, setting, hold } = message;
+      const key = `${from} ${setting}`;
+      if (seq <= (heard.get(key) ?? 0)) {
+        return;
+      }
+
+      heard.set(key, seq);
+      if (hold) {
+        held.set(setting, { value: percentage(hold.value), state: hold.state, from, gesture: 0 });
+        if (hold.state === 'saved') {
+          refresh();
+        }
+      } else if (held.get(setting)?.from === from) {
+        held.delete(setting);
+      } else {
+        return;
+      }
+
+      schedule();
+    };
+
+    // Another window cannot be in a gesture once this one has the focus: its slider cancels on blur. This also ends the hold of a window that died without a word.
+    const dropForeign = () => {
+      for (const [setting, hold] of held) {
+        if (hold.from === undefined) {
+          continue;
+        }
+
+        if (hold.state === 'open') {
+          held.delete(setting);
+          schedule();
+        } else {
+          hold.state = 'saved';
+        }
+      }
+    };
+
+    // This window is going: its holds that no save stands behind go with it.
+    const leave = () => {
+      for (const [setting, hold] of held) {
+        if (hold.from === undefined && hold.state === 'open') {
+          drop(setting);
+        }
+      }
     };
 
     const paint = () => {
@@ -318,16 +461,22 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
             return;
           }
 
-          if (next.revision > revision) {
+          const news = next.revision > revision;
+          // A read asked after a save took answers for it, with news or without; a save of unknown fate waits for news.
+          let dropped = false;
+          for (const [setting, hold] of held) {
+            if (hold.state === 'saved' || (news && hold.state === 'sent')) {
+              held.delete(setting);
+              dropped = true;
+            }
+          }
+
+          if (news) {
             revision = next.revision;
             snapshot = next;
-            for (const [setting, entry] of held) {
-              if (entry.released) {
-                held.delete(setting);
-              }
-            }
-
             paint();
+          } else if (dropped) {
+            paintSurfaces();
           }
 
           settle(snapshot);
@@ -358,6 +507,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       closeRegistryPreview();
       refresh();
     });
+    const offPreviews = channel?.listen(hear);
     const offCatalog = catalog.subscribe(() => {
       setPreviewId((id) => id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
       paint();
@@ -379,13 +529,17 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     }
 
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', dropForeign);
     window.addEventListener('focus', refresh);
+    window.addEventListener('pagehide', leave);
     window.addEventListener('online', refresh);
     paint();
     refresh();
     return () => {
+      leave();
       live = false;
       engine.current = undefined;
+      offPreviews?.();
       cancelAnimationFrame(frame);
       held.clear();
       acceptTheme.current = undefined;
@@ -398,7 +552,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       }
 
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', dropForeign);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('pagehide', leave);
       window.removeEventListener('online', refresh);
       for (const [key, value] of prior) {
         if (value === null) {
