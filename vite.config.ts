@@ -185,6 +185,7 @@ const domainTests = [
   'ui-next/plugins/contract/**/*.test.ts',
   'packages/omniviewdev-runtime/src/ui/bundle/**/*.test.ts',
   'packages/omniviewdev-runtime/scripts/contract-index.test.ts',
+  'packages/omniviewdev-runtime/scripts/css-tokens.test.ts',
   'packages/omniviewdev-runtime/scripts/surface.test.ts',
 ];
 const browserSetup = ['./ui/test-setup.ts', './ui-next/test-setup.ts'];

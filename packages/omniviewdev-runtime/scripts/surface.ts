@@ -603,7 +603,7 @@ function pluginSupplies(key: string, hostSupplied: readonly string[]): boolean {
   return host === (segments.filter((segment) => /^\(\d+\)/.test(segment)).length % 2 === 1);
 }
 
-const itemKey = /^(?:export|member|key):[\x21-\x7e]+$/;
+const itemKey = /^(?:export|member|key|token|layer):[\x21-\x7e]+$/;
 
 const maxKeyBytes = 512;
 
