@@ -1241,14 +1241,14 @@ describe('a second line that is cut', () => {
   it('is shown by the rest itself where the caller has no card for it', () => {
     vi.useFakeTimers();
     try {
-      mount({ scene: sceneOf([node('api', 0, 0, { sublabel: 'a-long-namespace', fullSublabel: 'a-long-namespace' })], []), renderNodeHover: () => undefined });
-      const line = screen.getByText(/a-long-namespace/, { selector: '[data-ov-line]' });
+      mount({ scene: sceneOf([node('api', 0, 0, { sublabel: 'a-long-place-name', fullSublabel: 'a-long-place-name' })], []), renderNodeHover: () => undefined });
+      const line = screen.getByText(/a-long-place-name/, { selector: '[data-ov-line]' });
       Object.defineProperties(line, { scrollWidth: { value: 300 }, clientWidth: { value: 100 } });
       fireEvent.pointerOver(line, { pointerType: 'mouse' });
       act(() => {
         vi.advanceTimersByTime(600);
       });
-      expect(screen.getByRole('dialog').textContent).toContain('Worker · a-long-namespace');
+      expect(screen.getByRole('dialog').textContent).toContain('Worker · a-long-place-name');
     } finally {
       vi.useRealTimers();
     }

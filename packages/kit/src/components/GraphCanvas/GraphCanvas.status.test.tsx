@@ -394,6 +394,7 @@ describe('the marks of the overview while the picture zooms', () => {
           vi.advanceTimersByTime(ms);
         });
       };
+
       wheel(2000, 1000);
       expect(camera().getAttribute('data-ov-zoom')).toBe('overview');
       const out = Number(camera().getAttribute('data-ov-scale'));

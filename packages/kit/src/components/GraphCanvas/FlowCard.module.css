@@ -620,7 +620,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    --_size: clamp(4px, calc(var(--_height) * var(--_zoom, 1)), 16px);
+    --_size: clamp(4px, calc(var(--_height, 0px) * var(--_zoom, 1)), 16px);
 
     width: var(--_size);
     height: var(--_size);
