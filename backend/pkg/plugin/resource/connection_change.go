@@ -432,15 +432,16 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	return connections, nil
 }
 
-// movedConnections is, for the caller that holds profilesMu, the connections the host lists that the new list lacks
-// (dropped), and those that it lists with a client configuration that sends reads elsewhere (changed,
-// [resourcev2.SameConnectionClientConfig]), except the ones already retired. A change of how a connection is shown or
+// movedConnections is, for the caller that holds profilesMu, the connections the host lists that the new list lacks,
+// which it returns first, and then those that it lists with a client configuration that sends reads elsewhere
+// ([resourcev2.SameConnectionClientConfig]), except the ones already retired. A change of how a connection is shown or
 // orchestrated moves nothing.
-func (c *controller) movedConnections(pluginID string, listed []types.Connection, retired []string) (dropped, changed []string) {
+func (c *controller) movedConnections(pluginID string, listed []types.Connection, retired []string) ([]string, []string) {
 	now := make(map[string]int, len(listed))
 	for i := range listed {
 		now[listed[i].ID] = i
 	}
+	var dropped, changed []string
 	for _, connection := range c.getConnections(pluginID) {
 		if slices.Contains(retired, connection.ID) {
 			continue
