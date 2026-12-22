@@ -6,7 +6,7 @@ import { buildModel, compare, type GraphModel } from './model';
 import { isOverloaded, shapeGraph, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphBoundary, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphLayoutKind, GraphSlot } from './types';
-import { statusFailuresLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
+import { statusFailuresLabel, statusRoleLabel, statusRollupDescription, WORDS } from './words';
 
 export type GraphRowsInput = {
   readonly nodes: readonly CanvasNode[];
@@ -106,7 +106,7 @@ function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGrap
     const failures = status?.failures.get(card);
     let note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
     if (rollup !== undefined) {
-      note += ` · ${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`;
+      note += ` · ${statusRollupDescription(rollup)}`;
     }
 
     if (failures !== undefined) {

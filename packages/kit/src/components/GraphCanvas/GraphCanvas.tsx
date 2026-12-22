@@ -139,6 +139,17 @@ function glideBetween(from: GraphViewport, to: GraphViewport, apply: GlideStep):
   };
 }
 
+/**
+ * The overview's blocks and marks keep their size on screen. Their scale is an attribute of the camera, in steps of a ratio of 1.25 (`FlowCard.module.css`), so that a gesture or a controlled camera restyles the cards only
+ * when the scale has moved by a step, and no React commit is made for it.
+ */
+function paintScale(camera: HTMLDivElement, k: number) {
+  const step = String(Math.round(Math.log(k) / Math.log(1.25)));
+  if (camera.dataset.ovZoom === 'overview' && camera.dataset.ovScale !== step) {
+    camera.dataset.ovScale = step;
+  }
+}
+
 /** A zoom-out can hide already mounted ring detail immediately. React changes membership only at rest. */
 function ringPreview(camera: HTMLDivElement, scale: number | undefined, crowded: boolean) {
   const show = scale ?? Infinity;
@@ -1510,6 +1521,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
       ringPreview(camera.current, stays ? live?.k : undefined, crowded);
+      paintScale(camera.current, at.k);
     } else if (rendering.current === undefined) {
       // A child engine can have mounted with the preceding gesture before the fit key reset.
       enginePaint.current?.();
@@ -1540,6 +1552,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       host();
     } else if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
+      paintScale(camera.current, at.k);
       if (settled.stays && at.k !== painted.current.k) {
         ringPreview(camera.current, at.k, settled.crowded);
       }
