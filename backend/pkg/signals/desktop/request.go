@@ -1,9 +1,9 @@
 package desktop
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -16,23 +16,26 @@ import (
 // maxRequestBytes bounds the JSON text of a request. It is checked before anything of the text is decoded.
 const maxRequestBytes = 4 << 20
 
+// maxRequestDepth is deeper than the deepest member of a request, a scope entry of a subject's address.
+const maxRequestDepth = 8
+
 type catalogRequest struct {
 	Subject subjectRequest `json:"subject"`
 }
 
 type queryRequest struct {
-	Subjects subjectList   `json:"subjects"`
-	Signals  signalList    `json:"signals"`
-	Window   windowRequest `json:"window"`
+	Subjects []subjectRequest `json:"subjects"`
+	Signals  []string         `json:"signals"`
+	Window   windowRequest    `json:"window"`
 }
 
 type readRequest struct {
-	Subjects subjectList   `json:"subjects"`
-	Signals  signalList    `json:"signals"`
-	Window   windowRequest `json:"window"`
-	MaxRows  int           `json:"maxRows"`
-	Cursor   string        `json:"cursor"`
-	Mode     hub.ReadMode  `json:"mode"`
+	Subjects []subjectRequest `json:"subjects"`
+	Signals  []string         `json:"signals"`
+	Window   windowRequest    `json:"window"`
+	MaxRows  int              `json:"maxRows"`
+	Cursor   string           `json:"cursor"`
+	Mode     hub.ReadMode     `json:"mode"`
 }
 
 // subjectRequest is a subject as a frame's subject table writes it, without the number and the address key.
@@ -66,64 +69,124 @@ type rowsRequest struct {
 	Order signals.Order `json:"order"`
 }
 
-// subjectList and signalList refuse the element after their cap before they decode it, so a request cannot make the
-// host allocate a list longer than the hub would read.
-type (
-	subjectList []subjectRequest
-	signalList  []string
-)
-
-func (l *subjectList) UnmarshalJSON(data []byte) error {
-	return decodeCapped(data, signals.MaxSubjects, (*[]subjectRequest)(l))
-}
-
-func (l *signalList) UnmarshalJSON(data []byte) error {
-	return decodeCapped(data, signals.MaxSignals, (*[]string)(l))
-}
-
-func decodeCapped[T any](data []byte, limit int, out *[]T) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	opening, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	// A member written twice under two spellings replaces the list, as it does for any other member, and never joins
-	// two lists into one.
-	*out = nil
-	if opening == nil {
-		return nil
-	}
-	if opening != json.Delim('[') {
-		return resourcev2.NewError("INVALID_REQUEST", "A list is required.")
-	}
-	for decoder.More() {
-		if len(*out) == limit {
-			return resourcev2.NewError("RESOURCE_LIMIT", "The list is over its limit.")
-		}
-		var element T
-		if err = decoder.Decode(&element); err != nil {
-			return err
-		}
-		*out = append(*out, element)
-	}
-	return nil
-}
-
 // decode reads one request strictly. Its error carries the host's words only: nothing of the request is repeated.
 func decode(encoded string, out any) error {
 	if len(encoded) > maxRequestBytes {
 		return classError(hub.ClassTooLarge)
+	}
+	// Before anything is decoded into a value, so that no list or text over its bound is ever allocated as one.
+	scan := scanner{decoder: json.NewDecoder(strings.NewReader(encoded))}
+	scan.decoder.UseNumber()
+	if err := scan.value("", 0, nil); err != nil {
+		return err
 	}
 	err := transportjson.Decode(encoded, out)
 	if err == nil {
 		return nil
 	}
 	var refused *apperror.AppError
-	if errors.As(err, &refused) && refused.Code == "RESOURCE_LIMIT" {
+	if errors.As(err, &refused) && refused.Code == codeLimit {
 		return classError(hub.ClassTooLarge)
 	}
 	return classError(hub.ClassInvalid)
+}
+
+// scanner walks the tokens of a request and refuses what the decoder of a value would accept or would only refuse after
+// it had allocated it: a member name that is not written as the contract writes it, a list over its cap and a subject
+// over the bounds of the signals wire. It keeps nothing of the request.
+type scanner struct{ decoder *json.Decoder }
+
+// subjectText counts the bytes of the texts of one subject, as the SDK counts those of a subject table entry: every text
+// of its route, its address and its part. The plugin id has its own bound.
+type subjectText struct{ bytes int }
+
+// value reads the value of the member name, which is inside the subject when subject is not nil.
+func (s scanner) value(name string, depth int, subject *subjectText) error {
+	token, err := s.decoder.Token()
+	if err != nil {
+		return classError(hub.ClassInvalid)
+	}
+	switch token := token.(type) {
+	case string:
+		if subject != nil && name != "pluginId" {
+			if subject.bytes += len(token); subject.bytes > signals.MaxSubjectEntryBytes {
+				return classError(hub.ClassTooLarge)
+			}
+		}
+		return nil
+	case json.Delim:
+		if depth == maxRequestDepth {
+			return classError(hub.ClassInvalid)
+		}
+		if token == '{' {
+			return s.object(depth, subject)
+		}
+		return s.list(name, depth, subject)
+	}
+	return nil
+}
+
+func (s scanner) object(depth int, subject *subjectText) error {
+	for s.decoder.More() {
+		token, err := s.decoder.Token()
+		name, named := token.(string)
+		if err != nil || !named || !isMember(name) {
+			return classError(hub.ClassInvalid)
+		}
+		inside := subject
+		if inside == nil && name == "subject" {
+			inside = new(subjectText)
+		}
+		if err := s.value(name, depth+1, inside); err != nil {
+			return err
+		}
+	}
+	return s.close()
+}
+
+func (s scanner) list(name string, depth int, subject *subjectText) error {
+	limit := -1
+	switch name {
+	case "subjects":
+		limit = signals.MaxSubjects
+	case "signals":
+		limit = signals.MaxSignals
+	case "scope":
+		limit = signals.MaxSubjectScope
+	}
+	for count := 0; s.decoder.More(); count++ {
+		if count == limit {
+			return classError(hub.ClassTooLarge)
+		}
+		inside := subject
+		if inside == nil && name == "subjects" {
+			inside = new(subjectText)
+		}
+		if err := s.value("", depth+1, inside); err != nil {
+			return err
+		}
+	}
+	return s.close()
+}
+
+func (s scanner) close() error {
+	if _, err := s.decoder.Token(); err != nil {
+		return classError(hub.ClassInvalid)
+	}
+	return nil
+}
+
+// isMember says whether a request has a member of exactly this name. The decoder of a value matches a member whatever
+// its case, so without this a member could be written twice under two spellings. No two of these differ in case only.
+func isMember(name string) bool {
+	switch name {
+	case "subject", "subjects", "signals", "window", "maxRows", "cursor", "mode",
+		"pluginId", "route", "connection", "reference", "part", "kind", "name",
+		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
+		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order":
+		return true
+	}
+	return false
 }
 
 func (s subjectRequest) query() signals.QuerySubject {
@@ -144,7 +207,7 @@ func (s subjectRequest) valid() error {
 // query is the hub's request for the admitted subjects, the signal ids and the window.
 func (w windowRequest) query(subjects []signals.QuerySubject, ids []string) (hub.QueryRequest, error) {
 	window, err := w.sdk()
-	return hub.QueryRequest{Subjects: subjects, Signals: ids, Window: window}, err
+	return hub.QueryRequest{Subjects: subjects, Signals: ids, Window: window, Current: nil}, err
 }
 
 func (w windowRequest) sdk() (signals.ReadWindow, error) {

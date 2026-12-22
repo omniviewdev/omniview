@@ -34,9 +34,26 @@ type hostSignals struct {
 	close func()
 }
 
+// connectionChanges is what the resource controller tells of its connections.
+type connectionChanges interface {
+	SetConnectionChangeHook(begin func(pluginID, connectionID string) func())
+	AddConnectionChangeHook(observe func(pluginID, connectionID string))
+}
+
+// retireOnConnectionChanges has the hub drop what it kept of a connection, on both of the ways the resource controller
+// says that one changes: around a change it makes (begin's own hook, the metric fence, stays), and at each retirement of
+// a source, which is all it says of a connection that a watched list changed or dropped.
+func retireOnConnectionChanges(
+	resources connectionChanges, begin func(pluginID, connectionID string) func(), retire func(pluginID, connectionID string),
+) {
+	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, retire))
+	resources.AddConnectionChangeHook(retire)
+}
+
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 func newHostSignals(
 	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
+	current func(admitted context.Context) error,
 ) (hostSignals, error) {
 	providers := signalsprovider.NewController(log)
 	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil})
@@ -44,7 +61,7 @@ func newHostSignals(
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
-		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithAdmissionBatch,
+		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithAdmissionBatch, Current: current,
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals service: %w", err)

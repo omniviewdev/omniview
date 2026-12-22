@@ -125,6 +125,11 @@ type Controller interface {
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
+	// AddConnectionChangeHook adds an observer of every source retirement: a stop, a profile change, a rebinding and a
+	// connection that a watched list changed or dropped, which no change hook surrounds.
+	AddConnectionChangeHook(func(pluginID, connectionID string))
+	// ReferenceCurrent says whether what admitted a context of AdmitReference is still there.
+	ReferenceCurrent(admitted context.Context) error
 	// BorrowableConnections reads local lifecycle bookkeeping, not provider health.
 	BorrowableConnections(pluginID string) []BorrowableConnection
 	AdmitReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (context.Context, error)

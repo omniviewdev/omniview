@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -56,7 +57,10 @@ func queryOf(subjects, signalIDs, window string) string {
 	return `{"subjects":[` + subjects + `],"signals":[` + signalIDs + `],"window":` + window + `}`
 }
 
-type batchKey struct{}
+type (
+	batchKey struct{}
+	runKey   struct{}
+)
 
 type admission struct {
 	operation, plugin, connection, id string
@@ -72,6 +76,10 @@ type fixture struct {
 	admitted []admission
 	batches  int
 	refused  map[string]error
+	// run is the run of the plugin whose resources are admitted. A restart is a new one.
+	run int
+	// admitting is called for each admission, after it has been made.
+	admitting func(id string)
 }
 
 type options struct {
@@ -101,9 +109,21 @@ func newFixture(t *testing.T, o options) *fixture {
 			ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
 		) (context.Context, error) {
 			f.mu.Lock()
-			defer f.mu.Unlock()
 			f.admitted = append(f.admitted, admission{operation, plugin, route.Connection, reference.Address.ID, ctx.Value(batchKey{})})
-			return ctx, f.refused[reference.Address.ID]
+			admitted, refused, admitting := context.WithValue(ctx, runKey{}, f.run), f.refused[reference.Address.ID], f.admitting
+			f.mu.Unlock()
+			if admitting != nil {
+				admitting(reference.Address.ID)
+			}
+			return admitted, refused
+		},
+		Current: func(admitted context.Context) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if admitted.Value(runKey{}) != f.run {
+				return resourcev2.NewError("RESET_REQUIRED", "token=plugin-secret")
+			}
+			return nil
 		},
 		Batch: func(ctx context.Context) context.Context {
 			f.mu.Lock()
@@ -117,6 +137,12 @@ func newFixture(t *testing.T, o options) *fixture {
 }
 
 func (f *fixture) window(t *testing.T) context.Context { return f.windows.Authenticate(t.Context()) }
+
+func (f *fixture) restart() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.run++
+}
 
 func (f *fixture) admissions() []admission {
 	f.mu.Lock()
@@ -235,7 +261,8 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 		) (context.Context, error) {
 			return ctx, nil
 		},
-		Batch: func(ctx context.Context) context.Context { return ctx },
+		Batch:   func(ctx context.Context) context.Context { return ctx },
+		Current: func(context.Context) error { return nil },
 	}
 	_, err = desktop.New(complete)
 	require.NoError(t, err)
@@ -244,6 +271,7 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 		"windows": func(c *desktop.Config) { c.Windows = nil },
 		"admit":   func(c *desktop.Config) { c.Admit = nil },
 		"batch":   func(c *desktop.Config) { c.Batch = nil },
+		"current": func(c *desktop.Config) { c.Current = nil },
 	} {
 		config := complete
 		without(&config)
@@ -262,6 +290,12 @@ func TestACallThatNoWindowMadeIsRefused(t *testing.T) {
 		"a window's principal without its transport": invocation.NewScope(invocation.KindWindow).Context(t.Context()),
 	} {
 		for method, err := range f.calls(ctx, subjectOne) {
+			t.Log(caller, method)
+			requireRefusal(t, err, "FORBIDDEN", hub.ClassDenied)
+		}
+		// Nothing of a request is decoded for a caller that is no window: a request that could not be read is refused
+		// as any other.
+		for method, err := range f.calls(ctx, `{"not a subject`) {
 			t.Log(caller, method)
 			requireRefusal(t, err, "FORBIDDEN", hub.ClassDenied)
 		}
@@ -408,6 +442,13 @@ func TestARequestIsDecodedStrictly(t *testing.T) {
 		"two windows":           queryOf(subjectOne, `"load"`, `{"current":{"at":1},"range":{"from":1,"to":2}}`),
 		"no window":             queryOf(subjectOne, `"load"`, `{}`),
 		"no subject":            queryOf("", `"load"`, currentWindow),
+		// The decoder of a value matches a member name whatever its case, so another spelling is refused before it.
+		"a member under another spelling": strings.Replace(good, `"window"`, `"Window"`, 1),
+		"a member written under two":      strings.Replace(good, `"signals"`, `"Subjects":[`+subjectWide+`],"signals"`, 1),
+		"a letter that folds to another":  strings.Replace(good, `"signals"`, `"ſignals"`, 1),
+		"a subject member under another":  queryOf(strings.Replace(subjectOne, `"pluginId"`, `"PluginID"`, 1), `"load"`, currentWindow),
+		"a part member under another": queryOf(strings.TrimSuffix(subjectOne, "}")+`,"part":{"kind":"port","name":"a","Name":"b"}}`,
+			`"load"`, currentWindow),
 	} {
 		_, err := f.service.Query(f.window(t), request)
 		t.Log(name)
@@ -417,21 +458,85 @@ func TestARequestIsDecodedStrictly(t *testing.T) {
 	assert.Empty(t, f.provider.Calls())
 }
 
-// A member written twice under two spellings is one member to the decoder: the last one wins, and what is admitted is
-// what is read.
-func TestAListWrittenTwiceIsNotJoined(t *testing.T) {
+// scoped is subjectOne with the given scope entries.
+func scoped(entries ...string) string {
+	return strings.Replace(subjectOne, `"scope":[]`, `"scope":[`+strings.Join(entries, ",")+`]`, 1)
+}
+
+func dimensions(count int) []string {
+	entries := make([]string, count)
+	for i := range entries {
+		entries[i] = `{"dimension":"d` + strconv.Itoa(i) + `","value":"v"}`
+	}
+	return entries
+}
+
+// The signals bounds of one subject are checked before anything of it is decoded. Each request over a bound here would be
+// refused as invalid if it were decoded as far as what follows the bound.
+func TestASubjectOverTheSignalsBoundsIsRefusedBeforeDecoding(t *testing.T) {
+	f := newFixture(t, options{})
+	long := strings.Repeat("i", signals.MaxSubjectEntryBytes)
+	for name, subject := range map[string]string{
+		"scope entries": scoped(append(dimensions(signals.MaxSubjectScope), `{"unheard":"of"}`)...),
+		"one long text": strings.Replace(subjectOne, `"id":"one"`, `"id":"`+long+`","dimension":{}`, 1),
+		"many texts": strings.Replace(subjectOne, `"id":"one"`,
+			`"id":"`+long[:len(long)/2]+`","incarnation":"`+long[:len(long)/2]+`","dimension":{}`, 1),
+	} {
+		for method, err := range f.calls(f.window(t), subject) {
+			t.Log(name, method)
+			requireRefusal(t, err, "RESOURCE_LIMIT", hub.ClassTooLarge)
+		}
+	}
+	assert.Empty(t, f.admissions())
+	assert.Empty(t, f.provider.Calls())
+}
+
+// Every member that a request may hold, and a subject at its scope bound, are accepted.
+func TestEveryMemberOfARequestIsAccepted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{})
-		request := strings.Replace(queryOf(subjectNamed("one"), `"load"`, currentWindow),
-			`"signals"`, `"Subjects":[`+subjectNamed("two")+`],"signals"`, 1)
+		subject := strings.TrimSuffix(scoped(dimensions(signals.MaxSubjectScope)...), "}}}") +
+			`},"incarnation":"first"},"part":{"kind":"port","name":"http"}}`
 
-		_, err := f.service.Query(f.window(t), request)
-
-		require.NoError(t, err)
-		require.Len(t, f.admissions(), 1)
-		assert.Equal(t, "two", f.admissions()[0].id)
-		require.Len(t, f.provider.Queries()[0].Subjects, 1)
+		for _, request := range []string{
+			queryOf(subject, `"load"`, `{"current":{"at":1,"maxSampleAge":1}}`),
+			queryOf(subject, `"load"`, rangeWindow),
+			strings.TrimSuffix(queryOf(subject, `"lines"`, rowsWindow), "}") + `,"maxRows":1,"cursor":"","mode":""}`,
+		} {
+			_, err := f.service.Read(f.window(t), request)
+			require.NoError(t, err, request)
+		}
+		assert.Len(t, f.admissions(), 3)
 	})
+}
+
+// A reference is admitted against one run of its plugin. What replaces that run, while the references of the call are
+// still being admitted or after, is told nothing of them.
+func TestAPluginRestartedDuringAdmissionReachesNoReplacement(t *testing.T) {
+	for name, during := range map[string]string{"between two admissions": "one", "after the last": "two"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, options{})
+				f.admitting = func(id string) {
+					if id == during {
+						f.restart()
+					}
+				}
+				subjects := subjectNamed("one") + "," + subjectNamed("two")
+
+				for method, err := range f.calls(f.window(t), subjects) {
+					if method == "Catalog" && during == "two" {
+						continue // It admits the first subject alone.
+					}
+					t.Log(method)
+					requireRefusal(t, err, "UNAVAILABLE", hub.ClassUnavailable)
+					assert.NotContains(t, err.Error(), "plugin-secret")
+				}
+
+				assert.Empty(t, f.provider.Queries())
+			})
+		})
+	}
 }
 
 func TestAProviderErrorReachesTheWindowAsTheHostsSentence(t *testing.T) {

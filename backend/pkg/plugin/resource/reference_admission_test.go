@@ -93,6 +93,42 @@ func TestAdmitReferenceAdmitsASignalRead(t *testing.T) {
 	require.Equal(t, []string{"signals.Read", "signals.Read"}, operations)
 }
 
+// A caller that reads after it admitted asks whether what admitted the reference is still there: the same run of the plugin, with the same source behind the route.
+func TestAnAdmittedReferenceStopsBeingCurrent(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	// start is a run of the plugin.
+	start := func() {
+		provider := &mockProvider{}
+		registerActionTestPlugin(ctrl, "p1", provider)
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return canonicalTestCatalog("p1", "box"), nil
+		})
+	}
+	admit := func() context.Context {
+		t.Helper()
+		input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+		admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "p1", input.Route, input.Reference)
+		require.NoError(t, err)
+		require.NoError(t, ctrl.ReferenceCurrent(admitted))
+		return admitted
+	}
+
+	start()
+	beforeRetirement := admit()
+	ctrl.pluginsMu.Lock()
+	err := ctrl.invalidateSourceRoutesLocked("p1", []string{"conn-1"}, false)
+	ctrl.pluginsMu.Unlock()
+	require.NoError(t, err)
+	require.Error(t, ctrl.ReferenceCurrent(beforeRetirement), "the route's source was retired")
+
+	start()
+	beforeRestart := admit()
+	start()
+	require.Error(t, ctrl.ReferenceCurrent(beforeRestart), "the plugin started again")
+
+	require.Error(t, ctrl.ReferenceCurrent(testInvocationContext()), "nothing was admitted")
+}
+
 func TestAdmitReferenceBoundsAcceptedCatalogRevision(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}

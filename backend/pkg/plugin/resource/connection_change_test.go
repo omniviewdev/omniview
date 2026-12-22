@@ -60,6 +60,25 @@ func TestEverySourceRetirementTellsTheChangeHook(t *testing.T) {
 	require.Equal(t, [2]string{"plugin", "route"}, <-told)
 }
 
+// Connection sharing and the signals hub both observe retirements: a second observer joins the first and replaces nothing. A connection that a watched list no longer holds is
+// retired with no change hook around it, so the observers are all that hear of it.
+func TestARemovedWatchedConnectionIsToldToEveryObserver(t *testing.T) {
+	ctrl, provider, _ := profileFenceFixture(t)
+	_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+	require.NoError(t, err)
+	first, second := make(chan [2]string, 4), make(chan [2]string, 4)
+	ctrl.AddConnectionChangeHook(func(plugin, connection string) { first <- [2]string{plugin, connection} })
+	ctrl.AddConnectionChangeHook(func(plugin, connection string) { second <- [2]string{plugin, connection} })
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, nil }
+
+	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+
+	require.NoError(t, err)
+	require.Equal(t, [2]string{"plugin", "route"}, <-second)
+	// The observers are told one after another, in the order they were added.
+	require.Len(t, first, 1)
+}
+
 func fenceGet(ref ResolvedReference) HostGetRequest {
 	return HostGetRequest{TargetID: ref.TargetID, Request: resourcev2.GetRequest{Route: ref.Route, Reference: ref.Reference, Representation: ref.Representation}}
 }

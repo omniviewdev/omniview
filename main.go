@@ -50,7 +50,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
@@ -944,14 +943,15 @@ func main() {
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
-	// controller the manager runs, and of each connection change here.
-	signals, err := newHostSignals(log, graphAccess, authenticatedWindows, uiReferenceAdmitter(resourceController, resourceUIRealm))
+	// controller the manager runs, and here of each connection change and source retirement.
+	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
+		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
 	app.OnShutdown(signals.close)
-	resourceController.SetConnectionChangeHook(signalsprovider.RetiringConnection(metricController.BeginConnectionChange, signals.hub.Retire))
+	retireOnConnectionChanges(resourceController, metricController.BeginConnectionChange, signals.hub.Retire)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 

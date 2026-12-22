@@ -22,10 +22,19 @@ func (c *controller) SetConnectionChangeHook(begin func(pluginID, connectionID s
 	c.connectionChangeHook = begin
 }
 
-// AddConnectionChangeHook registers a host-only cancellation observer.
+// AddConnectionChangeHook registers a host-only cancellation observer, beside those registered before it: each is told
+// of every retirement, in the order they were added.
 // Registration occurs before plugin loading; callbacks run before resource locks.
-func (c *controller) AddConnectionChangeHook(begin func(pluginID, connectionID string)) {
-	c.connectionRetireHook = begin
+func (c *controller) AddConnectionChangeHook(observe func(pluginID, connectionID string)) {
+	previous := c.connectionRetireHook
+	if previous == nil {
+		c.connectionRetireHook = observe
+		return
+	}
+	c.connectionRetireHook = func(pluginID, connectionID string) {
+		previous(pluginID, connectionID)
+		observe(pluginID, connectionID)
+	}
 }
 
 func (c *controller) retireConnectionCalls(pluginID, connectionID string) {

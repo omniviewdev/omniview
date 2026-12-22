@@ -19,6 +19,10 @@ type QueryRequest struct {
 	Subjects []signals.QuerySubject
 	Signals  []string
 	Window   signals.ReadWindow
+	// Current, when not nil, says whether what admitted the subjects is still there. A caller that admitted them before the call sets it: the hub asks it after it has the
+	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
+	// try again: it admits the subjects anew. It is a port, asked under no lock.
+	Current func() error
 }
 
 // Answer holds only the requested pairs. Values and numeric row statuses identify their own subjects
@@ -71,6 +75,9 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 	if err = h.discover(r); err != nil {
 		return Answer{}, err
 	}
+	if err = h.admitted(r, request.Current); err != nil {
+		return Answer{}, err
+	}
 	if err = h.collect(r, h.plan(r, request, subjects)); err != nil {
 		return Answer{}, err
 	}
@@ -82,6 +89,19 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 		return Answer{}, err
 	}
 	return answer, nil
+}
+
+// admitted asks a caller that admitted the subjects before the call whether what admitted them is still there. The reader
+// holds the providers of the call by now and is registered, so a plugin that is replaced after this is retired from under
+// the reader, and one that was replaced before it is told nothing of the subjects. It is a port: no lock is held.
+func (h *Hub) admitted(r *reader, current func() error) error {
+	if current == nil || current() == nil {
+		return nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	return NewError(ClassUnavailable)
 }
 
 func validateQuery(q QueryRequest) error {

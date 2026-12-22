@@ -16,6 +16,8 @@ import (
 // CatalogRequest asks what can be read for a resource, a part or a connection-wide subject.
 type CatalogRequest struct {
 	Subject signals.QuerySubject
+	// Current has the meaning of [QueryRequest.Current].
+	Current func() error
 }
 
 // Catalog lists one choice per signal. Failures includes providers that could not describe even one signal.
@@ -57,6 +59,9 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 	}
 	defer h.release(r)
 	if err = h.discover(r); err != nil {
+		return Catalog{}, err
+	}
+	if err = h.admitted(r, request.Current); err != nil {
 		return Catalog{}, err
 	}
 	out, err := h.catalogFor(r, request.Subject)

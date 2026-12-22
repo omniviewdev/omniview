@@ -3,9 +3,10 @@
 //
 // # Calls
 //
-// Every method takes one string of JSON, at most 4 MiB, checked before it is decoded. It is decoded strictly: a member
-// that is not listed below, a member that comes twice and text after the request are refused. An answer is a value that
-// Wails sends as JSON. Every list is a list and never null, and every member of an answer is present.
+// Every method takes one string of JSON, at most 4 MiB. It is decoded strictly: a member that is not listed below or
+// that is spelled in another case, a member that comes twice and text after the request are refused. The bounds below
+// are checked before anything is decoded. An answer is a value that Wails sends as JSON. Every list is a list and never
+// null, and every member of an answer is present.
 //
 //	Catalog(request) -> CatalogAnswer
 //	Query(request)   -> QueryAnswer
@@ -16,9 +17,9 @@
 // # Who is answered
 //
 // A call is made by the window the host's transport authenticated, and by nothing else: no member of a request and no
-// string of a page names a caller. A plugin's page shares the window it runs in, so its calls are that window's: these
-// methods do not separate a page from its window. The access rules of the host are asked for that window before the hub
-// reads and again before it answers.
+// string of a page names a caller. The window is admitted first, and nothing of the request of any other caller is read.
+// A plugin's page shares the window it runs in, so its calls are that window's: these methods do not separate a page from
+// its window. The access rules of the host are asked for that window before the hub reads and again before it answers.
 //
 // # Subjects
 //
@@ -27,8 +28,11 @@
 //	{"pluginId": "…", "route": {"connection": "…"}, "reference": <ResourceReference>, "part": {"kind": "…", "name": "…"}}
 //
 // reference and part are left out for the connection itself. A reference has an address (provider, authority, type,
-// scope, which is a list, and id) and may have an incarnation. Before the hub is asked, every reference of a call is
-// admitted against the resource catalog of its route. One refusal refuses the whole call.
+// scope, which is a list of {dimension, value}, and id) and may have an incarnation. A scope has at most 16 entries, and
+// the texts of one subject's route, address, incarnation and part are together at most 16 KiB. Before the hub is asked,
+// every reference of a call is admitted against the resource catalog of its route. One refusal refuses the whole call.
+// A plugin that starts again, or a source that is retired, between an admission and the read ends the call as
+// UNAVAILABLE, and the source that replaced it is told nothing of the subjects: the call may be made again.
 //
 // # Requests
 //

@@ -35,6 +35,9 @@ type Config struct {
 	// Batch returns the context in which the references of one call are admitted, one after another, so that the
 	// catalog of a route is read once for all of them.
 	Batch func(context.Context) context.Context
+	// Current says whether what admitted a reference is still there, for a context that Admit returned: the same run
+	// of the plugin, with the same source behind the route. The hub asks it before it tells a provider anything.
+	Current func(admitted context.Context) error
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the
@@ -45,23 +48,27 @@ type Service struct {
 
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
-	if config.Hub == nil || config.Windows == nil || config.Admit == nil || config.Batch == nil {
-		return nil, errors.New("signals: the window service needs a hub, windows, an admission and its batch")
+	if config.Hub == nil || config.Windows == nil || config.Admit == nil || config.Batch == nil || config.Current == nil {
+		return nil, errors.New("signals: the window service needs a hub, windows, an admission, its batch and its check")
 	}
 	return &Service{config: config}, nil
 }
 
 // Catalog answers what can be read for one subject.
 func (s *Service) Catalog(ctx context.Context, request string) (*CatalogAnswer, error) {
-	var in catalogRequest
-	if err := decode(request, &in); err != nil {
-		return nil, err
-	}
-	caller, subjects, err := s.admit(ctx, []subjectRequest{in.Subject})
+	caller, err := s.window(ctx)
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := s.config.Hub.Catalog(ctx, caller, hub.CatalogRequest{Subject: subjects[0]})
+	var in catalogRequest
+	if err = decode(request, &in); err != nil {
+		return nil, err
+	}
+	subjects, current, err := s.admit(ctx, []subjectRequest{in.Subject})
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := s.config.Hub.Catalog(ctx, caller, hub.CatalogRequest{Subject: subjects[0], Current: current})
 	if err != nil {
 		return nil, appError(err)
 	}
@@ -70,11 +77,15 @@ func (s *Service) Catalog(ctx context.Context, request string) (*CatalogAnswer, 
 
 // Query reads current values, a range, or a first page of rows.
 func (s *Service) Query(ctx context.Context, request string) (*QueryAnswer, error) {
-	var in queryRequest
-	if err := decode(request, &in); err != nil {
+	caller, err := s.window(ctx)
+	if err != nil {
 		return nil, err
 	}
-	caller, subjects, err := s.admit(ctx, in.Subjects)
+	var in queryRequest
+	if err = decode(request, &in); err != nil {
+		return nil, err
+	}
+	subjects, current, err := s.admit(ctx, in.Subjects)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +93,7 @@ func (s *Service) Query(ctx context.Context, request string) (*QueryAnswer, erro
 	if err != nil {
 		return nil, err
 	}
+	query.Current = current
 	answer, err := s.config.Hub.Query(ctx, caller, query)
 	if err != nil {
 		return nil, appError(err)
@@ -95,11 +107,15 @@ func (s *Service) Query(ctx context.Context, request string) (*QueryAnswer, erro
 
 // Read reads as a caller with no screen reads: with a row limit, a cursor and summaries.
 func (s *Service) Read(ctx context.Context, request string) (*ReadAnswer, error) {
-	var in readRequest
-	if err := decode(request, &in); err != nil {
+	caller, err := s.window(ctx)
+	if err != nil {
 		return nil, err
 	}
-	caller, subjects, err := s.admit(ctx, in.Subjects)
+	var in readRequest
+	if err = decode(request, &in); err != nil {
+		return nil, err
+	}
+	subjects, current, err := s.admit(ctx, in.Subjects)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +123,7 @@ func (s *Service) Read(ctx context.Context, request string) (*ReadAnswer, error)
 	if err != nil {
 		return nil, err
 	}
+	query.Current = current
 	answer, err := s.config.Hub.Read(ctx, caller, hub.ReadRequest{
 		QueryRequest: query, MaxBytes: 0, MaxRows: in.MaxRows, Cursor: in.Cursor, Mode: in.Mode,
 	})
@@ -116,33 +133,52 @@ func (s *Service) Read(ctx context.Context, request string) (*ReadAnswer, error)
 	return readAnswer(answer)
 }
 
-// admit returns the principal of the window that calls and the subjects of the call, after every subject that has a
-// reference has been admitted against the catalog of its route. One refusal refuses the call. The subjects it returns
-// are the ones it admitted.
-func (s *Service) admit(ctx context.Context, requested []subjectRequest) (invocation.Principal, []signals.QuerySubject, error) {
-	var caller invocation.Principal
+// window returns the principal of the window that calls, which the hub asks the access rules about before and after it
+// reads. Every method asks it first: nothing of a request is decoded for a caller that is no window.
+func (s *Service) window(ctx context.Context) (invocation.Principal, error) {
 	_, scope, err := s.config.Windows.AdmitCaller(ctx)
 	if err != nil {
-		return caller, nil, windowError(err)
+		var none invocation.Principal
+		return none, windowError(err)
 	}
-	// The hub asks what this principal may read, before and after it reads.
-	caller = scope.Principal()
+	return scope.Principal(), nil
+}
+
+// admit admits every subject that has a reference against the catalog of its route, and returns the subjects it admitted
+// with the check of their admissions, which is nil when none had a reference. One refusal refuses the call.
+func (s *Service) admit(ctx context.Context, requested []subjectRequest) ([]signals.QuerySubject, func() error, error) {
 	// Every subject is checked before the first is admitted: an admission calls a plugin.
 	for i := range requested {
-		if err = requested[i].valid(); err != nil {
-			return caller, nil, err
+		if err := requested[i].valid(); err != nil {
+			return nil, nil, err
 		}
 	}
 	batch := s.config.Batch(ctx)
 	subjects := make([]signals.QuerySubject, len(requested))
+	var admissions []context.Context
 	for i := range requested {
 		subject := requested[i].query()
 		if reference := subject.Subject.Reference; reference != nil {
-			if _, err = s.config.Admit(batch, admitOperation, subject.PluginID, subject.Subject.Route, *reference); err != nil {
-				return caller, nil, admissionError(err)
+			admitted, err := s.config.Admit(batch, admitOperation, subject.PluginID, subject.Subject.Route, *reference)
+			if err != nil {
+				return nil, nil, admissionError(err)
 			}
+			admissions = append(admissions, admitted)
 		}
 		subjects[i] = subject
 	}
-	return caller, subjects, nil
+	if admissions == nil {
+		return subjects, nil, nil
+	}
+	// A plugin that started again, or a source that was retired, between the first admission and the read is caught
+	// here: the check of every reference, not of the last alone.
+	current := func() error {
+		for _, admitted := range admissions {
+			if err := s.config.Current(admitted); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return subjects, current, nil
 }
