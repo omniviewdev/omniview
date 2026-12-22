@@ -181,7 +181,12 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 		return !s.present(!v.IsNil()) || s.sequence(v, depth+1)
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !s.visit(v.Field(i), depth+1) {
+			field := v.Field(i)
+			if field.IsZero() && unchargedWhenUnset(v.Type(), v.Type().Field(i).Name) {
+				s.word(0)
+				continue
+			}
+			if !s.visit(field, depth+1) {
 				return false
 			}
 		}
@@ -191,6 +196,21 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 		return false
 	}
 	return true
+}
+
+// unchargedWhenUnset names the catalog members that SDK v0.59.0 added. Unset, each is proved by one presence word and charges
+// no node, so a catalog that does not use them costs what it cost before them; set, it is visited like any other member. A
+// member that a later SDK adds to a catalog belongs here too.
+func unchargedWhenUnset(owner reflect.Type, member string) bool {
+	switch owner {
+	case reflect.TypeFor[resourcev2.Catalog]():
+		return member == "Dropped"
+	case reflect.TypeFor[resourcev2.ResourceType]():
+		return member == "ShortNames" || member == "Categories" || member == "Keywords" || member == "Presentation"
+	case reflect.TypeFor[resourcev2.Capability]():
+		return member == "DryRun" || member == "Patch"
+	}
+	return false
 }
 
 func (s *inventoryCatalogDigest) present(present bool) bool {

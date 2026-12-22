@@ -93,6 +93,9 @@ func TestArchiveRuntimeChangesHostReuseFingerprint(t *testing.T) {
 func TestArchiveReadinessIsCapabilityAware(t *testing.T) {
 	backend := sdkconfig.PluginMeta{ID: "p", Capabilities: []string{"resource", "ui"}}
 	frontend := sdkconfig.PluginMeta{ID: "f", Capabilities: []string{"ui"}}
+	// A capability the host knows and serves nothing for is never active, so readiness does not wait for it.
+	signals := sdkconfig.PluginMeta{ID: "s", Capabilities: []string{"resource", "signals"}}
+	agent := sdkconfig.PluginMeta{ID: "a", Capabilities: []string{"agent"}, Agent: &sdkconfig.AgentSpec{Instructions: "agent/instructions.md"}}
 	for name, tc := range map[string]struct {
 		info  sdktypes.PluginInfo
 		ready bool
@@ -102,6 +105,8 @@ func TestArchiveReadinessIsCapabilityAware(t *testing.T) {
 		"backend running without negotiated provider": {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running"}},
 		"backend still starting":                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Starting"}},
 		"frontend only installed":                     {info: sdktypes.PluginInfo{ID: "f", Metadata: frontend, Enabled: true, Phase: "Installed"}, ready: true},
+		"backend that also declares signals":          {info: sdktypes.PluginInfo{ID: "s", Metadata: signals, Enabled: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, ready: true},
+		"agent guidance only":                         {info: sdktypes.PluginInfo{ID: "a", Metadata: agent, Enabled: true, Phase: "Running"}, ready: true},
 		"failed":                                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Failed"}, code: "plugin_not_ready"},
 		"dev linked source is not an archive":         {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, DevMode: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, code: "archive_runtime_conflict"},
 	} {

@@ -136,9 +136,6 @@ const packages = [
       'ValidateCompiledRawExact', 'ValidateTaggedExact', 'ValidateCompiledTaggedExact', 'RejectInstanceWorkBudget',
       'RejectNumberBudget'),
   ]],
-  [sdk, 'pkg/v1/tools', family('BenchmarkActionBaselineToolsSchemaAdmission', 'Valid', 'ValidClosedMinLength',
-    'RejectByteBudget', 'RejectDepthBudget', 'RejectNodeBudget', 'RejectExponentBudget', 'RejectNumberLengthBudget',
-    'RejectLocalReference')],
   [sdk, 'pkg/signals', [
     'BenchmarkFrameBuildValidate/series-10000-grid',
     'BenchmarkFrameProto/series-10000-grid/marshal',

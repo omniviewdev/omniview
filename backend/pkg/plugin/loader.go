@@ -1049,12 +1049,12 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 // manifest declares it, so a reported settings is active. Credential has no controller: its own path binds it from
 // the manifest (declaresCredential), and it is listed here only when declared. What a process reports that the
 // manifest does not declare is returned apart, in the order reported; a name in it is on the host's list. A declared
-// capability that the host serves nothing for (hostServes) is in neither list: it is not active, and it is no mismatch.
+// capability that the host serves nothing for (plugintypes.HostServes) is in neither list: it is not active, and it is no mismatch.
 func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) ([]capability.Capability, []capability.Capability) {
 	var active, undeclared []capability.Capability
 	for _, c := range reported {
 		if c == capability.Settings || slices.Contains(meta.Capabilities, string(c)) {
-			if hostServes(c) {
+			if plugintypes.HostServes(c) {
 				active = append(active, c)
 			}
 			continue
@@ -1062,20 +1062,6 @@ func activeCapabilities(meta config.PluginMeta, reported []capability.Capability
 		undeclared = append(undeclared, c)
 	}
 	return active, undeclared
-}
-
-// hostServes reports whether this host serves anything for a capability on the SDK's list. A plugin may report one the
-// host knows and does not serve yet: its start goes on, nothing is started for it and it is not listed as active.
-// The host serves no signals lane and reads no agent content yet.
-func hostServes(c capability.Capability) bool {
-	switch c {
-	case capability.Agent, capability.Signals:
-		return false
-	case capability.Resource, capability.Exec, capability.Networker, capability.Log, capability.LogV2, capability.Metric,
-		capability.Settings, capability.Credential, capability.UI, capability.Visuals, capability.Themes, capability.Checks:
-		return true
-	}
-	return false
 }
 
 // errUnknownDetectedCapability is the failure of a plugin that reports a capability this host does not

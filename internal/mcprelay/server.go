@@ -1,6 +1,6 @@
 // Package mcprelay serves one Streamable HTTP MCP endpoint on loopback. It
-// relays tool calls to plugins that expose the SDK "tools" capability and to
-// the host's own tool families, and it serves the resources and prompts that
+// relays tool calls to the connection and plugin actions that plugins offer
+// agents and to the host's own tool families, and it serves the resources and prompts that
 // host providers register, with completion of their arguments, and tells a
 // client, with no content, when a resource it subscribed to changed. Every call
 // is admitted against the relay's policy by the authority.

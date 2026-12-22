@@ -386,17 +386,6 @@ BenchmarkD4Validation/RejectInstanceWorkBudget
 BenchmarkD4Validation/RejectNumberBudget
 CASES
 
-bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/v1/tools <<'CASES'
-BenchmarkActionBaselineToolsSchemaAdmission/Valid
-BenchmarkActionBaselineToolsSchemaAdmission/ValidClosedMinLength
-BenchmarkActionBaselineToolsSchemaAdmission/RejectByteBudget
-BenchmarkActionBaselineToolsSchemaAdmission/RejectDepthBudget
-BenchmarkActionBaselineToolsSchemaAdmission/RejectNodeBudget
-BenchmarkActionBaselineToolsSchemaAdmission/RejectExponentBudget
-BenchmarkActionBaselineToolsSchemaAdmission/RejectNumberLengthBudget
-BenchmarkActionBaselineToolsSchemaAdmission/RejectLocalReference
-CASES
-
 bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals <<'CASES'
 BenchmarkFrameBuildValidate/series-10000-grid
 BenchmarkFrameProto/series-10000-grid/marshal
