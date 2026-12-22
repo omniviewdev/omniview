@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 16,
+  "revision": 18,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1804,6 +1804,10 @@
       "since": 0
     },
     {
+      "key": "member:Binding.require",
+      "since": 18
+    },
+    {
       "key": "member:Binding.scope",
       "since": 0
     },
@@ -2230,6 +2234,10 @@
     {
       "key": "member:Dimension.name",
       "since": 0
+    },
+    {
+      "key": "member:Dimension.selectsId",
+      "since": 17
     },
     {
       "key": "member:EditorSchemaDocument.documentId",
@@ -4532,6 +4540,10 @@
       "since": 0
     },
     {
+      "key": "member:ObjectBinding.require",
+      "since": 18
+    },
+    {
       "key": "member:ObjectBinding.source",
       "since": 0
     },
@@ -5186,6 +5198,10 @@
     {
       "key": "member:ResourceType.displayName",
       "since": 0
+    },
+    {
+      "key": "member:ResourceType.history",
+      "since": 17
     },
     {
       "key": "member:ResourceType.identityDimensions",

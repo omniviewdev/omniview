@@ -107,6 +107,77 @@ func TestAnObjectReadThroughItsCollectionIsNotListedAgainOnceTheTypeSelectsItsID
 	})
 }
 
+// guardedWidgetBinding is pointWidgetBinding that requires a point read of a type that is not sensitive.
+func guardedWidgetBinding(target resourcev2.ReadTarget, id string) viewdata.ObjectBinding {
+	binding := pointWidgetBinding(target, id)
+	binding.Require = viewdata.RequirePointNotSensitive
+	return binding
+}
+
+// A binding that requires a point read of a type that is not sensitive is refused by the host's own catalog, whatever the reader believes of it: the plugin is asked
+// for neither the collection nor the record.
+func TestAGuardedObjectBindingIsRefusedForATypeItDoesNotAllow(t *testing.T) {
+	for name, is := range map[string]struct{ selects, sensitive bool }{
+		"a type read through its collection": {selects: false, sensitive: false},
+		"a sensitive type":                   {selects: true, sensitive: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target, catalog := pointWidgetsCatalogFixture(t, is.selects)
+				if is.sensitive {
+					catalog.setSensitive(true)
+					catalog.observe(t, ctrl)
+				}
+				_, ctx := windowScope(t, ctrl)
+
+				_, err := ctrl.ViewArm().Open(ctx, guardedWidgetBinding(target.Target, "w1"), viewdata.Reader{})
+				var refused *resourcev2.ResourceOperationError
+				require.ErrorAs(t, err, &refused)
+				require.Equal(t, "UNSUPPORTED", refused.Code)
+				synctest.Wait()
+				noOpens(t, provider, "a refused binding")
+			})
+		})
+	}
+}
+
+// A guarded session ends, for good, once its type is sensitive: at the commit that says so, and at the next open when a recovery is the first to read it. A
+// binding that requires nothing reads the record as before.
+func TestAGuardedObjectReadEndsWhenItsTypeBecomesSensitive(t *testing.T) {
+	for name, learn := range map[string]func(*testing.T, *controller, *pointCatalog){
+		"the host reads the revision": func(t *testing.T, ctrl *controller, catalog *pointCatalog) { catalog.observe(t, ctrl) },
+		"a recovery opens it again":   func(_ *testing.T, ctrl *controller, _ *pointCatalog) { recoverRoute(ctrl) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, events, provider, target, catalog := pointWidgetsCatalogFixture(t, true)
+				_, ctx := windowScope(t, ctrl)
+				opened := openBinding(ctx, t, ctrl, guardedWidgetBinding(target.Target, "w1"))
+				open := readPoint(t, provider)
+				synctest.Wait()
+				require.Equal(t, viewdata.PhaseReady, lastState(t, events, opened).Phase)
+
+				catalog.setSensitive(true)
+				learn(t, ctrl, catalog)
+				synctest.Wait()
+				noOpens(t, provider, "the retirement")
+				require.Equal(t, viewdata.PhaseFailed, lastState(t, events, opened).Phase)
+				require.True(t, streamClosed(open))
+				require.Empty(t, viewRows(t, events, opened))
+
+				_ = ctrl.ViewArm().Refresh(ctx, opened.ViewID)
+				synctest.Wait()
+				noOpens(t, provider, "a refresh of the failed binding")
+
+				plain := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+				readPoint(t, provider)
+				synctest.Wait()
+				require.Equal(t, []string{"w1"}, viewRows(t, events, plain))
+			})
+		})
+	}
+}
+
 // A revision of the catalog that changes how an object is read retires its session at once, whichever way it changes: the session's stream, its rows and its
 // readers' state end, and no read of the collection or of the record follows, not even when the reader asks for one.
 func TestARevisionThatChangesHowAnObjectIsReadRetiresItsSessionAtOnce(t *testing.T) {

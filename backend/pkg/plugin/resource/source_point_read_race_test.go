@@ -12,15 +12,83 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 )
 
-// commitObjectReads commits, in the critical section a catalog commit holds, that widgets select their id or not, and nothing else: the window in which a commit has
-// fenced a session and its retirement has not run yet (it waits for the session's lock).
-func commitObjectReads(ctrl *controller, selects bool) {
+// commitObjectReads commits, in the critical section a catalog commit holds, how widgets read, and nothing else: the window in which a commit has fenced a session
+// and its retirement has not run yet (it waits for the session's lock).
+func commitObjectReads(ctrl *controller, widgets objectRead) {
 	ctrl.pluginsMu.Lock()
 	defer ctrl.pluginsMu.Unlock()
 	generation := ctrl.plugins["p1"]
 	state := generation.catalogBindings["conn-1"]
-	state.observeObjectReads(map[string]bool{pointWidgetType: selects})
+	state.observeObjectReads(map[string]objectRead{pointWidgetType: widgets})
 	generation.catalogBindings["conn-1"] = state
+}
+
+// A guarded session whose type was sensitive for a while is not current again once the type is plain, although neither commit's retirement has run yet: it is
+// retired for good, and applies nothing. A session that requires nothing is not touched.
+func TestAGuardedReadStaysFencedWhenItsTypeIsPlainAgain(t *testing.T) {
+	for name, next := range map[string]func(*controller, scriptedSourceOpen){
+		"the retirements run": func(ctrl *controller, _ scriptedSourceOpen) { ctrl.sources.retireStaleObjectReads("p1", "conn-1") },
+		"a frame arrives first": func(_ *controller, open scriptedSourceOpen) {
+			upserted(open, pointWidgetObservations(open.request.Target, "during", "w1")[0])
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, events, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+				_, ctx := windowScope(t, ctrl)
+				guarded := openBinding(ctx, t, ctrl, guardedWidgetBinding(target.Target, "w1"))
+				guardedOpen := readPoint(t, provider)
+				synctest.Wait()
+				plain := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+				plainOpen := readPoint(t, provider)
+				synctest.Wait()
+
+				commitObjectReads(ctrl, objectRead{selectsID: true, sensitive: true})
+				commitObjectReads(ctrl, objectRead{selectsID: true, sensitive: false})
+				next(ctrl, guardedOpen)
+				synctest.Wait()
+				require.False(t, toldValue(t, events, guarded, "during"))
+				require.Equal(t, viewdata.PhaseFailed, lastState(t, events, guarded).Phase)
+				require.True(t, streamClosed(guardedOpen))
+				require.Empty(t, viewRows(t, events, guarded))
+				require.Equal(t, viewdata.PhaseReady, lastState(t, events, plain).Phase)
+				require.False(t, streamClosed(plainOpen))
+
+				again := openBinding(ctx, t, ctrl, guardedWidgetBinding(target.Target, "w1"))
+				readPoint(t, provider)
+				synctest.Wait()
+				require.Equal(t, []string{"w1"}, viewRows(t, events, again), "a binding opened after the reversal reads")
+			})
+		})
+	}
+}
+
+// A guarded read prepared before its type was sensitive for a while registers nothing, although the type is plain again by then.
+func TestAGuardedReadPreparedBeforeItsTypeWasSensitiveRegistersNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, catalog := pointWidgetsCatalogFixture(t, true)
+		reader, ctx := windowScope(t, ctrl)
+		park := newParkSession(reader.Principal().Owner())
+		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(park.authorize))
+
+		park.arm()
+		stale := make(chan error, 1)
+		go func() {
+			_, err := ctrl.ViewArm().Open(ctx, guardedWidgetBinding(target.Target, "w1"), viewdata.Reader{})
+			stale <- err
+		}()
+		<-park.reached
+		catalog.setSensitive(true)
+		catalog.observe(t, ctrl)
+		catalog.setSensitive(false)
+		catalog.observe(t, ctrl)
+		close(park.release)
+		err := <-stale
+		require.Error(t, err)
+		require.Contains(t, err.Error(), scopeCodeResetRequired)
+		synctest.Wait()
+		noOpens(t, provider, "a guarded read prepared while the type was plain before")
+	})
 }
 
 // parkSession holds the first call the host asks of the authorizer for the widget w1 as a principal that is not the reader's (the session's own), until release.
@@ -67,7 +135,7 @@ func TestAFencedPointReadDeliversNothing(t *testing.T) {
 		require.Equal(t, []string{"w1"}, viewRows(t, events, opened))
 		told := len(events.EventsWithKey(opened.ViewID))
 
-		commitObjectReads(ctrl, false)
+		commitObjectReads(ctrl, objectRead{})
 		require.NoError(t, ctrl.ViewArm().Sync(ctx, opened.ViewID))
 		synctest.Wait()
 		for _, emitted := range events.EventsWithKey(opened.ViewID)[told:] {
@@ -94,7 +162,7 @@ func TestAFencedPointReadOpensNothing(t *testing.T) {
 		refreshed := make(chan error, 1)
 		go func() { refreshed <- ctrl.ViewArm().Refresh(ctx, opened.ViewID) }()
 		<-park.reached
-		commitObjectReads(ctrl, false)
+		commitObjectReads(ctrl, objectRead{})
 		close(park.release)
 		require.NoError(t, <-refreshed, "the refresh is accepted; what it opens is fenced")
 		synctest.Wait()
@@ -111,7 +179,7 @@ func TestAFencedPointReadAppliesNothing(t *testing.T) {
 		open := readPoint(t, provider)
 		synctest.Wait()
 
-		commitObjectReads(ctrl, false)
+		commitObjectReads(ctrl, objectRead{})
 		upserted(open, pointWidgetObservations(open.request.Target, "during", "w1")[0])
 		synctest.Wait()
 		require.False(t, toldValue(t, events, opened, "during"))
@@ -156,9 +224,9 @@ func TestAnObjectReadPreparedBeforeACatalogChangeRegistersNothing(t *testing.T) 
 func TestObjectReadsKeepOnlyTheCatalogsTypes(t *testing.T) {
 	var state catalogBindingState
 	for i := range 1000 {
-		state.observeObjectReads(map[string]bool{fmt.Sprintf("acme::Widget%d", i): i%2 == 0, pointWidgetType: i%3 == 0})
+		state.observeObjectReads(map[string]objectRead{fmt.Sprintf("acme::Widget%d", i): {selectsID: i%2 == 0}, pointWidgetType: {selectsID: i%3 == 0}})
 	}
 	require.LessOrEqual(t, len(state.objectChangedAt), 2)
 	require.Len(t, state.objectTypes, 2)
-	require.False(t, state.objectReadCurrent("acme::Widget0", state.objectChanges), "a type that left the catalog is fenced")
+	require.False(t, state.objectReadCurrent("acme::Widget0", state.objectCounts(), false), "a type that left the catalog is fenced")
 }

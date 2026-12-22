@@ -97,7 +97,16 @@ type ObjectBinding struct {
 	Subject resourcev2.Subject
 	// Representation is the body format of the record. Empty asks for the plugin's catalog default.
 	Representation string
+	// Require is what the type must be for the binding to read, as the host's catalog says at every open. Empty asks for nothing.
+	Require ObjectRequire
 }
+
+// ObjectRequire is a condition on the type of the object a binding reads.
+type ObjectRequire string
+
+// RequirePointNotSensitive reads only by a point read of a type that declares no sensitive history. A type whose object would be read through its collection,
+// and a sensitive one, are refused: before the open, and at every later one.
+const RequirePointNotSensitive ObjectRequire = "pointNotSensitive"
 
 // GraphBinding is one read of the graph hub: a verb of the hub, and the request value that the hub defines for it.
 type GraphBinding struct {
@@ -198,6 +207,7 @@ type objectWire struct {
 	Plugin         string             `json:"plugin"`
 	Subject        resourcev2.Subject `json:"subject"`
 	Representation string             `json:"representation,omitempty"`
+	Require        ObjectRequire      `json:"require,omitempty"`
 }
 
 type graphWire struct {
@@ -237,7 +247,7 @@ func (b ResourcesBinding) wire(first *First) resourcesWire {
 func (b ObjectBinding) wire() objectWire {
 	var w objectWire
 	w.Binding, w.Source = BindingVersion, SourceObject
-	w.Plugin, w.Subject, w.Representation = b.Plugin, b.Subject, b.Representation
+	w.Plugin, w.Subject, w.Representation, w.Require = b.Plugin, b.Subject, b.Representation, b.Require
 	return w
 }
 

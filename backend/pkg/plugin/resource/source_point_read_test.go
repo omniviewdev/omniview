@@ -82,10 +82,11 @@ func pointWidgetsFixture(t *testing.T, selects bool) (*controller, *recordingEmi
 
 // pointCatalog is the plugin's catalog of widgets, which a test changes: whether the name dimension selects the ID, under which revision and binding epoch.
 type pointCatalog struct {
-	mu      sync.Mutex
-	epoch   string
-	label   string
-	selects bool
+	mu        sync.Mutex
+	epoch     string
+	label     string
+	selects   bool
+	sensitive bool
 }
 
 func (c *pointCatalog) get(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -93,6 +94,9 @@ func (c *pointCatalog) get(context.Context, resourcev2.CatalogRequest) (resource
 	defer c.mu.Unlock()
 	catalog := canonicalTestCatalog("p1", pointWidgetType)
 	catalog.Types[0] = pointWidgetDescriptor(c.selects, true)
+	if c.sensitive {
+		catalog.Types[0].History = &resourcev2.HistoryPolicy{Sensitive: true}
+	}
 	var err error
 	catalog.Revision, err = resourcev2.BindCatalogRevision(c.epoch, c.label)
 	return catalog, err
@@ -109,6 +113,19 @@ func (c *pointCatalog) set(selects bool) {
 func (c *pointCatalog) declare(t *testing.T, ctrl *controller, selects bool) {
 	t.Helper()
 	c.set(selects)
+	c.observe(t, ctrl)
+}
+
+// setSensitive makes the plugin declare the type's history sensitive (or stop declaring it), in a new revision that the host reads when it next asks.
+func (c *pointCatalog) setSensitive(sensitive bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sensitive, c.label = sensitive, c.label+"+"
+}
+
+// observe has the host read the catalog.
+func (c *pointCatalog) observe(t *testing.T, ctrl *controller) {
+	t.Helper()
 	_, _, err := ctrl.ObserveCatalog(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "conn-1"})
 	require.NoError(t, err)
 }

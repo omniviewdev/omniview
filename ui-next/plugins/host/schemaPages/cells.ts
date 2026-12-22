@@ -1,0 +1,72 @@
+import { isStatusRole, type Cell } from '@omniviewdev/kit';
+import type { ColumnHint, FieldPath, HostRecord, TypePresentation } from '@omniviewdev/runtime/ui/v2';
+import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { clipText } from '../../../page/sectionClip';
+
+// What the host's schema pages draw of a record. What a record holds is plugin data. A path is walked over own data members alone (no getter is run, no member of a prototype is found), a value that is no scalar of the kind asked for is nothing, which
+// the page draws as a dash, a long text is cut by the host's rules, and every text is drawn as text.
+
+/** A member that is the value's own data: `undefined` for a member of a prototype, for an accessor, which is not run, and for a value that holds none. */
+export const own = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Object.getOwnPropertyDescriptor(value, name)?.value : undefined);
+
+export function valueAt(body: unknown, path: FieldPath): unknown {
+  let at = body;
+  for (const name of path) {
+    if (own(at, 'kind') !== 'map') {
+      return undefined;
+    }
+
+    at = own(own(at, 'value'), name);
+  }
+
+  return at;
+}
+
+/** A scalar of the record as text; nothing for a list, a map, a null, an absent member and an empty text. */
+function scalarText(value: unknown): string | undefined {
+  const scalar = own(value, 'value');
+  switch (own(value, 'kind')) {
+    case 'string': case 'int64': case 'uint64': case 'timestamp': return typeof scalar === 'string' && scalar !== '' ? scalar : undefined;
+    case 'bool': return typeof scalar === 'boolean' ? String(scalar) : undefined;
+    case 'double': return typeof scalar === 'number' && Number.isFinite(scalar) ? String(scalar) : undefined;
+    default: return undefined;
+  }
+}
+
+/** A date and a time of day, as RFC 3339 writes them. `Date.parse` alone reads far more, such as a bare number, as an instant. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T/;
+
+export function cellAt(value: unknown, cell: ColumnHint['cell'], roles?: TypePresentation['statusRoles']): Cell | undefined {
+  const text = scalarText(value);
+  if (text === undefined) {
+    return undefined;
+  }
+
+  const kind = own(value, 'kind');
+  switch (cell) {
+    case 'text': return { kind: 'text', text: clipText(text, CELL_LIMITS.text) };
+    case 'number': {
+      if (kind !== 'int64' && kind !== 'uint64' && kind !== 'double') {
+        return undefined;
+      }
+
+      // An integer a number cannot hold exactly is said by its digits.
+      const amount = Number(text);
+      return kind === 'double' || Number.isSafeInteger(amount) ? { kind: 'number', value: amount } : { kind: 'text', text, mono: true };
+    }
+
+    case 'bool': return kind === 'bool' ? { kind: 'bool', value: text === 'true' } : undefined;
+    case 'age': case 'time': {
+      const at = (kind === 'timestamp' || kind === 'string') && INSTANT.test(text) ? Date.parse(text) : Number.NaN;
+      return Number.isFinite(at) ? { kind: cell, at } : undefined;
+    }
+
+    case 'status': {
+      const role = own(roles, text);
+      return { kind: 'status', label: clipText(text, CELL_LIMITS.word), role: typeof role === 'string' && isStatusRole(role) ? role : 'info' };
+    }
+  }
+}
+
+/** Whether the source read the whole of a record; a cut that a reader's projection made is beside the point. */
+export const readWhole = ({ record }: HostRecord): boolean => (record.coverage.projectedFrom ?? record.coverage.kind) === 'complete';

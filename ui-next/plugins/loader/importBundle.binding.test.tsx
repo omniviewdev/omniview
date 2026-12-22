@@ -46,13 +46,13 @@ type Page = Pick<typeof Runtime, (typeof NAMES)[number]>;
 
 /** A binding of each source a session or the catalog answers, each of which names another plugin, for the connection that marks where it is read. */
 const bindings = (connection: string): readonly Binding[] => [
-  { source: 'object', plugin: 'other', subject: { route: { connection }, reference: { address: { provider: 'p', authority: 'a', type: 'widgets', scope: [], id: 'w' } } } },
+  { source: 'object', plugin: 'other', subject: { route: { connection }, reference: { address: { provider: 'p', authority: 'a', type: 'widgets', scope: [], id: 'w' } } }, require: 'pointNotSensitive' },
   { source: 'resources', plugin: 'other', connection, type: 'widgets' },
   { source: 'schema', plugin: 'other', connection, type: 'widgets' },
   { source: 'read', plugin: 'other', action: 'other.ping.v1', target: { route: { connection } } },
 ];
 
-const sent = () => transport.open.mock.calls.map(([request]) => JSON.parse(request.binding) as { readonly source: string; readonly plugin: string; readonly scope?: unknown });
+const sent = () => transport.open.mock.calls.map(([request]) => JSON.parse(request.binding) as { readonly source: string; readonly plugin: string; readonly scope?: unknown; readonly require?: string });
 /** The plugins the host was asked about the readiness of a connection. */
 const checked = () => [...new Set(transport.check.mock.calls.map(([plugin]) => plugin))];
 
@@ -119,6 +119,8 @@ describe('a binding from a bundle the loader loaded', () => {
       expect(transport.open).toHaveBeenCalledTimes(12);
     });
     expect(sent().map(({ plugin }) => plugin)).toEqual(Array.from({ length: 12 }, () => 'acme'));
+    // What a binding asks the host to require of its read is sent with it.
+    expect(sent().filter(({ source }) => source === 'object').map(({ require }) => require)).toEqual(['pointNotSensitive', 'pointNotSensitive', 'pointNotSensitive']);
     // Its readiness too is its own plugin's, under another's context.
     expect(checked()).toEqual(['acme']);
 

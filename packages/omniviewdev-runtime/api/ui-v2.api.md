@@ -655,6 +655,7 @@ export interface Dimension {
     allowEmpty: boolean;
     // (undocumented)
     name: string;
+    selectsId?: boolean;
 }
 
 // @public
@@ -2728,6 +2729,7 @@ export interface ObjectBinding {
     readonly plugin: string;
     // (undocumented)
     readonly representation?: string;
+    readonly require?: 'pointNotSensitive';
     // (undocumented)
     readonly source: 'object';
     // (undocumented)
@@ -3243,6 +3245,9 @@ export interface ResourceType {
     defaultRepresentation?: string;
     // (undocumented)
     displayName: string;
+    history?: {
+        readonly sensitive?: boolean;
+    };
     // (undocumented)
     identityDimensions: readonly Dimension[];
     // (undocumented)
