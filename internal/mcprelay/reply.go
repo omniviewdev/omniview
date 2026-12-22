@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -122,12 +124,14 @@ type replyFrame struct {
 	size int
 	// declarations says that the value is declarations (the schemas of tools), whose members are not data to redact by key.
 	declarations bool
+	// identifies says which strings of the value are ids that a caller sends back, which stay as they are (see [agentout.RedactListing]).
+	identifies func(member, value string) bool
 }
 
 // newReplyFrame makes the frame of a reply of plugin's, of this kind, from this connection. The size is the person's, which
 // dispatch put in ctx; a context that holds none is the least size (see [agentout.ResponseBytesFrom]).
 func newReplyFrame(ctx context.Context, plugin, kind, connection string) replyFrame {
-	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false}
+	return replyFrame{source: agentout.Source{Plugin: boundedID(plugin), Kind: kind, Connection: boundedID(connection)}, size: agentout.ResponseBytesFrom(ctx), declarations: false, identifies: nil}
 }
 
 // result is the reply of text, which is quoted already, with structured as its structured content when there is some.
@@ -160,7 +164,7 @@ func (f replyFrame) assemble(v any) (*mcp.CallToolResult, int, error) {
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, 0, err
 	}
-	body := agentout.RedactDocument(buf.Bytes(), f.declarations)
+	body := agentout.RedactListing(buf.Bytes(), f.declarations, f.identifies)
 	result := f.result(agentout.Quote(f.source, string(body)), body)
 	size, err := encodedSize(result)
 	return result, size, err
@@ -271,19 +275,42 @@ func encodeJSON(buf *bytes.Buffer, v any) error {
 
 // encodeEntry is the JSON of one entry, its credentials removed.
 func encodeEntry(v any) (json.RawMessage, error) {
-	declared, isDeclaration := v.(declaration)
-	if isDeclaration {
-		v = declared.value
+	var declarations bool
+	var identifies func(member, value string) bool
+	switch entry := v.(type) {
+	case declaration:
+		v, declarations, identifies = entry.value, true, catalogIdentifier
+	case identified:
+		v, identifies = entry.value, entry.identifies
 	}
 	var buf bytes.Buffer
 	if err := encodeJSON(&buf, v); err != nil {
 		return nil, err
 	}
-	return agentout.RedactDocument(buf.Bytes(), isDeclaration), nil
+	return agentout.RedactListing(buf.Bytes(), declarations, identifies), nil
 }
 
-// declaration is a value that declares: the schema of a tool, whose members are not data to redact by key.
+// declaration is a tool of the catalog: its schema is not data to redact by key, and it holds identifiers.
 type declaration struct{ value any }
+
+// identified is an entry that holds identifiers.
+type identified struct {
+	value      any
+	identifies func(member, value string) bool
+}
+
+// catalogIdentifier says whether a string of a catalog answer, under this member, is one that a caller sends back: a type,
+// an action, a query language, the position of the next page, or a name or a value of an input. Only one that can be shown
+// as it is stays: nothing else is offered as one, and it is cleaned as any text is.
+func catalogIdentifier(member, value string) bool {
+	// The names of the members of a catalog answer, as its JSON writes them.
+	const resourceTypeMember, actionMember, languageMember, nextMember, typesMember, enumMember = "resource_type", "action", "language", "next", "types", "enum"
+	switch member {
+	case resourceTypeMember, actionMember, languageMember, nextMember, typesMember, enumMember, actions.SchemaKeyRequired, actions.SchemaKeyConst:
+		return agentout.ShownAsIs(value, agentout.DescriptionBytes)
+	}
+	return false
+}
 
 func rawLength(e json.RawMessage) int { return len(e) }
 
@@ -583,7 +610,7 @@ const typesShare = 8
 // the order of the catalog, and, when they do not fit, the resource types, which can be cut too and then say so.
 func catalogResult(ctx context.Context, pluginID, connection string, want catalogRequest, descriptors []resourceGroupDescriptor) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, pluginID, kindCatalog, connection)
-	frame.declarations = true
+	frame.declarations, frame.identifies = true, catalogIdentifier
 	var left *notOffered
 	var nothing notOffered
 	if want.notOffered != nothing {
@@ -692,14 +719,14 @@ func capTypes(types []string, size int) ([]string, int) {
 	return types, 0
 }
 
-// catalogTypes are the resource types of the tools, defused, once each and in order.
+// catalogTypes are the resource types of the tools, once each and in order. Each can be shown as it is (see [showableType]).
 func catalogTypes(descriptors []resourceGroupDescriptor) []string {
 	seen := map[string]bool{}
 	var types []string
 	for _, descriptor := range descriptors {
 		if descriptor.ResourceType != "" && !seen[descriptor.ResourceType] {
 			seen[descriptor.ResourceType] = true
-			types = append(types, plainShown(descriptor.ResourceType))
+			types = append(types, descriptor.ResourceType)
 		}
 	}
 	sort.Strings(types)
@@ -745,6 +772,8 @@ func listAfter(list []resourceGroupDescriptor, key string) ([]resourceGroupDescr
 type connectionsDoc struct {
 	Connections []json.RawMessage `json:"connections"`
 	Cut         *cutNotice        `json:"cut,omitempty"`
+	// NotOffered counts the connections whose id cannot be shown as it is (see [agentout.ShownAsIs]).
+	NotOffered int `json:"notOffered,omitempty"`
 }
 
 // shortListing is a connection without its description, labels and enabled tools.
@@ -759,6 +788,16 @@ type shortListing struct {
 // because every tool call needs an id, and gives the others as many connections in full as the size holds; when the ids and
 // names alone do not fit it is the notice of [agentout.TooLarge].
 func connectionsResult(ctx context.Context, pluginID string, listings []connectionListing) (*mcp.CallToolResult, error) {
+	all := len(listings)
+	listings = slices.DeleteFunc(listings, func(listing connectionListing) bool {
+		return !agentout.ShownAsIs(listing.ID, agentout.IdentifierBytes)
+	})
+	unshown := all - len(listings)
+	ids := make(map[string]bool, len(listings))
+	for i := range listings {
+		ids[listings[i].ID] = true
+	}
+	identifies := func(member, value string) bool { return member == "id" && ids[value] }
 	short := make([]json.RawMessage, len(listings))
 	for i := range listings {
 		listing := &listings[i]
@@ -776,15 +815,18 @@ func connectionsResult(ctx context.Context, pluginID string, listings []connecti
 			listing.Labels = labels
 		}
 		var err error
-		if short[i], err = encodeEntry(shortListing{ID: listing.ID, Owner: listing.Owner, Name: listing.Name}); err != nil {
+		if short[i], err = encodeEntry(identified{value: shortListing{ID: listing.ID, Owner: listing.Owner, Name: listing.Name}, identifies: identifies}); err != nil {
 			return nil, err
 		}
 	}
-	plan := listPlan(listings, false, askConnectionSize, nil, func(kept []json.RawMessage, cut *cutNotice) any {
-		return connectionsDoc{Connections: append(kept[:len(kept):len(kept)], short[len(kept):]...), Cut: cut}
+	prepare := func(listing *connectionListing) any { return identified{value: listing, identifies: identifies} }
+	plan := listPlan(listings, false, askConnectionSize, prepare, func(kept []json.RawMessage, cut *cutNotice) any {
+		return connectionsDoc{Connections: append(kept[:len(kept):len(kept)], short[len(kept):]...), Cut: cut, NotOffered: unshown}
 	})
 	plan.partial, plan.refuse = true, askRaiseSize
-	answer, err := fitPlan(newReplyFrame(ctx, pluginID, kindConnections, ""), plan)
+	frame := newReplyFrame(ctx, pluginID, kindConnections, "")
+	frame.identifies = identifies
+	answer, err := fitPlan(frame, plan)
 	return answer.result, err
 }
 

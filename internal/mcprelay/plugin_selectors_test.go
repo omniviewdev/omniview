@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
 // selectorSource declares, beside what the generated source does, types and query languages that no caller could name as
@@ -46,32 +47,44 @@ func selectorAction(id string, properties map[string]sdkaction.SchemaProperty) s
 	return sdkaction.Descriptor{ID: id, Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(properties)}
 }
 
-// An identifier is what a caller sends back to run a thing, so one that cannot be shown as it is, is not offered: it is
-// never rewritten, a call cannot reach it, and the catalog says how many were left out without saying which.
-func TestAnIdentifierThatCannotBeShownAsItIsIsNotOffered(t *testing.T) {
+// selectorController serves what provider makes of a generated source that declares these actions, as the plugin fixture.
+func selectorController(
+	t *testing.T, provider func(*generatedNativeSource) any, declared ...sdkaction.Descriptor,
+) (resource.Controller, *generatedNativeSource) {
+	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
-	amount := map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}
-	source := selectorSource{&generatedNativeSource{epoch: epoch, revision: "one", actions: true, actionDescriptors: []sdkaction.Descriptor{
-		selectorAction("calculate", amount),
-		selectorAction("calc\u200bulate", amount),
-		selectorAction("property", map[string]sdkaction.SchemaProperty{"am\x00ount": {Type: sdkaction.SchemaInteger}}),
-		selectorAction("value", map[string]sdkaction.SchemaProperty{"unit": {Type: sdkaction.SchemaString, Enum: []string{"a\tb"}}}),
-	}}}
+	source := &generatedNativeSource{epoch: epoch, revision: "one", actions: true, actionDescriptors: declared}
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore,
 		invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })))
 	ctrl.Run(context.Background())
 	require.NoError(t, ctrl.OnPluginStart("fixture", config.PluginMeta{},
-		plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": source}})))
+		plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider(source)}})))
 	t.Cleanup(func() {
 		require.NoError(t, ctrl.OnPluginStop("fixture", config.PluginMeta{}))
 		service, ok := ctrl.(interface{ ServiceShutdown() error })
 		require.True(t, ok)
 		require.NoError(t, service.ServiceShutdown())
 	})
+	return ctrl, source
+}
 
-	relay := &Relay{connections: ctrl}
+// An identifier is what a caller sends back to run a thing, so one that cannot be shown as it is, is not offered: it is
+// never rewritten, a call cannot reach it, and the catalog says how many were left out without saying which.
+func TestAnIdentifierThatCannotBeShownAsItIsIsNotOffered(t *testing.T) {
+	amount := map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}
+	ctrl, source := selectorController(t, func(source *generatedNativeSource) any { return selectorSource{source} },
+		selectorAction("calculate", amount),
+		selectorAction("calc\u200bulate", amount),
+		selectorAction("property", map[string]sdkaction.SchemaProperty{"am\x00ount": {Type: sdkaction.SchemaInteger}}),
+		selectorAction("value", map[string]sdkaction.SchemaProperty{"unit": {Type: sdkaction.SchemaString, Enum: []string{"a\tb"}}}),
+	)
+
+	// Every metric of the type has an id that cannot be shown, so there is no metrics entry to say it: the catalog does.
+	relay := &Relay{connections: ctrl, metrics: &listMetricReader{metrics: []sdkmetric.MetricDescriptor{
+		currentMetric("hid\u200bden", "Hidden"), currentMetric("two\nlines", "Lines"),
+	}}}
 	tool := actionBaselineDiscoverTool(t, resourceGroupTools("fixture", "fixture"))
 	call := func(arguments string) *mcp.CallToolResult {
 		// The largest reply a person can set, so that the catalog is whole.
@@ -100,7 +113,7 @@ func TestAnIdentifierThatCannotBeShownAsItIsIsNotOffered(t *testing.T) {
 		NotOffered map[string]int `json:"notOffered"`
 	}
 	require.NoError(t, json.Unmarshal(structuredOf(t, result), &answer))
-	require.Equal(t, map[string]int{"resourceTypes": 2, "actions": 3, "queryLanguages": 2}, answer.NotOffered)
+	require.Equal(t, map[string]int{"resourceTypes": 2, "actions": 3, "queryLanguages": 2, "metrics": 2}, answer.NotOffered)
 
 	tool = resourceGroupTools("fixture", "fixture")[3]
 	require.Equal(t, resourceActionGroup, tool.Group)

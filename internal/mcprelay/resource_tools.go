@@ -166,6 +166,8 @@ type notOffered struct {
 	ResourceTypes  int `json:"resourceTypes,omitempty"`
 	Actions        int `json:"actions,omitempty"`
 	QueryLanguages int `json:"queryLanguages,omitempty"`
+	// Metrics counts those of a type that has no metrics entry to say it, because none of them can be shown.
+	Metrics int `json:"metrics,omitempty"`
 }
 
 // showableType says whether every identifier that the operations of a type list can be shown as it is.
@@ -230,7 +232,7 @@ func buildResourceCatalog(
 			if rt, readable := routeType(descriptor, target); readable {
 				routeTypes[descriptor.Type] = rt
 			}
-			if info, advertised := metricToolInfo(route, readers.Metrics, descriptor, observation, target); advertised {
+			if info, advertised := metricToolInfo(route, readers.Metrics, descriptor, observation, target, left); advertised {
 				out = append(out, info)
 			}
 			if info, advertised := logsToolInfo(route, readers, descriptor, observation, target); advertised {
@@ -375,6 +377,7 @@ func metricToolInfo(
 	descriptor resourcev2.ResourceType,
 	observation resource.Observation,
 	target resourcev2.ReadTarget,
+	left *notOffered,
 ) (ToolInfo, bool) {
 	var none ToolInfo
 	if reader == nil {
@@ -382,6 +385,7 @@ func metricToolInfo(
 	}
 	metrics, leftOut := metricHandler(reader, route.PluginID, descriptor.Type)
 	if len(metrics) == 0 {
+		left.Metrics += leftOut.unshowable
 		return none, false
 	}
 	var binding ResourceBinding

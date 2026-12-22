@@ -20,12 +20,19 @@ func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
 // as JSON) is redacted as a document, one level deep. A document of declarations (schemas) has no credential keys: a property that is
 // called password declares one, and is not one; its strings are redacted as a log's.
 func RedactDocument(doc []byte, declarations bool) []byte {
-	return redactDocument(doc, declarations, true)
+	return redactDocument(doc, declarations, true, nil)
+}
+
+// RedactListing is [RedactDocument] for a listing that holds identifiers that a caller sends back: a string that identifies
+// answers for, by the name of the member that it is the value of, or is listed under, stays as it is. An identifier is not
+// a credential. One under a member whose key names a credential is hidden as any string there is.
+func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool) []byte {
+	return redactDocument(doc, declarations, true, identifies)
 }
 
 // redactDocument is [RedactDocument]; nested says whether a string that holds JSON is read as JSON, which the strings of that JSON
 // are not: the work is bounded by the size of the document, whatever the strings hold.
-func redactDocument(doc []byte, declarations, nested bool) []byte {
+func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool) []byte {
 	edit := redaction{doc: doc, out: nil, copied: 0}
 	spanEnd := 0                 // the strings before this index are under a key that names a credential
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
@@ -44,6 +51,10 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 			if !declarations && i >= spanEnd && SecretKey(strings.Map(dropFormat, shown)) && start < len(doc) {
 				spanEnd = valueEnd(doc, start)
 			}
+			i = end
+			continue
+		}
+		if identifies != nil && i >= spanEnd && identifies(lastKey, text) {
 			i = end
 			continue
 		}
@@ -66,7 +77,7 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 // would change its structure.
 func redactString(text string, nested bool) string {
 	if nested && isDocument(text) {
-		return string(redactDocument([]byte(text), false, false))
+		return string(redactDocument([]byte(text), false, false, nil))
 	}
 	return RedactShown(text)
 }

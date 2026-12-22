@@ -170,7 +170,7 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 - A description is cleaned before it is redacted, so a character that hides inside a key (`to<U+200B>ken`) does not hide the value. A JSON document too long to read whole is not shown.
 - `Native numeric minimum: …` and `Native numeric maximum: …` in a parameter's description are on a line of their own after the plugin's words. Before, a space separated them.
 
-**An identifier that cannot be shown as it is, is not offered.** A caller sends identifiers back, so none is rewritten. One that cleaning would change (a control or format character, a line break or a tab, text that has the shape of a credential, such as `secret:…`, or a length over its bound) is left out with what needs it:
+**An identifier that cannot be shown as it is, is not offered.** A caller sends identifiers back, so none is rewritten. One that normalising would change (a control or format character, a line break or a tab, a tag of the reply envelope, bytes that are not UTF-8, or a length over its bound) is left out with what needs it. What an identifier reads like changes nothing: `secret:read`, `token` and `password` are offered, and the catalog answer and `list_connections` write them as they were declared, without redaction.
 
 | Identifier | Left out | Counted in |
 | --- | --- | --- |
@@ -178,6 +178,7 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 | A resource action's id (256), a property name or enumerated value of its input (512) | the action | `notOffered.actions` |
 | A query language (256), a property name or enumerated value of its input | that query language | `notOffered.queryLanguages` |
 | A property name or enumerated value of a connection or plugin action's input | the tool; the AI Tools settings page lists it as `invalid-schema` | the settings page |
-| A metric id (256) | the metric | the `metrics` description (`2 metrics have ids this tool cannot offer.`) |
+| A metric id (256) | the metric | the `metrics` description (`2 metrics have ids this tool cannot offer.`); `notOffered.metrics` when the type has no other metric and so no `metrics` entry |
+| A connection id, the plugin's own or borrowed (512) | the connection, in `list_connections` and in a call | `list_connections`' `notOffered` |
 
 The plugin still loads. A clean identifier, its tool name and every digest and approval are unchanged.

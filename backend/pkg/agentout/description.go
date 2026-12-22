@@ -38,9 +38,18 @@ func Inline(text string, limit int) string {
 	return strings.Map(oneLine, Clean(text, limit))
 }
 
-// ShownAsIs says whether an identifier, which a caller sends back to name a thing, can be shown as it is, on one line of
-// at most limit bytes. One that cannot is not offered: shown otherwise it would name nothing, or name two things alike.
-func ShownAsIs(id string, limit int) bool { return Inline(id, limit) == id }
+// ShownAsIs says whether an identifier, which a caller sends back to name a thing, can be shown as it is: at most limit
+// bytes of valid UTF-8, with nothing that normalising leaves out or rewrites, a control or format character, a separator
+// of lines or a tag of the envelope. One that cannot is not offered: shown otherwise it would name nothing, or name two
+// things alike. An identifier is not a credential, so what it reads like changes nothing.
+func ShownAsIs(id string, limit int) bool {
+	return len(id) <= limit && utf8.ValidString(id) && !strings.ContainsFunc(id, rewrittenInAnID) && namedTagAt(id) < 0
+}
+
+// rewrittenInAnID says whether r is a character that normalising leaves out of a line or writes as another.
+func rewrittenInAnID(r rune) bool {
+	return droppedRune(r) || unicode.Is(unicode.Cf, r) || r == lineSeparator || r == paragraphSeparator
+}
 
 // Description is [Clean] for the description of a tool, an action, a resource, a prompt or an argument: with no space at
 // either end, and at most [DescriptionBytes].

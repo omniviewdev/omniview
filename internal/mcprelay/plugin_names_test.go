@@ -92,7 +92,7 @@ func metricTool(t *testing.T, displayName string, metrics []sdkmetric.MetricDesc
 	t.Helper()
 	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}
 	info, advertised := metricToolInfo(route, &listMetricReader{metrics: metrics},
-		resourcev2.ResourceType{Type: "opaque/items", DisplayName: displayName}, resource.Observation{}, resourcev2.ReadTarget{})
+		resourcev2.ResourceType{Type: "opaque/items", DisplayName: displayName}, resource.Observation{}, resourcev2.ReadTarget{}, new(notOffered))
 	require.True(t, advertised)
 	return info
 }

@@ -1243,6 +1243,10 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 	if id == "" {
 		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
 	}
+	// A connection whose id cannot be shown as it is was never offered, and is not one to call.
+	if !agentout.ShownAsIs(id, agentout.IdentifierBytes) {
+		return "", nil, unknownConnection(tool, id)
+	}
 	if tool.ConnectionOwner != "" && !cfg.BorrowAllowed(tool.PluginID, tool.ConnectionOwner, id) {
 		// Checked before the lookup and answered as the lookup answers a connection that does not exist, so that the agent learns
 		// nothing of a connection that the person blocked, or never shared.
