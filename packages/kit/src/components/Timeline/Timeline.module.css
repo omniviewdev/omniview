@@ -561,7 +561,7 @@
     position: absolute;
     inset-block-start: 2px;
     inline-size: 12px;
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .now[data-ov-tone='success'] {

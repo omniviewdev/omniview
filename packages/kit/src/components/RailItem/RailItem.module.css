@@ -57,7 +57,7 @@
     inset-inline-end: 3px;
     display: flex;
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-window);
+    background-color: var(--ov-surface-chrome-cover);
     outline: 1px solid var(--ov-status-attention);
     pointer-events: none;
   }

@@ -10,7 +10,6 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background-color: var(--ov-bg-island);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);

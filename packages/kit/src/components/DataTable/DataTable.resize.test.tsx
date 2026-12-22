@@ -34,6 +34,22 @@ const runFrames = () => {
   }
 };
 
+// A fit measures the text of the rendered cells of its column with a range: jsdom lays nothing out, so a range of text is 7 px a character from the start edge of its cell, as the estimate the table measures with.
+const rangeRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
+beforeEach(() => {
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value(this: Range) {
+    const width = (this.startContainer.nodeValue ?? '').length * 7;
+    return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: 16, width, height: 16, toJSON: () => ({}) };
+  } });
+});
+afterEach(() => {
+  if (rangeRect === undefined) {
+    Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+  } else {
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', rangeRect);
+  }
+});
+
 /** Who holds the pointer: `[element, pointer]` pairs, and what was let go. */
 let captured: Array<[Element, number]> = [];
 let released: Array<[Element, number]> = [];
@@ -176,6 +192,10 @@ function Harness({ setup, changes, onCommit }: { readonly setup: Setup; readonly
 }
 
 const ROWS = items(400);
+/** The rows with one group whose name is longer than the rest, in a row that is mounted: 29 characters, 203 px, and the 10 px inset after it. */
+const LONG_GROUP = 'group-with-a-rather-long-name';
+const LONG_ROWS = ROWS.map((row, index) => (index === 2 ? { ...row, group: LONG_GROUP } : row));
+const LONG_FIT = LONG_GROUP.length * 7 + 10;
 
 type Mounted = {
   readonly view: RenderResult;
@@ -300,7 +320,7 @@ describe('the handles', () => {
       expect(handle.getAttribute('type')).toBe('button');
       expect(handle.tabIndex).toBe(0);
       expect(handle.hasAttribute('disabled')).toBe(false);
-      expect(handle.getAttribute('aria-description')).toBe('Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter or Home fits content.');
+      expect(handle.getAttribute('aria-description')).toBe('Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content.');
     }
 
     expect(handleOf(table.container, 'group').getAttribute('aria-label')).toBe('Resize Group column');
@@ -928,6 +948,50 @@ describe('the identity column', () => {
   });
 });
 
+// The identity is the one text column, as in a list of objects whose other columns are fixed: once the person sizes it, no flexible column is left to take the room it gives up.
+describe('a table whose identity is its only text column', () => {
+  const lone: ReadonlyArray<DataTableColumn<Item>> = [name, count, note, actions];
+
+  it('still fills its container after the first drag narrows the identity: the last column the person did not size takes the room, during the drag and after the commit', () => {
+    const table = mount({ columns: lone });
+    const start = drawn(table.container);
+    expect(sum(start)).toBe(1117);
+    const pins = pinsOf(table.container);
+    const handle = handleOf(table.container, 'name');
+    table.settle();
+    press(handle, 600);
+    moveTo(handle, 300);
+    const during = shown(table.container);
+    expect(during).toEqual([(start[0] ?? 0) - 300, 72, 80 + 300, 40]);
+    expect(sum(during)).toBe(1117);
+    expect(tableOf(table.container).hasAttribute('data-ov-drag-overflow')).toBe(false);
+    release(handle, 300);
+    frame();
+    expect(table.changes.map(widthsOf)).toEqual([{ name: (start[0] ?? 0) - 300 }]);
+    expect(table.commits()).toBe(1);
+    // The commit draws what the drag drew: nothing jumps at the release, and nothing is left empty at the end of the table.
+    expect(drawn(table.container)).toEqual(during);
+    expect(written(table.container)).toEqual(['', '', '', '']);
+    expect(pinsOf(table.container)).toEqual(pins);
+  });
+
+  it('scrolls when the identity is dragged wider than the container, as before: the table is written wider and the drag overflows', () => {
+    regionWidth = 900;
+    const table = mount({ columns: lone });
+    const pins = pinsOf(table.container);
+    const handle = handleOf(table.container, 'name');
+    press(handle, 400);
+    moveTo(handle, 1400);
+    const during = shown(table.container);
+    expect(sum(during)).toBeGreaterThan(900);
+    expect(tableOf(table.container).style.width).toBe(`${String(sum(during))}px`);
+    expect(tableOf(table.container).hasAttribute('data-ov-drag-overflow')).toBe(true);
+    release(handle, 1400);
+    expect(table.changes.map(widthsOf)).toEqual([{ name: during[0] }]);
+    expect(pinsOf(table.container).slice(0, 1)).toEqual(pins.slice(0, 1));
+  });
+});
+
 describe('the identity column, with a column before it that narrowing it would pin', () => {
   const kind: DataTableColumn<Item> = { id: 'kind', header: 'Kind', fit: 'fixed', width: 60, cell: () => 'k' };
   const lead = [kind, name, group, owner, count, actions];
@@ -1003,7 +1067,8 @@ describe('a width is not a place', () => {
     key(group, 'ArrowRight', { shiftKey: true });
     key(count, 'Enter');
     expect(table.changes.map((change) => change.order)).toEqual([['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note']]);
-    expect(Object.keys(table.changes.at(-1)?.widths ?? {})).toEqual(['group']);
+    // The fit gives the commands of the row the width their content needs, held to the width they declare: a fixed column only grows.
+    expect(table.changes.at(-1)?.widths).toEqual({ group: expect.any(Number), count: 72 });
     expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
   });
 
@@ -1059,25 +1124,40 @@ describe('the keys of a handle', () => {
     expect(wide.changes).toHaveLength(1);
   });
 
-  it('fit the column with Enter and with Home, and with a double click: the width the person gave is dropped, the others are kept', () => {
+  it('fit the column to its widest rendered cell with Enter, with Home and with a double click: the width the person gave becomes it, the others are kept', () => {
     const layout: DataTableLayout = { widths: { group: 300, owner: 260 } };
     for (const act of [(handle: Element) => key(handle, 'Enter'), (handle: Element) => key(handle, 'Home'), (handle: Element) => fireEvent.doubleClick(handle)]) {
-      const table = mount({ layout });
+      const table = mount({ layout, rows: LONG_ROWS });
       const handle = handleOf(table.container, 'group');
       table.settle();
       act(handle);
-      expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: 260 } }]);
+      expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: 260, group: LONG_FIT } }]);
       expect(table.commits()).toBe(1);
       table.view.unmount();
     }
   });
 
-  it('have nothing to fit in a column that has no width of the person\'s: nothing is told to the owner', () => {
-    const table = mount({ layout: { widths: { owner: 260 } } });
+  it('fit a column the person never sized: one change with the width its content needs, the pinned set kept, and a second fit finds the same width and tells nothing', () => {
+    const table = mount({ rows: LONG_ROWS, selection: true });
+    const pins = pinsOf(table.container);
     const handle = handleOf(table.container, 'group');
-    key(handle, 'Enter');
+    table.settle();
     fireEvent.doubleClick(handle);
-    expect(table.changes).toEqual([]);
+    expect(table.changes.map(widthsOf)).toEqual([{ group: LONG_FIT }]);
+    expect(table.commits()).toBe(1);
+    expect(nameCells).toBe(0);
+    expect(drawn(table.container)[slotOf('group', true)]).toBe(LONG_FIT);
+    expect(pinsOf(table.container)).toEqual(pins);
+    fireEvent.doubleClick(handle);
+    key(handle, 'Enter');
+    expect(table.changes).toHaveLength(1);
+  });
+
+  it('fit a column no narrower than its floor, which holds its header: short content does not cut the header', () => {
+    const table = mount();
+    fireEvent.doubleClick(handleOf(table.container, 'owner'));
+    // "Owner of the work" is 17 characters at 7 px between two insets of 10 px; every owner is 7 characters.
+    expect(table.changes.map(widthsOf)).toEqual([{ owner: 17 * 7 + 10 + 10 }]);
   });
 
   it('say the new width and the fit in the live region of the table', () => {
@@ -1088,7 +1168,7 @@ describe('the keys of a handle', () => {
     key(handle, 'ArrowLeft');
     expect(status(table.container)).toBe('Group column width 224 pixels');
     key(handle, 'Enter');
-    expect(status(table.container)).toBe('Group column fitted to its content');
+    expect(status(table.container)).toBe('Group column fitted to its content, 72 pixels');
   });
 
   it('leave a key that is something else alone: a modifier, another key, a press on a column that has no handle', () => {

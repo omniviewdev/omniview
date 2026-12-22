@@ -42,7 +42,7 @@ describe('the generated token files', () => {
       });
       expect(blocks, theme.id).toHaveLength(1);
       const names = (blocks[0]?.nodes ?? []).filter((node): node is postcss.Declaration => node.type === 'decl').map((decl) => decl.prop);
-      const expected = [...COLOR_ROLES, 'border-rest', 'surface-backdrop', ...Object.keys(SURFACE_FILLS).map((role) => `surface-${role}`)];
+      const expected = [...COLOR_ROLES, 'border-rest', 'surface-backdrop', ...Object.keys(SURFACE_FILLS).flatMap((role) => [`surface-${role}`, `surface-${role}-cover`])];
       expect(names.filter((prop) => prop.startsWith('--ov-')).sort(), theme.id).toEqual(expected.map((role) => `--ov-${role}`).sort());
       expect(names).toContain('color-scheme');
     }
@@ -87,6 +87,17 @@ describe('the generated token files', () => {
         expect(block).toContain(`--ov-surface-${role}: rgb(${rgb} / max(var(--_material-floor, 100%), var(--_${opacity}-opacity, 100%)));`);
       }
     }
+  });
+
+  it('composites each cover onto the plane under its surface: chrome onto the backdrop, the rest onto chrome', () => {
+    const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
+    const block = css.split(`[data-ov-theme='${DEFAULT_THEME_ID}'] {`)[1]?.split('}')[0];
+    const island = THEME_DEFINITIONS.find(({ id }) => id === DEFAULT_THEME_ID)?.colors['bg-island'] ?? '';
+    const rgb = [1, 3, 5].map((offset) => Number.parseInt(island.slice(offset, offset + 2), 16)).join(' ');
+    expect(block).toContain('--ov-surface-chrome-cover: color-mix(in srgb, rgb(');
+    expect(block).toContain(', var(--_cover-backdrop, var(--_opaque-window)));');
+    expect(block).toContain(`--ov-surface-content-cover: color-mix(in srgb, rgb(${rgb}) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));`);
+    expect(css).toMatch(/\[data-ov-material="in-page"\]\) \{[^}]*--_cover-backdrop: var\(--ov-bg-feedback\);/);
   });
 
   it('accepts whole percentages only; unselected values, including 100, use the solid default', () => {

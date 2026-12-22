@@ -11,6 +11,9 @@
 // page narrows it (the quick view). The mock pins at the start only; the end is the kit's.
 // A column whose width the person set (`user`) is counted with the fixed columns, as the mock's solver counts it (`fitSolve`): it takes no part in
 // sharing the room and gives none up. It keeps its kind, which the pins are planned from: an identity column the person made wider is still the identity.
+// A table that fits fills its container. When no flexible column is left to take the room (the person sized each of them), the last column the person did not
+// size and that does not end the row takes it, as the last column of a list in Finder does (`NSTableView`'s last-column autoresizing): a width of the person's
+// is drawn as they gave it, and nothing is left empty at the end of the table.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
 // flexible column comes from a sample of the rows (`sample.ts`, `fitColumns.ts`), and the planner only sees the result (ruling R9).
@@ -61,7 +64,7 @@ export type FitPlan = {
 };
 
 export type FitOptions = {
-  /** Give extra width to the flexible columns. Default true: the table fills its container. */
+  /** Give extra width to the flexible columns, or when there is none, to the column that absorbs it (`absorber`). Default true: the table fills its container. */
   readonly stretch?: boolean | undefined;
 };
 
@@ -73,6 +76,26 @@ const PIN_SHARE = 0.5;
 const PIN_REACH = 4;
 
 type FlexColumn = { readonly index: number; readonly input: FitInput };
+
+/**
+ * The column that takes the room no flexible column is left to take: the last that the person did not size and that is neither the commands that end the row nor a utility column; when the person sized every one,
+ * the last of those they sized; else none.
+ */
+function absorber(columns: readonly FitInput[]): FlexColumn | undefined {
+  let sized: FlexColumn | undefined;
+  for (let index = columns.length - 1; index >= 0; index -= 1) {
+    const input = columns[index];
+    if (input !== undefined && input.trailing !== true && input.utility !== true) {
+      if (input.user !== true) {
+        return { index, input };
+      }
+
+      sized ??= { index, input };
+    }
+  }
+
+  return sized;
+}
 
 export function planFit(columns: readonly FitInput[], available: number, options: FitOptions = {}): FitPlan {
   const stretch = options.stretch ?? true;
@@ -106,12 +129,20 @@ export function planFit(columns: readonly FitInput[], available: number, options
   const floor = fixedTotal + sumOf(readOf) <= available || scroll ? 'read' : 'min';
   const floorOf = (input: FitInput) => (floor === 'read' ? readOf(input) : minOf(input));
   const real = columns.map((input) => input.natural);
+  // The columns that take the spare pixels of the rounding: those that shared the room.
+  let sharing: readonly FlexColumn[] = flex;
 
   if (available >= naturalTotal) {
     const flexNatural = sumOf((input) => input.natural);
     if (stretch && flexNatural > 0) {
       for (const { index, input } of flex) {
         real[index] = input.natural + ((available - naturalTotal) * input.natural) / flexNatural;
+      }
+    } else if (stretch) {
+      const taker = absorber(columns);
+      if (taker !== undefined) {
+        real[taker.index] = taker.input.natural + available - naturalTotal;
+        sharing = [taker];
       }
     }
   } else {
@@ -130,7 +161,7 @@ export function planFit(columns: readonly FitInput[], available: number, options
     }
   }
 
-  const widths = wholePixels(real, flex, scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)));
+  const widths = wholePixels(real, sharing, scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)));
   if (scroll) {
     // A table that scrolls always gives its identity the full floor, so the identity shows its text in every row.
     for (const { index, input } of flex) {
@@ -146,14 +177,14 @@ export function planFit(columns: readonly FitInput[], available: number, options
 }
 
 /** Whole pixels. With a `target` the widths add up to it: the columns with the largest fractions take the spare pixels. */
-function wholePixels(real: readonly number[], flex: readonly FlexColumn[], target: number | undefined): number[] {
+function wholePixels(real: readonly number[], sharing: readonly FlexColumn[], target: number | undefined): number[] {
   const widths = real.map((width) => Math.floor(width));
   if (target === undefined) {
     return real.map((width) => Math.round(width));
   }
 
   let spare = target - widths.reduce((total, width) => total + width, 0);
-  const byFraction = flex
+  const byFraction = sharing
     .map(({ index }) => ({ index, fraction: (real[index] ?? 0) - (widths[index] ?? 0) }))
     .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
   for (const { index } of byFraction) {

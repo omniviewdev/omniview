@@ -60,7 +60,7 @@ export function tokenNames(): readonly string[] {
     ...groups.flatMap(([, roles]) => roles.map((role) => name(role))),
     name('border-rest'),
     name('surface-backdrop'),
-    ...surfaceFills.map(([role]) => name(`surface-${role}`)),
+    ...surfaceFills.flatMap(([role]) => [name(`surface-${role}`), name(`surface-${role}-cover`)]),
   ];
 }
 
@@ -121,6 +121,8 @@ function materialRules(): string {
     '  :root:where([data-ov-material="in-page"]) {',
     '    --_material-floor: 0%;',
     `    ${name('surface-backdrop')}: var(${name('bg-feedback')});`,
+    // The one known backdrop of a translucent material: the covers composite onto it (renderThemeRule.ts).
+    `    --_cover-backdrop: var(${name('bg-feedback')});`,
     '  }',
     ...surfaceOpacities.flatMap((role) => Array.from({ length: 100 }, (_, percent) =>
       `  :root[data-ov-${role}-opacity='${percent}'] { --_${role}-opacity: ${percent}%; }`)),

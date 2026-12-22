@@ -57,7 +57,7 @@
     justify-content: space-between;
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-4);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -181,7 +181,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: 50%;
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg);
   }
 

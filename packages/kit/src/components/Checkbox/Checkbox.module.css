@@ -33,7 +33,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .box:checked::before,
@@ -79,7 +79,7 @@
   .box[aria-disabled='true']:checked::before,
   .box[aria-disabled='true']:indeterminate::before {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .box[aria-disabled='true']::after {

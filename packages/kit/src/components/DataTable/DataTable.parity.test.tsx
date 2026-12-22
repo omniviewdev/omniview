@@ -66,6 +66,28 @@ describe('which cells clip their text (base.css 1262-1276: only the cells of the
   });
 });
 
+describe('the sticky cells: one surface with the cells beside them (docs/ui-next/status/ux-table-surfaces.md)', () => {
+  const paint = (selector: string) => cssRules(css).filter((entry) => entry.selector.split(/,\s*/).includes(selector)).map((entry) => entry.declarations['background-color']).filter(Boolean);
+
+  it('paints the header and the pins nothing of their own at rest, so they are the surface the cells are', () => {
+    for (const selector of ['.head', '.head[data-ov-pin]', '.cell[data-ov-pin]']) {
+      expect(paint(selector), selector).toEqual([]);
+    }
+  });
+
+  it('paints the content surface\'s cover only where content can pass under them: the header scrolled down, a start pin scrolled sideways, an end pin always', () => {
+    for (const selector of [
+      ':where(.region[data-ov-scrolled~=\'block\']) .head',
+      ':where(.region[data-ov-scrolled~=\'inline\']) .head[data-ov-pin]',
+      ':where(.region[data-ov-scrolled~=\'inline\']) .cell[data-ov-pin]',
+      '.head[data-ov-pin=\'end\']',
+      '.cell[data-ov-pin=\'end\']',
+    ]) {
+      expect(paint(selector), selector).toEqual(['var(--ov-surface-content-cover)']);
+    }
+  });
+});
+
 describe('a header with no word to show', () => {
   it('keeps its name for assistive technology and draws nothing: a column of commands has no ink in its header (base.css 1282, 1286)', () => {
     render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} />);
@@ -135,13 +157,13 @@ describe('the sort button (base.css 1229, 1243: a 4 px control radius, the icon 
 });
 
 describe('the selection mark (base.css 1138-1139)', () => {
-  it('is a 16 px box with the radius of a control, an island fill and the raised edge when off', () => {
+  it('is a 16 px box with the radius of a control, the content surface\'s cover and the raised edge when off', () => {
     expect(rule('.check::before')).toMatchObject({
       width: '16px',
       height: '16px',
       border: '1px solid var(--ov-border-raised)',
       'border-radius': 'var(--ov-radius-control)',
-      'background-color': 'var(--ov-bg-island)',
+      'background-color': 'var(--ov-surface-content-cover)',
     });
   });
 
@@ -155,7 +177,7 @@ describe('the selection mark (base.css 1138-1139)', () => {
     expect(rule('.check:not([aria-disabled=\'true\']):hover')).toMatchObject({ 'background-color': 'var(--ov-hover-toolbar)' });
     expect(cssRules(css).filter((entry) => entry.selector.includes(':hover') && entry.selector.includes('.check'))).toHaveLength(1);
     for (const state of ['', ':checked', ':indeterminate']) {
-      expect(declarationsOf(css, `.check[aria-disabled='true']${state}::before`), state).toMatchObject({ 'border-color': 'var(--ov-border-disabled)', 'background-color': 'var(--ov-bg-island)' });
+      expect(declarationsOf(css, `.check[aria-disabled='true']${state}::before`), state).toMatchObject({ 'border-color': 'var(--ov-border-disabled)', 'background-color': 'var(--ov-surface-content-cover)' });
     }
 
     expect(rule('.check[aria-disabled=\'true\']::after')).toMatchObject({ 'border-color': 'var(--ov-icon-disabled)' });

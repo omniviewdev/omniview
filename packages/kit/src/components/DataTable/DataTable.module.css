@@ -107,10 +107,22 @@
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is the one value outside the spacing scale (design 13, tokens/manifest.ts SPACING) */
     padding: var(--ov-row-pad) 10px;
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
     color: var(--ov-fg-muted);
     font-weight: 400;
     text-align: left;
+  }
+
+  /* A sticky cell is transparent, one surface with the cells beside it, while nothing can pass under it. While something can (the header once the
+     region has scrolled down, a start pin once it has scrolled sideways, an end pin always: the planner pins the end only when the table overflows), it
+     paints the content surface's cover, which hides what passes under it and is what the surface composites to (exact on an opaque or in-page
+     material; on glass the window colour stands in for the desktop, docs/ui-next/status/ux-table-surfaces.md). The region names its scrolled axes
+     only when they change, so no scroll frame restyles. `:where()` keeps these above a cell's own transparent fill and below the drag and selection paints. */
+  :where(.region[data-ov-scrolled~='block']) .head,
+  :where(.region[data-ov-scrolled~='inline']) .head[data-ov-pin],
+  :where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin],
+  .head[data-ov-pin='end'],
+  .cell[data-ov-pin='end'] {
+    background-color: var(--ov-surface-content-cover);
   }
 
   .head:first-child,
@@ -321,7 +333,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .check:checked::before,
@@ -408,7 +420,7 @@
   .check[aria-disabled='true']:checked::before,
   .check[aria-disabled='true']:indeterminate::before {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .check[aria-disabled='true']::after {
@@ -447,7 +459,6 @@
   .cell[data-ov-pin] {
     position: sticky;
     z-index: 1;
-    background-color: var(--ov-bg-island);
   }
 
   .head[data-ov-pin] {
@@ -498,8 +509,8 @@
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's
      while the table scrolls at all (the planner pins the end only then). */
-  .region[data-ov-scrolled] .head[data-ov-edge],
-  .region[data-ov-scrolled] .cell[data-ov-edge] {
+  .region[data-ov-scrolled~='inline'] .head[data-ov-edge],
+  .region[data-ov-scrolled~='inline'] .cell[data-ov-edge] {
     box-shadow: inset -1px 0 0 var(--ov-border-raised);
   }
 

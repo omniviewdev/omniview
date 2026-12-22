@@ -1,12 +1,24 @@
 // Closed scales for every stylesheet of the new trees: `packages/kit/src` and `ui-next`. Each allow-list is built from the token
 // manifest, so a step added to a scale is allowed here by the same commit that generates its token. Built-in rules only.
-import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING } from './tokens/manifest.ts';
+import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING, SURFACE_FILLS } from './tokens/manifest.ts';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH = '/calc\\((?![^;]*--ov-text-scale)[^;]*(?:\\*\\s*(?!1px\\b)\\d*\\.?\\d+px|(?<![\\w.])(?!1px\\b)\\d*\\.?\\d+px\\s*\\*)/i';
 const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
 
 const alternatives = (values) => values.join('|');
+
+// A plane that has a material surface (`SURFACE_FILLS`) is opaque as a `--ov-bg-*` colour, so a background painted with it stays solid when the
+// window is translucent while everything around it fades (docs/ui-next/status/ux-table-surfaces.md). A surface paints its
+// `--ov-surface-<role>`; a part that content scrolls under (a sticky header or column) paints `--ov-surface-<role>-cover`. A root surface that
+// is meant to stay opaque says so with a disable comment and its reason.
+const PLANES = [...new Set(Object.values(SURFACE_FILLS).map(({ colour }) => colour))];
+const PLANE_PAINT = `/var\\(--ov-(?:${alternatives(PLANES)})\\)/`;
+const PLANE_PROPERTIES = '/^background(?:-color|-image)?$/';
+const planeMessage = (property, value) => new RegExp(PLANE_PAINT.slice(1, -1)).test(value)
+  ? `${value} in ${property} ignores the window's material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.`
+  : `Unexpected value "${value}" for property "${property}"`;
+const disallowedValues = (entries) => [entries, { message: planeMessage }];
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
 const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
@@ -42,7 +54,7 @@ export default {
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
     // counting the buttons a field carries (docs/ui-next/status/field-column-align.md). A literal of the scale is how a part came to size its inner field
     // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
-    'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], ...FIELD_LITERALS },
+    'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }),
     'declaration-no-important': true,
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
@@ -76,15 +88,15 @@ export default {
     },
 
     {
-      // An example stage is a box a part is shown in, not a field: it may be any width.
+      // An example stage is a box a part is shown in, not a field: it may be any width. It is the root surface of its example, so it may paint a plane.
       files: ['src/**/*.examples.module.css'],
-      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH] } },
+      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH] }) },
     },
 
     {
       // The tree internals own the depth math that derives from the tokens.
       files: ['src/components/Tree/**/*.css'],
-      rules: { 'declaration-property-value-disallowed-list': { '/.*/': ['/var\\(--ov-[^)]*,/'], ...FIELD_LITERALS } },
+      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/'], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }) },
     },
 
     {
@@ -96,8 +108,10 @@ export default {
         // Only generated shadow tokens may mix their theme's shadow color with transparency.
         'declaration-property-value-disallowed-list': {
           '/.*/': ['/var\\(--ov-[^)]*,/'],
-          '/^(?!--ov-shadow-(?:popup|tooltip)$)/': ['/color-mix\\(/i'],
+          '/^(?!--ov-shadow-(?:popup|tooltip)$|--ov-surface-[a-z-]+-cover$)/': ['/color-mix\\(/i'],
           '/^--ov-shadow-(?:popup|tooltip)$/': ['/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i'],
+          // A cover mixes its own surface's RGB, at the surface's share, onto the plane under it (renderThemeRule.ts).
+          '/^--ov-surface-[a-z-]+-cover$/': ['/color-mix\\((?!in srgb, rgb\\([\\d ]+\\) max\\()/i'],
         },
         'property-disallowed-list': null,
         'declaration-property-value-allowed-list': null,

@@ -155,11 +155,11 @@ describe('the Ports stylesheet: how the columns are sized', () => {
     expect(declaredFor(css, '.cell[data-column=\'connection\'] .clipped')['max-inline-size']).toBe('240px');
   });
 
-  it('pins the Resource column to the start of the scroller, on the panel\'s plane, and its head above the other heads', () => {
+  it('pins the Resource column to the start of the scroller, on the panel surface\'s cover, and its head above the other heads', () => {
     const cell = declaredFor(css, '.cell[data-column=\'resource\']');
     expect(cell.position).toBe('sticky');
     expect(cell['inset-inline-start']).toBe('0');
-    expect(cell['background-color']).toBe('var(--ov-bg-island)');
+    expect(cell['background-color']).toBe('var(--ov-surface-content-cover)');
     const head = declaredFor(css, '.head[data-column=\'resource\']');
     expect(head['inset-inline-start']).toBe('0');
     const sticky = rulesOf(css)

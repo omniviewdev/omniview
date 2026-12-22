@@ -171,7 +171,9 @@
 
   /* An untoned label uses the accent text pair, which is audited over the island, not the progress track. Paint that stack behind the word even when the accent or island is translucent. */
   .part:not([data-ov-tone]):not([data-ov-hatch='true']) > .text {
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the opaque stack the accent text pair is audited on (contrastPairs.ts); a translucent ground would void the audit */
     background-color: var(--ov-bg-window);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the same audited stack */
     background-image: linear-gradient(var(--_fill), var(--_fill)), linear-gradient(var(--ov-bg-island), var(--ov-bg-island));
   }
 

@@ -11,6 +11,7 @@
 // What the controller knows of the table it reads from `facts`, which the table writes in a layout effect: a drag reads what the last commit drew, and a
 // render never reads the controller (the React Compiler memoizes a render by its inputs, so a read of state that changes in a handler would be stale: T-10).
 import { readChoices, sized, type ColumnChooserColumn } from '../ColumnChooser/columnChoices';
+import { CELL_INSET, EDGE_INSET } from '../TableFit/fitColumns';
 import { planFit, type FitInput, type FitPlan } from '../TableFit/planFit';
 import type { DataTableLayout } from './types';
 
@@ -18,8 +19,8 @@ import type { DataTableLayout } from './types';
 const HANDLE_ATTRIBUTE = 'data-ov-resize';
 const HANDLE = `[${HANDLE_ATTRIBUTE}]`;
 
-/** What a handle says of its keys, as the mock's handle does. */
-export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter or Home fits content.';
+/** What a handle says of its keys and of a double click, as the mock's handle does. */
+export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content.';
 
 /** The widest the person makes a column, in px. */
 export const MAX_WIDTH = 800;
@@ -104,16 +105,66 @@ export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inpu
 
 const within = ({ floor, ceiling }: WidthLimits, width: number) => Math.max(floor, Math.min(ceiling, width));
 
+/** What a cell draws that takes room and has no text to measure instead: a glyph, an image, a control's box, an empty mark (a dot). */
+const LEAF = 'svg, img, input, canvas, span:empty';
+
+/**
+ * The width the content of the column in `slot` needs, in px: for each mounted row, from the start edge of the cell to the end of what it draws and the inset after it (from the end edge to the start of what it draws and the inset before it, for a
+ * cell aligned to the end), the widest of them. The rows in view are what the person sees, as a grid fits a column to its rendered cells. It is one pass of reads with no write between them, once for the gesture: no row renders and
+ * nothing is measured while the person drags or scrolls.
+ */
+function contentWidth(table: HTMLTableElement, slot: number, slots: number): number {
+  const doc = table.ownerDocument;
+  const range = doc.createRange();
+  const insetStart = slot === 0 ? EDGE_INSET : CELL_INSET;
+  const insetEnd = slot === slots - 1 ? EDGE_INSET : CELL_INSET;
+  let widest = 0;
+  for (const row of table.querySelectorAll(':scope > tbody > tr[data-ov-index]')) {
+    const cell = row.children[slot];
+    if (cell === undefined) {
+      continue;
+    }
+
+    let start = Infinity;
+    let stop = -Infinity;
+    const take = (rect: DOMRect) => {
+      if (rect.width > 0 || rect.height > 0) {
+        start = Math.min(start, rect.left);
+        stop = Math.max(stop, rect.right);
+      }
+    };
+
+    for (const leaf of cell.querySelectorAll(LEAF)) {
+      take(leaf.getBoundingClientRect());
+    }
+
+    const texts = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      if (text.nodeValue?.trim() !== '') {
+        range.selectNodeContents(text);
+        take(range.getBoundingClientRect());
+      }
+    }
+
+    if (stop > start) {
+      const box = cell.getBoundingClientRect();
+      widest = Math.max(widest, cell.getAttribute('data-ov-align') === 'end' ? box.right - start + insetStart : stop - box.left + insetEnd);
+    }
+  }
+
+  return Math.ceil(widest);
+}
+
 function slotOf(facts: ResizeFacts, id: string): number {
   const at = facts.columns.findIndex((column) => column.id === id);
   return at < 0 ? -1 : at + facts.lead;
 }
 
 /**
- * The layout with `width` for the column `id`, or with none for it when `width` is undefined. The other widths are kept, those of columns the table does not draw included. The order and the hidden list go with it, as the
+ * The layout with `width` for the column `id`. The other widths are kept, those of columns the table does not draw included. The order and the hidden list go with it, as the
  * chooser writes them: a width is never a place (`sized`).
  */
-function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): DataTableLayout {
+function widthsWith(facts: ResizeFacts, id: string, width: number): DataTableLayout {
   const widths: Record<string, number> = {};
   for (const [column, given] of Object.entries(facts.layout?.widths ?? {})) {
     if (column !== id) {
@@ -121,10 +172,7 @@ function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): 
     }
   }
 
-  if (width !== undefined) {
-    widths[id] = width;
-  }
-
+  widths[id] = width;
   return sized(readChoices(facts.declared, facts.layout), facts.layout, widths);
 }
 
@@ -414,7 +462,7 @@ export function createResize(): Resize {
 
     // ---- the keys ----
 
-    const change = (current: ResizeFacts, id: string, width: number | undefined) => {
+    const change = (current: ResizeFacts, id: string, width: number) => {
       current.onChange(widthsWith(current, id, width));
     };
 
@@ -432,11 +480,20 @@ export function createResize(): Resize {
       }
     };
 
-    /** The width the person gave is dropped: the planner gives the column the width it gives a column of its kind. */
+    /**
+     * The column is made as wide as its content: its header (its floor never cuts it) and the widest of its rendered cells, held to the limits a drag is held to. The width is the person's, as a drag's is; a second fit finds
+     * the same width and tells nobody, as a double click on the divider of a list in Finder or of a sheet in Excel does.
+     */
     const fit = (current: ResizeFacts, id: string) => {
-      say(current, `${current.columns.find((column) => column.id === id)?.header ?? id} column fitted to its content`);
-      if (current.layout?.widths !== undefined && Object.hasOwn(current.layout.widths, id)) {
-        change(current, id, undefined);
+      const slot = slotOf(current, id);
+      if (slot < 0) {
+        return;
+      }
+
+      const width = within(widthLimits(current, slot), contentWidth(table, slot, current.inputs.length));
+      say(current, `${current.columns[slot - current.lead]?.header ?? id} column fitted to its content, ${String(width)} pixels`);
+      if (current.layout?.widths?.[id] !== width) {
+        change(current, id, width);
       }
     };
 

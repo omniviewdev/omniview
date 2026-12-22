@@ -111,7 +111,7 @@
   },
   "packages/kit/probes/theme-surface-probe.mjs": {
     "probe": true,
-    "controls": []
+    "controls": ["opaque-sticky"]
   },
   "packages/kit/probes/tooltip-probe.mjs": {
     "probe": true,

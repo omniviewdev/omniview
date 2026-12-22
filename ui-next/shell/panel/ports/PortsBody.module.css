@@ -64,14 +64,14 @@
     padding-inline-end: var(--ov-spacing-12);
   }
 
-  /* The header is sticky to the top of the scroller and paints the panel's plane over the rows that pass under it. */
+  /* The header is sticky to the top of the scroller and paints the panel surface's cover over the rows that pass under it. */
   .head {
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
     block-size: var(--ov-table-header-height);
     border-block-end: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-weight: 400;
     text-align: start;
@@ -125,7 +125,7 @@
     grid-template-columns: minmax(0, max-content);
   }
 
-  /* The pinned cell paints the panel's plane over the cells that scroll under it. It has no z-index: the sticky head, above it, is what the rows pass under when the table scrolls down. Its width is capped as the mock caps the natural width of a text
+  /* The pinned cell paints the panel surface's cover over the cells that scroll under it. It has no z-index: the sticky head, above it, is what the rows pass under when the table scrolls down. Its width is capped as the mock caps the natural width of a text
      cell (240 px of text and the insets of the cell, 12 and 10): a cap on the cell, which the automatic layout reads as the most the column asks for and the column's width is not held to, and not on its content, which shows as much of a name as
      the column has room for. A name wider than the cap asks for no more than that, so it does not take the room of the Connection column (a name of 236 characters left it at its floor). */
   .cell[data-column='resource'] {
@@ -133,7 +133,7 @@
     inset-inline-start: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's cap of a text cell (`--cell-max`, 240 px) and the insets of this cell: a measure of text, which has no token */
     max-inline-size: calc(240px + var(--ov-spacing-12) + 10px);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   /* The name of a connection is cut where the mock cuts a text cell (240 px), in the box that holds it: a long name does not take the room of the Resource column. */

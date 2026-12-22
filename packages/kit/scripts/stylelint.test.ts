@@ -16,7 +16,7 @@ describe('the stylelint config accepts a stylesheet that uses the closed scales 
       .a {
         --_swatch: 1;
         color: var(--ov-fg);
-        background-color: var(--ov-bg-island);
+        background-color: var(--ov-surface-content);
         font: inherit;
         font-size: var(--ov-fs-13);
         line-height: var(--ov-lh-16);
@@ -153,5 +153,57 @@ describe('the stylelint config keeps text selection in one stylesheet', () => {
   it('keeps the message of each other refusal', async () => {
     expect((await warnings('.a { --swatch: 1; }'))[0]?.text).toContain('--_name');
     expect((await warnings('.a { backdrop-filter: blur(4px); }'))[0]?.text).not.toContain(hint);
+  });
+});
+
+describe('the stylelint config keeps a plane that has a material surface off backgrounds', () => {
+  const text = async (code: string, file = 'src/components/Probe/Probe.module.css') => {
+    const result = await stylelint.lint({ code, codeFilename: path.join(root, file), configFile });
+    return (result.results[0]?.warnings ?? []).map((warning) => `${warning.rule}: ${warning.text}`);
+  };
+
+  const named = 'declaration-property-value-disallowed-list: var(--ov-bg-island) in background-color ignores the window\'s material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.';
+
+  for (const [name, css] of [
+    ['a sticky header on the island colour', '.a { position: sticky; background-color: var(--ov-bg-island); }'],
+    ['the island colour in the background shorthand', '.a { background: var(--ov-bg-island); }'],
+    ['the island colour as a background layer', '.a { background-image: linear-gradient(var(--ov-bg-island), var(--ov-bg-island)); }'],
+  ] as const) {
+    it(`rejects ${name}, and names the cover`, async () => {
+      const found = await text(css);
+      expect(found).toHaveLength(1);
+      // The message quotes the whole value, so a gradient layer is named as written.
+      expect(found[0]).toMatch(/^declaration-property-value-disallowed-list: .*var\(--ov-bg-island\).* in background(?:-color|-image)? ignores the window's material/);
+      expect(found[0]).toContain('var(--ov-surface-<role>-cover)');
+    });
+  }
+
+  it('rejects each plane a surface is made of, in the host stylesheets too, with the exact message', async () => {
+    const host = await text('.a { background-color: var(--ov-bg-island); }', '../../ui-next/shell/Fake.module.css');
+    expect(host).toHaveLength(1);
+    expect(host[0]).toContain(named);
+    for (const plane of ['bg-window', 'bg-dialog', 'bg-popup']) {
+      expect(await lint(`.a { background-color: var(--ov-${plane}); }`), plane).toEqual(['declaration-property-value-disallowed-list']);
+    }
+  });
+
+  it('accepts a surface, its cover, a plane with no surface and a plane outside a background', async () => {
+    expect(await lint('.a { background-color: var(--ov-surface-content); } .b { background-color: var(--ov-surface-content-cover); }')).toEqual([]);
+    expect(await lint('.a { background-color: var(--ov-bg-inline); } .b { background-color: var(--ov-bg-editor); }')).toEqual([]);
+    expect(await lint('.a { border-color: var(--ov-bg-island); }')).toEqual([]);
+  });
+
+  it('lets an example stage paint a plane, as the root surface of its example, and keeps the old message for every other refused value', async () => {
+    expect(await lint('.a { background-color: var(--ov-bg-island); }', 'src/components/Probe/Probe.examples.module.css')).toEqual([]);
+    expect(await lint('.a { background-color: var(--ov-bg-island); }', 'src/components/Tree/Tree.module.css')).toEqual(['declaration-property-value-disallowed-list']);
+    // Other rules refuse this value too; only this rule's own warning is read.
+    const other = (await text('.a { inline-size: calc(var(--_depth) * 16px); }')).filter((warning) => warning.startsWith('declaration-property-value-disallowed-list:'));
+    expect(other).toEqual([expect.stringContaining('Unexpected value "calc(var(--_depth) * 16px)" for property "inline-size"')]);
+  });
+
+  it('lets the generated stylesheet mix a cover from its surface\'s RGB, and nothing else', async () => {
+    const generated = 'src/generated/tokens.css';
+    expect(await lint('.a { --ov-surface-content-cover: color-mix(in srgb, rgb(25 26 28) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover)); }', generated)).toEqual([]);
+    expect(await lint('.a { --ov-surface-content-cover: color-mix(in srgb, var(--ov-fg) 50%, transparent); }', generated)).toContain('declaration-property-value-disallowed-list');
   });
 });

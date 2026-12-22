@@ -297,7 +297,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-over-accent);
   }
 
@@ -308,7 +308,7 @@
 
   .option[aria-disabled='true'] .mark {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-icon-disabled);
   }
 

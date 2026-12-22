@@ -88,9 +88,9 @@
     width: 8px;
     height: 8px;
     overflow: hidden;
-    border: 1px solid var(--ov-bg-island);
+    border: 1px solid var(--ov-surface-content-cover);
     border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--_tone);
     pointer-events: none;
   }

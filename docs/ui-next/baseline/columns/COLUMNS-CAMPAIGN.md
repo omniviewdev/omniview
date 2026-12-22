@@ -266,6 +266,15 @@ What this says for the design (facts, not a decision): P-B has the lowest cost o
 
 Caveats. Ten rounds a config (six at 4x, eight for `cv`, `co`, `ch`), 1,200 moves a config in the resize runs; the figures of the table above are pooled percentiles or medians of per-trial counters, with the quartiles in the full tables below. A round order rotates the configs; 8 configs in 10 rounds lead two of them once more. The load of the machine was 3 to 20 during the timing runs (medians 4 to 11, in the table above); a trial above 30 would have been repeated and none was. WebKit's 18 ms frame clock (p95 of an idle table) puts the noise floor of "frames over 20 ms" at about 0.3 %; differences below 1 % there are not findings. `--cpu 4` is Chromium's emulation of a slower main thread, not a slower machine. Native WKWebView, a real GPU, touch and keyboard resize were not measured.
 
+## Design note (2026-12-21): the fill after a drag, and the double click
+
+The kit ships P-B. Two rules were added to what P-B draws; neither adds work to a move (one plan and the `<col>` writes a frame, as measured above).
+
+- **A table that fits fills its container.** A width the person gives is counted with the fixed columns (`planFit`). When the dragged column was the only flexible one (a list whose identity is its one text column), nothing was left to take the room it gave up, and the table ended short of its container. Now the last column the person did not size, other than the commands that end the row, takes that room; when the person sized every column, the last one they sized takes it. A width the person gave is drawn as given, the pins do not change, and the drag and the commit draw the same plan, because the drag runs the same planner. This follows Finder (`NSTableView`'s last-column autoresizing). AG Grid leaves the gap once its last flex column is resized.
+- **A double click, Enter or Home on a handle fits the column to its content.** The column is the one whose end edge holds the handle. The fit reads the mounted cells of that column once, in one pass of reads. The header is held by the column's floor, and the result is held to the floor, 800 px and the pin limits. The result is a width of the person's. A second fit finds the same width and tells nobody: it is idempotent, as in Finder, Excel and AG Grid, not a toggle.
+
+Status file: `docs/ui-next/status/ux-table-resize.md (UX findings 2026-12)`.
+
 ## Appendix: the full tables
 
 `node bench/table/columns-report.mjs <tag>,...` prints them (pooled percentiles of every move and frame of every round; per-trial medians with the quartiles in brackets for the engine's own counters).

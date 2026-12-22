@@ -49,11 +49,10 @@
     max-block-size: calc(2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
     overflow: auto;
     overflow-anchor: none;
-    border: var(--_frame) solid var(--ov-bg-island);
+    border: var(--_frame) solid transparent;
     border-radius: var(--ov-radius-control);
     outline: 1px solid var(--ov-border-subtle);
     outline-offset: -1px;
-    background-color: var(--ov-bg-island);
     scroll-padding-block-start: var(--_head-height);
   }
 
@@ -234,12 +233,12 @@
     font-weight: 400;
   }
 
-  /* The corner and the row names stay at the start edge while the table scrolls, over an opaque surface, so that what scrolls under them is covered. The corner is a column head too: the 12/16 muted of a head. */
+  /* The corner and the row names stay at the start edge while the table scrolls, over the content surface's cover, so that what scrolls under them is covered and they read as the surface they sit on. The corner is a column head too: the 12/16 muted of a head. */
   .corner {
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     text-align: start;
@@ -397,7 +396,7 @@
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg);
     text-align: start;
   }

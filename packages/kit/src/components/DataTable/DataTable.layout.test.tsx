@@ -133,9 +133,9 @@ describe('the widths the person gave', () => {
   });
 
   it('are never under the floor of the column: 160 px for the identity, 72 for a text column and what its header needs, what a fixed column declares', () => {
-    // With a width on every column but the commands, nothing is left to share: the plan is the floors and the declared 40.
+    // With a width on every column but the commands, no column is left to share the room: the floors, the declared 40, and the last column the person sized takes the rest, so that the table still fills its container.
     render(table(base({ name: 50, group: 10, count: 20, note: 10 }), { onSortChange: () => undefined }));
-    expect(widths()).toEqual([160, 72, 72, 80, 40]);
+    expect(widths()).toEqual([160, 72, 72, 1117 - 160 - 72 - 72 - 40, 40]);
   });
 
   it('are never under what the header of the column needs, where that is more than the floor', () => {

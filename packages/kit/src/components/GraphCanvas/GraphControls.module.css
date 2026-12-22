@@ -7,7 +7,7 @@
     padding: var(--ov-spacing-4);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   /* Wrap between choices first, keeping each set of commands together when it fits. */

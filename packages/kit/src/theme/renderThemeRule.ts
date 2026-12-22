@@ -64,6 +64,10 @@ export function renderThemeRule<Colour extends string>(
     const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
     const rgb = channels.join(' ');
     let solid = rgb;
+    // A surface's cover is the opaque colour its fill composites to (`docs/ui-next/status/ux-table-surfaces.md`): what a sticky part paints
+    // so that the content passing under it stays hidden. Chrome lies on the window backdrop; every other surface lies on chrome. Where the
+    // backdrop is the desktop (glass, translucent) it is unknowable, and the opaque window colour stands in for it.
+    const base = role === 'chrome' ? 'var(--_cover-backdrop, var(--_opaque-window))' : `var(${prefix}surface-chrome-cover)`;
     if (runtime && hex.length === 9) {
       // Opaque backing removes window transparency, not the author's color mix.
       // Paint against the same bg-window backdrop as the contrast checker.
@@ -75,16 +79,20 @@ export function renderThemeRule<Colour extends string>(
         return Math.round(channel * alpha + behind * (1 - alpha));
       }).join(' ');
       if (!forceOpaque) {
-        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
       }
     }
 
     if (forceOpaque) {
-      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
     } else {
       const materialAlpha = `var(--_${opacity}-opacity, 100%)`;
       const alpha = hex.length === 9 ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)` : materialAlpha;
-      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / max(var(--_material-floor, 100%), ${alpha}));`);
+      const share = `max(var(--_material-floor, 100%), ${alpha})`;
+      lines.push(
+        `    ${prefix}surface-${role}: rgb(${rgb} / ${share});`,
+        `    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`,
+      );
     }
   }
 

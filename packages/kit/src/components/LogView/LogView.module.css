@@ -185,7 +185,7 @@
     align-items: center;
     height: var(--ov-table-header-height);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
   }
 
