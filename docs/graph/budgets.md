@@ -126,7 +126,7 @@ The twelve rows of the performance table of the Smart Graph layout and live stat
 
 Rows 702 to 705 were measured again after the cold-start work of `wip/smart-graph-perf4`; the figures are in [First calls after the cold-start work](#first-calls-after-the-cold-start-work-perf4). The table above keeps the figures of 2026-12-20.
 
-**Rows 702 to 705 are budgets of the page's thread from `wip/smart-graph-perf5` on** ([decision](DECISIONS.md#a-flow-is-laid-out-in-a-worker-decided-perf5)): the budget is the longest task on the page's thread while the drawing is made, and the compute time of the layout, which now runs in a worker, is recorded beside it from the same benches as before and is still not to regress. The figures are in [The page's thread with the layout worker](#the-pages-thread-with-the-layout-worker-perf5), and after the cards were mounted in slices in [The page's thread with cards mounted in slices](#the-pages-thread-with-cards-mounted-in-slices-perf6).
+**Rows 702 to 705 are budgets of the page's thread from `wip/smart-graph-perf5` on** ([decision](DECISIONS.md#a-flow-is-laid-out-in-a-worker-decided-perf5)): the budget is the longest task on the page's thread while the drawing is made, and the compute time of the layout, which now runs in a worker, is recorded beside it from the same benches as before and is still not to regress. The figures are in [The page's thread with the layout worker](#the-pages-thread-with-the-layout-worker-perf5), and after the cards were mounted in slices in [The page's thread with cards mounted in slices](#the-pages-thread-with-cards-mounted-in-slices-perf6), and after the first mount was split in [The page's thread with the first mount split](#the-pages-thread-with-the-first-mount-split-perf7), which holds the latest.
 
 ### The page's thread with the layout worker (perf5)
 
@@ -180,6 +180,46 @@ Findings:
 - **Every card is mounted later.** The slices trade the time to the last card for the length of the tasks; the first 32 cards and the lines between them are drawn with the answer.
 - **Not shown met:** at the loads above, with the mount counted, 702 (8 ms) and 705 (16 ms) are over in both engines. Without it, 702 is near in Chromium (9.0) and over in WebKit (14), and 705 is under in Chromium (13.0) and over in WebKit (19). 703 (8 ms for the page's thread) is under in Chromium (5.8) and over in WebKit (10). A run at a load under 4 is still needed. Row 704 (1,000 drawn) was not measured in a browser.
 - The page, the alternating runner and the raw results are kept outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf6` (`*.json`, `*.txt`, `*.uptime`, traces and CPU profiles).
+
+### The page's thread with the first mount split (perf7)
+
+Measured on 2026-12-21 on `wip/smart-graph-perf7` at `c67b3be3a` against its base `8ab91d334` (main), on the M5 Max at one-minute loads of **11 to 32**. **No run was at a load under 4, so no cell is a budget verdict.** The page and the measure are those of perf6. The two builds took turns, a fresh page each, 9 rounds; a cell is the median and, in brackets, the highest. WebKit's clock reads whole milliseconds. *Before the answer* is the longest task from the render until the worker's first answer: the mount. *1,000* is 1,000 input nodes, which the canvas reduces to 240 cards (it draws at most 250); 1,000 drawn cards is the layout's own bench (row 704) and not something the canvas shows. The update is ten cards out and ten in, with their lines.
+
+| Case (target) | Browser | Longest task, base | Longest task, perf7 | Before the answer, base | Before the answer, perf7 | Last card, base | Last card, perf7 | Load |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 702: first drawing, 250 cards (8 ms) | Chromium | 9.6 (12) | 4.5 (10) | 9.6 (12) | 3.7 (10) | 111 | 111 | 11-30 |
+| | WebKit | 15 (17) | 7 (13) | 15 (17) | 6 (13) | 259 | 126 | 25-31 |
+| 703: update of 20 changes on 250 (4 ms) | Chromium | 4.1 (6) | 2.6 (8) | | | | | 11-30 |
+| | WebKit | 8 (10) | 3 (6) | | | | | 25-31 |
+| First drawing, 1,000 inputs (no target) | Chromium | 11.3 (14) | 5.1 (10) | 11.3 (14) | 4.1 (10) | 114 | 114 | 11-31 |
+| | WebKit | 17 (22) | 9 (13) | 17 (18) | 6 (7) | 394 | 129 | 25-32 |
+| 704: update of 20 changes on 1,000 inputs (12 ms) | Chromium | 5.5 (9) | 2.4 (3) | | | | | 11-31 |
+| | WebKit | 13 (19) | 3 (6) | | | | | 25-32 |
+| 705: first drawing, 4,096 inputs (16 ms) | Chromium | 15.8 (21) | 6.2 (8) | 15.8 (21) | 5.2 (7) | 144 | 130 | 12-31 |
+| | WebKit | 28 (34) | 9 (14) | 28 (34) | 8 (9) | 422 | 145 | 25-31 |
+
+Every median is under its target at these loads; the highest of nine is over it at 702 and 703 in both engines. With the props the Graph page gives (it says it is loading first, then a key, a direction choice, outside views, selectable lines; 5 rounds, loads 31 to 53), the longest task goes from 14.4 to 6.9 ms in Chromium and 14 to 8 in WebKit at 250 cards, 22.0 to 7.6 and 26 to 12 at 4,096 inputs, and the update from 5.0 to 4.1 (**over 4 ms**) and 8 to 3 at 250, 6.7 to 3.2 and 13 to 3 at 1,000 inputs.
+
+**Where the mount went, before.** Chromium's trace and profile of one mount at 250 cards (11.4 ms): React's renders 7.3 ms, in four passes of the canvas (the first, one to keep the empty drawing, one for the size, one for the request), of which the layout of an empty graph 0.9 and most of the rest the first run of the canvas's own code; commit 3.3 ms with its effects, among them a forced style and layout of 0.8. Starting the worker is 0.1 ms in Chromium and at most 1 in WebKit: it was not the cost. At 4,096 inputs (17.9 ms) the copy of the input adds 3.2 ms (9 to 10 in WebKit) and a sort of all 4,096 nodes for the frames of the empty drawing 1.9. The tools are about 3 ms of WebKit's mount.
+
+What each change did ([decision](DECISIONS.md#the-first-mount-in-short-tasks-and-a-flow-that-paints-with-the-page-proposed-perf7)), each measured alternating with a build without it:
+
+- **The mount in tasks**, the empty flow as a constant and the input as JSON (5 rounds, loads 8 to 15): before the answer 9.5 → 6.5 ms in Chromium and 15 → 9 in WebKit at 250 cards, 15.3 → 6.3 and 25 → 9 at 4,096 inputs.
+- **The input as one JSON string.** Sending 4,096 nodes and 13,884 lines takes WebKit 1 ms, against 11 to clone the objects; Chromium 2.9 against 3.3. The worker parses it.
+- **One scene for a drawing with docked cards.** Its icons were made anew in each render, so the scene that the answer's task had made was made again by the render that drew it (10.4 → 7.7 ms for that render at 4,096 inputs in Chromium's trace).
+- **Only what changed**: kept objects in the answer and in the scene, a grid for the words of the lines, and the router's state left in the worker. With the two changes above, the update goes from 3.7 to 1.9 ms at 250 and 5.3 to 2.1 at 1,000 inputs in Chromium (loads 17 to 24). **WebKit did not move** (7 and 12 → 11): there the time was paint.
+- **No layer at rest**: WebKit's update 7 → 3 ms at 250 and 12 → 3 at 1,000 inputs, the last card 192 → 118 ms at 250 (loads 16 to 18).
+- **The tools with the size and 16 cards first, not 32**: WebKit at 250 cards, before the answer 8 → 6 ms and the longest task 9 → 8 (loads 26 to 34).
+
+**What it costs.** WebKit makes the camera's layer in the first frame of a gesture. The longest task of that frame, medians of 3 at loads of 34 to 37: a drag at 250 cards 4 → 9 ms and at 1,000 inputs 4 → 16, a wheel turn 1 → 7 and 1 → 10. The later frames stay at 1 ms in WebKit and under 1 in Chromium, whose first frame moves by less than 1 ms. The first drag frame at 1,000 inputs in WebKit is a whole frame's time and is the figure to watch.
+
+**What did not help.** Starting the worker earlier (it costs the mount 0.1 to 1 ms). In WebKit's repaint: no icons, no text, no borders, no rounded corners, no clips or no dashes in the cards and lines (each within a millisecond of 8.9), and taking the pointer from the cards. Leaving the empty scene out alone saved 1 ms of WebKit's mount; it is kept for that and because an animated first drawing is then sliced.
+
+**Checked in both engines:** the graph's box and the tools' box in every frame of a first drawing at 1200, 520 and 380 px (the graph's place and width never change; its height changes only as the footer arrives, as before), the settled picture (the same bytes in WebKit; within 9 of 255 for each channel in Chromium), arrows, focus, Tidy and an update that moves no card, with the worker and with the worker's file refused.
+
+**Not measured:** a load under 4, the native WKWebView, WebKitGTK and WebView2, and a screen of 2 pixels to the point. The worker's file is 80,681 bytes, 29,758 gzip (row 712: 80,201 and 29,576).
+
+The page, the alternating runners (`ab.mjs`, `gesture.mjs`, `paint.mjs`, `shift.mjs`, `smoke.mjs`) and the raw results are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf7`.
 
 #### Cards 44 high against 64 high (F11)
 
