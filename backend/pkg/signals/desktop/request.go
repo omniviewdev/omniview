@@ -324,6 +324,12 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		limit = signals.MaxSelectionRefs
 	case memberStates:
 		limit = maxStates
+	case "settings":
+		limit = signals.MaxSettingFields
+	case "matchers":
+		limit = signals.MaxDiscoveryMatchers
+	case "params":
+		limit = signals.MaxRecipeParams
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {
@@ -356,7 +362,8 @@ func isMember(name string) bool {
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
-		memberInclude, memberExclude, memberStates:
+		memberInclude, memberExclude, memberStates,
+		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params":
 		return true
 	}
 	return false

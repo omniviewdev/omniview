@@ -100,6 +100,9 @@ undecided: S0 records the proposal and builds nothing on it.
 | 91 | Which sources does an Open that names no selection ask for? | Decided Dec 23 (S4) | The default ones. A selection that is given is passed on as it is: an empty one selects none, as in the SDK. |
 | 92 | What does the host promise of the order of a selection change? | Decided Dec 23 (S4) | Its answer comes when the provider has applied it. The SDK's client hands an answer over ahead of the frames it has still to deliver, so lines of the old selection can follow the answer on the topic. A page filters lines by their source and never by where they stand, keeps the highest revision that it has seen and does not wait for a summary. |
 | 93 | What admits the reference of a live session? | Decided Dec 23 (S4) | The admission of the call, which ends with the call, the session and the open's deadline. The hub asks it once its reader holds the provider and before the provider is told anything; a restart or a changed connection from then on is `Retire`'s, which refuses the open or ends the session. |
+| 94 | What is a question about datasource settings that the dialog cannot show whole? | Decided Dec 22 (S4) | It is not put, and the answer is no. A question is at most 48 lines of 44 columns. No value of a setting is cut; a detail that the hub cut says its true length. Characters that draw nothing are shown as their code. |
+| 95 | What counts as the same question, within its minute? | Decided Dec 22 (S4) | One of the same title and text: the answer is remembered for one minute when it was no, when the dialog was closed and when nobody answered. The dialog is the grant's: one of either stands at a time. |
+| 96 | What does a window learn of a change that was not made? | Decided Dec 22 (S4) | One sentence, whether the person said no or the host did not ask. A save of unknown outcome names the datasource's id, which the host made. |
 
 ## The listeners of the per-line plugin log event
 

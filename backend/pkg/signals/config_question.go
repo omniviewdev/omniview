@@ -227,8 +227,9 @@ func asksAbout(question *ConfigQuestion, request signals.ConfigureRequest) (*sig
 	return nil, ""
 }
 
+// detail is one detail of a question. A name is not cut: the SDK bounds it, and what a question cannot show whole is not asked.
 func detail(kind QuestionDetailKind, name, value string) QuestionDetail {
-	return QuestionDetail{Kind: kind, Name: cutText(name, MaxQuestionTextBytes), Value: questionText(value)}
+	return QuestionDetail{Kind: kind, Name: name, Value: questionText(value)}
 }
 
 func discoveryDetails(request *signals.DiscoverRequest) []QuestionDetail {
