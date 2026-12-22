@@ -31,6 +31,8 @@ export type FitColumnDeclaration = {
   readonly utility?: boolean | undefined;
   /** A column of commands that ends the row: the last, fixed, with no header word. It sticks to the end edge once the table scrolls. */
   readonly trailing?: boolean | undefined;
+  /** The person cannot size it (`resizable: false`). */
+  readonly locked?: boolean | undefined;
   /** `fixed`: the width of the cell in px. */
   readonly width?: number | undefined;
   /**
@@ -68,7 +70,7 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
 
     if (column.kind === 'fixed') {
       const width = column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing };
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, locked: column.locked };
     }
 
     const lead = insetStart + (column.lead ?? 0);
@@ -81,6 +83,6 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));
-    return { id: column.id, kind: column.kind, natural, min, read, full, floor, utility: column.utility };
+    return { id: column.id, kind: column.kind, natural, min, read, full, floor, utility: column.utility, locked: column.locked };
   });
 }

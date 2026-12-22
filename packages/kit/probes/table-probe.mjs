@@ -450,9 +450,15 @@ function resolveStyles(v) {
 }
 const mockRecord = (id, viewport, engine) => resolveStyles(expandCase(data, id, viewport, engine));
 
-// Colours: the computed colour of both sides, named by the roles that resolve to it.
+// Colours: the computed colour of both sides, named by the roles that resolve to it. A `color-mix()` computes to `color(srgb r g b)`, which is
+// the same paint as the `rgb()` of its channels: every value that may hold one is read as channels.
+const channels = (css) => css?.replace(/color\(srgb ([^)]*)\)/g, (_, body) => {
+  const [r, g, b, a = 1] = body.split(/[\s/]+/).map(Number);
+  const rgb = [r, g, b].map((value) => Math.round(value * 255)).join(', ');
+  return a === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${a})`;
+});
 const colorOf = (css) => {
-  const m = /rgba?\(([^)]+)\)/.exec(css ?? '');
+  const m = /rgba?\(([^)]+)\)/.exec(channels(css) ?? '');
   if (!m) return null;
   const [r, g, b, a = 1] = m[1].split(',').map(Number);
   return { r, g, b, a };
@@ -699,7 +705,7 @@ function compareMarks(kit) {
     const p = `marks.${state}`;
     L.eq(`${p}.box`, '16px 16px', `${m.before.w} ${m.before.h}`);
     L.eq(`${p}.radius`, '4px', m.before.radius);
-    L.eq(`${p}.fill`, state === 'off' ? role('--ov-bg-island') : role('--ov-accent'), m.before.bg);
+    L.eq(`${p}.fill`, state === 'off' ? role('--ov-bg-island') : role('--ov-accent'), channels(m.before.bg));
     L.eq(`${p}.edge`, `1px solid ${state === 'off' ? role('--ov-border-raised') : role('--ov-accent')}`, m.before.border);
     if (state !== 'off') L.eq(`${p}.ink`, role('--ov-fg-over-accent'), colour(state === 'on' ? m.after.start : m.after.end));
   }
@@ -908,7 +914,7 @@ async function themesPass(page, viewportName) {
       'mark on edge': [roles['--ov-accent'], rest.onEdge],
       'mark ink': [roles['--ov-fg-over-accent'], rest.ink],
     };
-    for (const [what, [want, got]] of Object.entries(expected)) L.eq(`themes.${theme}.${what}`, want, got);
+    for (const [what, [want, got]] of Object.entries(expected)) L.eq(`themes.${theme}.${what}`, want, channels(got));
   }
   await page.evaluate(() => document.documentElement.removeAttribute('data-ov-theme'));
   await settle(page);

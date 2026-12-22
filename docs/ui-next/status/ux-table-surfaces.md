@@ -19,29 +19,29 @@ A sticky cell over the island over chrome over the desktop renders `x·X + (1−
 - `X = R` needs `D`. On glass and translucent, `D` is whatever the desktop shows. A web page cannot read it.
 - So no paint makes a sticky cell over moving content match the surface under glass while chrome opacity is below 100%. The only alternative is to clip the moving content (rejected below).
 
-## Design chosen: a cover per surface, painted only while content can pass under
+## Design chosen: a cover per surface, painted by every sticky part
 
 1. **Token `--ov-surface-<role>-cover`** for every `SURFACE_FILLS` role (chrome, content, menu, sheet, sheet-raised), generated beside `--ov-surface-<role>`. A cover is the opaque colour its surface composites to:
    - chrome: `color-mix(in srgb, rgb(<bg-window>) <share>, var(--_cover-backdrop, var(--_opaque-window)))`;
    - every other role: `color-mix(in srgb, rgb(<colour>) <share>, var(--ov-surface-chrome-cover))`;
    - `<share>` is the surface's own `max(var(--_material-floor, 100%), <opacity>)`, so the share is the same as the surface fill's.
    - In-page sets `--_cover-backdrop: var(--ov-bg-feedback)`, the backdrop in-page actually paints (`tokens/render.ts` `materialRules`).
+   - Without `color-mix()` (Safari below 16.2; the app allows macOS 13.0) each cover is the solid plane `rgb()`; the mix sits in `@supports (color: color-mix(in srgb, red, blue))`.
    - Forced-opaque and runtime-opaque themes write the cover as the same `rgb(<solid>)` as the surface (`renderThemeRule.ts`).
    - **Exact** on the opaque material, on in-page, under high contrast and reduced transparency, and on glass or translucent while chrome opacity is 100%.
    - **Approximate** on glass or translucent with chrome opacity below 100%: the opaque window colour stands in for the desktop.
-2. **The table paints the cover only while content can pass under it** (`DataTable.module.css`):
-   - the header once the region has scrolled down (`data-ov-scrolled~='block'`);
-   - a start pin once the region has scrolled sideways (`~='inline'`);
-   - an end pin always, because the planner pins the end only when the table overflows.
-   - At rest every sticky cell is `transparent`. It is then exactly the surface under any material, because nothing is under it.
+2. **Sticky cells always paint the cover** (`DataTable.module.css`). WKWebView scrolls off the main thread, so a cover that waits for the scroll event and a React commit lets rows show through in the first frames.
+   - Only glass and translucent clear it at rest, because no cover there is exact: the token sheet sets `--_cover-at-rest: transparent` (`tokens/render.ts` `materialRules`). High contrast, reduced transparency, more contrast, forced colours and forced-opaque themes set it back to `initial`. No JS.
+   - On glass the cover returns for the header once the region has scrolled down, a start pin once it has scrolled sideways, and always for an end pin. The first frames there can still show rows.
+   - Matrix, LogView, TimelineList, Ports and the Kubernetes sticky parts always paint their cover, on every material.
 3. **`data-ov-scrolled`** (`DataTable.tsx`) is now a word list (`inline`, `block`, `inline block`) from a bit mask in the existing threshold state. React renders only when an axis crosses 0, never per scroll frame. No layout read was added: `scrollTop` is read beside the existing `scrollLeft` in the same handler.
 4. Selection (opaque `selection-*` roles, `(0,3,0)` rules), hover (`background-image`), the group line and the edge shadow (`box-shadow`) keep working. The cover rules use `:where()` for the region, so selection and the dragged header (`--ov-surface-sheet-raised`, declared later at equal specificity) still win. The cover only replaces `background-color`.
 
 Cost: no JS on scroll beyond the existing threshold check, no animation, no extra element or layer. A sticky cell was already its own layer (T-13 and MNR-T15 hold: sticky cells and offsets unchanged).
 
-### Transparent → cover at the threshold (Main's condition 1)
+### Transparent → cover at the threshold, glass and translucent only (Main's condition 1)
 
-- Opaque, in-page and high-contrast themes, and glass/translucent with chrome at 100%: cover = surface, so the change is invisible.
+- Glass/translucent with chrome at 100%: cover = surface, so the change is invisible. Other materials and high contrast have no threshold.
 - Glass/translucent with chrome below 100%: worst-case channel step `(1−a)(1−b)·max|W − D|`. With content and chrome both at 40% and a pure black or white desktop that is, per theme:
 
 | theme | bg-window | worst channel delta (0–255) |
@@ -88,7 +88,7 @@ Static read (`grep -rnE "background[a-z-]*:.*var\(--ov-bg-(window|island|dialog|
 
 | file | rule | was | now |
 |---|---|---|---|
-| kit `DataTable.module.css` | `.head`, `.head/.cell[data-ov-pin]` | bg-island | transparent; content cover while scrolled (above) |
+| kit `DataTable.module.css` | `.head`, `.head/.cell[data-ov-pin]` | bg-island | content cover; clear at rest on glass and translucent only (above) |
 | kit `Matrix.module.css` | `.corner`, `.rowHeader` (sticky) | bg-island | content cover |
 | kit `Matrix.module.css` | `.root[data-ov-windowed]` fill and 2 px frame | bg-island | none / transparent frame (it is the surface's own box) |
 | kit `LogView.module.css` | `.header` (sticky) | bg-island | content cover |
@@ -108,7 +108,7 @@ Static read (`grep -rnE "background[a-z-]*:.*var\(--ov-bg-(window|island|dialog|
 | kit `Tree`, `ObjectTree` `[data-ov-surface='bordered']`, `CodeEditor/Editor` `.lane`, `GraphCanvas/GraphControls` `.surface` | boxes on the island | content cover |
 | kit `RailItem` `.count` | knockout on the rail (chrome) | chrome cover |
 | kit `GraphCanvas/FlowCard` `.item`, `.art`, `.verdict`, `.status > svg`, `.waiting`; `WaitingView` `.marker` | cards and knockouts that hide edges under them | sheet-raised cover |
-| kit `CodeEditor/Presentation` `.details`, `GraphCanvas` `.bundle`, `GraphKey` `.root`, `TimeAxis/HandleLabel` `.root`; ui-next `SlotOverlay` `.pill/.panel`, `FindBar` `.bar`, `stripDrag` `.zone::after`, `TabStrip` tab ghost | floating raised surfaces | `--ov-surface-sheet-raised` (as Popover and HoverCard already paint) |
+| kit `CodeEditor/Presentation` `.details`, `GraphCanvas` `.bundle`, `GraphKey` `.root`, `TimeAxis/HandleLabel` `.root`; ui-next `SlotOverlay` `.pill/.panel`, `FindBar` `.bar`, `stripDrag` `.zone::after`, `TabStrip` tab ghost | floating raised surfaces over text, edges and chart lines | sheet-raised cover, so they stay opaque as before |
 | ui-next `page/FilterDock.module.css` | `.dock` | content cover |
 | kubernetes `kinds/data/data.module.css` `.card` | bordered card | content cover |
 | kubernetes `rbac/Permissions.module.css` `.domain:empty, .message` | the Matrix perimeter stand-in | no fill (Matrix no longer paints one) |
@@ -147,19 +147,23 @@ Static read (`grep -rnE "background[a-z-]*:.*var\(--ov-bg-(window|island|dialog|
 ## Tests added or changed
 
 - `render.test.ts`:
-  - every theme block declares `surface-<role>-cover`;
+  - every theme block declares `surface-<role>-cover`, solid by default and mixed in an `@supports` block;
+  - `--_cover-at-rest` is transparent on glass and translucent only, `initial` under the solid overrides;
   - new test "composites each cover onto the plane under its surface" (exact declarations and the in-page `--_cover-backdrop`).
 - `stylelint.test.ts`:
   - the accept fixture uses `--ov-surface-content`;
   - a new describe with negative controls covers three ways to paint the island, each plane, the host tree, exact message text, accepted surface, cover, `bg-inline` and border, example stages allowed and Tree still refused, the stock message kept for other values, and the generated cover's `color-mix` allowed while an arbitrary mix is refused.
 - `DataTable.test.tsx`: "names the axes it is scrolled on…" (`block`, `inline block`, `inline`, none).
 - `DataTable.parity.test.tsx`:
-  - new describe for the sticky cells: no fill at rest, the cover only on the five scrolled selectors;
+  - new describe for the sticky cells: the cover at rest through `--_cover-at-rest`, and on the five scrolled selectors;
   - the check-mark fill moves to the cover.
 - `Matrix.test.tsx` and `InspectorPanel.test.tsx`: fill assertions updated.
 - Probe `theme-surface-probe.mjs`:
   - `one-surface` asserts pinned cell, pinned header and header = ordinary cell (±1 per channel) in nine themes;
+  - (table-probe reads `color(srgb …)` as `rgb()` channels)
   - settings covered: opaque at content 100 and 40; in-page at content 100 and 40 with chrome 100 and 40; marked content scrolled under them;
+  - the region is scrolled by its scroll position and read at once, with no `data-ov-scrolled` (opaque and in-page first frame);
+  - `glass` asserts the header is clear at rest (painted in high contrast), then sets the attribute;
   - `glass` reports the worst delta per theme and asserts exactness only at chrome 100;
   - control `opaque-sticky` (the old `bg-island` paint) must trip `one-surface`;
   - with `ASSERTION_OFF=one-surface` the same fault must pass, so the control prints NOT DETECTED and exits 1.
@@ -172,7 +176,7 @@ Static read (`grep -rnE "background[a-z-]*:.*var\(--ov-bg-(window|island|dialog|
 - `pnpm test`, `pnpm lint`, `task check:ui-typecheck`.
 - `node packages/kit/probes/theme-surface-probe.mjs`, then `NEGATIVE_CONTROL=opaque-sticky node …` (detected, exit 0), then `NEGATIVE_CONTROL=opaque-sticky ASSERTION_OFF=one-surface node …` (NOT DETECTED, exit 1). Set the unit `seconds` from the first run.
 - Kit, table, log and shell probes with `FONT_DELAY_MS=40`:
-  - the table probe's header and pin paint references may move: header and pins are transparent at rest;
+  - the table probe's header plane, sticky header and mark fill still expect the island colour: the cover equals it on the default material;
   - the Matrix windowed frame is transparent, not island.
 - Screenshots (both engines, Void and Light):
   - DataTable at rest, scrolled down, scrolled sideways, selected row on a pinned cell, hover on a pinned cell, dragged header;
@@ -188,8 +192,7 @@ None.
 
 1. Glass or translucent with chrome below 100%: accept the bounded step at the threshold, or fund lanes (alternative c) for exactness?
 2. Field fills (`--_bg: var(--ov-bg-island)` in FormControl, NumberInput, SettingRow textarea) stay opaque on translucent windows. Should they move to the content cover?
-3. Floating raised parts now follow the sheet opacity (`--ov-surface-sheet-raised`), as Popover and HoverCard already did. Confirm.
-4. A table inside a sheet or a popup would need that surface's cover. The kit has no surface-context attribute yet, and DataTable assumes content.
+3. A table inside a sheet or a popup would need that surface's cover. The kit has no surface-context attribute yet, and DataTable assumes content.
 
 ## Dev tools
 

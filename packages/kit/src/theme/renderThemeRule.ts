@@ -55,6 +55,7 @@ export function renderThemeRule<Colour extends string>(
   const backdrop = `    ${prefix}surface-backdrop: var(--_opaque-window);`;
   lines.push(`    --_opaque-window: ${theme.colors['bg-window'].slice(0, 7)};`);
   const solidFills: string[] = [];
+  const mixedCovers: string[] = [];
   if (!runtime || forceOpaque) {
     lines.push(backdrop);
   }
@@ -89,11 +90,15 @@ export function renderThemeRule<Colour extends string>(
       const materialAlpha = `var(--_${opacity}-opacity, 100%)`;
       const alpha = hex.length === 9 ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)` : materialAlpha;
       const share = `max(var(--_material-floor, 100%), ${alpha})`;
-      lines.push(
-        `    ${prefix}surface-${role}: rgb(${rgb} / ${share});`,
-        `    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`,
-      );
+      // Without color-mix() (Safari below 16.2, macOS 13.0) a mixed cover is invalid at computed-value time and paints nothing: the default is solid.
+      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / ${share});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
+      mixedCovers.push(`    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`);
     }
+  }
+
+  // Every cover equals its surface here, so a sticky part has no reason to clear it, whatever the material.
+  if (forceOpaque) {
+    lines.push('    --_cover-at-rest: initial;');
   }
 
   for (const [property, value] of properties ?? []) {
@@ -101,6 +106,11 @@ export function renderThemeRule<Colour extends string>(
   }
 
   lines.push('  }');
+  if (mixedCovers.length) {
+    // Ahead of the runtime's solid fills below, which must still win.
+    lines.push('  @supports (color: color-mix(in srgb, red, blue)) {', `  ${selector} {`, ...mixedCovers, '  }', '  }');
+  }
+
   if (runtime && !forceOpaque) {
     // A runtime sheet comes last, but must leave the root's material rules in charge of its backdrop.
     lines.push(

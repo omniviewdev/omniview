@@ -12,7 +12,7 @@
 // A column whose width the person set (`user`) is counted with the fixed columns, as the mock's solver counts it (`fitSolve`): it takes no part in
 // sharing the room and gives none up. It keeps its kind, which the pins are planned from: an identity column the person made wider is still the identity.
 // A table that fits fills its container. When no flexible column is left to take the room (the person sized each of them), the last column the person did not
-// size and that does not end the row takes it, as the last column of a list in Finder does (`NSTableView`'s last-column autoresizing): a width of the person's
+// size (and can size) and that does not end the row takes it, as the last column of a list in Finder does (`NSTableView`'s last-column autoresizing): a width of the person's
 // is drawn as they gave it, and nothing is left empty at the end of the table.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
@@ -42,6 +42,8 @@ export type FitInput = {
   readonly utility?: boolean | undefined;
   /** A column of commands that ends the row (the last, `fixed` and with no header word): it sticks to the end edge once the table scrolls. */
   readonly trailing?: boolean | undefined;
+  /** The person cannot size this column (`resizable: false`): it takes no slack while another column can, as they would have no way to take it back. */
+  readonly locked?: boolean | undefined;
   /** The person set this column's width, and `natural` is it: the column is counted with the fixed columns, whatever its kind, and keeps its kind for the pins. */
   readonly user?: boolean | undefined;
 };
@@ -78,23 +80,26 @@ const PIN_REACH = 4;
 type FlexColumn = { readonly index: number; readonly input: FitInput };
 
 /**
- * The column that takes the room no flexible column is left to take: the last that the person did not size and that is neither the commands that end the row nor a utility column; when the person sized every one,
- * the last of those they sized; else none.
+ * The column that takes the room no flexible column is left to take, never the commands that end the row or a utility column: the last that the person can size and did not; else the last they sized; else, when every one is
+ * locked, the last of those, so that the table still fills; else none.
  */
 function absorber(columns: readonly FitInput[]): FlexColumn | undefined {
   let sized: FlexColumn | undefined;
+  let locked: FlexColumn | undefined;
   for (let index = columns.length - 1; index >= 0; index -= 1) {
     const input = columns[index];
     if (input !== undefined && input.trailing !== true && input.utility !== true) {
-      if (input.user !== true) {
+      if (input.locked === true) {
+        locked ??= { index, input };
+      } else if (input.user !== true) {
         return { index, input };
+      } else {
+        sized ??= { index, input };
       }
-
-      sized ??= { index, input };
     }
   }
 
-  return sized;
+  return sized ?? locked;
 }
 
 export function planFit(columns: readonly FitInput[], available: number, options: FitOptions = {}): FitPlan {

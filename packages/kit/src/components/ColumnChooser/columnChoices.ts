@@ -264,3 +264,15 @@ export function reset(columns: readonly ColumnChooserColumn[], layout: DataTable
   const declared = readChoices(columns, undefined);
   return { order: declared.order, hidden: declared.hidden, widths };
 }
+
+/** Whether the layout holds a width: there is one to reset. */
+export function hasWidths(layout: DataTableLayout | undefined): boolean {
+  return Object.keys(layout?.widths ?? {}).length > 0;
+}
+
+/** The layout with no width of the person's, so that the table sizes every column again; what is drawn and in which order stays. */
+export function resetWidths(layout: DataTableLayout | undefined): DataTableLayout {
+  const next = { ...layout };
+  delete next.widths;
+  return next;
+}

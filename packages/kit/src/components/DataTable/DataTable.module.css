@@ -112,11 +112,19 @@
     text-align: left;
   }
 
-  /* A sticky cell is transparent, one surface with the cells beside it, while nothing can pass under it. While something can (the header once the
-     region has scrolled down, a start pin once it has scrolled sideways, an end pin always: the planner pins the end only when the table overflows), it
-     paints the content surface's cover, which hides what passes under it and is what the surface composites to (exact on an opaque or in-page
-     material; on glass the window colour stands in for the desktop, docs/ui-next/status/ux-table-surfaces.md). The region names its scrolled axes
-     only when they change, so no scroll frame restyles. `:where()` keeps these above a cell's own transparent fill and below the drag and selection paints. */
+  /* A sticky cell always paints the content surface's cover: it hides what passes under it and is what the surface composites to, so on an opaque or
+     in-page material, in high contrast and under reduced transparency it is one surface with the cells beside it. The scroll can run ahead of React (WKWebView
+     scrolls off the main thread), so the cover may not wait for it. Only on glass and translucent, where the window colour stands in for the desktop and no
+     cover is exact, does the token sheet clear it at rest (`--_cover-at-rest`); it is back once the header's region has scrolled down, a start pin's
+     sideways, and an end pin keeps it (the planner pins the end only when the table overflows). The region names its scrolled axes only when they change, so
+     no scroll frame restyles. These rules stay below the drag and selection paints (docs/ui-next/status/ux-table-surfaces.md). */
+  .head,
+  .cell[data-ov-pin] {
+    --_rest: var(--_cover-at-rest, var(--ov-surface-content-cover));
+
+    background-color: var(--_rest);
+  }
+
   :where(.region[data-ov-scrolled~='block']) .head,
   :where(.region[data-ov-scrolled~='inline']) .head[data-ov-pin],
   :where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin],

@@ -9,7 +9,7 @@
     padding: var(--ov-spacing-6) var(--ov-spacing-12) var(--ov-spacing-6) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised);
+    background-color: var(--ov-surface-sheet-raised-cover);
     box-shadow: var(--ov-shadow-tooltip);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

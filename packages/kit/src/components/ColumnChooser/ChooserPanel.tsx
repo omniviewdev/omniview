@@ -7,7 +7,7 @@ import { Icon } from '../Icon';
 import { RovingGroup } from '../RovingGroup';
 import { SearchField } from '../SearchField';
 import { sortableItem, useSortable } from '../Sortable';
-import { canReset, chosenOnly, moved, readChoices, reset, toggled, withOffered, type Choice, type ColumnChooserColumn } from './columnChoices';
+import { canReset, chosenOnly, hasWidths, moved, readChoices, reset, resetWidths, toggled, withOffered, type Choice, type ColumnChooserColumn } from './columnChoices';
 import styles from './ChooserPanel.module.css';
 
 /** More rows than this and the panel has a search field. */
@@ -35,6 +35,8 @@ export type ChooserPanelProps = {
   readonly hint?: string | undefined;
   /** The command that forgets the choice of what is drawn and in which order (keeping the widths), and the reason it gives while there is nothing to forget. Absent: the panel has no reset. */
   readonly reset?: { readonly label: string; readonly unchanged: string } | undefined;
+  /** The command that forgets the widths the person set (keeping what is drawn and in which order), and the reason it gives while there is none. Absent: the panel has no such command. */
+  readonly widthReset?: { readonly label: string; readonly unchanged: string } | undefined;
 };
 
 type SectionModel = { readonly key: string; readonly heading: string | undefined; readonly rows: readonly Choice[] };
@@ -61,7 +63,7 @@ function matches(row: Choice, needle: string): boolean {
  * @category Tables & lists
  * @icon eye
  */
-export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, reset: resetting }: ChooserPanelProps) {
+export function ChooserPanel({ label, columns, layout, onLayoutChange, available, disabledReason, noun, hint, reset: resetting, widthReset }: ChooserPanelProps) {
   const [query, setQuery] = useState('');
   // Asked once, when the panel opens (it is mounted only while it is open): what the caller finds is as of that moment, and typing or choosing does not ask again.
   const [offered] = useState(() => available?.());
@@ -111,20 +113,36 @@ export function ChooserPanel({ label, columns, layout, onLayoutChange, available
         {drawn.length === 0 ? <p className={styles.empty}>{choices.rows.length === 0 ? `No ${noun}.` : `No matching ${noun}.`}</p> : null}
       </div>
       {locked ? <p className={styles.hint}>{disabledReason}</p> : movable > 1 && hint !== undefined ? <p className={styles.hint}>{hint}</p> : null}
-      {resetting === undefined ? null : (
+      {resetting === undefined && widthReset === undefined ? null : (
         <div className={styles.footer}>
-          <Button
-            variant="secondary"
-            size="row"
-            disabledReason={disabledReason ?? (canReset(columns, layout) ? undefined : resetting.unchanged)}
-            onClick={() => {
-              if (!locked) {
-                onLayoutChange(reset(columns, layout));
-              }
-            }}
-          >
-            {resetting.label}
-          </Button>
+          {resetting === undefined ? null : (
+            <Button
+              variant="secondary"
+              size="row"
+              disabledReason={disabledReason ?? (canReset(columns, layout) ? undefined : resetting.unchanged)}
+              onClick={() => {
+                if (!locked) {
+                  onLayoutChange(reset(columns, layout));
+                }
+              }}
+            >
+              {resetting.label}
+            </Button>
+          )}
+          {widthReset === undefined ? null : (
+            <Button
+              variant="secondary"
+              size="row"
+              disabledReason={disabledReason ?? (hasWidths(layout) ? undefined : widthReset.unchanged)}
+              onClick={() => {
+                if (!locked) {
+                  onLayoutChange(resetWidths(layout));
+                }
+              }}
+            >
+              {widthReset.label}
+            </Button>
+          )}
         </div>
       )}
     </div>

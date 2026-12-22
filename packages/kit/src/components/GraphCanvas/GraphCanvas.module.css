@@ -132,7 +132,7 @@
     padding: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-popup);
-    background-color: var(--ov-surface-sheet-raised);
+    background-color: var(--ov-surface-sheet-raised-cover);
     box-shadow: var(--ov-shadow-tooltip);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);

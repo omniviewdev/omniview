@@ -477,6 +477,10 @@ export type ChooserPanelProps = {
         readonly label: string;
         readonly unchanged: string;
     } | undefined;
+    readonly widthReset?: {
+        readonly label: string;
+        readonly unchanged: string;
+    } | undefined;
 };
 
 // @public

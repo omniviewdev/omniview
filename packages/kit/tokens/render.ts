@@ -111,11 +111,13 @@ export function renderThemePaintVocabulary(themes: readonly ThemeDefinition[]): 
 
 /** Committed integer attributes only. A missing or invalid percentage falls back to 100%; no rules run on slider input. */
 function materialRules(): string {
-  const solid = [['--_material-floor', '100%'], [name('surface-backdrop'), 'var(--_opaque-window)']] as const;
+  // `--_cover-at-rest` is what a sticky part paints while nothing is under it, where its cover cannot equal its surface; `initial` leaves the cover.
+  const solid = [['--_material-floor', '100%'], ['--_cover-at-rest', 'initial'], [name('surface-backdrop'), 'var(--_opaque-window)']] as const;
   return [
     '  /* Material paints: no material attribute (including before the host is ready) means opaque. */',
     '  :root:where([data-ov-material="glass"], [data-ov-material="translucent"]) {',
     '    --_material-floor: 0%;',
+    '    --_cover-at-rest: transparent;',
     `    ${name('surface-backdrop')}: transparent;`,
     '  }',
     '  :root:where([data-ov-material="in-page"]) {',

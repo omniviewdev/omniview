@@ -204,3 +204,17 @@ describe('no room to measure yet', () => {
     expect(planFit([], 900).widths).toEqual([]);
   });
 });
+
+describe('a column that cannot be resized', () => {
+  const sized = (id: string, natural: number): FitInput => ({ ...fixed(id, natural), kind: id === 'name' ? 'id' : 'fixed', user: true });
+  const locked = (id: string, natural: number): FitInput => ({ ...fixed(id, natural), locked: true });
+
+  it('takes no slack while another column can: an unsized one, else a sized one', () => {
+    expect(planFit([sized('name', 300), fixed('age', 60), locked('switch', 64)], 1000).widths).toEqual([300, 636, 64]);
+    expect(planFit([sized('name', 300), sized('age', 60), locked('switch', 64)], 1000).widths).toEqual([300, 636, 64]);
+  });
+
+  it('takes it when every column is locked: the last of them, so that the table still fills', () => {
+    expect(planFit([locked('on', 64), locked('switch', 64)], 500).widths).toEqual([64, 436]);
+  });
+});

@@ -2,9 +2,11 @@
 //   opaque     a translucent theme colour paints its audited opaque mix when the material is opaque (renderThemeRule's runtime path).
 //   one-surface  a DataTable's sticky header and pinned cell, scrolled over content, render the colour of an ordinary cell: in all nine themes,
 //              at content opacity 100 and 40, on the opaque and the in-page material (where the backdrop is known and the cover is exact);
-//              a coloured marker in the cells that pass under them never shows (docs/ui-next/status/ux-table-surfaces.md).
+//              a coloured marker in the cells that pass under them never shows (docs/ui-next/status/ux-table-surfaces.md). The region is scrolled
+//              by its own scroll position and read at once, with no `data-ov-scrolled`: the first frame, before React can have committed it.
 //   glass      the same, on the glass material, where the backdrop is the desktop: reported, not asserted (black and white stand in for the
-//              desktop, content and chrome opacity 40), since no paint of a sticky cell can match an unknown backdrop.
+//              desktop, content and chrome opacity 40), since no paint of a sticky cell can match an unknown backdrop. Here alone the header is clear
+//              on that first frame (not in a high contrast theme), so the report reads the state DataTable commits after it.
 // NEGATIVE_CONTROL=opaque-sticky paints the header and the pins the island plane again (the defect): it must trip `one-surface` and nothing else,
 // and pass undetected with ASSERTION_OFF=one-surface (rule 28). The control prints `detected` and exits 0, or `NOT DETECTED` and exits 1.
 import assert from 'node:assert/strict';
@@ -87,10 +89,12 @@ async function surfaces(page, { theme, material, content, chrome = 100, desktop 
     }
     document.querySelector('.desktop').style.setProperty('--_desktop', desktop);
     const region = document.getElementById('region');
+    region.removeAttribute('data-ov-scrolled');
+    region.scrollTo(0, 0);
     region.scrollLeft = 100;
     region.scrollTop = region.querySelector('tbody > tr').getBoundingClientRect().height;
-    // DataTable writes this from its scroll handler (unit test: "names the axes it is scrolled on"); the probe reads paint, not React.
-    region.setAttribute('data-ov-scrolled', 'inline block');
+    // What DataTable's scroll handler commits (unit test: "names the axes it is scrolled on"). Only glass needs it to paint the cover.
+    if (material === 'glass') region.setAttribute('data-ov-scrolled', 'inline block');
   }, { theme, material, content, chrome, desktop });
   const [pinned, pinnedHead, head, plain] = await sample(page, ['pinned', 'pinned-head', 'head', 'plain']);
   return { pinned, pinnedHead, head, plain };
@@ -124,6 +128,11 @@ async function glass(page) {
       for (const chrome of [100, 40]) {
         const got = await surfaces(page, { theme: id, material: 'glass', content: 40, chrome, desktop });
         worst = Math.max(worst, delta(got.pinned, got.plain), delta(got.head, got.plain));
+        const atRest = await page.evaluate(() => {
+          document.getElementById('region').removeAttribute('data-ov-scrolled');
+          return getComputedStyle(document.getElementById('head')).backgroundColor;
+        });
+        assert.equal(atRest === 'rgba(0, 0, 0, 0)', !id.startsWith('high-contrast-'), `${id} glass: only a cover that cannot equal the surface is cleared at rest, got ${atRest}`);
         if (chrome === 100) assert.ok(delta(got.head, got.plain) <= 1, `${id} glass, chrome 100%: the cover is exact when chrome is opaque, got ${got.head} against ${got.plain}`);
       }
     }

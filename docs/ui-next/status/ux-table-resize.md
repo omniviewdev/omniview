@@ -150,3 +150,19 @@ None.
 1. Slack owner when no flexible column is left. This change uses Finder's rule: the last column the person did not size, which in Pods is Age (fixed). The alternative is a trailing filler column (empty space drawn as table background), which costs DOM per row.
 2. Fit scope. Only the rendered rows are measured (AG Grid and Excel-on-screen behaviour). Rows outside the window are not measured. In a long list, a fit can therefore be narrower than the longest name in the list.
 3. The edge case where every column is sized and the dragged column is the last one: it takes the slack back, so dragging it narrower does not show.
+
+## Independent review fixes (2026-12-21)
+
+The sections above describe the first version; where they differ, this one holds.
+
+- Fit measure (`contentWidth`, `extent` in `resize.ts`): walks each mounted cell. Containers count as wide as their content; what a clipped text or a scrolling empty box hides is added to what follows it; 1 px boxes are skipped; `[data-ov-part="meter"]` counts its track's `min-width` plus its value; an end-aligned cell needs content width plus both insets. The planner's `natural` sample is not used: it is absent for a sized column and does not know trailing parts.
+- A fit with nothing measured changes nothing.
+- Delete or Backspace on a handle drops that column's width. The column chooser has "Reset column widths" (new `ChooserPanel` prop `widthReset`).
+- `resizable: false` sets `FitInput.locked`; the absorber takes a locked column only when every candidate is locked (the last).
+- A key, fit or drag that would leave the filling column drawn as it is stores nothing; keys and fit say "fills the table at N pixels". This answers open question 3.
+
+Checks run: kit vitest files `DataTable.resize`, `DataTable.layout`, `resize`, `planFit`, `ColumnChooser`; kit `lint:css`; eslint on the changed files.
+Not run: `api:update`, full kit `verify`, probes, a real engine. So the fit measure is verified only against stubbed rects.
+
+Limits: padding of a chip that stands inside a cell is not counted (as before). Fluid content other than `Meter` (a chart at 100 %) is measured at its current width.
+

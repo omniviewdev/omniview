@@ -78,6 +78,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       lead: column.lead,
       trail: column.trail,
       trailing,
+      locked: column.resizable === false,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
@@ -126,7 +127,7 @@ export function DataTable<TRow>({
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
-  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): a sticky cell paints its cover only while content can pass under it.
+  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
   const pressedRef = useRef(false);
