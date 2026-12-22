@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -21,7 +22,7 @@ import (
 
 // DeleteActionID belongs to the host, never to a provider action handler. It is the host id form
 // `ident.HostActionID{Area: "resource", Verb: "delete", Major: 1}` writes.
-const DeleteActionID = "omniview/resource.delete.v1"
+const DeleteActionID = toolcatalog.HostDeleteID
 
 // retiredHostPrefix began the id of the host's delete before the host id form. Runs recorded under it stay in the history and mean the host's delete, so no
 // provider may advertise an id that begins with it: that would make new rows under a string that names an action of the host. This is a tombstone, not an

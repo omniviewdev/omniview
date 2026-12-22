@@ -1,5 +1,5 @@
 // Package toolcatalog holds what the host knows of the things an agent can call.
-// It is a leaf: it imports the standard library and the plugin SDK only.
+// It is a leaf: it imports the standard library, the plugin SDK and the text rules of agentout only.
 package toolcatalog
 
 import (

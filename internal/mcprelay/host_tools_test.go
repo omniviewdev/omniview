@@ -212,7 +212,7 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 		"n": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993")},
 	}, "n")
 	d := sdkaction.Descriptor{ID: "omniview/fixture.count.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
-	tool := toolInfo(ident.HostPlugin, "Omniview", d, hostTool)
+	tool := toolInfo(ident.HostPlugin, "Omniview", d, toolcatalog.HostKind)
 	calls := 0
 	call, ok := compileHostCall(toolcatalog.HostTool{
 		Descriptor: d,

@@ -63,7 +63,7 @@ func hostCatalog(families []toolcatalog.HostTools) ([]ToolInfo, map[string]hostC
 			if !toolcatalog.Eligible(&tool.Descriptor) {
 				continue
 			}
-			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
+			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, toolcatalog.HostKind)
 			info.Host = true
 			info.nativeOperations = slices.Clone(tool.NativeOperations)
 			if info.Status == StatusOK {

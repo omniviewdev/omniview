@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -83,7 +84,7 @@ func TestHostToolsAreTrustedLikeTheHostsOwn(t *testing.T) {
 	write := toolInfo("omniview", "Omniview", sdkaction.Descriptor{
 		ID: "omniview/dev.unload.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 		Confirmation: &sdkaction.Confirmation{Title: "Unload plugin", Message: "This stops the plugin and its dev server.", Label: "Unload"},
-	}, hostTool)
+	}, toolcatalog.HostKind)
 	write.Host = true
 	require.True(t, cfg.GlobalEnabled(read), "the read-only preset enables a host family's read")
 	require.False(t, cfg.GlobalEnabled(write))

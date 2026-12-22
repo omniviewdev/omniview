@@ -42,9 +42,8 @@ type ownerObserver interface {
 // named: <plugin>_<id>, held to the tool id rule, with the connection injected into the schema of a connection action. The
 // answer of a hub action is a tagged value, which no output schema of the descriptor describes, so none is advertised.
 //
-// The tool is a projection of the action for an agent, and it is validated as one. An agent runs an action once, as a call: what
-// only a window uses (that the answer follows records, how often, a dry run) is not part of the tool, and an action that declares
-// it is offered all the same. The pin of the call and the consent bind the descriptor as the plugin declared it, all of it.
+// The tool is a projection of the action for an agent ([toolcatalog.AgentView]), and it is validated as one. The pin of the call
+// and the consent bind the descriptor as the plugin declared it, all of it.
 func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) []ToolInfo {
 	descriptors := slices.Clone(list)
 	sort.SliceStable(descriptors, func(i, j int) bool { return descriptors[i].ID < descriptors[j].ID })
@@ -54,9 +53,7 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 		if !actions.MCPConnectionActionEligible(declared) {
 			continue
 		}
-		projected := declared.Clone()
-		projected.Follows, projected.MinIntervalMs, projected.Preview, projected.OutputSchema = nil, 0, "", nil
-		info := toolInfo(pluginID, pluginName, projected, pluginTool)
+		info := toolInfo(pluginID, pluginName, toolcatalog.AgentView(*declared), toolcatalog.PluginKind)
 		if info.Status == StatusOK {
 			digest, err := sdkaction.DescriptorDigest(*declared)
 			if err != nil {

@@ -129,13 +129,13 @@ func TestAPluginDescriptorWithAHostIDIsNotOffered(t *testing.T) {
 // The tool lane has more rules than the one for ids. A host descriptor is checked under its MCP name, so the rest of the lane holds for it as it does for a plugin's.
 func TestEveryRuleOfTheToolLaneButTheIDHoldsForAHostDescriptor(t *testing.T) {
 	declared := hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead).Descriptor
-	require.Equal(t, StatusOK, toolInfo(ident.HostPlugin, "Omniview", declared, hostTool).Status)
+	require.Equal(t, StatusOK, toolInfo(ident.HostPlugin, "Omniview", declared, toolcatalog.HostKind).Status)
 
 	instance, followed := declared, declared
 	instance.Scope = sdkaction.ScopeInstance
 	followed.MinIntervalMs = 250
 	for name, descriptor := range map[string]sdkaction.Descriptor{"a scope that has no tools": instance, "a follow, which a tool does not have": followed} {
-		require.Equal(t, StatusInvalidSchema, toolInfo(ident.HostPlugin, "Omniview", descriptor, hostTool).Status, name)
+		require.Equal(t, StatusInvalidSchema, toolInfo(ident.HostPlugin, "Omniview", descriptor, toolcatalog.HostKind).Status, name)
 	}
 }
 
@@ -147,7 +147,8 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 	tool.Description = strings.Repeat("x", resourcev2.MaxDocumentBytes-size+len(".v1"))
 	short := tool.Descriptor
 	short.ID = "omniview_x_y"
-	require.NoError(t, validAgentTool(short, pluginTool), "the document fits under the MCP name, which has no major")
+	_, err = toolcatalog.Admit("alpha", short, toolcatalog.PluginKind)
+	require.NoError(t, err, "the document fits under the MCP name, which has no major")
 
 	catalog, calls := hostCatalog([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{tool}}})
 	require.Len(t, catalog, 1)
