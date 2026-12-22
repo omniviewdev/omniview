@@ -118,6 +118,7 @@ export const entries = {
       'Inside a DataView the field is pending while the collection loads: it keeps its place and stays editable (focus and text work), with its edge drawn as unavailable and busy marked. What is typed is a draft: apply it when the rows arrive. Outside one, set pending yourself.',
       'Escape clears a nonempty query; empty Escape reaches the page. The pointer clear button restores input focus and adds no tab stop.',
       'Pass count for an in-content result such as “3 of 12”; pass an empty string to keep its lane reserved. For invalid queries, use invalid and put the explanation in the count lane.',
+      'When a key you handle focuses a surface’s search field (with focusSearch), wrap the surface in SearchShortcutProvider and give it the keys and the surface’s ref: that field shows them while it is empty and not focused. The provider binds no key.',
     ],
   },
   Select: {

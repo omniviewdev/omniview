@@ -4,6 +4,7 @@ import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
+import { PAGE_SEARCH_KEY } from '../../shell/core/keymap/keymap';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, widgetPage } from '../testing';
@@ -630,6 +631,18 @@ function rowTitled(w: World, title: string) {
 
   return row;
 }
+
+describe('the page search row', () => {
+  it('says the key the shell recognises', () => {
+    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty=""><input data-ov-search=""></div></div>';
+    const w = build();
+
+    w.store.open({ kind: 'commands' });
+
+    expect(rowTitled(w, 'Search this page').shortcut).toBe(PAGE_SEARCH_KEY);
+    document.body.innerHTML = '';
+  });
+});
 
 /** The pages the strip shows, left to right. */
 function stripOf(w: World): string[] {

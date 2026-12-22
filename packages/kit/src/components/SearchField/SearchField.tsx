@@ -1,9 +1,12 @@
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { use, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { chordKeys, keyboardPlatform } from '../../shared/keys';
 import { usePending } from '../../shared/pending';
 import { createMatcher, type MatchMode } from '../Highlight';
 import { Icon } from '../Icon';
+import { KeyHint } from '../KeyHint';
 import styles from './SearchField.module.css';
+import { SearchShortcutContext } from './searchShortcut';
 
 /** One of the ways a query can be read. */
 export type SearchFieldMode = keyof MatchMode;
@@ -11,6 +14,8 @@ export type SearchFieldMode = keyof MatchMode;
 const MODE_LABELS: Readonly<Record<SearchFieldMode, readonly [name: string, face: string]>> = { caseSensitive: ['Match case', 'Aa'], wholeWord: ['Whole words', 'ab'], regex: ['Regex', '.*'] };
 const ALL_MODES: readonly SearchFieldMode[] = ['caseSensitive', 'wholeWord', 'regex'];
 const NO_MODES: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
+const subscribeNothing = () => () => undefined;
+const notTargeted = () => false;
 
 export type SearchFieldProps = {
   /** What it searches, as its accessible name ("Search items"). Required: a glyph names nothing (design 14 P4). */
@@ -52,7 +57,7 @@ export type SearchFieldProps = {
  * The field of a toolbar that searches (design 12 TB1, 13 N3, 14 P4): a native search input with the search glyph inside its start,
  * a clear button inside its end while it holds text, and, when it is given a count, the count lane. Escape clears the text and Enter
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. With `onModesChange` it also draws, inside its end, toggle buttons (Aa, ab, .*; each a tab stop)
- * for case, whole word and regex; a regular expression that does not compile marks the field invalid. Props are closed: no `className`,
+ * for case, whole word and regex; a regular expression that does not compile marks the field invalid. In a `SearchShortcutProvider`, the surface's search field shows the key that reaches it while it is empty and not focused. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  * @category Inputs
  * @icon search
@@ -61,6 +66,39 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
+  const scope = use(SearchShortcutContext);
+  const store = scope?.store;
+  // An effect, not a layout effect: the scope's root is an ancestor, and its ref is attached after the layout effects inside it.
+  useEffect(() => store?.register(), [store]);
+  // Before the first commit there is no input and the store may hold no target: two nulls are not a match.
+  const targeted = useSyncExternalStore(store?.subscribe ?? subscribeNothing, () => input.current !== null && store?.get() === input.current, notTargeted);
+  const shortcut = targeted ? scope?.keys : undefined;
+  // How wide the keycap is, so the text stops before any chord. A hidden keycap (the field has the focus) has no width and keeps the last one.
+  const [hintWidth, setHintWidth] = useState(0);
+  // An undefined value writes no `style` at all.
+  const reserved = shortcut === undefined || hintWidth === 0 ? undefined : `${hintWidth}px`;
+  const measureHint = useCallback((hint: HTMLSpanElement | null) => {
+    if (hint === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      if (hint.offsetWidth > 0) {
+        setHintWidth(hint.offsetWidth);
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(hint);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
   const counted = count !== undefined;
   const mode: MatchMode = { ...NO_MODES, ...modes };
   const { caseSensitive, wholeWord, regex } = mode;
@@ -92,12 +130,14 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         {...dataAttributes(rest)}
         ref={input}
         className={styles.input}
+        style={{ '--_hint': reserved }}
         type="search"
         data-ov-search=""
         aria-label={label}
         aria-invalid={invalid ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}
         aria-describedby={counted ? laneId : undefined}
+        aria-keyshortcuts={shortcut === undefined ? undefined : chordKeys(shortcut, keyboardPlatform())}
         placeholder={placeholder ?? label}
         autoComplete="off"
         spellCheck={false}
@@ -108,8 +148,23 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         }}
         onKeyDown={onKeyDown}
       />
+      {shortcut === undefined || value !== '' ? null : (
+        // For the eye and the pointer only: assistive technology reads the key from the input's `aria-keyshortcuts`.
+        <span
+          ref={measureHint}
+          className={styles.hint}
+          aria-hidden="true"
+          data-ov-search-hint=""
+          onMouseDown={(event) => {
+            event.preventDefault();
+            input.current?.focus();
+          }}
+        >
+          <KeyHint keys={shortcut} variant="caps" />
+        </span>
+      )}
       {counted ? (
-        <span className={styles.lane} id={laneId} data-ov-lane="" aria-live="polite">
+        <span className={styles.lane} style={{ '--_hint': reserved }} id={laneId} data-ov-lane="" aria-live="polite">
           {count}
         </span>
       ) : null}

@@ -38,7 +38,7 @@ import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
 import { chordGlyphs } from '@omniviewdev/kit';
 import { shortcutText } from '../../shell/core/keymap/shortcuts';
-import { defaultKeymap, type Keymap } from '../../shell/core/keymap/keymap';
+import { defaultKeymap, PAGE_SEARCH_KEY, type Keymap } from '../../shell/core/keymap/keymap';
 import { activePageIn } from '../../shell/core/context';
 import type { TabRoute } from '../../shell/core/tabs';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
@@ -543,14 +543,14 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // The key `/` runs this on the page on screen, and the palette lists it where that page has a search field to go to. From the palette it runs one task later, when the palette has given the focus back, as Settings does.
+  // The page's search key (`PAGE_SEARCH_KEY`) runs this on the page on screen, and the palette lists it where that page has a search field to go to. From the palette it runs one task later, when the palette has given the focus back, as Settings does.
   if (hasPageSearch()) {
     commands.push({
       id: PAGE_SEARCH,
       title: 'Search this page',
       context: 'Window',
       icon: 'search',
-      shortcut: '/',
+      shortcut: chordGlyphs(PAGE_SEARCH_KEY, platform),
       run: () => {
         setTimeout(focusPageSearch, 0);
         return true;

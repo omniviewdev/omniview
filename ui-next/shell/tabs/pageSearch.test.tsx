@@ -1,10 +1,13 @@
 import { SearchField, TextInput } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { usePageSearchKeys } from '../chords/useKeymap';
+import { isPageSearchKey } from '../core/keymap/keymap';
 import { boot } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { focusPageSearch } from './pageFocus';
 
 // The key `/` (host.page.search) through the shell: it moves the focus to the search field of the page on screen, from a part that takes no text, and does nothing where there is no field or the focus is in text.
 
@@ -25,11 +28,11 @@ function Page({ children, search }: { readonly children?: ReactNode; readonly se
   );
 }
 
-function mount(search: boolean) {
+function mount(search: boolean, extra?: ReactNode) {
   const h = boot({ home: false });
   h.openAll(['one']);
   h.store.goto(1);
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Page search={search} />} empty={null} />);
+  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Page search={search}>{extra}</Page>} empty={null} />);
 }
 
 const slash = (target: Element) => fireEvent.keyDown(target, { code: 'Slash', key: '/' });
@@ -103,5 +106,31 @@ describe('the page search key', () => {
 
     expect(slash(document.body)).toBe(false);
     expect(screen.getByRole('searchbox', { name: 'Search connections' })).toHaveFocus();
+  });
+});
+
+describe('the page search key hint', () => {
+  it('is on the field the key focuses, and on no other field of the page', () => {
+    mount(true, <SearchField label="Search more" value="" onValueChange={() => undefined} />);
+    const first = screen.getByRole('searchbox', { name: 'Search things' });
+
+    expect(first).toHaveAttribute('aria-keyshortcuts', '/');
+    expect(screen.getByRole('searchbox', { name: 'Search more' })).not.toHaveAttribute('aria-keyshortcuts');
+    expect(focusPageSearch()).toBe(true);
+    expect(first).toHaveFocus();
+  });
+
+  it('is on the field of the empty window\'s page', () => {
+    const h = boot({ home: false });
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => null} empty={<SearchField label="Search connections" value="" onValueChange={() => undefined} />} />);
+
+    expect(screen.getByRole('searchbox', { name: 'Search connections' })).toHaveAttribute('aria-keyshortcuts', '/');
+    expect(document.querySelectorAll('[data-ov-search-hint]')).toHaveLength(1);
+  });
+
+  it('draws the key the shell recognises', () => {
+    const { result } = renderHook(() => usePageSearchKeys());
+
+    expect(isPageSearchKey(new KeyboardEvent('keydown', { key: result.current }))).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { platformOf, type Platform } from '../core/chords';
 import { chordGlyphs, chordKeys } from '@omniviewdev/kit';
-import type { ChordOptions, Keymap } from '../core/keymap/keymap';
+import { PAGE_SEARCH_KEY, type ChordOptions, type Keymap } from '../core/keymap/keymap';
 import { keymapOf, watchKeymap } from './bindings';
 
 /** The window's keymap, read again when a person changes a binding. */
@@ -19,4 +19,13 @@ export function useCommandChord(command: string, options?: ChordOptions): Comman
   const platform: Platform = options?.platform ?? platformOf(navigator);
   const chord = keymap.chordOf(command, { ...options, platform });
   return chord === undefined ? undefined : { text: chordGlyphs(chord, platform), keys: chordKeys(chord, platform) };
+}
+
+/**
+ * The keys a page's search field is hinted with, as a chord of the SDK's grammar. The contract: what this returns is what `isPageSearchKey` recognises, and `undefined` draws no hint.
+ * Today the key is fixed (`PAGE_SEARCH_KEY`). When it becomes a keymap command, these change together: this hook (to `useCommandChord(<command>)?.keys`, so a command with no chord returns `undefined`);
+ * `isPageSearchKey` and its two uses, the router's pass-through of a key nothing binds (`router.ts`) and the `regions` route (`useRegionKeys.ts`); and the palette's "Search this page" row (`plugins/host/palette.ts`).
+ */
+export function usePageSearchKeys(): string | undefined {
+  return PAGE_SEARCH_KEY;
 }
