@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sync"
 	"sync/atomic"
@@ -155,7 +156,7 @@ type Manager interface {
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
 	GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error)
 
-	HandlePluginCrash(pluginID string)
+	HandlePluginCrash(pluginID string, backend plugintypes.PluginBackend)
 
 	SetDevServerChecker(checker DevServerChecker)
 	SetDevServerManager(mgr *devserver.DevServerManager)
@@ -209,6 +210,7 @@ func NewManager(
 	logsController pluginlogs.Controller,
 	logsV2Controller plugintypes.Controller,
 	metricController pluginmetric.Controller,
+	signalsController plugintypes.Controller,
 	boundary *invocation.Boundary,
 	managers map[string]plugintypes.PluginManager,
 	settingsProvider pkgsettings.Provider,
@@ -237,6 +239,7 @@ func NewManager(
 			capability.Log:       logsController,
 			capability.LogV2:     logsV2Controller,
 			capability.Metric:    metricController,
+			capability.Signals:   signalsController,
 		},
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
@@ -331,6 +334,7 @@ type pluginManager struct {
 	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers   []UninstallObserver
 	backendFactory       func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	crashReported        func() // tests only: a controller's report is about to wait for the plugin's lock
 	emitter              resource.EventEmitter
 	telemetryConfigFn    func(string) (TelemetryEnvConfig, error)
 	pluginPprofEnabled   bool // immutable startup snapshot; changes require a host restart
@@ -431,26 +435,55 @@ func (pm *pluginManager) Run(ctx context.Context) {
 // crashContextLogLines is how many recent log lines are captured for crash diagnostics.
 const crashContextLogLines = 20
 
-// HandlePluginCrash handles a plugin process crash with exponential backoff recovery.
-func (pm *pluginManager) HandlePluginCrash(pluginID string) {
-	pm.handlePluginCrash(pluginID, nil, nil)
+// HandlePluginCrash takes a controller's report that the process behind backend crashed, and recovers the plugin with
+// exponential backoff. The report is taken under the plugin's lifecycle lock, as a failed probe's is (handleProbedCrash):
+// one made while the process is still being started waits for the start to end, and one of a process that has been
+// replaced, or of a plugin that no longer runs, changes nothing. A start that failed with its process is recovered too,
+// unless a recovery already owns the plugin and retries it.
+func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.PluginBackend) {
+	// The recovery of a lost bind may hold the lock for as long as it takes to start a process, and this report is of the
+	// same crash, so it does not wait for it.
+	if pm.recoveringLostBind(pluginID) || (backend != nil && !reflect.TypeOf(backend).Comparable()) {
+		return
+	}
+	lock := pm.pluginOpsLock(pluginID)
+	if pm.crashReported != nil {
+		pm.crashReported()
+	}
+	lock.Lock()
+	pm.recordsMu.RLock()
+	record := pm.records[pluginID]
+	var running, failedStart bool
+	var held plugintypes.PluginBackend
+	if record != nil {
+		held = record.Backend
+		running = record.Phase == lifecycle.PhaseRunning && held == backend
+		failedStart = record.Phase == lifecycle.PhaseFailed && backend != nil && record.FailedBackend == backend
+	}
+	pm.recordsMu.RUnlock()
+	if failedStart && pm.healthChecker != nil && pm.healthChecker.recovering(pluginID) {
+		failedStart = false
+	}
+	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made
+	// (watchCredential): the controller's report is the same crash, which is told once. This is asked before anything else,
+	// the span of the crash included, so that a report that is dropped has changed nothing of the plugin.
+	if (!running && !failedStart) || pm.quit.started.Load() || pm.retireCredential(pluginID) {
+		lock.Unlock()
+		return
+	}
+	pm.handlePluginCrash(pluginID, &probedCrash{record: record, backend: held, reported: true}, lock.Unlock)
 }
 
+// handlePluginCrash retires what the crashed process owned and hands the plugin to recovery. The caller holds the
+// plugin's lifecycle lock, which unlock releases, and expected is the generation that crashed.
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {
 	if pm.quit.started.Load() {
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
 		return
 	}
-	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made (watchCredential):
-	// the report of its crash that comes from outside, as the controller's does, is the same crash, which is told once. This
-	// is asked before anything else, the span of the crash included, so that a report that is dropped has changed nothing of
-	// the plugin. For a plugin that has a bind it is also its retirement, which then comes before the stops of the binds
-	// below, any of which may wait for a process that does not answer.
-	if pm.retireCredential(pluginID) && expected == nil {
-		return
-	}
+	// The bind, if the plugin still has one, is retired before the stops of the binds below, any of which may wait for a
+	// process that does not answer.
+	pm.retireCredential(pluginID)
 	crashSpan, endCrash := pm.lifecycleScope("plugin.Crash", pluginID)
 	var crashErr error
 	defer func() { endCrash(crashErr) }()
@@ -458,6 +491,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireHostGraph(pluginID)
+	pm.retireSignalsProvider(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
@@ -488,7 +522,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 		if record.Backend != nil {
 			if record.Backend.Exited() {
 				exitClass = "exited"
-			} else if expected != nil {
+			} else {
 				// Probe failure on a live process: it is killed on reload.
 				exitClass = "killed"
 			}
@@ -558,19 +592,13 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 		}
 	}
 	pm.recordsMu.Unlock()
-	if unlock != nil {
-		unlock()
-	}
+	unlock()
 	notice.Notify()
 	pm.emitThemesChanged(pluginID, themesChanged)
 
 	// Delegate to the health checker's backoff-based recovery if available.
 	if pm.healthChecker != nil {
-		if expected != nil {
-			pm.healthChecker.handleCrashWithBackoff(pluginID, expected)
-		} else {
-			pm.healthChecker.HandleCrashWithBackoff(pluginID)
-		}
+		pm.healthChecker.handleCrashWithBackoff(pluginID, expected)
 		return
 	}
 
@@ -582,15 +610,9 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 		timer.Stop()
 		return
 	}
-	var err error
-	if expected == nil {
-		_, err = pm.ReloadPlugin(pluginID)
-	} else {
-		var current bool
-		current, err = pm.reloadProbedCrash(pluginID, expected)
-		if !current {
-			return
-		}
+	current, err := pm.reloadProbedCrash(pluginID, expected)
+	if !current {
+		return
 	}
 	if err != nil {
 		crashErr = err
@@ -603,6 +625,21 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	}
 	pm.logger.Infow(pm.ctx, "plugin recovered after crash", "pluginID", pluginID)
 	pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
+}
+
+// retireSignalsProvider takes the provider of a plugin whose process is no longer served (it crashed, its transport
+// failed, or it requires recovery) from the signals controller, so that the hub finds none until the plugin is started
+// again: none of those paths stops the plugin's controllers. The caller holds the plugin's lifecycle lock, or has
+// refused every other lifecycle operation of the plugin.
+func (pm *pluginManager) retireSignalsProvider(pluginID string) {
+	ctrl := pm.connlessControllers[capability.Signals]
+	if ctrl == nil {
+		return
+	}
+	if err := ctrl.OnPluginStop(pluginID, config.PluginMeta{}); err != nil {
+		pm.logger.Warnw(context.Background(), "the signals provider of a retired plugin did not close",
+			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // registerStateObserver records successful activation and follows subsequent

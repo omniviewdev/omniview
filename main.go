@@ -50,6 +50,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -1002,6 +1003,7 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
+		signalsprovider.NewController(log),
 		resourceBoundary,
 		nil,
 		settingsProvider,

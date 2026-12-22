@@ -95,7 +95,7 @@ func TestTheManagerGivesTheV2LogControllerTheCapabilityItServes(t *testing.T) {
 	require.NoError(t, err)
 	v2 := &trackingController{}
 
-	manager := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, v2, nil, nil, nil, nil, nil, nil, catalog)
+	manager := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, v2, nil, nil, nil, nil, nil, nil, nil, catalog)
 
 	pm, ok := manager.(*pluginManager)
 	require.True(t, ok)

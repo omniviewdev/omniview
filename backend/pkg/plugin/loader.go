@@ -439,6 +439,9 @@ func (pm *pluginManager) startBackend(
 		if !succeeded {
 			cleanupErr := pm.shutdownPlugin(id, record)
 			resultErr = errors.Join(resultErr, cleanupErr)
+			pm.recordsMu.Lock()
+			record.FailedBackend = backend
+			pm.recordsMu.Unlock()
 			pm.storeFailedRecord(id, record, resultErr)
 		}
 	}()
@@ -774,9 +777,26 @@ func (pm *pluginManager) createBackend(
 }
 
 // ReloadPlugin stops and re-loads a plugin.
-func (pm *pluginManager) ReloadPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
+func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
-	end := pm.lifecycleOp("plugin.Reload", id)
+	return pm.tracedReload(id, started, pm.lifecycleOp("plugin.Reload", id))
+}
+
+// recoveryReload reloads a plugin whose crash is being recovered; the caller holds its lifecycle lock. The recovery of
+// a controller's report is traced and logged as a reload.
+func (pm *pluginManager) recoveryReload(id string, crashed *probedCrash) (plugintypes.PluginInfo, error) {
+	if !crashed.reported {
+		return pm.reloadPluginLocked(id)
+	}
+	started := time.Now()
+	_, end := pm.lifecycleScope("plugin.Reload", id)
+	return pm.tracedReload(id, started, end)
+}
+
+// tracedReload is reloadPluginLocked inside the reload's span, which end closes, with the log of its outcome.
+func (pm *pluginManager) tracedReload(
+	id string, started time.Time, end func(error),
+) (_ plugintypes.PluginInfo, resultErr error) {
 	defer func() {
 		end(resultErr)
 		if resultErr == nil {

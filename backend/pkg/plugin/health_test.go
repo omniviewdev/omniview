@@ -237,6 +237,14 @@ func TestHealthChecker_ManagedFailureFencedByProbePair(t *testing.T) {
 	}
 }
 
+// crashedReport marks the plugin's record as the crash handling leaves it, and returns the report that recovery is
+// handed.
+func crashedReport(pm *pluginManager, id string) *probedCrash {
+	record := pm.records[id]
+	record.Phase = lifecycle.PhaseRecovering
+	return &probedCrash{record: record, backend: record.Backend}
+}
+
 func TestHandleCrashWithBackoff_ContextCancellation(t *testing.T) {
 	hc, pm := newTestHealthChecker(t)
 
@@ -252,9 +260,10 @@ func TestHandleCrashWithBackoff_ContextCancellation(t *testing.T) {
 	cancel()
 
 	// Should return quickly without blocking.
+	report := crashedReport(pm, "ctx-plugin")
 	done := make(chan struct{})
 	go func() {
-		hc.HandleCrashWithBackoff("ctx-plugin")
+		hc.handleCrashWithBackoff("ctx-plugin", report)
 		close(done)
 	}()
 
@@ -286,7 +295,7 @@ func TestCrashRecoveryState_MaxRetriesReached(t *testing.T) {
 	pm.emitter = rec
 
 	// This should mark as failed and NOT retry.
-	hc.HandleCrashWithBackoff("test-plugin")
+	hc.handleCrashWithBackoff("test-plugin", crashedReport(pm, "test-plugin"))
 
 	record := pm.records["test-plugin"]
 	assert.Equal(t, lifecycle.PhaseFailed, record.Phase)
@@ -578,10 +587,11 @@ func TestHandleCrashWithBackoff_NilContext(t *testing.T) {
 		// ctx intentionally nil
 	}
 	hc := NewHealthChecker(testLogger(t), pm)
+	pm.records["nil-ctx-plugin"] = &plugintypes.PluginRecord{ID: "nil-ctx-plugin", Phase: lifecycle.PhaseRunning}
 
 	// Should return without panic.
 	assert.NotPanics(t, func() {
-		hc.HandleCrashWithBackoff("nil-ctx-plugin")
+		hc.handleCrashWithBackoff("nil-ctx-plugin", crashedReport(pm, "nil-ctx-plugin"))
 	})
 }
 
@@ -603,7 +613,7 @@ func TestHandleCrashWithBackoff_SetsPhaseRecovering(t *testing.T) {
 	}
 
 	// HandlePluginCrash should set Phase to Recovering before delegating.
-	pm.HandlePluginCrash("phase-test")
+	pm.reportCrash("phase-test")
 
 	// After max retries, phase ends up as Failed.
 	record := pm.records["phase-test"]
@@ -618,9 +628,10 @@ func TestHandleCrashWithBackoff_CancelDuringBackoff(t *testing.T) {
 		Phase: lifecycle.PhaseRunning,
 	}
 
+	report := crashedReport(pm, "cancel-test")
 	done := make(chan struct{})
 	go func() {
-		hc.HandleCrashWithBackoff("cancel-test")
+		hc.handleCrashWithBackoff("cancel-test", report)
 		close(done)
 	}()
 
@@ -647,9 +658,10 @@ func TestHandleCrashWithBackoff_DuplicateReplacesContext(t *testing.T) {
 	}
 
 	// Start first recovery goroutine.
+	report := crashedReport(pm, "dup-test")
 	done1 := make(chan struct{})
 	go func() {
-		hc.HandleCrashWithBackoff("dup-test")
+		hc.handleCrashWithBackoff("dup-test", report)
 		close(done1)
 	}()
 
@@ -665,7 +677,7 @@ func TestHandleCrashWithBackoff_DuplicateReplacesContext(t *testing.T) {
 
 	done2 := make(chan struct{})
 	go func() {
-		hc.HandleCrashWithBackoff("dup-test")
+		hc.handleCrashWithBackoff("dup-test", report)
 		close(done2)
 	}()
 

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -65,22 +66,37 @@ type finiteState struct {
 }
 
 func (c *controller) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
-	provider, err := c.getProvider(pluginID)
-	if err != nil {
-		return nil, err
+	_, lifecycle, err := c.lifecycleGeneration(ctx, pluginID)
+	return lifecycle, err
+}
+
+// lifecycleGeneration is getLifecycle with the generation that the lifecycle belongs to, read together, so that a
+// failure of a call on it is reported of the process that was called.
+func (c *controller) lifecycleGeneration(
+	ctx context.Context, pluginID string,
+) (*pluginState, resourcev2.ConnectionLifecycle, error) {
+	c.pluginsMu.RLock()
+	generation := c.plugins[pluginID]
+	var provider ResourceProvider
+	if generation != nil {
+		provider = generation.provider
+	}
+	c.pluginsMu.RUnlock()
+	if provider == nil {
+		return nil, nil, apperror.PluginNotFound(pluginID)
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !features.Has(resourcev2.FeatureConnections) {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
 	lifecycle, ok := provider.(resourcev2.ConnectionLifecycle)
 	if !ok {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
-	return lifecycle, nil
+	return generation, lifecycle, nil
 }
 
 func (c *controller) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (_result resourcev2.Catalog, retErr error) {
