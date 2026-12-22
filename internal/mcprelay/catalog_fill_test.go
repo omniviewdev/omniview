@@ -218,12 +218,12 @@ func fillOver(t *testing.T, relay *Relay, connections ...string) *toolcatalog.Bu
 	return builder
 }
 
-// paritySource declares health and scope values over the real controller.
+// parityService declares health and scope values over the real controller.
 type parityService struct {
 	*laneService
-	index interface {
-		IndexActions(context.Context, string, resourcev2.AccessRoute, string, resourcev2.Catalog) ([]sdkaction.Descriptor, error)
-	}
+	index typeActionReader
+	// one keeps the index reads apart: the generated provider counts its calls with no lock of its own.
+	one *sync.Mutex
 }
 
 func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet, error) {
@@ -231,6 +231,8 @@ func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet,
 }
 
 func (s parityService) IndexActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+	s.one.Lock()
+	defer s.one.Unlock()
 	return s.index.IndexActions(ctx, plugin, route, typ, catalog)
 }
 
@@ -250,11 +252,9 @@ func requireParity(t *testing.T, declare func(*generatedNativeSource), covers ..
 	t.Helper()
 	ctrl, source := generatedController(t)
 	declare(source)
-	index, ok := ctrl.(interface {
-		IndexActions(context.Context, string, resourcev2.AccessRoute, string, resourcev2.Catalog) ([]sdkaction.Descriptor, error)
-	})
+	index, ok := ctrl.(typeActionReader)
 	require.True(t, ok)
-	service := parityService{laneService: newLaneService(t, ctrl), index: index}
+	service := parityService{laneService: newLaneService(t, ctrl), index: index, one: new(sync.Mutex)}
 	readers := ResourceReaders{
 		Metrics: &fakeMetricReader{}, Logs: &fakeLogsV1{handlers: map[string][]sdklogs.Handler{"fixture": {{Resource: "opaque/items"}}}},
 	}
