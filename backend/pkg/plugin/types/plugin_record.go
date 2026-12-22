@@ -96,7 +96,10 @@ type PluginRecord struct {
 	Revision       string                        `json:"-"` // Identity of the inventory snapshot's package record.
 	StateMachine   *lifecycle.PluginStateMachine `json:"-"`
 	Backend        PluginBackend                 `json:"-"`
-	Capabilities   []capability.Capability       `json:"-"`
+	// FailedBackend is the backend of the start that failed this record, so that a report that its process crashed is
+	// known to be of this load.
+	FailedBackend PluginBackend           `json:"-"`
+	Capabilities  []capability.Capability `json:"-"`
 	// UndeclaredCapabilities are the capabilities on the host's list that the process reported and the manifest does not declare. They are not active.
 	UndeclaredCapabilities []capability.Capability `json:"-"`
 	ProtocolVersion        int                     `json:"-"`
@@ -171,6 +174,7 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 		Revision:        uuid.NewString(),
 		StateMachine:    lifecycle.NewPluginStateMachine(id, initialPhase),
 		Backend:         nil,
+		FailedBackend:   nil,
 		Capabilities:    nil,
 		ProtocolVersion: 0,
 		Incompatible:    nil,

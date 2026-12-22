@@ -109,13 +109,20 @@ func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
 type signalsProcess struct {
 	*plugintypes.InProcessBackend
 	onDispense func()
-	dead       atomic.Bool
+	// fails, when set, is what taking its provider answers.
+	fails error
+	dead  atomic.Bool
 }
 
 func (p *signalsProcess) Dispense(name string) (any, error) {
 	provider, err := p.InProcessBackend.Dispense(name)
-	if name == signalsplugin.PluginID && p.onDispense != nil {
-		p.onDispense()
+	if name == signalsplugin.PluginID {
+		if p.onDispense != nil {
+			p.onDispense()
+		}
+		if p.fails != nil {
+			return nil, p.fails
+		}
 	}
 	return provider, err
 }

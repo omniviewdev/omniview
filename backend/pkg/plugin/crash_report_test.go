@@ -1,0 +1,119 @@
+package plugin
+
+import (
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+)
+
+// reportedDuringAFailingStart makes the first process die while the plugin starts: its controller's report is made,
+// and the start fails on the dead process. It returns a channel that closes when the report has been handled.
+func reportedDuringAFailingStart(pm *pluginManager, process *signalsProcess) <-chan struct{} {
+	reported, handled := make(chan struct{}), make(chan struct{})
+	pm.crashReported = func() { close(reported) }
+	process.fails = errors.New("the process has exited")
+	process.onDispense = func() {
+		go func() {
+			defer close(handled)
+			pm.HandlePluginCrash("fixture-plugin", process)
+		}()
+		// The report is now either waiting for the start to end, or has been handled without waiting.
+		select {
+		case <-reported:
+		case <-handled:
+		}
+	}
+	return handled
+}
+
+// A process that dies during its start fails the start, and its crash is still recovered.
+func TestACrashDuringAStartThatFailsIsRecovered(t *testing.T) {
+	recorder := recordLifecycleSpans(t)
+	pm, controller := signalsManager(t)
+	pm.ctx = t.Context()
+	pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker.recoveryStates["fixture-plugin"] = &CrashRecoveryState{NextBackoff: time.Millisecond}
+	dying, _ := newSignalsProcess()
+	next, provider := newSignalsProcess()
+	servedBy(pm, dying, next)
+	handled := reportedDuringAFailingStart(pm, dying)
+
+	_, err := pm.LoadPlugin("fixture-plugin", nil)
+	require.Error(t, err)
+	<-handled
+
+	found, ok := controller.Provider("fixture-plugin")
+	require.True(t, ok, "the plugin is started again")
+	assert.Same(t, provider, found)
+	info, err := pm.GetPlugin("fixture-plugin")
+	require.NoError(t, err)
+	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+	lifecycleSpanByName(t, recorder, "plugin.Reload")
+}
+
+// A recovery that is running retries a failed start itself, so the report of the attempt's process starts no other.
+func TestACrashDuringTheStartOfARecoveryAttemptStartsNoSecondRecovery(t *testing.T) {
+	pm, _ := signalsManager(t)
+	pm.ctx = t.Context()
+	pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker.recoveryCancels["fixture-plugin"] = func() {}
+	dying, _ := newSignalsProcess()
+	servedBy(pm, dying)
+	handled := reportedDuringAFailingStart(pm, dying)
+
+	_, err := pm.LoadPlugin("fixture-plugin", nil)
+	require.Error(t, err)
+	<-handled
+
+	assert.Empty(t, pm.healthChecker.crashBudgets, "no second crash is counted")
+	info, err := pm.GetPlugin("fixture-plugin")
+	require.NoError(t, err)
+	assert.Equal(t, string(lifecycle.PhaseFailed), info.Phase)
+}
+
+// A preference write republishes a copy of the plugin's record. The recovery that waits out its backoff is of the same
+// load, and goes on.
+func TestARecoveryGoesOnWhenItsRecordIsRepublishedDuringTheBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pm, controller := signalsManager(t)
+		pm.ctx = t.Context()
+		pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+		first, _ := newSignalsProcess()
+		next, provider := newSignalsProcess()
+		servedBy(pm, first, next)
+		_, err := pm.LoadPlugin("fixture-plugin", nil)
+		require.NoError(t, err)
+		require.NoError(t, pm.writePluginStateJSON())
+
+		handled := make(chan struct{})
+		go func() {
+			defer close(handled)
+			pm.HandlePluginCrash("fixture-plugin", first)
+		}()
+		synctest.Wait() // The recovery is in its backoff.
+		record := func() *plugintypes.PluginRecord {
+			pm.recordsMu.RLock()
+			defer pm.recordsMu.RUnlock()
+			return pm.records["fixture-plugin"]
+		}
+		before := record()
+		_, err = pm.SetPluginEnabled("fixture-plugin", true)
+		require.NoError(t, err)
+		require.NotSame(t, before, record(), "the premise: the enable republished the record")
+		<-handled
+
+		found, ok := controller.Provider("fixture-plugin")
+		require.True(t, ok, "the plugin is started again")
+		assert.Same(t, provider, found)
+		info, err := pm.GetPlugin("fixture-plugin")
+		require.NoError(t, err)
+		assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+	})
+}

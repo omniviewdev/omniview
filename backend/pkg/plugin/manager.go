@@ -438,7 +438,8 @@ const crashContextLogLines = 20
 // HandlePluginCrash takes a controller's report that the process behind backend crashed, and recovers the plugin with
 // exponential backoff. The report is taken under the plugin's lifecycle lock, as a failed probe's is (handleProbedCrash):
 // one made while the process is still being started waits for the start to end, and one of a process that has been
-// replaced, or of a plugin that no longer runs, changes nothing.
+// replaced, or of a plugin that no longer runs, changes nothing. A start that failed with its process is recovered too,
+// unless a recovery already owns the plugin and retries it.
 func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.PluginBackend) {
 	// The recovery of a lost bind may hold the lock for as long as it takes to start a process, and this report is of the
 	// same crash, so it does not wait for it.
@@ -452,16 +453,25 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.
 	lock.Lock()
 	pm.recordsMu.RLock()
 	record := pm.records[pluginID]
-	current := record != nil && record.Phase == lifecycle.PhaseRunning && record.Backend == backend
+	var running, failedStart bool
+	var held plugintypes.PluginBackend
+	if record != nil {
+		held = record.Backend
+		running = record.Phase == lifecycle.PhaseRunning && held == backend
+		failedStart = record.Phase == lifecycle.PhaseFailed && backend != nil && record.FailedBackend == backend
+	}
 	pm.recordsMu.RUnlock()
+	if failedStart && pm.healthChecker != nil && pm.healthChecker.recovering(pluginID) {
+		failedStart = false
+	}
 	// A plugin whose credential bind was lost is being recovered already, by the report that the loss made
 	// (watchCredential): the controller's report is the same crash, which is told once. This is asked before anything else,
 	// the span of the crash included, so that a report that is dropped has changed nothing of the plugin.
-	if !current || pm.quit.started.Load() || pm.retireCredential(pluginID) {
+	if (!running && !failedStart) || pm.quit.started.Load() || pm.retireCredential(pluginID) {
 		lock.Unlock()
 		return
 	}
-	pm.handlePluginCrash(pluginID, &probedCrash{record: record, backend: backend}, lock.Unlock)
+	pm.handlePluginCrash(pluginID, &probedCrash{record: record, backend: held, reported: true}, lock.Unlock)
 }
 
 // handlePluginCrash retires what the crashed process owned and hands the plugin to recovery. The caller holds the

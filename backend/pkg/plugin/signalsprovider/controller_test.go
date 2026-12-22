@@ -102,6 +102,37 @@ func TestTheProviderOfARunningPluginIsFoundAndAStoppedOneIsNot(t *testing.T) {
 	assert.Equal(t, 1, second.closed())
 }
 
+// The hub asks for providers from many goroutines while plugins start and stop: -race is what this test is for.
+func TestProvidersAreReadWhilePluginsStartAndStop(t *testing.T) {
+	controller := signalsprovider.NewController(logging.NewNop())
+	provider := newClosable()
+	done := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				if got, ok := controller.Provider("fixture-plugin"); ok {
+					assert.Same(t, provider, got)
+				}
+				select {
+				case <-done:
+					return
+				default:
+				}
+			}
+		})
+	}
+	for range 100 {
+		require.NoError(t, controller.OnPluginStart("fixture-plugin", config.PluginMeta{}, serving(provider)))
+		require.NoError(t, controller.OnPluginStop("fixture-plugin", config.PluginMeta{}))
+	}
+	close(done)
+	readers.Wait()
+	_, ok := controller.Provider("fixture-plugin")
+	assert.False(t, ok)
+	assert.Equal(t, 100, provider.closed())
+}
+
 // heldClose is a provider whose close does not return until the test releases it.
 type heldClose struct {
 	*closable

@@ -540,7 +540,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 				_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
 			}
 		} else {
-			_, err = hc.pm.reloadPluginLocked(pluginID)
+			_, err = hc.pm.recoveryReload(pluginID, expected)
 		}
 		if err != nil {
 			hc.pm.recordsMu.RLock()
@@ -571,6 +571,14 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		hc.pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
 		return
 	}
+}
+
+// recovering reports whether a recovery loop owns the plugin now.
+func (hc *HealthChecker) recovering(pluginID string) bool {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	_, running := hc.recoveryCancels[pluginID]
+	return running
 }
 
 // refusedForGood reports whether a failed recovery attempt ends the recovery, and says so: a plugin the host refused by protocol number (a typed IncompatibleError) speaks a protocol this host does not run, and the next
@@ -610,7 +618,8 @@ func (hc *HealthChecker) lockRecoveryRecord(id string, expected *recoveryRecord)
 	lock.Lock()
 	hc.pm.recordsMu.RLock()
 	record := hc.pm.records[id]
-	current := record == expected.record
+	// A record that a failed reload removed stays removed; one that is there is matched by its load.
+	current := record == expected.record || sameLoad(record, expected.record)
 	if current && record != nil {
 		current = record.Backend == expected.backend && record.Phase == expected.phase
 	}
