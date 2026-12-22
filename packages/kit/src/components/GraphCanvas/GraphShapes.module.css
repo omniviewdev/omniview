@@ -595,4 +595,17 @@
     text-anchor: middle;
     dominant-baseline: central;
   }
+
+  /* SVG paint is not replaced by forced colours, so a dark theme's ink and halo would stay on the system's canvas. */
+  @media (forced-colors: active) {
+    .ringLabel,
+    .label,
+    .edgeLabel {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+
+      fill: var(--_system-ink);
+      stroke: var(--_system-ground);
+    }
+  }
 }

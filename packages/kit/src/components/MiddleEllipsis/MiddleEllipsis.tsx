@@ -54,11 +54,17 @@ export type MiddleEllipsisProps = {
  * @icon scaling
  */
 export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsisProps) {
+  return <EllipsisName tail={tail} path={path} {...dataAttributes(rest)}>{children}</EllipsisName>;
+}
+
+/** `MiddleEllipsis` for a part of the Kit that says the whole name by other means: without `clipTip` the shared tip host has nothing of it. */
+export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: MiddleEllipsisProps & { readonly clipTip?: boolean | undefined }) {
+  const clip = clipTip ? '' : undefined;
   // Characters, not code units: a pair is never split.
   const characters = Array.from(children);
   if (characters.length < SPLIT_FROM) {
     return (
-      <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="plain" data-ov-clip="">
+      <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="plain" data-ov-clip={clip}>
         {children}
       </span>
     );
@@ -69,7 +75,7 @@ export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsis
   const keep = Math.min(characters.length - 1, wanted);
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip="" data-ov-full={children}>
+    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={clipTip ? children : undefined}>
       <span aria-hidden="true" className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
       <span aria-hidden="true" className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
       <span className={styles.name}>{children}</span>

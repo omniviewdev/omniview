@@ -599,35 +599,40 @@ describe('a part of a card that has a tip of its own', () => {
     expect(props.renderNodeHover).toHaveBeenCalledTimes(1);
   });
 
-  it('is the tooltip’s for a name that is cut, whose full text it says, and the card’s for a name that is whole', () => {
+  it('is the card’s for a name that is cut, whole or cut: the card is titled with the full name', () => {
     const props = authority();
     mount({ ...props, scene: sceneOf([node('api', 0, 0, { label: whole, fullLabel: whole }), database], []) }, { tips: true });
-    const name = cardOf('api').querySelector<HTMLElement>('[data-ov-clip]')!;
-    reach(name);
-    advance(500);
-    expect(screen.getByRole('dialog', { name: 'Details of api' })).toBeTruthy();
-    expect(tooltip().textContent).toBe('');
-    leave(name);
-    advance(120);
-
-    // The same name, now cut by its box.
+    const name = cardOf('api').querySelector<HTMLElement>('[data-ov-name], [data-ov-clip]')!;
     Object.defineProperties(name, { scrollWidth: { configurable: true, value: 320 }, clientWidth: { configurable: true, value: 140 } });
     name.style.overflow = 'hidden';
     reach(name);
     advance(500);
-    expect(tooltip().textContent).toBe(whole);
-    expect(open()).toBeNull();
-    expect(props.renderNodeHover).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Details of api' })).toBeTruthy();
+    expect(tooltip().textContent).toBe('');
   });
 
-  it('is the tooltip’s for a name the scene already cut', () => {
+  it('is the card’s for a name the scene already cut, and says the full name where the caller has nothing to say', () => {
+    const shortened = sceneOf([node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database], []);
     const props = authority();
-    mount({ ...props, scene: sceneOf([node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database], []) }, { tips: true });
-    reach(cardOf('api').querySelector('[data-ov-clip]')!);
+    const { unmount } = mount({ ...props, scene: shortened }, { tips: true });
+    reach(cardOf('api').querySelector('[data-ov-name], [data-ov-clip]')!);
+    advance(500);
+    expect(screen.getByRole('dialog', { name: 'Details of api' })).toBeTruthy();
+    expect(tooltip().textContent).toBe('');
+    unmount();
+
+    mount({ ...props, renderNodeHover: vi.fn(() => undefined), scene: shortened }, { tips: true });
+    reach(cardOf('api').querySelector('[data-ov-name], [data-ov-clip]')!);
+    advance(500);
+    expect(screen.getByRole('dialog', { name: whole })).toBeTruthy();
+  });
+
+  it('is the tooltip’s for a cut name where the canvas has no hover cards', () => {
+    mount({ ...authority(), nodeHover: false, scene: sceneOf([node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database], []) }, { tips: true });
+    reach(document.querySelector('[data-ov-id="api"] [data-ov-clip]')!);
     advance(500);
     expect(tooltip().textContent).toBe(whole);
     expect(open()).toBeNull();
-    expect(props.renderNodeHover).not.toHaveBeenCalled();
   });
 });
 

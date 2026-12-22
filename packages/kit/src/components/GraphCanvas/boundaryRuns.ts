@@ -175,8 +175,8 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
   return parts;
 }
 
-/** What a tag keeps off: above all the cards, the lane headers and the strips of the frames' names; then the counts and docked rows of the cards. */
-type Obstacles = { readonly hard: Grid; readonly soft: Grid };
+/** What a tag keeps off: above all the cards, the lane headers and the strips of the frames' names; then the counts and docked rows of the cards; then the lines and the borders of the frames. */
+type Obstacles = { readonly hard: Grid; readonly soft: Grid; readonly lines: Grid; readonly frames: readonly GraphRect[] };
 
 function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstacles {
   const hard = emptyGrid();
@@ -197,43 +197,87 @@ function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstac
     put(hard, heading, '');
   }
 
+  const lines = emptyGrid();
+  const frames: GraphRect[] = [];
   for (const { box } of layout.groups ?? []) {
     put(hard, { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + LABEL_ROW }, '');
+    frames.push(box);
+    put(lines, { ...box, y1: box.y0 }, '');
+    put(lines, { ...box, y0: box.y1 }, '');
+    put(lines, { ...box, x1: box.x0 }, '');
+    put(lines, { ...box, x0: box.x1 }, '');
   }
 
-  return { hard, soft };
+  for (const { route: { path } } of layout.edges) {
+    // A flow's lines run along the axes, so each leg is its own box.
+    if (path.kind !== 'curve') {
+      for (let i = 1; i < path.points.length; i += 1) {
+        const a = path.points[i - 1]!;
+        const b = path.points[i]!;
+        put(lines, { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, '');
+      }
+    }
+  }
+
+  return { hard, soft, lines, frames };
 }
 
-/** Try both ends of both horizontal borders. Keep the part count even when the name has
+/** A tag moved along its border still has this much of itself over its outline. */
+const HOLD = 24;
+
+/**
+ * Try both ends of both horizontal borders. Keep the part count even when the name has
  * to shorten. In a crowded corner prefer sharing room with a tag to covering a count or a
- * docked row, and that to covering a card or a header. */
-function tag(part: Part, name: string, parts: number, { hard, soft }: Obstacles, tags: Grid) {
+ * docked row, and that to covering a card or a header. Of places equal in that, take one clear
+ * of lines and frame borders: when no end is, also beside each upright line or border that
+ * crosses a border of the outline, and under a frame that ends where the lower tag would be.
+ */
+function tag(part: Part, name: string, parts: number, { hard, soft, lines, frames }: Obstacles, tags: Grid) {
   const { box, margin } = part;
   const room = Math.floor((box.x1 - box.x0 - 2 * (TAG_INSET + TAG_PAD)) / BOLD_CHAR_WIDTH) - lengthOf(WORDS.boundaryTag('', parts));
   const label = WORDS.boundaryTag(truncateMiddle(name, Math.max(6, room)), parts);
   const width = Math.ceil(lengthOf(label) * BOLD_CHAR_WIDTH) + 2 * TAG_PAD;
   const start = box.x0 + TAG_INSET;
   const end = Math.max(start, box.x1 - TAG_INSET - width);
+  const upper = box.y0 + margin - TAG_HEIGHT - CLEAR;
+  const lower = box.y1 - margin + CLEAR;
   let best: GraphRect | undefined;
   let least = Infinity;
-  for (const y0 of [box.y0 + margin - TAG_HEIGHT - CLEAR, box.y1 - margin + CLEAR]) {
-    for (const x0 of [start, end]) {
-      const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
-      const on = (grid: Grid) => crowded(grid, candidate.x0, candidate.y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
-      // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
-      const rank = tags.boxes.length + 2;
-      const cost = (on(hard) ? rank * rank : on(soft) ? rank : 0) + neighbours(tags, candidate, 2);
-      if (cost < least) {
-        least = cost;
-        best = candidate;
-        if (cost === 0) {
-          break;
+  const offer = (x0: number, y0: number) => {
+    const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
+    const on = (grid: Grid) => crowded(grid, candidate.x0, candidate.y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
+    // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
+    const rank = tags.boxes.length + 2;
+    const covered = (on(hard) ? rank * rank : on(soft) ? rank : 0) + neighbours(tags, candidate, 2);
+    const cost = 2 * covered + (on(lines) ? 1 : 0);
+    if (cost < least) {
+      least = cost;
+      best = candidate;
+    }
+
+    return least === 0;
+  };
+
+  if (!(offer(start, upper) || offer(end, upper) || offer(start, lower) || offer(end, lower))) {
+    for (const y0 of [upper, lower]) {
+      for (const line of lines.boxes) {
+        if (line.x0 !== line.x1 || line.y0 >= y0 + TAG_HEIGHT + CLEAR || line.y1 <= y0 - CLEAR) {
+          continue;
+        }
+
+        for (const x0 of [line.x0 + CLEAR, line.x0 - CLEAR - width]) {
+          if (x0 <= box.x1 - HOLD && x0 + width >= box.x0 + HOLD) {
+            offer(x0, y0);
+          }
         }
       }
     }
 
-    if (least === 0) {
-      break;
+    for (const frame of frames) {
+      if (contains(frame, box) && frame.y1 < lower + TAG_HEIGHT + CLEAR) {
+        offer(start, frame.y1 + CLEAR);
+        offer(end, frame.y1 + CLEAR);
+      }
     }
   }
 

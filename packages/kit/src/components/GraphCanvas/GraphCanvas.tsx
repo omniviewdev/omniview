@@ -30,7 +30,7 @@ import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph, closeOpening, type GraphOpening } from './shape';
-import type { GraphStatus } from './status';
+import { nodeStatus, type GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useChipCadence } from './useChipCadence';
 import { useGraphMotion } from './useGraphMotion';
@@ -1032,6 +1032,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const wasOverloaded = useRef(overloaded);
   const focusWithin = useRef(false);
   const revealRequest = useRef<string | true | undefined>(undefined);
+  const revealFailing = useRef<{ readonly stack: string; readonly member: string } | undefined>(undefined);
   const changeView = (next: GraphView, reduction?: ListTarget) => {
     if (!canChangeView || next === view) {
       return;
@@ -1148,6 +1149,24 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
   }
 
+  // The member of a stack to show when it opens: the first that is failing by its status, an error before a warning. Shaping does not read status, so such a member is folded with the rest.
+  const failingMember = (members: readonly string[]): string | undefined => {
+    let attention: string | undefined;
+    for (const id of members) {
+      const node = (originals ?? model.byId).get(id);
+      const role = node === undefined ? undefined : nodeStatus(node)?.role;
+      if (role === 'error') {
+        return id;
+      }
+
+      if (role === 'attention') {
+        attention ??= id;
+      }
+    }
+
+    return attention;
+  };
+
   const openFold = (id: string): boolean => {
     const members = foldMembers(shaped, id);
     if (members === undefined) {
@@ -1155,8 +1174,16 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
 
     const group = shaped?.groupForSummary.get(id);
-    revealRequest.current = group === undefined ? id : undefined;
-    rememberFocus(id);
+    const failing = group === undefined ? failingMember(members) : undefined;
+    revealRequest.current = group === undefined && failing === undefined ? id : undefined;
+    // The keyboard goes to it, and the camera follows once the stack is drawn open.
+    revealFailing.current = failing === undefined ? undefined : { stack: id, member: failing };
+    if (failing === undefined) {
+      rememberFocus(id);
+    } else {
+      setFocusState(failing);
+    }
+
     setFocusEdge(undefined);
     if (group !== undefined) {
       changeGroup(group, false);
@@ -1785,6 +1812,15 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // Only a deliberate return from the list or an opening can reveal a new target.
   // A live observation moving a card must never steal the camera.
   const revealOpened = useEffectEvent(() => {
+    const failing = revealFailing.current;
+    if (failing !== undefined && view === 'graph' && measured && placed !== undefined && !placed.byId.has(failing.stack)) {
+      revealFailing.current = undefined;
+      const target = placed.byId.get(shaped?.holder.get(failing.member) ?? failing.member);
+      if (target !== undefined && !interacting()) {
+        reveal(target.box);
+      }
+    }
+
     const request = revealRequest.current;
     if (request === undefined || view !== 'graph' || !measured) {
       return;
@@ -1799,7 +1835,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
   });
   useLayoutEffect(() => {
-    if (revealRequest.current === undefined || view !== 'graph' || !measured) {
+    if ((revealRequest.current === undefined && revealFailing.current === undefined) || view !== 'graph' || !measured) {
       return undefined;
     }
 

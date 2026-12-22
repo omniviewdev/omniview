@@ -93,7 +93,7 @@ function cut(element: Element): boolean {
 }
 
 /**
- * Whether a part of an item has a tip of the tooltip host's now: a chip, the cut name of a card. The host owns the rest there (the full text, after the same delay),
+ * Whether a part of an item has a tip of the tooltip host's now: a chip, a count. The host owns the rest there (the full text, after the same delay),
  * so the card waits for the pointer to go on and the two never open together. The nearest trigger decides, as it does for the host.
  */
 function tipped(target: Element, item: Element): boolean {
@@ -150,13 +150,20 @@ function put(element: HTMLElement, target: Target, rect: GraphRect) {
   element.style.height = `${String(rect.y1 - rect.y0)}px`;
 }
 
-/** A card's second line has no tip where the canvas has hover cards. Where the caller has none for a node, the rest itself shows the line that is cut. */
-function cutLine(box: Element | null, id: string): HoverCardContent | undefined {
+/** A card's name and second line have no tip where the canvas has hover cards. Where the caller has none for a node, the rest itself shows whichever of them is cut. */
+function cutText(box: Element | null, id: string): HoverCardContent | undefined {
   for (const card of box?.querySelectorAll('[data-ov-graph-node]') ?? []) {
     if (card.getAttribute('data-ov-graph-node') === id) {
+      const name = card.querySelector('[data-ov-name]');
+      const full = name?.getAttribute('data-ov-name') ?? '';
+      const named = name !== null && (name.textContent !== full || name.scrollWidth > name.clientWidth);
       const line = card.querySelector('[data-ov-line]');
-      const text = line?.textContent ?? '';
-      return line !== null && line.scrollWidth > line.clientWidth ? { label: text, content: <p>{text}</p> } : undefined;
+      const text = line !== null && line.scrollWidth > line.clientWidth ? line.textContent : '';
+      if (!named && text === '') {
+        return undefined;
+      }
+
+      return { label: named ? full : text, content: <>{named ? <p>{full}</p> : null}{text === '' ? null : <p>{text}</p>}</> };
     }
   }
 
@@ -174,7 +181,7 @@ function pointOf(box: Element, { clientX, clientY }: PointerEvent): GraphPoint {
  * drawing's box and no listener on a card or a line: the cards and lines are marked in the drawing (`data-ov-graph-node`, `data-ov-graph-edge`), and the box's own pointer events say which
  * is under the pointer. An engine draws nothing to mark, so `hovered`, which the part works out with its own geometry, stands in for the pointer.
  *
- * A rest on a part with a tip of its own (a chip, a cut name) is the tooltip's. Anything that moves the picture, a press, a wheel or pinch, a change of the pose or of the item's place, ends a rest
+ * A rest on a part with a tip of its own (a chip) is the tooltip's. Anything that moves the picture, a press, a wheel or pinch, a change of the pose or of the item's place, ends a rest
  * of the pointer; the keyboard's rest waits again where the picture came to rest. The item leaving the scene, no longer being a present original, a new authority (`renderNodeHover` or `renderEdgeHover`
  * is another function), the page being hidden and unmounting all close the card too. Without a `HoverCardHost` above it, there is no card.
  */
@@ -232,7 +239,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
       return undefined;
     }
 
-    return render(current.target.id) ?? (current.target.kind === 'node' ? cutLine(box.current, current.target.id) : undefined);
+    return render(current.target.id) ?? (current.target.kind === 'node' ? cutText(box.current, current.target.id) : undefined);
   });
 
   const begin = useEffectEvent((target: Target, entry: Entry, point: GraphPoint | undefined) => {

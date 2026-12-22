@@ -274,3 +274,36 @@ it('takes a free edge before one with a docked row on it', () => {
   const [run] = boundaryRuns(layout, [boundary('team', [below!.id])], { model, docked }).runs;
   expect(run!.tag.y0).toBeGreaterThanOrEqual(below!.box.y1);
 });
+
+describe.each(['right', 'down'] as const)('tags beside frame borders and lines, flowing %s', (direction) => {
+  const groups: GraphGroup[] = [{ id: 'shop', label: 'Shop', arrange: 'aligned' }, { id: 'billing', label: 'Billing', arrange: 'aligned' }];
+  const nodes = [
+    node('cart'), node('checkout', { groupId: 'shop', step: 2 }), node('payments', { groupId: 'billing', step: 2 }),
+    node('ledger', { groupId: 'billing', step: 3 }), node('orders', { groupId: 'shop', step: 3 }),
+  ];
+  const edges = [edge('cart', 'checkout'), edge('cart', 'payments'), edge('payments', 'ledger'), edge('checkout', 'orders')];
+
+  it('keeps a tag off the lower border of its frame', () => {
+    // No spare places, so that the frame ends just under its last card and leaves a tag no room inside.
+    const model = buildModel(nodes, edges, undefined, false);
+    const layout = layoutGraph(model, 'flow', 0, undefined, { direction, groups, aspect: 1.7, spareSlots: 0 });
+    const { runs } = boundaryRuns(layout, [boundary('team', ['checkout'], 'Team Checkout')], { model, direction });
+    for (const { tag } of runs) {
+      for (const { box } of layout.groups!) {
+        expect(overlaps(tag, { ...box, y0: box.y1 }), 'tag on the lower border').toBe(false);
+      }
+    }
+  });
+
+  it('keeps a tag off a line where its border has room beside it', () => {
+    const { layout, model } = draw(nodes, direction, edges, groups, 1.7);
+    const { runs } = boundaryRuns(layout, [boundary('team', ['payments'], 'Team Checkout')], { model, direction });
+    const lines = layout.edges.flatMap(({ route }) => route.path.kind === 'curve' ? [] : route.path.points.slice(1).map((to, index) => {
+      const from = route.path.kind === 'curve' ? to : route.path.points[index]!;
+      return { x0: Math.min(from.x, to.x), y0: Math.min(from.y, to.y), x1: Math.max(from.x, to.x), y1: Math.max(from.y, to.y) };
+    }));
+    for (const { tag } of runs) {
+      expect(lines.filter((line) => overlaps(tag, line))).toEqual([]);
+    }
+  });
+});
