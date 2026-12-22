@@ -279,7 +279,7 @@ func (d *deliveryUnderTest) run(t *testing.T, by time.Duration) {
 
 func TestDeliverySnapshotFitsBeforeAssigningSequences(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Two observations of about 2.25 MiB each under the delivery estimate.
+		// Two observations of about 2.25 MiB each under the estimate that splits a snapshot, so that each has its own batch.
 		v := boundedSourceViewFixture(t, 384<<10, 2)
 		defer v.close()
 		d := newDeliveryUnderTest()
@@ -290,11 +290,44 @@ func TestDeliverySnapshotFitsBeforeAssigningSequences(t *testing.T) {
 		v.statusLocked()
 		go v.emitLoop()
 		synctest.Wait()
+		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}}, window.told(), "the end of a snapshot, which its rows wait for, is not paced")
 		d.clock.advance(d.interval)
-		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3", "view/status/4"}}, window.told())
+		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}, {"view/status/4"}}, window.told())
 		require.Len(t, window.batches[0][0].Records, 1)
 		require.Len(t, window.batches[1][0].Records, 1)
 	})
+}
+
+// A window pays for what it is sent. The estimate that reserves memory before a row is encoded takes a character for six bytes, and is no price.
+func TestDeliveryChargesASnapshotTheBytesItEncodes(t *testing.T) {
+	for name, fields := range map[string][]string{"whole rows": nil, "named fields": {"/large"}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := boundedSourceViewFixture(t, 4<<10, 300)
+				defer v.close()
+				v.projection = viewdata.Projection{Fields: fields}
+				v.fields = sourceFields(v.projection)
+				d := newDeliveryUnderTest()
+				v.session.coordinator.delivery = d.Delivery
+				window := newDeliveredWindow()
+				d.windows.reach(v.owner, window)
+				v.syncLocked("")
+				go v.emitLoop()
+				synctest.Wait()
+				encoded, rows := 0, 0
+				for _, batch := range window.batches {
+					for _, event := range batch {
+						size, err := sourceJSONSize(event)
+						require.NoError(t, err)
+						encoded += size
+						rows += len(event.Records)
+					}
+				}
+				require.InEpsilon(t, encoded, d.Stats().Used, 0.1)
+				require.Equal(t, 300, rows)
+			})
+		})
+	}
 }
 
 func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
