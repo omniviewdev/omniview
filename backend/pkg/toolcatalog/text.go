@@ -44,22 +44,23 @@ func keywordList(words []string) []string {
 	return out
 }
 
-// cleanText is s as one line that hides nothing and holds no credential that the host can find. The line is redacted once
-// more, for a credential that a line break split.
+// cleanText is s as one line that hides nothing and holds no credential that the host can find. The line is read once more
+// as flat text, for a credential that a line break split.
 func cleanText(s string) string {
-	return agentout.RedactText(strings.Join(strings.Fields(describe(s)), " "))
+	return agentout.Redact(strings.Join(strings.Fields(describe(s)), " "))
 }
 
-// describe is agentout.Description of TC2 PR 6 (#1576), with its order and behaviour, until that is on main: what hides or
-// moves text is left out before the text is read for credentials, as the document that it then is, and only the start of an
-// overlong text is read. A document that cannot be read whole is not shown.
+// describe is agentout.Description of TC2 PR 6 (#1576), with its order, until that is on main: what hides or moves text is
+// left out before the text is read for credentials, as the document that it then is, and only the start of an overlong text
+// is read. A document that cannot be read whole is not shown. Two rules are stricter than there: the start that is read ends
+// at a space, and the text of a document is read as flat text too, so that a credential in one of its keys goes.
 func describe(text string) string {
 	text = strings.TrimSpace(text)
 	if len(text) > descriptionReach {
 		if opensDocument(text) {
 			return ""
 		}
-		text = cutBytes(text, descriptionReach)
+		text = wholeTokens(text, descriptionReach)
 	}
 	normal := normalise(text)
 	// The text is redacted as it was given too, which finds a credential that a control character delimits. Not when it would
@@ -71,7 +72,15 @@ func describe(text string) string {
 	if isDocument(normal) && strings.Contains(normal, `\u`) {
 		return ""
 	}
-	return strings.TrimSpace(cutBytes(agentout.Plain(agentout.RedactText(normal)), descriptionBytes))
+	shown := agentout.Redact(agentout.RedactText(normal))
+	return strings.TrimSpace(cutBytes(agentout.Plain(shown), descriptionBytes))
+}
+
+// wholeTokens is the start of text within n bytes up to its last space: the token that the cut would split is left out, so
+// that no credential loses the part that names it.
+func wholeTokens(text string, n int) string {
+	head := cutBytes(text, n)
+	return head[:max(strings.LastIndexFunc(head, unicode.IsSpace), 0)]
 }
 
 // normalise is text without its control and format characters.

@@ -63,6 +63,9 @@ type subscriber struct {
 
 // Builder keeps the index. Signals coalesce: one that arrives during a build causes exactly one more. It has no clock of its
 // own.
+//
+// Its locks are taken in the order build, publish, mu. None of them is held while a family or a subscriber is called. The
+// source is read while build is held, so a read of it changes no family's tools on its own goroutine.
 type Builder struct {
 	source   Source
 	families []HostTools
@@ -140,86 +143,141 @@ func (b *Builder) Request() {
 
 func (b *Builder) loop() {
 	defer b.wg.Done()
-	for b.next() {
+	for b.wanted() {
+		hostRead, tools := b.readHost()
+		if !b.next(hostRead, tools) {
+			return
+		}
 		b.deliver()
 	}
 }
 
-// next makes the build that the signals asked for, and says false when there is none. It looks only once it is its turn to
+// wanted says whether signals ask for a build. The loop ends when it says false.
+func (b *Builder) wanted() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.active = !b.closed && b.dirty && b.ctx.Err() == nil
+	return b.active
+}
+
+// next makes the build that the signals asked for, and says false when there is none. It looks again once it is its turn to
 // read: a build that was running then has taken the signals that came before it read.
-func (b *Builder) next() bool {
+func (b *Builder) next(hostRead uint64, tools []familyTool) bool {
 	b.build.Lock()
 	defer b.build.Unlock()
-	b.mu.Lock()
-	wanted := !b.closed && b.dirty && b.ctx.Err() == nil
-	b.active = wanted
-	b.mu.Unlock()
-	if wanted {
-		b.catchUp(b.ctx)
+	if !b.wanted() {
+		return false
 	}
-	return wanted
+	b.catchUp(b.ctx, hostRead, tools)
+	return true
 }
 
 // Build makes a synchronous build, reading as the principal of ctx, and publishes it: a pass that a newer signal overtook is
 // dropped and read again. It publishes nothing when ctx ends or the builder closes. The subscribers have been told when it
 // returns, unless a delivery was running already: then that one tells them next.
-func (b *Builder) Build(ctx context.Context) {
-	b.buildNow(ctx)
+//
+// A subscriber may call it. While subscribers are being told, it does not wait for a pass that is under way, which would
+// hold back every later generation: it asks for a build as [Builder.Request] does, and says false.
+func (b *Builder) Build(ctx context.Context) bool {
+	built := b.buildNow(ctx)
 	b.deliver()
+	return built
 }
 
-func (b *Builder) buildNow(ctx context.Context) {
-	b.build.Lock()
+func (b *Builder) buildNow(ctx context.Context) bool {
+	if b.done(ctx) {
+		return true
+	}
+	// The families are asked before the lock is taken: one may say that its tools changed while it answers.
+	hostRead, tools := b.readHost()
+	if !b.build.TryLock() {
+		if b.subscriberRunning() {
+			b.Request()
+			return false
+		}
+		b.build.Lock()
+	}
 	defer b.build.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
-	b.catchUp(ctx)
+	b.catchUp(ctx, hostRead, tools)
+	return true
+}
+
+func (b *Builder) subscriberRunning() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.delivering
 }
 
 // catchUp passes over the source until a pass that no signal overtook is published. build is held.
-func (b *Builder) catchUp(ctx context.Context) {
+func (b *Builder) catchUp(ctx context.Context, hostRead uint64, tools []familyTool) {
 	for !b.done(ctx) {
-		if b.pass(ctx) {
+		if b.pass(ctx, hostRead, tools) {
 			return
 		}
 	}
 }
 
-// pass reads once and publishes what it read. It says false when a signal arrived since it began, and then it leaves
-// everything as it was, the readiness that it may keep once too. build is held.
-func (b *Builder) pass(ctx context.Context) bool {
+// pass reads the source once and publishes what it read with the host's tools. It says false when a signal arrived since it
+// began, and then it leaves everything as it was, the readiness that it may keep once too. build is held.
+func (b *Builder) pass(ctx context.Context, hostRead uint64, tools []familyTool) bool {
 	b.mu.Lock()
 	seen := b.signals
 	b.mu.Unlock()
 	read := b.read(ctx)
-	hostRead, tools := b.readHost()
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	if b.done(ctx) {
-		return true
-	}
-	b.mu.Lock()
-	overtaken := b.signals != seen
-	if !overtaken {
-		b.dirty = false
-	}
-	b.mu.Unlock()
-	if overtaken {
-		return false
-	}
-	b.readiness, b.partial = read.connected, read.partial
-	generation := b.snapshot.Generation + 1
-	b.applyHost(hostRead, tools, generation)
+	return b.commit(ctx, seen, b.construct(read, hostRead, tools))
+}
+
+// generation is one that is made and not yet published.
+type generation struct {
+	read        reading
+	plugins     map[string]part
+	host        part
+	hostApplied uint64
+	snapshot    Snapshot
+}
+
+// construct makes the next generation of what a pass read, and writes nothing. publish is held.
+func (b *Builder) construct(read reading, hostRead uint64, tools []familyTool) generation {
+	number := b.snapshot.Generation + 1
+	host, applied := b.hostAs(hostRead, tools, number)
 	plugins := make(map[string]part, len(read.actions))
 	for id, actions := range read.actions {
-		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, generation)
+		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	b.plugins, b.names = plugins, read.names
-	b.emit(generation)
+	return generation{read: read, plugins: plugins, host: host, hostApplied: applied, snapshot: b.compose(number, read.names, host, plugins)}
+}
+
+// commit publishes next, and says that the pass is over. When a signal arrived since seen it publishes nothing and says
+// false, and when the builder or ctx ended it publishes nothing. The checks and the publication are one step: Request and
+// Close take mu too. build and publish are held.
+func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.ctx.Err() != nil || ctx.Err() != nil {
+		return true
+	}
+	if b.signals != seen {
+		return false
+	}
+	b.dirty = false
+	b.readiness, b.partial = next.read.connected, next.read.partial
+	b.plugins, b.names = next.plugins, next.read.names
+	b.host, b.hostApplied = next.host, next.hostApplied
+	b.publishLocked(next.snapshot)
 	return true
+}
+
+// publishLocked makes snapshot the last one, for deliver to tell of. mu is held.
+func (b *Builder) publishLocked(snapshot Snapshot) {
+	b.snapshot = snapshot
+	b.undelivered = append(b.undelivered, snapshot)
 }
 
 func (b *Builder) done(ctx context.Context) bool {
@@ -288,15 +346,25 @@ func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory In
 		}
 	}
 	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}}
-	return within(limit, func(yield func(declared)) {
+	return selectActions(lists, limit, &runs)
+}
+
+// selectActions is at most limit of the actions of lists that an agent is offered, each connection action with the
+// connections it runs on. The connections are resolved for those that are kept only.
+func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) selection {
+	chosen := within(limit, func(yield func(declared)) {
 		for _, list := range lists {
 			for i := range list {
-				if next, ok := runs.declare(&list[i]); ok {
+				if next, ok := offered(&list[i]); ok {
 					yield(next)
 				}
 			}
 		}
 	})
+	for i := range chosen.actions {
+		runs.place(&chosen.actions[i])
+	}
+	return chosen
 }
 
 // runsOn is where the actions of one plugin run. The entries of one owner share their connections.
@@ -314,8 +382,8 @@ type cutIDs struct {
 	more int
 }
 
-// declare gives an action its lane and connections, unless it is not one that an agent is offered.
-func (r *runsOn) declare(d *sdkaction.Descriptor) (declared, bool) {
+// offered is an action with its lane, unless it is not one that an agent is offered.
+func offered(d *sdkaction.Descriptor) (declared, bool) {
 	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, more: 0}
 	if !Eligible(d) || !OptedIn(d) {
 		return next, false
@@ -325,18 +393,26 @@ func (r *runsOn) declare(d *sdkaction.Descriptor) (declared, bool) {
 		return next, true
 	case sdkaction.ScopeConnection:
 		next.lane = LaneConnectionAction
+		return next, true
 	case sdkaction.ScopeInstance, sdkaction.ScopeType:
 		return next, false
 	default:
 		return next, false
 	}
-	runs, known := r.byOwner[d.ConnectionOwner]
+}
+
+// place gives a connection action its connections.
+func (r *runsOn) place(next *declared) {
+	if next.lane != LaneConnectionAction {
+		return
+	}
+	owner := next.descriptor.ConnectionOwner
+	runs, known := r.byOwner[owner]
 	if !known {
-		runs = r.connections(d.ConnectionOwner)
-		r.byOwner[d.ConnectionOwner] = runs
+		runs = r.connections(owner)
+		r.byOwner[owner] = runs
 	}
 	next.connections, next.more = runs.ids, runs.more
-	return next, true
 }
 
 // connections are the plugin's connected ones, or for a delegated action those that owner lends it: the first of them by id
@@ -422,13 +498,13 @@ func (b *Builder) readHost() (uint64, []familyTool) {
 	return read, out
 }
 
-// applyHost makes the host part of a read, unless a later read made it already. publish is held.
-func (b *Builder) applyHost(read uint64, tools []familyTool, generation uint64) {
+// hostAs is the host part as a read of the families makes it, and that read, unless a later read made the part already.
+// publish is held.
+func (b *Builder) hostAs(read uint64, tools []familyTool, number uint64) (part, uint64) {
 	if read < b.hostApplied {
-		return
+		return b.host, b.hostApplied
 	}
-	b.hostApplied = read
-	b.host = hostPart(tools, b.host.entries, b.limits, generation)
+	return hostPart(tools, b.host.entries, b.limits, number), read
 }
 
 // hostChanged publishes a generation with the families' tools as they are now before it returns, so that a removed tool is
@@ -446,17 +522,21 @@ func (b *Builder) publishHost() {
 	read, tools := b.readHost()
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	if b.done(b.ctx) {
+	number := b.snapshot.Generation + 1
+	host, applied := b.hostAs(read, tools, number)
+	snapshot := b.compose(number, b.names, host, b.plugins)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.ctx.Err() != nil {
 		return
 	}
-	generation := b.snapshot.Generation + 1
-	b.applyHost(read, tools, generation)
-	b.emit(generation)
+	b.host, b.hostApplied = host, applied
+	b.publishLocked(snapshot)
 }
 
 // deliver tells the subscribers of the generations they have not seen, one at a time and in order, with no lock held: a
-// subscriber may build or change a family. When a delivery runs already, in this call's own stack or beside it, it is left to
-// deliver what was published.
+// subscriber may request, build or change a family. When a delivery runs already, in this call's own stack or beside it, it
+// is left to deliver what was published.
 func (b *Builder) deliver() {
 	b.mu.Lock()
 	if b.delivering || b.closed || len(b.undelivered) == 0 {
@@ -482,10 +562,10 @@ func (b *Builder) deliver() {
 	b.mu.Unlock()
 }
 
-// emit publishes the generation of the parts, for deliver to tell of. publish is held, and mu is not.
-func (b *Builder) emit(generation uint64) {
-	next := Snapshot{Generation: generation, Changed: false, Entries: nil, Omitted: nil, Plugins: b.names}
-	order := slices.Sorted(maps.Keys(b.plugins))
+// compose makes the snapshot of the parts. publish is held.
+func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part) Snapshot {
+	next := Snapshot{Generation: number, Changed: false, Entries: nil, Omitted: nil, Plugins: names}
+	order := slices.Sorted(maps.Keys(plugins))
 	room := b.limits.total
 	same, offset := true, 0
 	previous := b.snapshot.Entries
@@ -504,9 +584,9 @@ func (b *Builder) emit(generation uint64) {
 		return kept
 	}
 	parts := make([][]*Entry, 0, len(order)+1)
-	parts = append(parts, take(ident.HostPlugin, b.host))
+	parts = append(parts, take(ident.HostPlugin, host))
 	for _, plugin := range order {
-		parts = append(parts, take(plugin, b.plugins[plugin]))
+		parts = append(parts, take(plugin, plugins[plugin]))
 	}
 	same = same && offset == len(previous)
 	if same {
@@ -515,11 +595,7 @@ func (b *Builder) emit(generation uint64) {
 		next.Entries = slices.Clip(slices.Concat(parts...))
 	}
 	next.Changed = !same || !maps.Equal(next.Omitted, b.snapshot.Omitted) || !maps.Equal(next.Plugins, b.snapshot.Plugins)
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.snapshot = next
-	b.undelivered = append(b.undelivered, next)
+	return next
 }
 
 // Subscribe calls changed after every generation that is published: a build that no signal overtook, also one with nothing
@@ -545,7 +621,7 @@ func (b *Builder) Snapshot() Snapshot {
 	return b.snapshot
 }
 
-// Close ends the builder: no generation is published after it, and it returns once the build and the callbacks that were
+// Close ends the builder: no generation is published after it, and it returns once the pass and the callbacks that were
 // running ended. A subscriber must not call it.
 func (b *Builder) Close() {
 	b.mu.Lock()
@@ -558,11 +634,15 @@ func (b *Builder) Close() {
 	}
 	b.cancel()
 	b.wg.Wait()
-	// A pass or a change that began before holds one of these until it ends, and finds the builder closed after. No delivery
-	// begins once the builder is closed.
-	b.build.Lock()
-	defer b.build.Unlock()
-	b.publish.Lock()
-	defer b.publish.Unlock()
+	// A pass or a change that began before holds one of these until it ends. Each is let go before the wait for the
+	// callbacks, which may build. No delivery begins once the builder is closed.
+	passed(&b.build)
+	passed(&b.publish)
 	b.deliveries.Wait()
+}
+
+// passed waits for who holds the lock now.
+func passed(lock *sync.Mutex) {
+	lock.Lock()
+	defer lock.Unlock()
 }

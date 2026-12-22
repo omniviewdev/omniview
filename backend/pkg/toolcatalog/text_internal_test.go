@@ -48,10 +48,38 @@ func TestACredentialKeyThatAHiddenCharacterSplitsStillHidesItsValue(t *testing.T
 
 // Only the start of an overlong text is read.
 func TestOverlongTextIsCutBeforeItIsRead(t *testing.T) {
-	padded := strings.Repeat(" ", 4*descriptionBytes) + "https://user:hunter2secret@example.test/path"
-	require.NotContains(t, titleText(padded), "hunter2")
-	require.Equal(t, strings.Repeat("x", 128), titleText(strings.Repeat("x", 4*descriptionBytes+1)))
+	require.True(t, strings.HasPrefix(titleText(strings.Repeat("x ", 4*descriptionBytes)), "x x x"))
 	require.Empty(t, titleText(strings.Repeat("\u200b", 4*descriptionBytes)+"beyond the reach"))
+}
+
+// The cut leaves out the token that it would split: a URL without its "@" no longer says that it holds a password.
+func TestTheCutDoesNotSplitACredentialFromWhatNamesIt(t *testing.T) {
+	const kept = "https://user:hunter"
+	// The control characters are read and not shown, so the URL that the cut splits would stand right after "see".
+	text := "see " + strings.Repeat("\x00", 4*descriptionBytes-len("see ")-1-len(kept)) + " " + kept + "2secret@example.test/path"
+	require.Equal(t, kept, text[4*descriptionBytes-len(kept):4*descriptionBytes])
+	require.Equal(t, "see", titleText(text))
+	require.Equal(t, "see", summaryText(text))
+	require.Empty(t, titleText(strings.Repeat("x", 4*descriptionBytes+1)), "one token that does not end in what is read")
+}
+
+// A key of a document is shown as its text is, so a credential in one is removed as in any text.
+func TestACredentialInAKeyOfADocumentIsRemoved(t *testing.T) {
+	for name, text := range map[string]string{
+		"bearer":   `{"Bearer abcdef0123456789":"x"}`,
+		"nested":   `{"a":[{"Bearer abcdef0123456789":1}]}`,
+		"url":      `{"https://user:abcdef0123456789@example.test":true}`,
+		"token":    `{"ghp_abcdef0123456789abcdef0123456789":null}`,
+		"key=":     `{"password=abcdef0123456789":2}`,
+		"indented": "{\n  \"Bearer abcdef0123456789\": \"x\"\n}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotContains(t, titleText(text), "abcdef0123456789")
+			require.NotContains(t, summaryText(text), "abcdef0123456789")
+			// A keyword is one word: a text with a space in it gives none.
+			require.NotContains(t, strings.Join(keywordList([]string{text}), " "), "abcdef0123456789")
+		})
+	}
 }
 
 // A title is one line, and a credential that a line break split is found on it.

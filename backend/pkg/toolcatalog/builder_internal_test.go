@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,6 +122,8 @@ type fakeFamily struct {
 	mu      sync.Mutex
 	tools   []HostTool
 	changed func()
+	// signalsFirstRead says that the family signals a change from inside the first read of its tools.
+	signalsFirstRead bool
 }
 
 func (*fakeFamily) ID() string   { return "omniview" }
@@ -128,8 +131,17 @@ func (*fakeFamily) Name() string { return "Omniview" }
 
 func (f *fakeFamily) Tools() []HostTool {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.tools)
+	changed := f.changed
+	signal := f.signalsFirstRead && changed != nil
+	if signal {
+		f.signalsFirstRead = false
+	}
+	tools := slices.Clone(f.tools)
+	f.mu.Unlock()
+	if signal {
+		changed()
+	}
+	return tools
 }
 
 func (f *fakeFamily) Subscribe(changed func()) func() {
@@ -323,6 +335,157 @@ func TestASignalThatACancelledBuildOvertookIsNotLost(t *testing.T) {
 	<-done
 	b.wg.Wait()
 	require.Equal(t, uint64(1), b.Snapshot().Generation)
+}
+
+// A signal that arrives while the generation is being made is seen when it is committed.
+func TestASignalWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}, Transient: true}
+
+	b.build.Lock()
+	b.publish.Lock()
+	next := b.construct(b.read(t.Context()), 1, nil)
+	b.Request()
+	finished := b.commit(t.Context(), 0, next)
+	generation, partial := b.Snapshot().Generation, b.partial
+	b.publish.Unlock()
+	b.build.Unlock()
+	b.wg.Wait()
+
+	assert.False(t, finished, "the pass reads again")
+	assert.Equal(t, uint64(1), generation, "nothing is published")
+	assert.False(t, partial, "the readiness that may be kept once is not used up")
+}
+
+func TestACancellationWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}, Transient: true}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	b.build.Lock()
+	defer b.build.Unlock()
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	next := b.construct(b.read(ctx), 1, nil)
+	cancel()
+	assert.True(t, b.commit(ctx, 0, next), "the pass ends")
+	assert.Equal(t, uint64(1), b.Snapshot().Generation)
+	assert.False(t, b.partial)
+}
+
+// Connections are resolved only for the declarations that the index has room for.
+func TestConnectionsAreResolvedOnlyForWhatIsKept(t *testing.T) {
+	var lists [][]sdkaction.Descriptor
+	for _, id := range []string{"a", "b", "c"} {
+		d := connectionAction(id)
+		d.ConnectionOwner = "owner-" + id
+		lists = append(lists, []sdkaction.Descriptor{d})
+	}
+	for limit := range 4 {
+		runs := runsOn{plugin: fixturePlugin, connected: nil, loans: nil, limit: 10, byOwner: map[string]cutIDs{}}
+		selected := selectActions(lists, limit, &runs)
+		require.Len(t, selected.actions, limit)
+		require.Equal(t, 3-limit, selected.omitted)
+		require.Len(t, runs.byOwner, limit, "one owner resolved for each declaration kept")
+	}
+}
+
+// free says whether nothing holds the lock.
+func free(lock *sync.Mutex) bool {
+	if !lock.TryLock() {
+		return false
+	}
+	lock.Unlock()
+	return true
+}
+
+// A family may say that its tools changed while they are being asked for, as one does on its first read. The subscribers are
+// told with no lock of the builder held then too.
+func TestAFamilyThatSignalsFromItsReadIsDeliveredWithNoLockHeld(t *testing.T) {
+	family := &fakeFamily{signalsFirstRead: true}
+	b := newBuilder(t, newFakeSource(), family)
+	// A loop is taken to run, so that none starts: only this goroutine can hold a lock.
+	b.active = true
+	var once sync.Once
+	var lockFree []bool
+	b.Subscribe(func(Snapshot) {
+		unheld := free(&b.build) && free(&b.publish)
+		lockFree = append(lockFree, unheld)
+		if unheld {
+			once.Do(func() { assert.True(t, b.Build(context.Background()), "it builds here") })
+		}
+	})
+	b.Build(t.Context())
+	require.NotEmpty(t, lockFree)
+	require.NotContains(t, lockFree, false)
+}
+
+// A subscriber never waits for a pass that another goroutine makes: it would hold back every later delivery, and the pass
+// may be the one that called it. Its Build asks for a build instead.
+func TestASubscribersBuildDoesNotWaitForARunningPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newFakeSource()
+		family := &fakeFamily{}
+		b := New(Options{Source: source, Families: []HostTools{family}})
+		defer b.Close()
+		release := source.holdReads()
+		go b.Build(context.Background())
+		<-source.entered
+
+		var built []bool
+		var asked bool
+		var once sync.Once
+		b.Subscribe(func(Snapshot) {
+			once.Do(func() {
+				before := signalCount(b)
+				built = append(built, b.Build(context.Background()))
+				asked = signalCount(b) > before
+			})
+		})
+		family.set(hostFixture("omniview/graph.find.v1"))
+		release()
+		synctest.Wait()
+		require.Equal(t, []bool{false}, built)
+		require.True(t, asked)
+	})
+}
+
+func signalCount(b *Builder) uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.signals
+}
+
+// Close holds no lock while it waits for the callbacks, so one that builds ends.
+func TestCloseWaitsForACallbackThatBuilds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := New(Options{Source: newFakeSource()})
+		entered, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		var ended bool
+		b.Subscribe(func(Snapshot) {
+			once.Do(func() {
+				close(entered)
+				<-release
+				b.Build(context.Background())
+				ended = true
+			})
+		})
+		go b.Build(context.Background())
+		<-entered
+		closed := make(chan struct{})
+		go func() { defer close(closed); b.Close() }()
+		synctest.Wait() // Close waits for the callback
+		close(release)
+		<-closed
+		require.True(t, ended)
+	})
 }
 
 // A subscriber is called with no lock of the builder held: it may build, and it may change a family.
