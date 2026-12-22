@@ -36,8 +36,10 @@ const browserScheduler: MountScheduler = {
 
 export const MountSchedulerContext = createContext<MountScheduler>(browserScheduler);
 
-/** Cards a drawing mounts with its first commit. More than this many new cards arrive in later tasks, nearest the middle of the screen first. */
-export const FIRST_SLICE = 32;
+/** Cards a drawing mounts with its first commit. The others arrive in later tasks, nearest the middle of the screen first. */
+export const FIRST_SLICE = 16;
+/** New cards that mount with the update that brings them. More than this many arrive as a first drawing's do. */
+export const UPDATE_SLICE = 32;
 /** The page-thread time a later slice aims at, with the browser's style and layout of what it added. */
 export const SLICE_MS = 5;
 export const MIN_SLICE = 16;
@@ -88,6 +90,20 @@ function arrive(previous: Queue | undefined, cards: readonly MountCard[], centre
     return { cards, ids, complete: true, mounted: ids, centre };
   }
 
+  // The usual update of a drawing that is all there brings a few cards: they mount with it, and there is nothing to queue.
+  if (previous?.complete === true) {
+    let fresh = 0;
+    for (const id of ids) {
+      if (!previous.ids.has(id)) {
+        fresh += 1;
+      }
+    }
+
+    if (fresh <= UPDATE_SLICE) {
+      return { cards, ids, complete: true, mounted: ids, centre };
+    }
+  }
+
   // What was already mounted stays mounted, so an update never takes a card away to put it back. What was waiting still waits.
   const mounted = new Set<string>();
   const fresh: string[] = [];
@@ -107,7 +123,7 @@ function arrive(previous: Queue | undefined, cards: readonly MountCard[], centre
   }
 
   // A few new cards mount with the update that brings them. Many start a new first slice, nearest the middle.
-  if (fresh.length <= FIRST_SLICE) {
+  if (fresh.length <= UPDATE_SLICE) {
     for (const id of fresh) {
       mounted.add(id);
     }

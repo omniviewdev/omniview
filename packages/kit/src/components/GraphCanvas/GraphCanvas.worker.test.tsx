@@ -5,6 +5,7 @@ import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import type { LayoutAnswer } from './layoutClient';
 import { runJob, type EngineJob } from './layoutJob';
+import { FIRST_SLICE } from './mountQueue';
 import * as scenes from './scene';
 import type { CanvasEdge, CanvasNode, GraphCanvasProps } from './types';
 
@@ -234,5 +235,97 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     const settled = requests.length;
     rerender(<GraphCanvas {...input} {...reduced} />);
     expect(requests).toHaveLength(settled);
+  });
+});
+
+describe('GraphCanvas: the mount of a flow that waits for its worker', () => {
+  let width = 800;
+  let read = 0;
+  const reports = new Set<() => void>();
+  /** The first report of the size, which a browser makes after it laid the page out. */
+  const report = () => {
+    act(() => {
+      for (const notify of reports) {
+        notify();
+      }
+    });
+  };
+
+  beforeEach(() => {
+    width = 800;
+    read = 0;
+    reports.clear();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => {
+      read += 1;
+      return width;
+    });
+    vi.stubGlobal('ResizeObserver', function ResizeObserver(notify: () => void) {
+      reports.add(notify);
+      return {
+        observe: () => undefined,
+        disconnect: () => {
+          reports.delete(notify);
+        },
+      };
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for the shape with the mount, reads no size in it, and lays out from the observer\'s first report', () => {
+    const { container } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
+    expect(read).toBe(0);
+    expect(ops()).toEqual(['shape']);
+    answer(last());
+    expect(ops()).toEqual(['shape']);
+    report();
+    expect(ops()).toEqual(['shape', 'layout']);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'b', 'hub']);
+    expect(ops()).toEqual(['shape', 'layout']);
+  });
+
+  it.each([[800, true], [380, false]])('mounts its tools once, in the form that fits %s pixels', (pixels, wide) => {
+    width = pixels;
+    render(<GraphCanvas {...props(['hub', 'a'])} />);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    report();
+    expect(screen.queryByRole('button', { name: 'Zoom in' }) !== null).toBe(wide);
+    const toolbar = screen.getByRole('toolbar');
+    settle();
+    expect(screen.getByRole('toolbar')).toBe(toolbar);
+    expect(screen.queryByRole('button', { name: 'Zoom in' }) !== null).toBe(wide);
+  });
+
+  it('shows the tools of a list at once: a list has no size to wait for', () => {
+    const input = props(['hub', 'a'], { onViewChange: vi.fn() });
+    const { rerender } = render(<GraphCanvas {...input} view="list" />);
+    expect(screen.getByRole('radio', { name: 'Graph' })).not.toBeNull();
+    rerender(<GraphCanvas {...input} view="graph" />);
+    report();
+    expect(screen.getByRole('radio', { name: 'List' })).not.toBeNull();
+  });
+
+  it('keeps the keyboard on the canvas that had it before its first drawing', () => {
+    render(<GraphCanvas {...props(['hub', 'a'])} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    report();
+    settle();
+    expect(document.activeElement).toBe(graph);
+    fireEvent.keyDown(graph, { key: 'ArrowRight' });
+    expect(graph.querySelector<HTMLElement>('[data-ov-focused="true"]')?.dataset.ovId).toBe('a');
+  });
+
+  it('mounts a first drawing in slices when it animates too: there is nothing to animate from', () => {
+    const many = ['hub', ...Array.from({ length: 80 }, (_, i) => `n${String(i)}`)];
+    const { container } = render(<GraphCanvas {...props(many)} nodes={many.map((id) => node(id, { fold: { stackAt: 50 }, kind: `kind-${id}` }))} animate />);
+    report();
+    settle();
+    expect(drawn(container)).toHaveLength(FIRST_SLICE);
   });
 });

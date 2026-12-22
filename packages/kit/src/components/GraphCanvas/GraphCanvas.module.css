@@ -193,6 +193,11 @@
     justify-content: flex-end;
   }
 
+  /* The height of one row of tools: their buttons, and the padding and border round them. */
+  .toolRow {
+    height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 2px);
+  }
+
   .footer {
     grid-area: 3 / 1;
   }

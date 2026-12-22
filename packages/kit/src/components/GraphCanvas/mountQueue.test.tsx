@@ -3,7 +3,7 @@ import { Profiler, type ReactNode } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
-import { FIRST_SLICE, MountSchedulerContext, useMountedCards, type MountCard, type MountScheduler } from './mountQueue';
+import { FIRST_SLICE, MountSchedulerContext, UPDATE_SLICE, useMountedCards, type MountCard, type MountScheduler } from './mountQueue';
 
 /** Slices run only when the test says so; the clock moves `cost` per reading, so each slice measures that cost. */
 function scheduler(cost = 2) {
@@ -46,15 +46,16 @@ describe('the cards a drawing mounts per task', () => {
     const { tasks, next, wrapper } = scheduler(2);
     const cards = row(200);
     const { result } = renderHook(() => useMountedCards(cards, { x: 1000, y: 0 }, ['n0', undefined], false), { wrapper });
-    // 32 nearest x = 1000 (n84 to n115, n100 the middle) and the pinned n0.
-    expect(ids(result.current)).toEqual(['n0', ...range(84, 116)]);
+    // 16 nearest x = 1000 (n92 to n107, n100 the middle) and the pinned n0.
+    expect(ids(result.current)).toEqual(['n0', ...range(92, 108)]);
     expect(tasks.size).toBe(1);
 
-    // Each slice takes 2 ms of the 5 ms budget, so the next is two and a half times as large: 32, 80, then the last 55 of 200.
-    next();
-    expect(result.current?.size).toBe(1 + FIRST_SLICE + FIRST_SLICE);
-    next();
-    expect(result.current?.size).toBe(1 + FIRST_SLICE + FIRST_SLICE + 80);
+    // Each slice takes 2 ms of the 5 ms budget, so the next is two and a half times as large: 16, 40, 100, then the last 27 of 200.
+    for (const mounted of [33, 73, 173]) {
+      next();
+      expect(result.current?.size).toBe(mounted);
+    }
+
     next();
     expect(result.current).toBeUndefined();
     expect(tasks.size).toBe(0);
@@ -74,9 +75,13 @@ describe('the cards a drawing mounts per task', () => {
     }
 
     expect(result.current).toBeUndefined();
-    rerender({ cards: [...first.slice(10), ...row(FIRST_SLICE, 'm')] });
+    rerender({ cards: [...first.slice(10), ...row(UPDATE_SLICE, 'm')] });
     expect(result.current).toBeUndefined();
     expect(tasks.size).toBe(0);
+
+    // One more than that is a first slice again, beside what is there.
+    rerender({ cards: [...first.slice(10), ...row(UPDATE_SLICE, 'm'), ...row(UPDATE_SLICE + 1, 'o')] });
+    expect(result.current?.size).toBe(first.length - 10 + UPDATE_SLICE + FIRST_SLICE);
   });
 
   it('mounts a whole change that animates at once, but still slices a first drawing', () => {

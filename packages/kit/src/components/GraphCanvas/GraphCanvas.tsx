@@ -683,7 +683,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // previous drawing as a seed, but never uses its scene or layout to represent the new input.
   const [display, setDisplay] = useState<{ readonly drawing: Drawing | undefined; readonly focus: string | undefined }>();
   const laid = display?.drawing;
-  const { drawing, graph, shaped, overloaded, fitKey, arrange, onImageError } = useDrawing(canvas, size, expanded, laid, expandedGroups);
+  const { drawing, graph, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, expanded, laid, expandedGroups);
   const { model, basis } = graph;
   const placed = drawing?.layout;
   const originals = drawing?.projection?.originals;
@@ -775,7 +775,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const [previousZoom, setPreviousZoom] = useState<GraphZoom>();
   const zoom = stays ? undefined : graphZoom(viewport.k, held?.key === fitKey ? previousZoom : undefined);
   // An unmeasured identity is not a visit to full detail. Seed hysteresis from the first real pose.
-  if (previousZoom !== zoom && (stays || measured || viewportProp !== undefined)) {
+  if (previousZoom !== zoom && (stays || (measured && !blank) || viewportProp !== undefined)) {
     setPreviousZoom(zoom);
   }
 
@@ -795,13 +795,13 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     && !model.byId.has(previousFocus) && !shaped.holder.has(previousFocus) && !shaped.overflow.includes(previousFocus)
     ? survivingParent(previousFocus, laid, shaped, drawing.layout)
     : previousFocus;
-  if (drawing !== undefined && drawing !== laid) {
+  if (drawing !== undefined && drawing !== laid && !blank) {
     setDisplay({ drawing, focus: focusState });
   }
 
   const setFocusState = (id: string | undefined) => {
     if (id !== focusState) {
-      setDisplay({ drawing: drawing ?? laid, focus: id });
+      setDisplay({ drawing: blank ? laid : drawing ?? laid, focus: id });
     }
   };
 
@@ -1306,13 +1306,20 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       setMeasures(next);
     }
   });
+  // A canvas that waits for its first answer has nothing to fit. The observer's first report, which comes in the same frame as the mount's own layout, measures it
+  // without a layout and a render inside the mount.
+  const measureMount = useEffectEvent((element: HTMLDivElement) => {
+    if (!blank || typeof ResizeObserver === 'undefined') {
+      measure(element);
+    }
+  });
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) {
       return undefined;
     }
 
-    measure(element);
+    measureMount(element);
     if (typeof ResizeObserver === 'undefined') {
       return undefined;
     }
@@ -2078,13 +2085,15 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     },
   };
 
+  // A graph that waits for its first answer mounts its tools with its size, in the form that fits, and keeps their row until then.
+  const toolsWait = blank && !measured && view === 'graph';
   const picker = view === 'graph' && !engineOn && decoration !== undefined && decoration.choices.length > 0 ? decoration : undefined;
   const toolWidth = canvas.onLayoutChange !== undefined && canvas.onDirectionChange !== undefined ? FULL_TOOLS_WIDTH : COMPACT_WIDTH;
   const toolsCompact = panel || (measured && size.width < toolWidth + (picker === undefined ? 0 : BOUNDARY_TOOL_WIDTH));
   const tools = (
     <div className={styles.tools}>
       {canvas.overlay && canvas.overlayAt !== 'bottom' ? <div className={styles.banner} data-ov-at="top">{canvas.overlay}</div> : null}
-      {view === 'graph' || canChangeView || openElsewhere !== undefined ? (
+      {toolsWait ? <div className={styles.toolRow} /> : view === 'graph' || canChangeView || openElsewhere !== undefined ? (
         <GraphToolbar
           controls={{
             label: WORDS.tools,
@@ -2254,7 +2263,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         ) : (
           <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
             <ProgressMotionContext.Provider value={progress}>
-              <GraphSceneView
+              {blank ? null : <GraphSceneView
                 scene={frame.scene}
                 motion={motion}
                 decoration={decoration}
@@ -2276,7 +2285,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
                 detail={detail}
                 time={time}
                 onImageError={onImageError}
-              />
+              />}
             </ProgressMotionContext.Provider>
           </div>
         )}
