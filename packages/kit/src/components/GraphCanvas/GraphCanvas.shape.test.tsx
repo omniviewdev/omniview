@@ -415,6 +415,49 @@ describe('closing what was opened', () => {
     expect(screen.getByRole('button', { name: /3 resources stacked/i })).toBeTruthy();
   });
 
+  const open = () => {
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.keyDown(graph, { key: 'n' });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    return graph;
+  };
+
+  const more = [...members, { ...members[0]!, id: 'Local-4', label: 'Local 4' }, { ...members[0]!, id: 'Local-5', label: 'Local 5' }];
+
+  it('offers nothing once too few members are left to stack', () => {
+    const { rerender } = render(<GraphCanvas {...props} nodes={[ROUTER, ...members]} />);
+    open();
+    const fewer = members.slice(0, 3);
+    rerender(<GraphCanvas {...props} nodes={[ROUTER, ...fewer]} edges={routes(fewer)} />);
+    expect(screen.queryByRole('button', { name: /again/i })).toBeNull();
+  });
+
+  it('counts the members that have joined since the stack was opened', () => {
+    const { rerender } = render(<GraphCanvas {...props} nodes={[ROUTER, ...members]} />);
+    open();
+    rerender(<GraphCanvas {...props} nodes={[ROUTER, ...more]} edges={routes(more)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stack 6 again' }));
+    expect(screen.getByRole('button', { name: /5 resources stacked/i })).toBeTruthy();
+  });
+
+  it('does not count the docked rows of the members', () => {
+    const keys = members.map((member) => ({ id: `key-${member.id}`, label: `Key ${member.id}`, kind: 'settings', state: 'present', step: 2 }) as const);
+    const reads = members.map((member) => ({ id: `read-${member.id}`, from: member.id, to: `key-${member.id}`, role: 'reference', state: 'present' }) as const);
+    render(<GraphCanvas {...props} nodes={[ROUTER, ...members, ...keys]} edges={[...routes(members), ...reads]} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Stack 4 again' }));
+    expect(screen.getByRole('button', { name: /3 resources stacked/i })).toBeTruthy();
+  });
+
+  it('counts the rows that have been docked since the set was opened', () => {
+    const { rerender } = render(<GraphCanvas {...FLOW} nodes={NODES.slice(0, 2)} edges={EDGES.slice(0, 1)} onSelect={vi.fn()} />);
+    fireEvent.keyDown(screen.getByRole('group', { name: LABEL }), { key: '+' });
+    const second = { ...NODES.at(1)!, id: 'cert', label: 'Certificate' };
+    rerender(<GraphCanvas {...FLOW} nodes={[...NODES.slice(0, 2), second]} edges={[EDGES.at(0)!, { ...EDGES.at(0)!, id: 'read-cert', to: 'cert' }]} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dock 2 again' }));
+    expect(screen.getByRole('button', { name: /2 resources docked/i })).toBeTruthy();
+  });
+
   it('docks an opened docked set again', () => {
     render(<GraphCanvas {...FLOW} nodes={NODES.slice(0, 2)} edges={EDGES.slice(0, 1)} onSelect={vi.fn()} />);
     const graph = screen.getByRole('group', { name: LABEL });

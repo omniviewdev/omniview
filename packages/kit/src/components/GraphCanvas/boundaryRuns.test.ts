@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boundaryChoices, boundaryRuns, type BoundaryRun } from './boundaryRuns';
 import type { GraphRect } from './engine';
 import { LABEL_ROW } from './flowFrames';
-import { overlaps } from './geometry';
+import { flowDockBoxes, flowPillBox, overlaps } from './geometry';
 import { laneBands } from './laneBands';
 import { layoutGraph, type GraphLayout } from './layout';
 import { buildModel } from './model';
@@ -245,4 +245,23 @@ it.each(['right', 'down'] as const)('keeps every tag off the header strip of a f
   }
 
   expectOnlyMembers(layout, runs);
+});
+
+it.each(['right', 'down'] as const)('keeps every tag clear of each card, its count and its docked row, flowing %s', (direction) => {
+  const groups: GraphGroup[] = [{ id: 'frame', label: 'Billing' }];
+  const nodes = [node('a', { groupId: 'frame', hiddenConnections: 40 }), node('b', { groupId: 'frame' })];
+  const { layout, model } = draw(nodes, direction, [], groups);
+  const docked = new Map([['b', ['one', 'two', 'three', 'four']]]);
+  const { runs } = boundaryRuns(layout, [boundary('long', ['a'], 'A long name that reaches the far side'), boundary('team', ['b'])], { model, direction, docked });
+  expect(runs).toHaveLength(2);
+  const painted = [
+    ...layout.nodes.map(({ box }) => box),
+    flowPillBox(layout.byId.get('a')!.box, 40, false),
+    ...flowDockBoxes(layout.byId.get('b')!.box, 4),
+  ];
+  for (const { tag, id } of runs) {
+    for (const box of painted) {
+      expect(overlaps(tag, { x0: box.x0, y0: box.y0 - 1, x1: box.x1, y1: box.y1 + 1 }), `tag of ${id} on or against a card`).toBe(false);
+    }
+  }
 });

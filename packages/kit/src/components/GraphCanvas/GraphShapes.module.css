@@ -78,8 +78,19 @@
     stroke-width: 1;
   }
 
-  .edge[data-ov-quiet='true'] :is(.line, .arrow) {
-    opacity: 0.6;
+  /* A muted line is faded as a whole already. */
+  .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
+    opacity: var(--_quiet, 0.72);
+  }
+
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .edge {
+    --_quiet: 1;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .edge {
+      --_quiet: 1;
+    }
   }
 
   .arrow {

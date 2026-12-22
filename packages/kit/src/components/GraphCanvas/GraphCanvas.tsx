@@ -29,7 +29,7 @@ import { placementFrames, type MotionScene } from './motion';
 import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
-import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
+import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph, closeOpening, type GraphOpening } from './shape';
 import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useChipCadence } from './useChipCadence';
@@ -545,22 +545,7 @@ function GroupActions({ groups, onCollapse }: {
   );
 }
 
-/** A stack or docked set the person opened: the originals that came out, and the card (a docked set: their owner) they opened from. */
-type Opening = { readonly members: readonly string[]; readonly docked: boolean };
-type Restack = { readonly id: string; readonly label: string; readonly opening: Opening };
-
-/** What shaping is told to keep open. */
-function openedIds(openings: ReadonlyMap<string, Opening>): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const [id, { members }] of openings) {
-    ids.add(id);
-    for (const member of members) {
-      ids.add(member);
-    }
-  }
-
-  return ids;
-}
+type Restack = { readonly id: string; readonly label: string; readonly target: string };
 
 function FlowTools({ reductions, restacks, nouns, groups, waitingLabel, cyclesLabel, activity, onRestack, onCollapse, openList }: {
   readonly restacks: readonly Restack[];
@@ -678,8 +663,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const measured = size.width > 0 && size.height > 0;
   // A summary's drawing id can change as originals arrive. Remember its logical frame instead,
   // separately from node and stack ids. A controlled frame stays closed until its owner agrees.
-  const [openings, setOpenings] = useState<ReadonlyMap<string, Opening>>();
-  const expanded = useMemo(() => openings === undefined ? undefined : openedIds(openings), [openings]);
+  const [openings, setOpenings] = useState<ReadonlyMap<string, GraphOpening>>();
   const [openedGroups, setOpenedGroups] = useState<ReadonlySet<string>>();
   const controlledGroups = onCollapse !== undefined;
   const groupIndex = useMemo(() => {
@@ -708,7 +692,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // previous drawing as a seed, but never uses its scene or layout to represent the new input.
   const [display, setDisplay] = useState<{ readonly drawing: Drawing | undefined; readonly focus: string | undefined }>();
   const laid = display?.drawing;
-  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, expanded, laid, expandedGroups);
+  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, openings, laid, expandedGroups);
   const { model, basis } = graph;
   const placed = drawing?.layout;
   const originals = drawing?.projection?.originals;
@@ -811,12 +795,13 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const detail = stays ? !crowded || viewport.k >= DETAIL_MIN_SCALE : zoom !== 'overview';
 
   // The fit tool is offered, drawn as the call to action, when part of the picture is out of the view or, in rings, the picture has drifted from a whole layout. Nothing is ever tidied by itself: the person presses it.
-  // A flow that is read zoomed in has cards out of view as a matter of course: it offers the tool when no card is in view, or one is out of view at or below the zoom that would show them all.
+  // A flow that the person reads zoomed in has cards out of view as a matter of course: it offers the tool when no card is in view, or one is out of view and either the person has not moved the view or the zoom is at or below the
+  // one that would show them all.
   const inView: GraphRect = { x0: -viewport.x / viewport.k, y0: -viewport.y / viewport.k, x1: (size.width - viewport.x) / viewport.k, y1: (size.height - viewport.y) / viewport.k };
   const outOfView = (node: PlacedNode) => !overlaps(inView, node.box);
   const offered = measured && placed !== undefined && (stays
     ? placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some(outOfView)
-    : content !== undefined && placed.nodes.some(outOfView) && (viewport.k <= fitContent(content, size, false).k || placed.nodes.every(outOfView)));
+    : content !== undefined && placed.nodes.some(outOfView) && (held?.moved === false || viewport.k <= fitContent(content, size, false).k || placed.nodes.every(outOfView)));
 
   // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
   const previousFocus = display?.focus;
@@ -1129,34 +1114,24 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     });
   };
 
-  // Close what was opened. The focus goes to the card the originals fold into: a docked set's owner, else the card that takes the first of them.
-  const restack = ({ id, opening: { members, docked } }: Restack) => {
+  // Close what was opened. The focus goes to the card the originals fold into.
+  const restack = ({ id, target }: Restack) => {
     box.current?.focus({ preventScroll: true });
     revealRequest.current = focusId;
-    setFocusState(docked ? id : folding(members)[0]);
+    setFocusState(target);
     setFocusEdge(undefined);
-    setOpenings((before) => {
-      const next = new Map(before);
-      next.delete(id);
-      // A docked set opened on a member would keep that member out of its stack.
-      if (!docked) {
-        for (const member of members) {
-          next.delete(member);
-        }
-      }
-
-      return next.size === 0 ? undefined : next;
-    });
+    setOpenings((before) => before === undefined ? undefined : closeOpening(before, id));
   };
 
   const restacks: Restack[] = [];
   if (openings !== undefined && view === 'graph' && focusId !== undefined) {
-    for (const [id, opening] of openings) {
-      const { members, docked } = opening;
+    for (const [id, { docked }] of openings) {
+      // What would fold as the originals are now, which the members at the time of opening may no longer be.
+      const members = shaped?.refold?.get(id) ?? [];
       if ((docked && id === focusId) || members.includes(focusId)) {
-        const count = folding(members).length;
-        if (count > (docked ? 0 : 1)) {
-          restacks.push({ id, label: WORDS.restack(countText(count), docked), opening });
+        const closing = folding(members);
+        if (closing.length > (docked ? 0 : 1)) {
+          restacks.push({ id, label: WORDS.restack(countText(closing.length), docked), target: docked ? id : closing[0]! });
         }
       }
     }

@@ -8,7 +8,7 @@ import { runJob, sameJob, type EngineJob, type JobResult, type LayoutJob, type S
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
-import { isOverloaded, orderedGroups, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { isOverloaded, orderedGroups, shapeGraph, type ShapeInput, type ShapedGraph, openedIds } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
 import { useNodeIcons } from './useNodeIcons';
@@ -215,7 +215,7 @@ function keepsFolds(previous: Projection, model: GraphModel, input: ShapeInput):
 
   // A compacted frame's title is a breadcrumb made from several original groups.
   const groups = old.groups ?? NO_GROUPS;
-  return old.centreId === input.centreId && sameExpansion(old.expanded, input.expanded) && sameExpansion(old.expandedGroups, input.expandedGroups)
+  return old.centreId === input.centreId && sameExpansion(old.expanded, input.expanded) && old.openings === input.openings && sameExpansion(old.expandedGroups, input.expandedGroups)
     && sameInput(groups, input.groups ?? NO_GROUPS, groups.length > shaped.groups.length ? sameTitle : sameFrame)
     && sameInput(old.nodes, input.nodes, (a, b) => a.kind === b.kind && a.groupId === b.groupId && a.form === b.form && a.tier === b.tier
       && (!folded || (b.activity !== 'error' && b.activity !== 'attention') || model.byId.has(b.id)))
@@ -563,9 +563,10 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
  * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw.
  * `input` is what `shaped` was made from: the caller's newest nodes, lines and frames may lack an id that `shaped` and the drawing still name. */
-export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: ReadonlySet<string> | undefined, laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
+export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: ShapeInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
   const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit, ringLabels } = canvas;
   const rings = layout === 'rings';
+  const expanded = useMemo(() => openings === undefined ? undefined : openedIds(openings), [openings]);
   const rawLimit = isOverloaded(canvas);
   const measured = size.width > 0 && size.height > 0;
   const prior = laid?.flow;
@@ -577,8 +578,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const [shaping] = useState(() => layoutEngine()?.open());
   const [live] = useState(() => layoutEngine()?.open());
   const [commands] = useState(() => layoutEngine()?.open());
-  const projectedOrJob = useMemo(() => rawLimit || rings ? undefined : project(reset ? undefined : laid, { nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups }, shaping !== undefined),
-    [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups, shaping]);
+  const projectedOrJob = useMemo(() => rawLimit || rings ? undefined : project(reset ? undefined : laid, { nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups }, shaping !== undefined),
+    [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups, shaping]);
   const shapeJob = projectedOrJob !== undefined && 'op' in projectedOrJob ? projectedOrJob : undefined;
   // While the next shaping is in flight, the newest answer stands in, with the input it was made from.
   const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, shapeJob);

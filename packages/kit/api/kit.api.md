@@ -1887,6 +1887,12 @@ export type GraphNouns = {
 };
 
 // @public
+export type GraphOpening = {
+    readonly members: readonly string[];
+    readonly docked: boolean;
+};
+
+// @public
 export type GraphOverlayAt = 'top' | 'bottom';
 
 // @public
@@ -4760,6 +4766,7 @@ export type ShapedGraph = {
         readonly size: number;
     }>;
     readonly bundles: ReadonlyMap<string, readonly string[]>;
+    readonly refold?: ReadonlyMap<string, readonly string[]>;
     readonly overflow: readonly string[];
     readonly groupForSummary: ReadonlyMap<string, string>;
 };
@@ -4777,6 +4784,7 @@ export type ShapeInput = {
     readonly selectedEdgeId?: string | undefined;
     readonly protectedIds?: ReadonlySet<string> | undefined;
     readonly expanded?: ReadonlySet<string> | undefined;
+    readonly openings?: ReadonlyMap<string, GraphOpening> | undefined;
     readonly expandedGroups?: ReadonlySet<string> | undefined;
     readonly budget?: number | undefined;
 };

@@ -17,11 +17,16 @@ export type ShapeInput = {
    * Include a stack's original ids to keep its members open across changes in their connections.
    */
   readonly expanded?: ReadonlySet<string> | undefined;
+  /** What the person opened, by the card it opened from. `expanded` holds their ids. */
+  readonly openings?: ReadonlyMap<string, GraphOpening> | undefined;
   /** Open frames by group id, never by a summary's drawn id. A closed ancestor overrides descendant expansions. */
   readonly expandedGroups?: ReadonlySet<string> | undefined;
   /** Maximum number of drawn nodes, unless the protected nodes alone exceed it. Omitted or non-finite budgets use 250. */
   readonly budget?: number | undefined;
 };
+
+/** A stack or docked set the person opened: the originals that came out. A docked set's card is their owner. */
+export type GraphOpening = { readonly members: readonly string[]; readonly docked: boolean };
 
 /** The drawing and its index back to the original flow. No synthetic id is a live target. */
 export type ShapedGraph = {
@@ -39,6 +44,8 @@ export type ShapedGraph = {
   readonly nestedStacks: ReadonlyMap<string, { readonly id: string; readonly size: number }>;
   /** Drawn edge to every original on that line, including the representative. */
   readonly bundles: ReadonlyMap<string, readonly string[]>;
+  /** For each opening, the originals that would fold if it were closed now, without docked rows of a stack. The selection and verdicts are not applied: they change without a new shape. */
+  readonly refold?: ReadonlyMap<string, readonly string[]>;
   /** Original nodes outside the budget with no drawn owner. */
   readonly overflow: readonly string[];
   readonly groupForSummary: ReadonlyMap<string, string>;
@@ -1029,8 +1036,60 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
   };
 }
 
+/** What shaping is told to keep open. */
+export function openedIds(openings: ReadonlyMap<string, GraphOpening>): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const [id, { members }] of openings) {
+    ids.add(id);
+    for (const member of members) {
+      ids.add(member);
+    }
+  }
+
+  return ids;
+}
+
+/** The openings left once `id` is closed. A docked set opened on a member would keep that member out of its stack, so closing a stack closes those too. */
+export function closeOpening(openings: ReadonlyMap<string, GraphOpening>, id: string): ReadonlyMap<string, GraphOpening> | undefined {
+  const closed = openings.get(id);
+  const next = new Map(openings);
+  next.delete(id);
+  if (closed?.docked === false) {
+    for (const member of closed.members) {
+      next.delete(member);
+    }
+  }
+
+  return next.size === 0 ? undefined : next;
+}
+
+/** Each opening is answered by the shape without it, so that the answer follows every rule of shaping as the originals are now. */
+function refolds(input: ShapeInput, openings: ReadonlyMap<string, GraphOpening>): ReadonlyMap<string, readonly string[]> {
+  const nodes = input.nodes.map((node) => node.activity === 'error' || node.activity === 'attention' ? { ...node, activity: undefined } : node);
+  const result = new Map<string, readonly string[]>();
+  for (const [id, { members, docked }] of openings) {
+    const rest = closeOpening(openings, id);
+    const closed = fold({ ...input, nodes, selectedId: undefined, selectedEdgeId: undefined, expanded: rest === undefined ? undefined : openedIds(rest) });
+    if (docked) {
+      result.set(id, closed.docked.get(id) ?? []);
+      continue;
+    }
+
+    const pills = new Set([...closed.docked.values()].flat());
+    const cards = new Set(members.filter((member) => !pills.has(member)).map((member) => closed.holder.get(member)));
+    result.set(id, [...cards].flatMap((card) => card === undefined ? [] : (closed.members.get(card) ?? []).filter((member) => !pills.has(member))));
+  }
+
+  return result;
+}
+
 /** Shape a flow without changing its input. The list uses the original objects and the returned ownership index. */
 export function shapeGraph(input: ShapeInput): ShapedGraph {
+  const shaped = fold(input);
+  return input.openings === undefined ? shaped : { ...shaped, refold: refolds(input, input.openings) };
+}
+
+function fold(input: ShapeInput): ShapedGraph {
   const nodes = ordered(input.nodes);
   const groups = orderedGroups(input.groups ?? []);
   const reserved = new Set<string>();

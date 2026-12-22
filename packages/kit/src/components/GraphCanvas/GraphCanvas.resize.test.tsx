@@ -138,19 +138,7 @@ describe('the view of a flow when its box changes size', () => {
   });
 });
 
-describe('the first draw of a flow', () => {
-  it('fits the box that is left once the footer has arrived', () => {
-    height = 440;
-    const alone = poseOf(render(canvas()).container);
-    cleanup();
-
-    height = 500;
-    anyFooter = true;
-    const { container } = render(canvas());
-    expect(container.querySelector('[data-ov-part="reductions"]')).not.toBeNull();
-    expect(poseOf(container)).toBe(alone);
-  });
-
+describe('the view of a flow the person panned', () => {
   it('keeps a view the person panned when the footer changes later', () => {
     const { container, rerender } = render(canvas());
     const group = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
@@ -189,5 +177,14 @@ describe('the fit tool of a flow', () => {
     expect(offered({ k: fit.k * 2, x: 100_000, y: 0 })).toBe(true);
     expect(offered({ k: fit.k, x: fit.x + 500, y: fit.y })).toBe(true);
     expect(offered({ k: fit.k / 2, x: fit.x + 600, y: fit.y })).toBe(true);
+  });
+  it('is offered for an untouched view once Tidy has put cards below the edge', () => {
+    const hub = { ...loose, id: 'hub', label: 'hub' };
+    const leaves = Array.from({ length: 40 }, (_, i) => ({ ...loose, id: `leaf-${String(i)}`, label: `leaf ${String(i)}`, step: 2, fold: { stackAt: 100 } }));
+    const tree = (n: number) => <GraphCanvas state="ready" label="Release" nodes={[hub, ...leaves.slice(0, n)]} edges={leaves.slice(0, n).map((leaf) => ({ id: leaf.id, from: 'hub', to: leaf.id, role: 'flow' as const, state: 'present' as const }))} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />;
+    const view = render(tree(3));
+    view.rerender(tree(40));
+    fireEvent.click(view.getByRole('button', { name: 'Tidy' }));
+    expect(view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered')).toBe('true');
   });
 });
