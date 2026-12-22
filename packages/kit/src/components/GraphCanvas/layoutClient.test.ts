@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { createLayoutEngine, type LayoutWorker } from './layoutClient';
-import { serveLayouts, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
+import { serveLayouts, wordsFound, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
 import { buildModel } from './model';
+import { buildScene } from './scene';
 import { shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode } from './types';
 
@@ -51,6 +52,11 @@ function fakeWorker() {
   return { worker, posted, step, runs: () => posted.flatMap((message) => message.type === 'run' ? [message] : []) };
 }
 
+/** An engine that does each step at once, on a clock that stands still. */
+const engineOf = (worker: LayoutWorker) => createLayoutEngine(() => worker, (work) => {
+  work();
+}, () => 0);
+
 function answers() {
   const done: GraphLayout[] = [];
   const failed: Error[] = [];
@@ -60,7 +66,7 @@ function answers() {
 describe('the layout client', () => {
   it('answers with the layout the page would make, and sends a seed it made only as its token', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     const local = layoutGraph(first, 'flow', 0, undefined, flow);
     channel.request(layoutOf(), got.answer);
@@ -76,7 +82,7 @@ describe('the layout client', () => {
 
   it('sends a seed the worker never saw whole, once, and tidies from it', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const local = layoutGraph(first, 'flow', 0, undefined, flow);
     const got = answers();
     channel.request({ op: 'tidy', model: first, flow, previous: local }, got.answer);
@@ -92,7 +98,7 @@ describe('the layout client', () => {
 
   it('gives back the cards and lines of the seed that did not change as the page\'s own objects', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     channel.request(layoutOf(), got.answer);
     fake.step();
@@ -112,7 +118,7 @@ describe('the layout client', () => {
 
   it('seeds from a layout relabelled on the page as the page would, from the routes the worker holds', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     const local = layoutGraph(first, 'flow', 0, undefined, flow);
     const relabel = (layout: GraphLayout): GraphLayout => {
@@ -138,7 +144,7 @@ describe('the layout client', () => {
 
   it('keeps one job in the worker and only the newest waiting', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const a = answers();
     const b = answers();
     const c = answers();
@@ -154,7 +160,7 @@ describe('the layout client', () => {
 
   it('drops the answer of a cancelled job and releases its layout, then sends the newest', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const stale = answers();
     const fresh = answers();
     const cancel = channel.request(layoutOf(first), stale.answer);
@@ -173,7 +179,7 @@ describe('the layout client', () => {
 
   it('lets one channel go on while another waits', () => {
     const fake = fakeWorker();
-    const engine = createLayoutEngine(() => fake.worker);
+    const engine = engineOf(fake.worker);
     const live = answers();
     const command = answers();
     engine.open().request(layoutOf(first), live.answer);
@@ -183,7 +189,7 @@ describe('the layout client', () => {
 
   it('reports a layout that throws', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     // A seed that is not a layout: the steady placer throws on it in the worker.
     const broken = { nodes: undefined } as unknown as GraphLayout;
@@ -196,7 +202,7 @@ describe('the layout client', () => {
 
   it('makes the layouts on the page when the worker fails to load, the one in flight and every one after', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     channel.request(layoutOf(first), got.answer);
     channel.request(layoutOf(second), got.answer);
@@ -210,7 +216,7 @@ describe('the layout client', () => {
 
   it('moves no card when the worker fails after it made the seed', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const got = answers();
     channel.request(layoutOf(), got.answer);
     fake.step();
@@ -232,7 +238,7 @@ describe('the layout client', () => {
 
   it.each([Infinity, -Infinity, NaN, -0])('shapes nodes whose numbers are %s as the page does', (value) => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const family = (name: string, over: (index: number) => Partial<CanvasNode>) => Array.from({ length: 4 }, (_, i) => ({ ...node(`${name}-${i}`), kind: name, ...over(i) }));
     const leaves = [
       ...family('fold', () => ({ fold: { stackAt: value } })),
@@ -253,7 +259,7 @@ describe('the layout client', () => {
 
   it('shapes in the worker and gives back the caller\'s own nodes, lines and frames, with the shaper\'s stacks as made', () => {
     const fake = fakeWorker();
-    const channel = createLayoutEngine(() => fake.worker).open();
+    const channel = engineOf(fake.worker).open();
     const leaves = Array.from({ length: 6 }, (_, i) => node(`leaf-${i}`));
     const groups = [{ id: 'g', label: 'Frame' }];
     const input = { nodes: [{ ...node('root'), groupId: 'g' }, ...leaves], edges: leaves.map(({ id }) => link('root', id)), groups };
@@ -273,5 +279,126 @@ describe('the layout client', () => {
 
     expect(local.nodes.some((item) => !inputs.has(item))).toBe(true);
     expect(got!.nodes.some((item) => inputs.has(item))).toBe(true);
+  });
+
+  describe('one step in each task', () => {
+    /** Steps wait until the test runs them; the clock moves `cost` per reading. */
+    function stepped(worker: LayoutWorker, cost: number) {
+      const tasks: Array<() => void> = [];
+      let clock = 0;
+      const engine = createLayoutEngine(() => worker, (work) => tasks.push(work), () => {
+        clock += cost;
+        return clock;
+      });
+      const next = () => {
+        tasks.shift()!();
+      };
+
+      return { channel: engine.open(), tasks, next };
+    }
+
+    const leaves = Array.from({ length: 700 }, (_, i) => ({ ...node(`leaf-${i}`), ...(i % 300 === 299 ? { fold: { stackAt: Infinity } } : undefined) }));
+    const input = { nodes: [node('root'), ...leaves], edges: leaves.map(({ id }) => link('root', id)), groups: [] };
+    const shapes = () => {
+      const shaped: ShapedGraph[] = [];
+      return { shaped, answer: { done: (result: ShapedGraph) => shaped.push(result), fail: (error: Error) => {
+        throw error;
+      } } };
+    };
+
+    it('writes many originals over several tasks, as long as each has time, and the worker shapes them as one graph', () => {
+      const fake = fakeWorker();
+      const { channel, tasks, next } = stepped(fake.worker, 10);
+      const { shaped, answer } = shapes();
+      channel.request({ op: 'shape', input }, answer);
+      expect(fake.runs()).toEqual([]);
+      let written = 1;
+      while (tasks.length > 0) {
+        next();
+        written += 1;
+      }
+
+      expect(written).toBeGreaterThan(3);
+      expect(fake.runs()).toHaveLength(1);
+      fake.step();
+      expect(shaped).toEqual([]);
+      next();
+      expect(shaped).toEqual([shapeGraph(input)]);
+    });
+
+    it('stops writing for a cancelled request, has the worker forget it, and sends the one that waits', () => {
+      const fake = fakeWorker();
+      const { channel, tasks, next } = stepped(fake.worker, 10);
+      const stale = shapes();
+      const fresh = shapes();
+      const cancel = channel.request({ op: 'shape', input }, stale.answer);
+      const small = { nodes: [node('root'), node('a')], edges: [link('root', 'a')] };
+      cancel();
+      channel.request({ op: 'shape', input: small }, fresh.answer);
+      const [part] = fake.posted;
+      while (tasks.length > 0) {
+        next();
+      }
+
+      expect(fake.runs()).toHaveLength(1);
+      expect(fake.posted).toContainEqual({ type: 'drop', tokens: [part!.type === 'part' ? part!.id : undefined] });
+      fake.step();
+      next();
+      expect(stale.shaped).toEqual([]);
+      expect(fresh.shaped).toEqual([shapeGraph(small)]);
+    });
+
+    it('answers once, on the page, when the worker fails while the originals are being written', () => {
+      const fake = fakeWorker();
+      const { channel, tasks, next } = stepped(fake.worker, 10);
+      const { shaped, answer } = shapes();
+      channel.request({ op: 'shape', input }, answer);
+      fake.worker.onerror?.(new Event('error'));
+      // The writing that was under way stops.
+      next();
+      expect(tasks).toEqual([]);
+      expect(shaped).toEqual([shapeGraph(input)]);
+      expect(fake.runs()).toEqual([]);
+    });
+
+    it('gives an answer that has arrived once, in the task after its message, also when the worker fails or the request is cancelled in between', () => {
+      const fake = fakeWorker();
+      const { channel, next } = stepped(fake.worker, 0);
+      const got = answers();
+      channel.request(layoutOf(), got.answer);
+      fake.step();
+      expect(got.done).toEqual([]);
+      fake.worker.onerror?.(new Event('error'));
+      next();
+      expect(got.done).toEqual([onPage(layoutGraph(first, 'flow', 0, undefined, flow))]);
+
+      const other = fakeWorker();
+      const second = stepped(other.worker, 0);
+      const late = answers();
+      const cancel = second.channel.request(layoutOf(), late.answer);
+      other.step();
+      cancel();
+      second.next();
+      expect(late.done).toEqual([]);
+      expect(other.posted).toContainEqual({ type: 'drop', tokens: [other.runs()[0]!.id] });
+    });
+  });
+
+  it('finds the places of the words with the layout, as the page would, for the same slots only', () => {
+    const fake = fakeWorker();
+    const channel = engineOf(fake.worker).open();
+    const got = answers();
+    const worded = buildModel(['a', 'b', 'c'].map(node), [{ ...link('a', 'b'), label: 'owns' }, { ...link('a', 'c'), label: 'a longer word for a line' }], undefined, false);
+    const slots = [{ id: 'slot', nodeId: 'a', side: 'right' as const, label: 'No dependants here' }];
+    channel.request({ ...layoutOf(worded), slots }, got.answer);
+    fake.step();
+    const [layout] = got.done;
+    const words = wordsFound(layout!, worded, undefined, slots);
+    expect(words).toBeDefined();
+    const sceneOf = (places?: typeof words) => buildScene(worded, layout!, {}, new Map(), String, slots, undefined, undefined, undefined, places);
+    expect(sceneOf(words)).toEqual(sceneOf());
+    expect(words!.some(Number.isFinite)).toBe(true);
+    expect(wordsFound(layout!, worded, undefined, undefined)).toBeUndefined();
+    expect(wordsFound(layout!, first, undefined, slots)).toBeUndefined();
   });
 });

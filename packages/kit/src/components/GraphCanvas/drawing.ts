@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import type { GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { sceneGroup } from './flowFrames';
 import { DOCKED_LIMIT, flowBox } from './geometry';
 import { hiddenOf, layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { layoutEngine, type LayoutChannel } from './layoutClient';
-import { runJob, sameJob, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
+import { runJob, sameJob, wordsFound, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
@@ -537,7 +537,10 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
       done: (result) => {
         // In the task that received the answer, before the render that draws it: the two are each shorter than both in one.
         prepare?.(request, result);
-        setAnswer({ job: request, result });
+        // A transition: React stops for input and paint while it renders the answer, and commits it whole.
+        startTransition(() => {
+          setAnswer({ job: request, result });
+        });
       },
       fail: (error) => {
         setAnswer({ job: request, error });
@@ -654,9 +657,11 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
       if (made?.model === model && made.kinds === kinds && made.icons === icons && made.ringLabels === ringLabels && made.slots === slots && made.projection === projection && made.paint === paint) {
         scene = made.scene;
       } else {
-        scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
-        if (laid?.graph.pick === rings) {
-          scene = keepDrawn(laid.scene, scene);
+        const before = laid?.graph.pick === rings ? laid : undefined;
+        scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint, wordsFound(next, model, docked, slots),
+          before === undefined || before.kinds !== kinds ? undefined : { model: before.graph.model, layout: before.layout, scene: before.scene });
+        if (before !== undefined) {
+          scene = keepDrawn(before.scene, scene);
         }
 
         madeScenes.set(next, { model, kinds, icons, ringLabels, slots, projection, paint, scene });
@@ -671,7 +676,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
 
   // An unmeasured flow is drawn again once it has a size, from no seed: there is nothing to send for it yet. A job carries the drawing of its own render, so that
   // a late answer, for inputs the canvas no longer has, is drawn in the meantime as that render would have drawn it; it then seeds the request for the current inputs.
-  const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, interim: (next) => draw(next) };
+  const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, slots, interim: (next) => draw(next) };
   const { matched: liveMatch, latest: liveLatest } = useAnswer(live, liveJob, prepareScene);
   const placed = job === undefined ? placement as GraphLayout | undefined : liveMatch?.result;
   const pending = shapePending || (job !== undefined && placed === undefined);
@@ -686,8 +691,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
   // A command given while a layout is on its way waits for that layout and is made from it.
   const [command, setCommand] = useState<{ readonly kind: 'tidy' | 'rearrange'; readonly job: LayoutJob | undefined; readonly base: Drawing | undefined }>();
   const commandJob = (kind: 'tidy' | 'rearrange', from: GraphLayout): LayoutJob => kind === 'tidy'
-    ? { op: 'tidy', model, flow, previous: from }
-    : { op: 'layout', model, steps, flow: arranged, seed: undefined };
+    ? { op: 'tidy', model, flow, previous: from, slots }
+    : { op: 'layout', model, steps, flow: arranged, seed: undefined, slots };
   const commanded = useAnswer(commands, command?.job).matched?.result;
   if (command !== undefined) {
     if (commanded !== undefined && laid?.layout === commanded) {

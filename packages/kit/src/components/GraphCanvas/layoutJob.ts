@@ -1,12 +1,16 @@
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge, type PlacedNode } from './layout';
 import type { GraphModel } from './model';
+import { flowWordPlaces, type WordPlaces } from './scene';
 import { shapeOpened, type ShapedGraph, type ShapeInput } from './shape';
-import type { CanvasNode } from './types';
+import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 
-/** Work a worker can do: pure functions of plain data (`shapeGraph`, `layoutGraph` and `tidyGraph`). */
-export type LayoutJob =
+/**
+ * Work a worker can do: pure functions of plain data (`shapeGraph`, `layoutGraph` and `tidyGraph`). `slots` are only what the words of the lines keep clear of, so a
+ * change of them asks for no new layout.
+ */
+export type LayoutJob = { readonly slots?: readonly GraphSlot[] | undefined } & (
   | { readonly op: 'layout'; readonly model: GraphModel; readonly steps: number; readonly flow: FlowOptions; readonly seed: GraphLayout | undefined }
-  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: GraphLayout };
+  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: GraphLayout });
 
 export type ShapeJob = { readonly op: 'shape'; readonly input: ShapeInput };
 
@@ -55,35 +59,51 @@ export type WireLayout =
   | { readonly token: number; readonly base: number; readonly relabelled: Required<Pick<GraphLayout, 'nodes' | 'groups' | 'groupPaths'>> };
 
 export type WireJob =
-  | { readonly op: 'layout'; readonly model: GraphModel; readonly steps: number; readonly flow: FlowOptions; readonly seed: WireLayout | undefined }
-  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: WireLayout }
+  | { readonly op: 'layout'; readonly model: GraphModel; readonly steps: number; readonly flow: FlowOptions; readonly seed: WireLayout | undefined; readonly slots: LayoutJob['slots'] }
+  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: WireLayout; readonly slots: LayoutJob['slots'] }
   | WireShape;
 
+/** What a shaping needs besides its nodes and lines, which cross before it (`WirePart`). The choices hold sets, which JSON has not. */
+export type WireShape = { readonly op: 'shape'; readonly rest: Omit<ShapeInput, 'nodes' | 'edges'> };
+
 /**
- * The originals of a shaping cross as one string: at 4,096 nodes and 13,884 lines WebKit takes 1 ms to write it and 11 ms to clone the same objects. JSON has
- * no Infinity, NaN or -0, which mean something to the shaper (a `stackAt` of Infinity never stacks), so a node that holds one crosses in `exact` as well, cloned
- * whole, by its index. Lines and frames hold no numbers. The choices hold sets, which JSON has not either.
+ * The nodes and lines of a shaping cross as strings: at 4,096 nodes and 13,884 lines WebKit takes 1 ms to write them and 11 ms to clone the same objects. They are
+ * written in parts, so that the page can stop between two of them. JSON has no Infinity, NaN or -0, which mean something to the shaper (a `stackAt` of Infinity never
+ * stacks), so a node that holds one crosses in `exact` as well, cloned whole, by its index. Lines hold no numbers.
  */
-export type WireShape = { readonly op: 'shape'; readonly originals: string; readonly exact: ReadonlyArray<readonly [index: number, node: CanvasNode]>; readonly choices: Omit<ShapeInput, 'nodes' | 'edges' | 'groups'> };
+export type WirePart = { readonly nodes: string; readonly exact: ReadonlyArray<readonly [index: number, node: CanvasNode]> } | { readonly edges: string };
+
+/** The nodes or lines of one part: a small share of a millisecond to write. */
+const PART = 256;
 
 /** Whether JSON gives the number back as it was. */
 function plain(value: number | undefined): boolean {
   return value === undefined || (Number.isFinite(value) && !Object.is(value, -0));
 }
 
-export function wireShape({ input: { nodes, edges, groups, ...choices } }: ShapeJob): WireShape {
-  const exact: Array<readonly [number, CanvasNode]> = [];
-  for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i]!;
-    if (!plain(node.step) || !plain(node.tier) || !plain(node.hiddenConnections) || !plain(node.fold?.stackAt) || !plain(node.findings?.count)) {
-      exact.push([i, node]);
+export function* wireOriginals({ nodes, edges }: ShapeInput): Generator<WirePart, void> {
+  for (let start = 0; start < nodes.length; start += PART) {
+    const exact: Array<readonly [number, CanvasNode]> = [];
+    const part = nodes.slice(start, start + PART);
+    for (const [i, node] of part.entries()) {
+      if (!plain(node.step) || !plain(node.tier) || !plain(node.hiddenConnections) || !plain(node.fold?.stackAt) || !plain(node.findings?.count)) {
+        exact.push([start + i, node]);
+      }
     }
+
+    yield { nodes: JSON.stringify(part), exact };
   }
 
-  return { op: 'shape', originals: JSON.stringify({ nodes, edges, groups }), exact, choices };
+  for (let start = 0; start < edges.length; start += PART) {
+    yield { edges: JSON.stringify(edges.slice(start, start + PART)) };
+  }
 }
 
-export type ToWorker = { readonly type: 'run'; readonly id: number; readonly job: WireJob } | { readonly type: 'drop'; readonly tokens: readonly number[] };
+/** `part` belongs to the shaping that a `run` with the same id asks for. `drop` lets layouts go, and the parts of a shaping that is not asked for after all. */
+export type ToWorker =
+  | { readonly type: 'part'; readonly id: number; readonly part: WirePart }
+  | { readonly type: 'run'; readonly id: number; readonly job: WireJob }
+  | { readonly type: 'drop'; readonly tokens: readonly number[] };
 
 /**
  * An answer's list against the list it was made from, which the page holds: for each item, its index there, or -1 for one that was made (a stack, a bundle, a card
@@ -102,7 +122,7 @@ export type WireShaped = Omit<ShapedGraph, 'nodes' | 'edges' | 'groups'> & {
 };
 
 export type FromWorker =
-  | { readonly type: 'done'; readonly id: number; readonly layout: WireAnswer }
+  | { readonly type: 'done'; readonly id: number; readonly layout: WireAnswer; readonly words: WordPlaces }
   | { readonly type: 'shaped'; readonly id: number; readonly shaped: WireShaped }
   | { readonly type: 'failed'; readonly id: number; readonly name: string; readonly message: string; readonly stack: string | undefined };
 
@@ -145,6 +165,18 @@ export function restoreLayout(answer: WireAnswer, previous: GraphLayout | undefi
   return { ...answer, nodes, byId: indexNodes(nodes), edges: restore(answer.edges, previous?.edges ?? []) };
 }
 
+/** The places the worker found for the words of a layout's lines, and what else they were found from. A drawing of the layout with anything else finds them again. */
+const foundWords = new WeakMap<GraphLayout, { readonly job: LayoutJob; readonly words: WordPlaces }>();
+
+export function keepWords(layout: GraphLayout, job: LayoutJob, words: WordPlaces): void {
+  foundWords.set(layout, { job, words });
+}
+
+export function wordsFound(layout: GraphLayout, model: GraphModel, docked: FlowOptions['docked'], slots: LayoutJob['slots']): WordPlaces | undefined {
+  const found = foundWords.get(layout);
+  return found?.job.model === model && found.job.flow.docked === docked && found.job.slots === slots ? found.words : undefined;
+}
+
 function indexNodes(nodes: GraphLayout['nodes']): GraphLayout['byId'] {
   return new Map(nodes.map((node) => [node.id, node]));
 }
@@ -160,6 +192,7 @@ function wireAnswer(layout: GraphLayout, previous: GraphLayout | undefined): Wir
  */
 export function serveLayouts(post: (message: FromWorker, transfer: Transferable[]) => void): (message: ToWorker) => void {
   const held = new Map<number, GraphLayout>();
+  const parts = new Map<number, { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }>();
   const resolve = (wire: WireLayout): GraphLayout => {
     const under = (token: number): GraphLayout => {
       const layout = held.get(token);
@@ -189,20 +222,39 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
     if (message.type === 'drop') {
       for (const token of message.tokens) {
         held.delete(token);
+        parts.delete(token);
       }
 
       return;
     }
 
-    const { id, job } = message;
+    const { id } = message;
+    if (message.type === 'part') {
+      const { part } = message;
+      let originals = parts.get(id);
+      if (originals === undefined) {
+        originals = { nodes: [], edges: [] };
+        parts.set(id, originals);
+      }
+
+      if ('edges' in part) {
+        originals.edges.push(...JSON.parse(part.edges) as CanvasEdge[]);
+        return;
+      }
+
+      originals.nodes.push(...JSON.parse(part.nodes) as CanvasNode[]);
+      for (const [index, node] of part.exact) {
+        originals.nodes[index] = node;
+      }
+
+      return;
+    }
+
+    const { job } = message;
     try {
       if (job.op === 'shape') {
-        const originals = JSON.parse(job.originals) as Pick<ShapeInput, 'edges' | 'groups'> & { readonly nodes: CanvasNode[] };
-        for (const [index, node] of job.exact) {
-          originals.nodes[index] = node;
-        }
-
-        const input: ShapeInput = { ...originals, ...job.choices };
+        const input: ShapeInput = { nodes: [], edges: [], ...parts.get(id), ...job.rest };
+        parts.delete(id);
         const drawn = shapeOpened(input);
         const shaped: WireShaped = { ...drawn, nodes: wireList(drawn.nodes, input.nodes), edges: wireList(drawn.edges, input.edges), groups: wireList(drawn.groups, input.groups ?? []) };
         post({ type: 'shaped', id, shaped }, [shaped.nodes.from.buffer, shaped.edges.from.buffer, shaped.groups.from.buffer]);
@@ -214,7 +266,8 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
       const layout = job.op === 'tidy' ? runJob({ ...job, previous: previous! }) : runJob({ ...job, seed: previous });
       held.set(id, layout);
       const answer = wireAnswer(layout, previous);
-      post({ type: 'done', id, layout: answer }, [answer.nodes.from.buffer, answer.edges.from.buffer]);
+      const words = flowWordPlaces(job.model, layout, job.flow.docked, job.slots);
+      post({ type: 'done', id, layout: answer, words }, [answer.nodes.from.buffer, answer.edges.from.buffer, words.buffer]);
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
       post({ type: 'failed', id, name: failure.name, message: failure.message, stack: failure.stack }, []);
