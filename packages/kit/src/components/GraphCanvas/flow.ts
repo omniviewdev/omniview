@@ -1,6 +1,6 @@
 import { packSpans, type Span } from './contours';
 import type { GraphLabelSide, GraphPoint, GraphSceneGroup } from './engine';
-import { gapOffsets, layoutFrames, type FrameLayout } from './flowFrames';
+import { cutOffset, layoutFrames, type Cuts, type FrameLayout } from './flowFrames';
 import { rankFlow, type FlowRanks } from './flowRank';
 import type { FlowOptions, PlacedNode } from './layout';
 import type { GraphModel } from './model';
@@ -120,26 +120,25 @@ export function arrangeFlow(model: GraphModel, options: FlowOptions): FlowArrang
   return { positions, sides, order: drawing.order, groups: drawing.groups, paths: drawing.paths, flow };
 }
 
-/** Apply rail feedback to the placed drawing without another ranking, wrap or frame pack.
+/** Apply the router's feedback to the placed drawing without another ranking, wrap or frame pack.
  * Move the near and far sides of a frame independently: a frame spanning a cut grows, while a
  * frame entirely beyond it moves with its members. Leave the previous routing input intact. */
-export function widenFlow(arranged: FlowArrangement, nodes: readonly PlacedNode[], gaps: ReadonlyMap<number, number>, down: boolean) {
+export function widenFlow(arranged: Pick<FlowArrangement, 'flow' | 'groups'>, nodes: readonly PlacedNode[], cuts: Cuts, down: boolean) {
   const { flow } = arranged;
-  const offset = gapOffsets(flow.bands, gaps);
-  if (offset === undefined) {
-    return undefined;
-  }
-
+  const alongX = cutOffset(cuts.x);
+  const alongY = cutOffset(cuts.y);
+  const main = down ? alongY : alongX;
+  const moved = ({ x, y }: GraphPoint): GraphPoint => ({ x: x + alongX(x), y: y + alongY(y) });
   const changed = new Set<string>();
   const byId = new Map<string, PlacedNode>();
   const placed = nodes.map((node) => {
-    const shift = offset(down ? node.y : node.x);
+    const { x, y } = moved(node);
+    const dx = x - node.x;
+    const dy = y - node.y;
     let next = node;
-    if (shift !== 0) {
-      const { box } = node;
-      next = down
-        ? { ...node, y: node.y + shift, box: { ...box, y0: box.y0 + shift, y1: box.y1 + shift } }
-        : { ...node, x: node.x + shift, box: { ...box, x0: box.x0 + shift, x1: box.x1 + shift } };
+    if (dx !== 0 || dy !== 0) {
+      const { x0, y0, x1, y1 } = node.box;
+      next = { ...node, x, y, box: { x0: x0 + dx, y0: y0 + dy, x1: x1 + dx, y1: y1 + dy } };
       changed.add(node.id);
     }
 
@@ -149,21 +148,15 @@ export function widenFlow(arranged: FlowArrangement, nodes: readonly PlacedNode[
 
   const groups = arranged.groups.map((group) => {
     const { box, labelAt } = group;
-    const near = offset(down ? box.y0 : box.x0);
-    const far = offset(down ? box.y1 : box.x1);
-    if (far === 0) {
-      return group;
-    }
-
-    return down
-      ? { ...group, box: { ...box, y0: box.y0 + near, y1: box.y1 + far }, labelAt: { ...labelAt, y: labelAt.y + near } }
-      : { ...group, box: { ...box, x0: box.x0 + near, x1: box.x1 + far }, labelAt: { ...labelAt, x: labelAt.x + near } };
+    const near = moved({ x: box.x0, y: box.y0 });
+    const far = moved({ x: box.x1, y: box.y1 });
+    return { ...group, box: { x0: near.x, y0: near.y, x1: far.x, y1: far.y }, labelAt: { x: labelAt.x + near.x - box.x0, y: labelAt.y + near.y - box.y0 } };
   });
 
-  const bands = flow.bands.map(({ rank, start, end }) => ({ rank, start: start + offset(start), end: end + offset(end) }));
+  const bands = flow.bands.map(({ rank, start, end }) => ({ rank, start: start + main(start), end: end + main(end) }));
   const corridors = new Map<string, readonly GraphPoint[]>();
   for (const [id, points] of flow.corridors) {
-    corridors.set(id, points.map(({ x, y }) => down ? { x, y: y + offset(y) } : { x: x + offset(x), y }));
+    corridors.set(id, points.map(moved));
   }
 
   return { nodes: placed, byId, changed, groups, flow: { ...flow, bands, corridors } };

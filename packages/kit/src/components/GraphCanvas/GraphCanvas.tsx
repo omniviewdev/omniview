@@ -1714,6 +1714,12 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
+  /** Of the lines whose strokes for the pointer overlap at a point, the nearest. */
+  const nearestEdge = (point: GraphPoint, stroke: string): string => {
+    const world = toWorld(painted.current, point);
+    return hit?.edgeAt(world.x, world.y, painted.current.k, zoom) ?? stroke;
+  };
+
   const targetAt = (point: GraphPoint, target: EventTarget): GraphTarget | undefined => {
     // The nearest form wins, so a nested pill selects its own original, not the card behind it.
     if (!stays && !engineOn && target instanceof Element) {
@@ -1721,7 +1727,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       if (part !== null && camera.current?.contains(part)) {
         const { ovId, ovExpand, ovDockMore, ovGraphEdge } = part.dataset;
         if (ovGraphEdge !== undefined) {
-          return { kind: 'edge', id: ovGraphEdge };
+          // A word is what it says. A stroke is as wide as the reach of its line, over those of its neighbours.
+          return { kind: 'edge', id: part.localName === 'path' ? nearestEdge(point, ovGraphEdge) : ovGraphEdge };
         }
 
         if (ovExpand !== undefined) {
@@ -2380,6 +2387,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             focusedEdgeId={ring ? focusedEdge : undefined}
             hovered={hover}
             engine={engineOn}
+            nearestEdge={nearestEdge}
             renderNodeHover={canvas.renderNodeHover}
             renderEdgeHover={canvas.renderEdgeHover}
           />
