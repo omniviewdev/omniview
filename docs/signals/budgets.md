@@ -509,12 +509,12 @@ OUT=/path/to/results scripts/signals/logs-compare.sh sdk-signals
 ```
 
 It runs both sides of every family at the pinned SDK, five samples each, fails when an expected row is missing, and
-writes each side's output and `benchstat.txt` (the compared families only) to `OUT`. Keep them with the commit that
-records the numbers. `sdk-signals --list` prints the rows and runs no benchmark. The rows of the first table are run
-with:
+writes each side's output and `benchstat.txt` (the compared families only) to a new directory under `OUT`. Keep them
+with the commit that records the numbers. `sdk-signals --list` prints the rows and runs no benchmark. The rows of the
+first table are run with:
 
 ```bash
-export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOMAXPROCS=2
+export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly GOMAXPROCS=2
 sdk=github.com/omniviewdev/plugin-sdk
 for row in severity:Detect signals/promql:Decode signals/logs:DetectInReader signals:QueryWire \
   signals:DecodeResponse4MiB signals/plugin:QueryRoundTrip; do

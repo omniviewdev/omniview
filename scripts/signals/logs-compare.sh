@@ -12,8 +12,9 @@
 #                                             (pkg/signals/logs), at the plugin-sdk version that go.mod pins, from
 #                                             the module cache. benchstat compares the families that do the same
 #                                             work on both sides; the others are only kept side by side.
-#                                             --list prints the rows and runs no benchmark. OUT names the directory
-#                                             of the results, COUNT and BENCHTIME default to 5 and 500ms.
+#                                             --list prints the rows and runs no benchmark. The results go to a new
+#                                             directory per run, under OUT or else in the temporary directory, where a
+#                                             failed run leaves none. COUNT and BENCHTIME default to 5 and 500ms.
 #
 # Numbers are recorded as "local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner
 # class": run this inside a container limited with --cpus 2 and hold the machine's benchmark lock around it.
@@ -27,6 +28,8 @@ sdk=github.com/omniviewdev/plugin-sdk
 sdk_paired="ScanLines SplitTimestamp Wire"
 # Apart families share a name and not the work, so a comparison of their numbers would say nothing.
 sdk_apart="Follow Idle StalledHost Resume Churn SharedOutput"
+# The results directory of a run that nobody named, for the trap that removes it when the run fails.
+sdk_tmp=""
 
 # sdk_names FAMILY SIDE prints the names that the benchmarks of a family print, SIDE being logs-v2 or port.
 sdk_names() {
@@ -83,8 +86,9 @@ sdk_signals() {
   done
   families=${families:-$sdk_paired $sdk_apart}
 
-  # GOPROXY=off: a module that the cache does not hold is an error, never a download.
-  export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOMAXPROCS=2
+  # A module that the cache does not hold is an error, never a download. GONOPROXY=none, because an inherited
+  # GONOPROXY or GOPRIVATE would fetch directly whatever GOPROXY says.
+  export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly GOMAXPROCS=2
   cd "$root"
   local version
   version=$(go list -m -f '{{.Version}}{{if .Replace}} (replaced){{end}}' "$sdk")
@@ -96,7 +100,7 @@ sdk_signals() {
   if [[ -n $list ]]; then
     local found
     for side in logs-v2 port; do
-      found=$(go test -mod=readonly -run '^$' -list '^Benchmark' "$(sdk_package "$side")")
+      found=$(go test -run '^$' -list '^Benchmark' "$(sdk_package "$side")")
       for family in $families; do
         if ! grep -qx "Benchmark$family" <<<"$found"; then
           echo "Benchmark$family is missing from $(sdk_package "$side") at $version" >&2
@@ -122,8 +126,16 @@ sdk_signals() {
     exit 1
   fi
   local count=${COUNT:-5} benchtime=${BENCHTIME:-500ms}
-  local out=${OUT:-$(mktemp -d)} kind file run_time samples missing=""
-  mkdir -p "$out"
+  local out kind file run_time samples missing=""
+  # A new directory for each run: no file of an earlier run is read or left beside the results of this one.
+  if [[ -n ${OUT:-} ]]; then
+    mkdir -p "$OUT"
+    out=$(mktemp -d "$OUT/run.XXXXXX")
+  else
+    out=$(mktemp -d)
+    sdk_tmp=$out
+    trap 'rm -rf -- "$sdk_tmp"' EXIT
+  fi
   for side in logs-v2 port; do
     : >"$out/$side-paired.txt"
     : >"$out/$side-apart.txt"
@@ -143,7 +155,7 @@ sdk_signals() {
         logs-v2:Idle | logs-v2:StalledHost | logs-v2:Resume | logs-v2:Churn | logs-v2:SharedOutput) run_time=1x ;;
       esac
       file=$out/$side-$family.txt
-      go test -mod=readonly "$(sdk_package "$side")" -run '^$' -bench "^Benchmark$family\$" \
+      go test "$(sdk_package "$side")" -run '^$' -bench "^Benchmark$family\$" \
         -benchtime "$run_time" -count "$count" -benchmem -cpu 2 -timeout 40m | tee "$file"
       cat "$file" >>"$out/$side-$kind.txt"
       for name in $(sdk_names "$family" "$side"); do
@@ -165,6 +177,7 @@ sdk_signals() {
     # The two sides are two packages: without -ignore pkg benchstat puts them in separate tables.
     benchstat -ignore pkg "logs-v2=$out/logs-v2-paired.txt" "port=$out/port-paired.txt" | tee "$out/benchstat.txt"
   fi
+  trap - EXIT
   echo "Results are in $out" >&2
 }
 
