@@ -1,6 +1,7 @@
 import { append, curve, elbow, obstructionChanged, type Probes } from './detours';
-import type { GraphPoint, GraphScenePath } from './engine';
+import type { GraphPoint, GraphScenePath, GraphSceneGroup } from './engine';
 import type { FlowMetadata } from './flow';
+import { gapCuts, type Cuts } from './flowFrames';
 import { lineRadius, type Route } from './geometry';
 import type { FlowOptions, PlacedNode } from './layout';
 import { compare } from './model';
@@ -16,6 +17,8 @@ export type RoutingInput = {
   readonly byId: ReadonlyMap<string, PlacedNode>;
   readonly flow: FlowMetadata;
   readonly options: FlowOptions;
+  /** The frames, whose borders and names a line that gives way keeps off. */
+  readonly groups?: readonly GraphSceneGroup[] | undefined;
 };
 
 /** Keep the previous assignment and the failed alternatives of detoured edges.
@@ -35,8 +38,12 @@ type RoutedLines = {
 export type RoutingResult = RoutedLines & {
   /** The lines as drawn. */
   readonly routes: ReadonlyMap<string, Route>;
+  /** The aisles that hold more lines than they have room for. */
+  readonly short: Cuts;
 };
 
+/** How often a new drawing is given more room before its lines are drawn closer together. */
+const WIDENINGS = 2;
 const LOOP_STEP = 12;
 /** A dot's loop spans from this angle below its trailing axis to the same angle short of its cross axis. */
 const LOOP_ANGLE = Math.PI / 9;
@@ -166,7 +173,7 @@ function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?:
 }
 
 /** Set the lines apart and draw them. One that ends where it was keeps its drawn route. */
-function drawLines({ edges, byId }: RoutingInput, lines: RoutedLines, obstacles: () => RouteIndex, previous: RoutingResult | undefined): RoutingResult {
+function drawLines({ edges, byId, groups = [] }: RoutingInput, lines: RoutedLines, obstacles: () => RouteIndex, previous: RoutingResult | undefined): RoutingResult {
   const wires: Wire[] = [];
   for (const { id, from, to } of edges) {
     const { kind, points, trunk } = lines.paths.get(id)!;
@@ -175,7 +182,7 @@ function drawLines({ edges, byId }: RoutingInput, lines: RoutedLines, obstacles:
     }
   }
 
-  separateTracks(wires, obstacles);
+  const short = separateTracks(wires, obstacles, groups);
   const routes = new Map<string, Route>();
   let next = 0;
   for (const { id } of edges) {
@@ -203,7 +210,7 @@ function drawLines({ edges, byId }: RoutingInput, lines: RoutedLines, obstacles:
     routes.set(id, old ?? { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) });
   }
 
-  return { ...lines, routes };
+  return { ...lines, routes, short };
 }
 
 function indexOf(byId: RoutingInput['byId']): () => RouteIndex {
@@ -211,17 +218,32 @@ function indexOf(byId: RoutingInput['byId']): () => RouteIndex {
   return () => index ??= routeIndex(byId.values())!;
 }
 
-/** `widen` may answer the gaps that the rails need with the same graph placed further apart. The lines are then routed once more, and drawn once. */
-export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed?: ReadonlySet<string>, widen?: (gaps: RoutingResult['gaps']) => (Pick<RoutingInput, 'byId' | 'flow'> & { readonly changed: ReadonlySet<string> }) | undefined): RoutingResult {
+type Widened = Required<Pick<RoutingInput, 'byId' | 'flow' | 'groups'>> & { readonly changed: ReadonlySet<string> };
+
+/** `widen` places the same graph with more room at each cut: first where the rails of a gap need it, then where an aisle is full. A live update has no `widen`: it moves no card. */
+export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed?: ReadonlySet<string>, widen?: (cuts: Cuts) => Widened): RoutingResult {
   let drawing = ordered(input);
   let obstacles = indexOf(drawing.byId);
   let lines = routeLines(drawing, obstacles, previous, changed);
-  const wider = widen?.(lines.gaps);
-  if (wider !== undefined) {
-    drawing = { ...drawing, byId: wider.byId, flow: wider.flow };
-    obstacles = indexOf(drawing.byId);
-    lines = routeLines(drawing, obstacles, lines, wider.changed);
+  const reroute = (cuts: Cuts) => {
+    if (widen !== undefined && cuts.x.length + cuts.y.length > 0) {
+      const wider = widen(cuts);
+      drawing = { ...drawing, ...wider };
+      obstacles = indexOf(drawing.byId);
+      lines = routeLines(drawing, obstacles, lines, wider.changed);
+      return true;
+    }
+
+    return false;
+  };
+
+  const { flow: { bands }, options: { direction } } = drawing;
+  const cuts = widen === undefined ? [] : gapCuts(bands, lines.gaps);
+  reroute(direction === 'down' ? { x: [], y: cuts } : { x: cuts, y: [] });
+  let result = drawLines(drawing, lines, obstacles, previous);
+  for (let i = 0; i < WIDENINGS && reroute(result.short); i += 1) {
+    result = drawLines(drawing, lines, obstacles, previous);
   }
 
-  return drawLines(drawing, lines, obstacles, previous);
+  return result;
 }

@@ -377,15 +377,3 @@ export function onCurve(index: RouteIndex, points: readonly GraphPoint[], from: 
 
   return visit(index, undefined, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, 18, from, to, mode)?.item;
 }
-
-/** Whether a leg at `at` on one axis comes closer than `margin` to a card other than the two at its ends. */
-export function besideCard(index: RouteIndex, margin: number, axis: 'x' | 'y', at: number, low: number, high: number, from = '', to = ''): boolean {
-  const near = at - margin + CURVE_PAD;
-  const far = at + margin - CURVE_PAD;
-  const x0 = axis === 'x' ? near : low;
-  const x1 = axis === 'x' ? far : high;
-  const y0 = axis === 'x' ? low : near;
-  const y1 = axis === 'x' ? high : far;
-  const node = overlaps(index, x0, y0, x1, y1) ? narrowCurve(index, x0, y0, x1, y1, from, to) : undefined;
-  return node !== undefined && searchCurve(node, x0, y0, x1, y1, from, to) !== undefined;
-}

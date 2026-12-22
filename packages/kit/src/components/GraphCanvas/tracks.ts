@@ -1,26 +1,28 @@
-import type { GraphPoint } from './engine';
+import type { GraphPoint, GraphSceneGroup } from './engine';
+import { LABEL_ROW, type Cut, type Cuts } from './flowFrames';
+import { BOLD_CHAR_WIDTH, lengthOf } from './geometry';
 import type { PlacedNode } from './layout';
-import { besideCard, type RouteIndex } from './routeIndex';
+import { onLeg, type RouteIndex } from './routeIndex';
 
-/** The room between two lines that would share a track, and between a line that gives way and the cards beside it: the widest that fits. The rails of a gap
- * stand 8 apart (`rails.ts`). An aisle between two cards is 20 wide, which holds three lines 6 apart or four lines 4 apart. The closer steps are for an
- * aisle that is full: two lines side by side still say what they connect, and one line does not. */
-const ROOMS = [{ gap: 6, margin: 4 }, { gap: 4, margin: 4 }, { gap: 3, margin: 4 }, { gap: 2, margin: 1 }] as const;
-/** Lines closer than this read as one. A live update can squeeze the rails of a gap that it may not widen, so this is less than the normal room. */
-const MERGED = 3;
+/** The room between two lines that would share a track. The rails of a gap stand 8 apart (`rails.ts`). An aisle between two cards is 20 wide, which holds
+ * three lines 6 apart or four lines 4 apart. An aisle that needs less is full: at the zoom that shows a large graph, lines 3 apart are one band. A line that
+ * gives way keeps the least room from a card and from the border of a frame, too. */
+const ROOM = 6;
+const LEAST_ROOM = 4;
+const SQUEEZED = 2;
 /** Two lines on one track read as one line also when one ends this near the start of the other. */
 const END_GAP = 8;
 /** How far a line gives way, and how far when nothing nearer is free: past a card and its aisle. */
 const REACH = 32;
 const FAR_REACH = 240;
-/** How many free places are compared: mostly the nearest on either side. */
-const LOOKS = 2;
 /** What a port keeps from the corner of its card. */
 const CORNER = 8;
 /** The shortest last leg, which the arrowhead covers. */
 const TIP = 8;
 /** A dot's lines meet its circle, not its label room. */
 const DOT_REACH = 10;
+/** The room of a frame's count, status and control beside its name. */
+const NAME_ROOM = 72;
 const CELL = 8;
 const EPS = 1e-6;
 /** Moving the legs of one axis lengthens or shortens those of the other, which then have to be looked at again. Two or three rounds settle every drawing
@@ -40,27 +42,27 @@ type Axis = 'x' | 'y';
 /** The legs of one trunk, or of one line, that lie on each other. They move as one. */
 type Track = {
   readonly axis: Axis;
+  readonly order: number;
+  /** The card that every line of the track leaves, or that every line reaches. */
+  from: string | undefined;
+  to: string | undefined;
   at: number;
   low: number;
   high: number;
   /** Pairs: a line, and the number of the point where its leg ends. */
   readonly legs: number[];
-  /** The card that every line of the track leaves, or that every line reaches. */
-  from: string | undefined;
-  to: string | undefined;
   /** The part of a card's face that a leg at a port can use, and what the leg before an arrowhead keeps from the card. */
   least: number;
   most: number;
   /** The cards whose faces it meets. */
   leaves: string | undefined;
   reaches: string | undefined;
-  readonly order: number;
   waits: boolean;
   /** Pairs, one for each corner: where it stands along the track, and where the next leg ends across it. Made when first asked for. */
   turns: number[] | undefined;
 };
 
-type Place = { readonly at: number; readonly gap: number; readonly crossings: number };
+type Place = { readonly at: number; readonly crossings: number };
 
 const across = (axis: Axis): Axis => axis === 'x' ? 'y' : 'x';
 
@@ -95,20 +97,24 @@ function crossings(track: Track, at: number, other: Track, otherAt: number): num
 }
 
 /**
- * Lines that share no end never lie on one track where they run beside each other.
+ * Set apart the lines that share no end and would lie on one track where they run beside each other.
  *
  * The router takes each line round the cards by itself, so two lines can take the same aisle, and a line can leave a card on the track where another
- * arrives. This gives each its own place: the first in edge order stays, and the next takes the nearest free place, on the side where fewer of their turns
- * cross. A leg at a port slides along the face of its card. The result depends only on the routed lines and the cards, so a partial update, which keeps the
- * routed lines, ends in the same drawing as a full one.
+ * arrives. This gives each its own place: the legs at a card choose first, on the face of that card, then the trunks with the most branches, then edge
+ * order. The first keeps its place, and the next takes the nearest free one, on the side where fewer of their turns cross. Two lines stay on one track only
+ * where the aisle and the ones around it are full in a live update. The answer is the cuts that would make room for those that stand too close.
+ *
+ * The result depends only on the routed lines, the cards and the frames, so a partial update, which keeps the routed lines, ends in the same drawing as a full one.
  */
-export function separateTracks(wires: readonly Wire[], obstacles: () => RouteIndex): void {
+export function separateTracks(wires: readonly Wire[], obstacles: () => RouteIndex, frames: readonly GraphSceneGroup[]): Cuts {
   const tracks: Track[] = [];
   const trunks = new Map<string, Track[]>();
   const cells = { x: new Map<number, Track[]>(), y: new Map<number, Track[]>() };
   /** The track of each leg. The points of a line have consecutive places, the first of them empty. */
   const owners: Array<Track | undefined> = [];
   const starts: number[] = [];
+  /** The room that is missing in the aisles, for each track that found none. */
+  const short = { x: new Map<Track, Cut>(), y: new Map<Track, Cut>() };
   let waiting: Track[] = [];
 
   function put(track: Track): void {
@@ -194,8 +200,8 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
     }
   }
 
-  /** The tracks within `reach` of a place that run beside this one. */
-  function beside(track: Track, at: number, reach: number): Track[] {
+  /** The tracks within `reach` of a place that run beside this one, and of them only those that have their place. */
+  function beside(track: Track, at: number, reach: number, placed: boolean): Track[] {
     const found: Track[] = [];
     const map = cells[track.axis];
     const last = Math.floor((at + reach) / CELL);
@@ -205,7 +211,7 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
         // oxlint-disable-next-line typescript/prefer-for-of -- the most steps of any loop here: 150,000 in an update of 1,000 nodes
         for (let i = 0; i < cell.length; i += 1) {
           const other = cell[i]!;
-          if (other.at - at < reach && at - other.at < reach && alongside(track, other)) {
+          if (other.at - at < reach && at - other.at < reach && !(placed && other.waits) && alongside(track, other)) {
             found.push(other);
           }
         }
@@ -230,70 +236,96 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
         const next = points[end - 2 + 3 * side];
         track.low = main < track.low ? main : track.low;
         track.high = main > track.high ? main : track.high;
-        // The branches of a trunk share its first corner.
-        if (next !== undefined && (turns[0] !== main || turns[1] !== next[axis])) {
+        if (next !== undefined) {
           turns.push(main, next[axis]);
         }
       }
     }
   }
 
-  /** Whether the track, and the legs before and after it that reach to it, pass no card at the new place. */
-  function clear(track: Track, at: number, margin: number): boolean {
-    const { axis, turns } = track;
-    const index = obstacles();
-    let blocked = besideCard(index, margin, axis, at, track.low, track.high, track.leaves, track.reaches);
-    for (let i = 0; i < turns!.length && !blocked; i += 2) {
-      blocked = besideCard(index, margin, across(axis), turns![i]!, Math.min(at, track.at), Math.max(at, track.at));
-    }
-
-    return !blocked;
-  }
-
-  function place(track: Track, origin: number, reach: number): Place | undefined {
-    const others = beside(track, origin, reach + ROOMS[0].gap).filter(({ waits }) => !waits);
+  /** The nearest place on either side that has room among the other tracks and is clear of the cards and of the borders and names of frames, whichever has fewer crossings. */
+  function place(track: Track, origin: number, rooms: readonly number[], reach: number): Place | undefined {
+    const { axis, low, high, turns } = track;
+    const upright = axis === 'x';
+    let least = Math.max(track.least, origin - reach);
+    let most = Math.min(track.most, origin + reach);
+    const near = Math.min(least, track.at);
+    const far = Math.max(most, track.at);
+    const others = beside(track, origin, reach + ROOM, true);
     for (const other of others) {
       if (other.turns === undefined) {
         measure(other);
       }
     }
 
-    const low = Math.max(track.least, origin - reach);
-    const high = Math.min(track.most, origin + reach);
-    for (const { gap, margin } of ROOMS) {
-      const places: number[] = [];
-      for (let i = -1; i < 2 * others.length; i += 1) {
-        const at = i < 0 ? origin : others[i >> 1]!.at + (i % 2 === 0 ? -gap : gap);
-        let free = at >= low && at <= high;
-        for (let j = 0; j < others.length && free; j += 1) {
-          free = Math.abs(others[j]!.at - at) >= gap - EPS;
-        }
-
-        if (free) {
-          places.push(at);
-        }
+    // Pairs: the start and the end of each stretch that is taken.
+    const taken: number[] = [];
+    const cards: PlacedNode[] = [];
+    onLeg(obstacles(), upright ? { x: near, y: low } : { x: low, y: near }, upright ? { x: far, y: high } : { x: high, y: far }, cards);
+    for (const { id, box } of cards) {
+      const before = (upright ? box.x0 : box.y0) - LEAST_ROOM;
+      const after = (upright ? box.x1 : box.y1) + LEAST_ROOM;
+      const start = upright ? box.y0 : box.x0;
+      const end = upright ? box.y1 : box.x1;
+      if (start < high && end > low && id !== track.leaves && id !== track.reaches) {
+        taken.push(before, after);
       }
 
-      places.sort((a, b) => Math.abs(a - origin) - Math.abs(b - origin) || a - b);
-      let best: Place | undefined;
-      let looked = 0;
-      for (const at of places) {
-        let count = 0;
-        for (const other of others) {
-          count += crossings(track, at, other, other.at) + crossings(other, other.at, track, at);
-        }
-
-        if (best === undefined || count < best.crossings) {
-          if (at !== track.at && !clear(track, at, margin)) {
-            continue;
+      // The legs before and after it reach to the new place, and cannot pass a card on the way.
+      for (let i = 0; i < turns!.length; i += 2) {
+        if (turns![i]! > start - LEAST_ROOM && turns![i]! < end + LEAST_ROOM) {
+          if (track.at < after) {
+            most = Math.min(most, Math.max(track.at, before));
           }
 
-          best = { at, gap, crossings: count };
+          if (track.at > before) {
+            least = Math.max(least, Math.min(track.at, after));
+          }
+        }
+      }
+    }
+
+    for (const { box, label, labelAt } of frames) {
+      if ((upright ? box.y0 : box.x0) < high && (upright ? box.y1 : box.x1) > low) {
+        for (const border of upright ? [box.x0, box.x1] : [box.y0, box.y1]) {
+          if (border > least - LEAST_ROOM && border < most + LEAST_ROOM) {
+            taken.push(border - LEAST_ROOM, border + LEAST_ROOM);
+          }
         }
 
-        looked += 1;
-        if (best.crossings === 0 || looked === LOOKS) {
-          break;
+        const name = Math.min(box.x1, labelAt.x + lengthOf(label) * BOLD_CHAR_WIDTH + NAME_ROOM);
+        if (upright ? low < box.y0 + LABEL_ROW : low < name) {
+          taken.push(upright ? box.x0 : box.y0, upright ? name : box.y0 + LABEL_ROW);
+        }
+      }
+    }
+
+    const fixed = taken.length;
+    for (const gap of rooms) {
+      taken.length = fixed;
+      for (const { at } of others) {
+        taken.push(at - gap, at + gap);
+      }
+
+      let best: Place | undefined;
+      for (let side = 0; side < 2; side += 1) {
+        let at = origin;
+        for (let i = 0; i < taken.length; i += 2) {
+          if (at > taken[i]! + EPS && at < taken[i + 1]! - EPS) {
+            at = taken[i + side]!;
+            i = -2;
+          }
+        }
+
+        if (at >= least && at <= most) {
+          let count = 0;
+          for (const other of others) {
+            count += crossings(track, at, other, other.at) + crossings(other, other.at, track, at);
+          }
+
+          if (best === undefined || count < best.crossings || (count === best.crossings && Math.abs(at - origin) < Math.abs(best.at - origin))) {
+            best = { at, crossings: count };
+          }
         }
       }
 
@@ -343,7 +375,7 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
 
   // Both of two that read as one wait for a place. Which of them gives way is decided next.
   for (const track of tracks) {
-    if (beside(track, track.at, MERGED).length > 0) {
+    if (beside(track, track.at, LEAST_ROOM - EPS, false).length > 0) {
       wait(track);
     }
   }
@@ -353,22 +385,25 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
     const batch = waiting.filter((track) => track.axis === axis);
     waiting = waiting.filter((track) => track.axis !== axis);
     batch.forEach(measure);
-    // A leg at a port has only the face of its card to move on, so it chooses first.
-    batch.sort((a, b) => Number(isFree(a)) - Number(isFree(b)) || a.order - b.order || a.at - b.at || a.low - b.low);
+    // A leg at a port has only the face of its card to move on, so it chooses first. The trunks with the most branches come next: every branch would cross what is in their way.
+    batch.sort((a, b) => Number(isFree(a)) - Number(isFree(b)) || b.legs.length - a.legs.length || a.order - b.order || a.at - b.at || a.low - b.low);
     for (const track of batch) {
-      const crowd = beside(track, track.at, MERGED);
+      const crowd = beside(track, track.at, LEAST_ROOM - EPS, false);
       let best: Place | undefined;
       if (crowd.length > 0) {
-        best = place(track, track.at, REACH);
-        if (best === undefined || best.crossings > 0) {
-          const mirror = mirrored(track);
-          const other = mirror === undefined ? undefined : place(track, mirror, REACH);
-          if (other !== undefined && (best === undefined || (other.gap >= best.gap && other.crossings < best.crossings))) {
-            best = other;
-          }
+        best = place(track, track.at, [ROOM, LEAST_ROOM], REACH);
+        // The other side of the card is as good as this one, if the lines cross less there.
+        const mirror = best?.crossings === 0 ? undefined : mirrored(track);
+        const other = mirror === undefined ? undefined : place(track, mirror, [ROOM, LEAST_ROOM], REACH);
+        if (other !== undefined && (best === undefined || other.crossings < best.crossings)) {
+          best = other;
         }
 
-        best ??= place(track, track.at, FAR_REACH);
+        if (best === undefined && isFree(track)) {
+          short[axis].set(track, { at: track.at, shift: ROOM });
+        }
+
+        best ??= place(track, track.at, [LEAST_ROOM, SQUEEZED], FAR_REACH);
       }
 
       track.waits = false;
@@ -380,4 +415,6 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
       }
     }
   }
+
+  return { x: [...short.x.values()], y: [...short.y.values()] };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphRect } from './engine';
 import { chainGraph, compareGraph, generatedGraph, graphScenarios, hubGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type FlowGraph } from './exampleGraphs';
-import { unite } from './geometry';
-import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedEdge } from './layout';
+import { BOLD_CHAR_WIDTH, unite } from './geometry';
+import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge } from './layout';
 import { buildModel } from './model';
 import { pathPolyline } from './path';
 import { routeFlow } from './route';
@@ -32,12 +32,39 @@ function legsOf(layout: GraphLayout): Leg[] {
   return legs.sort((a, b) => a.at - b.at);
 }
 
+/** Below this two lines are one band at the zoom that shows a large graph. */
+const READABLE = 4 - 1e-6;
+/** A line this near the border of a frame, along it, is lost in it. */
+const BORDER = 4 - 1e-6;
+
+/** Rank lines that run along the border of a frame, or that gave way into its name. */
+function onFrames(layout: GraphLayout): string[] {
+  const routed = new Set(layout.edges.flatMap(({ id }) => layout.routing!.paths.get(id)!.points.flatMap(({ x, y }) => [`x${x}`, `y${y}`])));
+  const found = new Set<string>();
+  for (const { edge, axis, at, low, high } of legsOf(layout)) {
+    for (const { id, box, label, labelAt } of layout.groups!) {
+      const [near, far, start, end] = axis === 'x' ? [box.x0, box.x1, box.y0, box.y1] : [box.y0, box.y1, box.x0, box.x1];
+      if (Math.min(high, end) - Math.max(low, start) > 20 && Math.min(Math.abs(at - near), Math.abs(at - far)) < BORDER) {
+        found.add(`${edge.id} along ${id}`);
+      }
+
+      const name = { x0: labelAt.x, x1: Math.min(box.x1, labelAt.x + label.length * BOLD_CHAR_WIDTH), y0: box.y0 + 4, y1: box.y0 + 21 };
+      const inName = axis === 'x' ? at > name.x0 && at < name.x1 && low < name.y1 && high > name.y0 : at > name.y0 && at < name.y1 && low < name.x1 && high > name.x0;
+      if (inName && !routed.has(`${axis}${at}`)) {
+        found.add(`${edge.id} over the name of ${id}`);
+      }
+    }
+  }
+
+  return [...found];
+}
+
 /** Pairs of rank lines with neither a common source nor a common target that lie on each other for some of their way. */
-function falseJoins(layout: GraphLayout): string[] {
+function falseJoins(layout: GraphLayout, closer = SAME): string[] {
   const legs = legsOf(layout);
   const pairs = new Set<string>();
   legs.forEach((a, i) => {
-    for (let j = i + 1; j < legs.length && legs.at(j)!.at - a.at < SAME; j += 1) {
+    for (let j = i + 1; j < legs.length && legs.at(j)!.at - a.at < closer; j += 1) {
       const b = legs.at(j)!;
       if (a.axis === b.axis && a.edge.from !== b.edge.from && a.edge.to !== b.edge.to && Math.min(a.high, b.high) - Math.max(a.low, b.low) > 0.01) {
         pairs.add([a.edge.id, b.edge.id].sort().join(' on '));
@@ -87,7 +114,7 @@ function numbers(seed: number): () => number {
 
 function expectPartialIsFull(layout: GraphLayout, options: FlowOptions, edges: readonly CanvasEdge[], what: string): void {
   const drawn = edges.filter(({ from, to }) => layout.byId.has(from) && layout.byId.has(to));
-  expect(new Map(layout.routing!.routes), what).toEqual(routeFlow({ edges: drawn, byId: layout.byId, flow: layout.flow!, options }).routes);
+  expect(new Map(layout.routing!.routes), what).toEqual(routeFlow({ edges: drawn, byId: layout.byId, flow: layout.flow!, options, groups: layout.groups }).routes);
 }
 
 function expectNothingMoved(before: GraphLayout, after: GraphLayout): void {
@@ -104,6 +131,10 @@ describe.each(['right', 'down'] as const)('lines on tracks of their own, directi
     expect(falseJoins(draw(examples[name]!(), direction))).toEqual([]);
   });
 
+  it.each(['release', 'cluster60', 'cluster250', 'release4096', 'networkPath'] as const)('%s: a line that gives way keeps off the borders and names of the frames', (name) => {
+    expect(onFrames(draw(graphScenarios[name](), direction))).toEqual([]);
+  });
+
   it.each(['cluster60', 'cluster250'] as const)('%s: ten live updates keep them apart, move no card and route as a full drawing does', (name) => {
     const initial = graphScenarios[name]();
     const options = { direction, groups: initial.groups };
@@ -113,6 +144,7 @@ describe.each(['right', 'down'] as const)('lines on tracks of their own, directi
       const next = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, layout, options);
       step += 1;
       expect(falseJoins(next), `step ${step}`).toEqual([]);
+      expect(onFrames(next), `step ${step}`).toEqual([]);
       expectNothingMoved(layout, next);
       expectPartialIsFull(next, options, edges, `step ${step}`);
       layout = next;
@@ -165,6 +197,28 @@ describe.each(['right', 'down'] as const)('lines on tracks of their own, directi
     }
   });
 
+  it('makes room for lines that a live update drew too close, in Tidy and not before', () => {
+    const random = numbers(direction === 'right' ? 3 : 8);
+    const pick = (count: number) => Math.floor(random() * count);
+    let crowded = 0;
+    for (let graph = 0; graph < 8; graph += 1) {
+      const nodes = Array.from({ length: 40 }, (_, i) => card(`n${i}`));
+      const edges = nodes.map(({ id }, i) => line(nodes.at(pick(nodes.length))!.id, id, { id: `e${i}` })).filter(({ from, to }) => from !== to);
+      const options = { direction, groups: [], aspect: 1.6 };
+      const drawn = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, options);
+      expect(falseJoins(drawn, READABLE), `graph ${graph}`).toEqual([]);
+      const more = Array.from({ length: 90 }, (_, i) => line(nodes.at(pick(nodes.length))!.id, nodes.at(i % nodes.length)!.id, { id: `more-${i}` })).filter(({ from, to }) => from !== to);
+      const model = buildModel(nodes, [...edges, ...more], undefined, false);
+      const live = layoutGraph(model, 'flow', 2, drawn, options);
+      expectNothingMoved(drawn, live);
+      crowded += falseJoins(live, READABLE).length;
+      expect(falseJoins(tidyGraph(model, live, options), READABLE), `graph ${graph}, after Tidy`).toEqual([]);
+    }
+
+    // The updates did fill aisles: otherwise Tidy had nothing to widen.
+    expect(crowded).toBeGreaterThan(0);
+  });
+
   it.each([['trust map', trustGraph], ['pairs', pairsGraph]] as const)('%s: gives the same lines however the connections are listed', (_, make) => {
     const graph = make();
     const paths = (edges: readonly CanvasEdge[]) => draw({ ...graph, edges }, direction).edges.map(({ id, route }) => [id, route.path.points]);
@@ -209,4 +263,19 @@ describe.each(['right', 'down'] as const)('lines on tracks of their own, directi
     expect(Math.abs(bounds.y0 - whole.y0)).toBeLessThan(3);
     expect(Math.abs(bounds.y1 - whole.y1)).toBeLessThan(3);
   });
+});
+
+it.each([2, 42, 391])('widens an aisle between wrapped cards that has no room for its lines (graph %d)', (seed) => {
+  const random = numbers(seed);
+  const pick = (count: number) => Math.floor(random() * count);
+  const groups: GraphGroup[] = ['a', 'b', 'c'].map((id) => ({ id, label: id }));
+  const nodes = Array.from({ length: 12 }, (_, i) => card(`n${i}`, { groupId: groups.at(i % 3)!.id }));
+  const edges = Array.from({ length: 48 }, (_, i) => line(`n${pick(12)}`, `n${i % 12}`, { id: `e${i}` })).filter(({ from, to }) => from !== to);
+  const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { direction: 'down', groups, aspect: 0.3 });
+  expect(falseJoins(layout, READABLE)).toEqual([]);
+  // The rows and frames keep their order, and every card stays inside its frame.
+  for (const { box, groupId } of layout.nodes) {
+    const frame = layout.groups!.find(({ id }) => id === groupId)!.box;
+    expect(box.x0 > frame.x0 && box.x1 < frame.x1 && box.y0 > frame.y0 && box.y1 < frame.y1).toBe(true);
+  }
 });
