@@ -19,11 +19,6 @@
     inline-size: 40px;
   }
 
-  /* A drag that holds the expanded sidebar below the collapse line draws it at the column's width: what it holds is not drawn until the release collapses it. */
-  .sidebar[data-collapsing] > * {
-    visibility: hidden;
-  }
-
   .header {
     display: flex;
     flex: 0 0 41px;

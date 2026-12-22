@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, restorePanel, serialise, type PanelStore } from './core/panel';
 import { staticPanel } from './panel/testing';
 import { installPopover, teardown } from './notices/testing';
@@ -168,5 +168,179 @@ describe('collapsing the sidebar', () => {
     expect(nav()).toHaveAttribute('data-collapsed');
     expect(nav().style.getPropertyValue('--_size')).toBe('300px');
     expect(separator()).toHaveAttribute('aria-valuetext', 'Sidebar collapsed');
+  });
+});
+
+/** A pointer event on the separator. jsdom has no PointerEvent, so a mouse event carries what the splitter reads. */
+function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', clientX: number) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX });
+  Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+  fireEvent(target, event);
+}
+
+describe('dragging the separator across the collapse line', () => {
+  let queue: FrameRequestCallback[] = [];
+
+  beforeEach(() => {
+    queue = [];
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => queue.push(run));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTop');
+  });
+
+  /** jsdom has no layout and keeps no scroll offset: each element keeps what is written to it. */
+  const stubScroll = () => {
+    const offsets = new WeakMap<Element, number>();
+    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+      configurable: true,
+      get(this: Element) {
+        return offsets.get(this) ?? 0;
+      },
+      set(this: Element, value: number) {
+        offsets.set(this, value);
+      },
+    });
+  };
+
+  /** A move of the pointer, and its frame. */
+  const drag = (separator: Element, clientX: number) => {
+    pointer(separator, 'pointermove', clientX);
+    act(() => {
+      for (const run of queue.splice(0)) {
+        run(0);
+      }
+    });
+  };
+
+  it('draws the icon column before the release, which commits the collapse', () => {
+    const { nav, separator, store } = renderSidebar();
+    pointer(separator(), 'pointerdown', 244);
+    drag(separator(), 100);
+    expect(store.getSnapshot().sidebar.collapsed).toBe(false);
+    expect(nav()).toHaveAttribute('data-collapsed');
+    expect(within(nav()).queryByRole('tree')).toBeNull();
+    expect(within(nav()).getByRole('button', { name: 'Group' })).toBeTruthy();
+    expect(within(nav()).getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
+    expect(separator()).toHaveAttribute('aria-valuetext', 'Sidebar collapsed');
+    expect(separator()).toHaveAttribute('aria-valuemin', '40');
+    expect(document.activeElement).toBe(separator());
+
+    pointer(separator(), 'pointerup', 100);
+    expect(store.getSnapshot().sidebar.collapsed).toBe(true);
+    expect(nav()).toHaveAttribute('data-collapsed');
+    expect(nav().style.inlineSize).toBe('');
+  });
+
+  it('draws the tree before the release of a drag out of the column', () => {
+    const store = createPanelStore();
+    store.toggleSidebar();
+    const { nav, separator } = renderSidebar(store);
+    pointer(separator(), 'pointerdown', 40);
+    drag(separator(), 200);
+    expect(store.getSnapshot().sidebar.collapsed).toBe(true);
+    expect(nav()).not.toHaveAttribute('data-collapsed');
+    expect(within(nav()).getByRole('tree')).toBeTruthy();
+    expect(separator()).toHaveAttribute('aria-valuemin', '180');
+    expect(separator()).toHaveAttribute('aria-valuetext', 'Sidebar expanded');
+    expect(separator()).not.toHaveAttribute('aria-valuenow');
+    pointer(separator(), 'pointerup', 200);
+    expect(separator()).toHaveAttribute('aria-valuetext', 'Sidebar 200 pixels');
+    expect(separator()).toHaveAttribute('aria-valuenow', '200');
+    expect(store.getSnapshot().sidebar.collapsed).toBe(false);
+    expect(within(nav()).getByRole('tree')).toBeTruthy();
+  });
+
+  it('puts the form and the width back together on Escape', () => {
+    const { nav, separator } = renderSidebar();
+    pointer(separator(), 'pointerdown', 244);
+    drag(separator(), 100);
+    expect(nav()).toHaveAttribute('data-collapsed');
+    expect(within(nav()).queryByRole('tree')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(nav()).not.toHaveAttribute('data-collapsed');
+    expect(within(nav()).getByRole('tree')).toBeTruthy();
+    expect(nav().style.inlineSize).toBe('');
+  });
+
+  it('brings the tree back with its groups and scroll after a drag in and out', () => {
+    stubScroll();
+    const { nav, separator } = renderSidebar();
+    const group = () => within(nav()).getByRole('treeitem', { name: /Group/ });
+    fireEvent.click(group());
+    expect(group()).toHaveAttribute('aria-expanded', 'false');
+    within(nav()).getByRole('tree').scrollTop = 48;
+    pointer(separator(), 'pointerdown', 244);
+    drag(separator(), 100);
+    expect(nav()).toHaveAttribute('data-collapsed');
+    expect(within(nav()).queryByRole('tree')).toBeNull();
+    drag(separator(), 244);
+    expect(group()).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav()).getByRole('tree').scrollTop).toBe(48);
+    pointer(separator(), 'pointerup', 244);
+    expect(group()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps what is scrolled during the drag when it ends, and gives no old offset to a later toggle', () => {
+    stubScroll();
+    const { nav, separator } = renderSidebar();
+    const tree = () => within(nav()).getByRole('tree');
+    tree().scrollTop = 48;
+    pointer(separator(), 'pointerdown', 244);
+    drag(separator(), 100);
+    drag(separator(), 244);
+    tree().scrollTop = 96;
+    pointer(separator(), 'pointerup', 244);
+    expect(tree().scrollTop).toBe(96);
+
+    pointer(separator(), 'pointerdown', 244);
+    drag(separator(), 100);
+    pointer(separator(), 'pointerup', 100);
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Expand sidebar' }));
+    expect(tree().scrollTop).toBe(0);
+  });
+
+  it('brings the column back with its scroll after a drag out and in', () => {
+    stubScroll();
+    const store = createPanelStore();
+    store.toggleSidebar();
+    const { nav, separator } = renderSidebar(store);
+    const column = () => nav().querySelector('[data-shell-part="sidebarColumn"]')!;
+    column().scrollTop = 40;
+    pointer(separator(), 'pointerdown', 40);
+    drag(separator(), 200);
+    expect(within(nav()).getByRole('tree')).toBeTruthy();
+    drag(separator(), 40);
+    expect(column().scrollTop).toBe(40);
+  });
+
+  it('draws the form in the frame that crosses the line, not after it', () => {
+    const { nav, separator } = renderSidebar();
+    pointer(separator(), 'pointerdown', 244);
+    pointer(separator(), 'pointermove', 100);
+    // Outside act, where React schedules an update for later unless it is flushed.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    for (const run of queue.splice(0)) {
+      run(0);
+    }
+
+    expect(nav().hasAttribute('data-collapsed')).toBe(true);
+    expect(nav().style.inlineSize).toBe('40px');
+  });
+
+  it('closes an open flyout of the column when the drag starts', async () => {
+    const user = userEvent.setup();
+    const store = createPanelStore();
+    store.toggleSidebar();
+    const { nav, separator } = renderSidebar(store);
+    within(nav()).getByRole('button', { name: 'Group' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('menu', { name: 'Group' })).toBeTruthy();
+    pointer(separator(), 'pointerdown', 40);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(separator());
   });
 });

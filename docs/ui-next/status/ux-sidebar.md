@@ -40,7 +40,8 @@ What we took:
    - Limits are read at pointer-down; the release re-measures.
    - `data-resizing="x|y"` goes on the shell window only.
    - One commit on release. Escape and pointer-cancel restore.
-   - `collapsedSize` snaps the drag to the collapsed column below the line. `data-collapsing` is set once per crossing.
+   - `collapsedSize` snaps the drag to the collapsed column below the line. A drag below the line comes back above it only 8 px past it (128 px).
+   - `onPreview` is told once per crossing. The sidebar draws the icon column or the tree from it before the release; nothing is saved until then. Escape restores form and width together. The tree keeps its open groups and scroll across the swap.
    - The panel uses `panelSplitterModel` in `panel/useSplitter.ts`; the sidebar uses `sidebarSplitterModel` and `useSidebarSplitter` in `useSidebarSplitter.ts`.
 2. What the drag writes:
    - The frame's sidebar track becomes `auto` (`--_sidebar: auto`). The sidebar's own `inline-size` is the track, and the drag writes `inline-size` on the `<nav>`.
@@ -77,7 +78,7 @@ What we took:
 
 ## Tests
 
-- `ui-next/shell/splitter.test.ts`: every case of the old `panel/splitter.test.ts`, kept on the y axis. New x-axis cases: one write per frame, `data-resizing="x"`, the 180/480 clamp, snap to 40 with `data-collapsing`, drag out of the column, release below the line staying collapsed, and the key model expanded and collapsed.
+- `ui-next/shell/splitter.test.ts`: every case of the old `panel/splitter.test.ts`, kept on the y axis. New x-axis cases: one write per frame, `data-resizing="x"`, the 180/480 clamp, snap to 40, `onPreview` once per crossing, drag out of the column, release below the line staying collapsed, and the key model expanded and collapsed.
 - `ui-next/shell/core/panel/sidebar.test.ts`: limits, store operations, no-op not notifying, NaN refused, fit, persistence round trip, default not written, damaged value repaired.
 - `ui-next/shell/Sidebar.test.tsx`: separator semantics, keys, double-click; collapse/expand with focus kept; leaf navigates; flyout open with ArrowRight, checked current, count, Escape returns focus, choose navigates; persisted collapsed state restored.
 - `packages/kit/src/components/Menu/Menu.flyout.test.tsx`: aria, keys, hover delay, close delay, safe triangle, click pins, no reopen under the pointer, touch ignored.

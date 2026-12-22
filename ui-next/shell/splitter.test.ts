@@ -361,34 +361,26 @@ describe('the sidebar\'s separator (axis x)', () => {
     expect(writes).toEqual([`${String(SIDEBAR_MAX)}px`, `${String(SIDEBAR_MIN)}px`]);
   });
 
-  it('snaps to the 40 px column below the collapse line as the drag goes, marks the sidebar collapsing, and collapses it on release, keeping its width', () => {
-    const { h, element, splitter, writes } = sidebarSetup();
+  it('snaps to the 40 px column below the collapse line as the drag goes, and collapses it on release, keeping its width', () => {
+    const { h, splitter, writes } = sidebarSetup();
     h.store.resizeSidebar({ size: 300 });
     splitter.pointerDown(press(300, 0));
     // 300 - 190 = 110, below two thirds of 180.
     splitter.pointerMove(toX(110));
     frame();
     expect(writes).toEqual(['40px']);
-    expect(element.hasAttribute('data-collapsing')).toBe(true);
-    splitter.pointerMove(toX(200));
-    frame();
-    expect(element.hasAttribute('data-collapsing')).toBe(false);
-    splitter.pointerMove(toX(110));
-    frame();
     splitter.pointerUp(toX(110));
-    expect(element.hasAttribute('data-collapsing')).toBe(false);
     expect(h.snapshot().sidebar).toEqual({ width: 300, collapsed: true });
   });
 
   it('dragged out of the column, stays the column until the collapse line and the minimum after it, and expands on release', () => {
-    const { h, element, splitter, writes } = sidebarSetup();
+    const { h, splitter, writes } = sidebarSetup();
     h.store.toggleSidebar();
     splitter.pointerDown(press(40, 0));
     splitter.pointerMove(toX(100));
     frame();
-    // From 40 px, still below 120: the column, which is what is drawn already, so nothing is written, and the column is not marked as collapsing.
+    // From 40 px, still below 120: the column, which is what is drawn already, so nothing is written.
     expect(writes).toEqual([]);
-    expect(element.hasAttribute('data-collapsing')).toBe(false);
     splitter.pointerMove(toX(130));
     frame();
     expect(writes).toEqual([`${String(SIDEBAR_MIN)}px`]);
@@ -447,5 +439,136 @@ describe('the sidebar\'s separator (axis x)', () => {
     h.store.toggleSidebar();
     splitter.key(key('Enter'));
     expect(h.snapshot().sidebar).toEqual({ width: null, collapsed: false });
+  });
+});
+
+describe('telling the form a drag draws (onPreview)', () => {
+  function previewSetup(collapsed = false) {
+    const h = boot();
+    if (collapsed) {
+      h.store.toggleSidebar();
+    }
+
+    const { element, writes } = region('x');
+    const told: Array<boolean | null> = [];
+    const splitter = createSplitter({ axis: 'x', grow: 1, target: () => element, model: sidebarSplitterModel(h.store, () => WIDTH), onPreview: (form) => told.push(form) });
+    /** A move to this raw width (the press is on the separator at the sidebar's end), and its frame. */
+    const start = collapsed ? 40 : SIDEBAR;
+    splitter.pointerDown(press(start, 0));
+    const to = (raw: number) => {
+      splitter.pointerMove(toX(raw));
+      frame();
+    };
+
+    return { h, splitter, told, to, writes };
+  }
+
+  it('is told once a crossing, in each direction, and never for a move on one side', () => {
+    const { told, to } = previewSetup();
+    to(200);
+    expect(told).toEqual([]);
+    to(110);
+    to(90);
+    expect(told).toEqual([true]);
+    to(200);
+    to(300);
+    expect(told).toEqual([true, false]);
+  });
+
+  it('comes back above the line only past a band, so a pointer resting on it swaps nothing', () => {
+    const { h, splitter, told, to } = previewSetup();
+    to(119);
+    to(120);
+    to(119);
+    to(127);
+    expect(told).toEqual([true]);
+    splitter.pointerUp(toX(127));
+    expect(h.snapshot().sidebar.collapsed).toBe(true);
+    // A release that commits leaves the form until the owner has drawn the model and calls `release`.
+    expect(told).toEqual([true]);
+    splitter.release();
+    expect(told).toEqual([true, null]);
+  });
+
+  it('is told null by Escape, and by a release that changes nothing', () => {
+    const cancelled = previewSetup();
+    cancelled.to(110);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(cancelled.told).toEqual([true, null]);
+
+    const unchanged = previewSetup(true);
+    unchanged.to(200);
+    unchanged.to(100);
+    unchanged.splitter.pointerUp(toX(100));
+    expect(unchanged.told).toEqual([false, true, null]);
+  });
+
+  it('is not told anything by a drag that never crosses, or by a region nothing collapses', () => {
+    const { splitter, told } = previewSetup();
+    splitter.cancel();
+    expect(told).toEqual([]);
+
+    const { element } = region('x');
+    const onPreview = vi.fn();
+    const fixed = createSplitter({ axis: 'x', grow: 1, target: () => element, model: { measure: () => ({ size: 200, min: 100, max: 300 }), commit: () => false, key: () => false, reset: vi.fn() }, onPreview });
+    fixed.pointerDown(press(200, 0));
+    fixed.pointerMove(toX(0));
+    frame();
+    fixed.pointerUp(toX(0));
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe('where a release after a crossing lands', () => {
+  const release = (...raws: number[]) => {
+    const { h, splitter } = sidebarSetup();
+    splitter.pointerDown(press(SIDEBAR, 0));
+    for (const raw of raws) {
+      splitter.pointerMove(toX(raw));
+      frame();
+    }
+
+    splitter.pointerUp(toX(raws.at(-1)!));
+    return h.snapshot().sidebar;
+  };
+
+  it('stays collapsed at 127 and expands at 128 once below the line', () => {
+    expect(release(100, 127).collapsed).toBe(true);
+    expect(release(100, 128)).toEqual({ width: SIDEBAR_MIN, collapsed: false });
+  });
+
+  it('stays expanded at 120 when it was never below', () => {
+    expect(release(120)).toEqual({ width: SIDEBAR_MIN, collapsed: false });
+  });
+
+  it('has no band on the panel: back above its line by less than one, it stays open', () => {
+    const { h, splitter } = setup();
+    splitter.pointerDown(down(500));
+    // The raw height is 270 less the pointer's travel; the panel's line is 80.
+    splitter.pointerMove(toY(700));
+    frame();
+    splitter.pointerMove(toY(688));
+    frame();
+    splitter.pointerUp(toY(688));
+    expect(h.snapshot()).toMatchObject({ open: true, height: MIN });
+  });
+
+  it('is told each of three crossings, before the frame writes its size; Escape from a collapsed start drops the form', () => {
+    const h = boot();
+    h.store.toggleSidebar();
+    const { element, writes } = region('x');
+    const told: Array<readonly [boolean | null, number]> = [];
+    const splitter = createSplitter({ axis: 'x', grow: 1, target: () => element, model: sidebarSplitterModel(h.store, () => WIDTH), onPreview: (form) => told.push([form, writes.length]) });
+    splitter.pointerDown(press(40, 0));
+    for (const raw of [200, 100, 200]) {
+      splitter.pointerMove(toX(raw));
+      frame();
+    }
+
+    expect(told).toEqual([[false, 0], [true, 1], [false, 2]]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(told.at(-1)?.[0]).toBeNull();
+    expect(h.snapshot().sidebar.collapsed).toBe(true);
+    expect(writes.at(-1)).toBe('');
   });
 });
