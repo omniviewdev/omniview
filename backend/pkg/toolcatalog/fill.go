@@ -3,6 +3,7 @@ package toolcatalog
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -19,7 +20,8 @@ import (
 // Connections take turns, from the one after the last that was read. What did not answer is read when nothing else is left,
 // in this pass and in the next, so that no connection starves another.
 //
-// What is published is one selection over what is held, the marks and the hold (resource_part.go).
+// What is published is computed, at every publication, from what the connections declared, the marks and the hold
+// (resource_part.go).
 
 const (
 	// fillReads is how many reads of a pass are under way at once, each of another plugin.
@@ -44,26 +46,13 @@ func compareRoutes(a, b resourceRoute) int {
 
 // fillState is what the fill has read under one hold. publish guards it.
 type fillState struct {
-	hold   uint64
+	hold uint64
+	// routes is what each connection declared. A connection that goes away takes its own with it.
 	routes map[resourceRoute]*routeState
-	// versions say which change of what was read each plugin is at, so that a part is made again only when it may differ.
-	// The builder counts the changes across holds: a version is never given twice.
-	versions map[string]uint64
 	// failed are the connections whose last read did not answer.
 	failed map[resourceRoute]bool
 	// failures counts the reads of actions that may succeed later, so that the types they were of are read last.
 	failures uint64
-	// facts are the operations and actions of each plugin (facts.go).
-	facts map[string]*pluginFacts
-}
-
-// changed says that what was read of plugin moved. publish is held.
-func (b *Builder) changed(plugin string) {
-	if b.fill.versions == nil {
-		b.fill.versions = map[string]uint64{}
-	}
-	b.fillVersion++
-	b.fill.versions[plugin] = b.fillVersion
 }
 
 // fillStamp is what the builder was when a pass of the fill started.
@@ -105,7 +94,7 @@ func (b *Builder) releaseResources() {
 func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
 	if b.fill.hold == hold {
-		b.fill = fillState{hold: 0, routes: nil, versions: nil, failed: nil, failures: 0, facts: nil}
+		b.fill = fillState{hold: 0, routes: nil, failed: nil, failures: 0}
 		b.publishResources()
 	}
 	b.publish.Unlock()
@@ -315,7 +304,7 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 	routes, failed := b.fillRoutes(stamp, all)
 	// What was marked, or read under a hold that is over, leaves the publication before anything is read, whatever the
 	// pass: a mark may have joined a pass over everything.
-	b.publishOutdated(ctx, stamp)
+	b.publishFill(ctx, stamp)
 	var w fillWork
 	w.changed.L = &w.mu
 	w.turns = make([]*connectionWork, 0, len(routes))
@@ -345,31 +334,9 @@ func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
 		})
 	}
 	group.Wait()
-	b.reopenPass(ctx, stamp)
 }
 
-// publishOutdated publishes what the fill holds if what is published was selected from something else.
-func (b *Builder) publishOutdated(ctx context.Context, stamp fillStamp) {
-	b.publish.Lock()
-	if _, pass := b.current(ctx, stamp, resourceRoute{"", ""}); pass && b.outdated() {
-		b.publishResources()
-	}
-	b.publish.Unlock()
-	b.deliver()
-}
-
-// reopenPass asks for the actions that were cut for room to be read again, when there is room now.
-func (b *Builder) reopenPass(ctx context.Context, stamp fillStamp) {
-	b.publish.Lock()
-	defer b.publish.Unlock()
-	if _, pass := b.current(ctx, stamp, resourceRoute{"", ""}); pass && b.reopen() {
-		b.mu.Lock()
-		b.wakeFillLocked(false)
-		b.mu.Unlock()
-	}
-}
-
-// publishFill publishes what the fill holds, unless the pass is over.
+// publishFill publishes what the fill holds, if that differs from what is published and the pass is not over.
 func (b *Builder) publishFill(ctx context.Context, stamp fillStamp) {
 	b.publish.Lock()
 	if _, pass := b.current(ctx, stamp, resourceRoute{"", ""}); pass {
@@ -405,8 +372,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 	defer b.publish.Unlock()
 	if b.fill.hold != stamp.hold {
 		b.fill = fillState{
-			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, versions: nil, failed: map[resourceRoute]bool{}, failures: 0,
-			facts: map[string]*pluginFacts{},
+			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, failed: map[resourceRoute]bool{}, failures: 0,
 		}
 	}
 	if b.inventory.Unread {
@@ -418,7 +384,7 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 	for _, plugin := range slices.Sorted(maps.Keys(b.names)) {
 		for _, connection := range slices.Sorted(slices.Values(b.confirmed[plugin])) {
 			route := resourceRoute{plugin, connection}
-			if state := b.fill.routes[route]; all || state == nil || state.reopened || b.markOf(route) > state.seen {
+			if state := b.fill.routes[route]; all || state == nil || b.markOf(route) > state.seen {
 				routes = append(routes, route)
 			}
 		}
@@ -427,9 +393,6 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool
 	failed := make([]bool, len(routes))
 	for i, route := range routes {
 		failed[i] = b.fill.failed[route]
-		if state := b.fill.routes[route]; state != nil {
-			state.reopened = false
-		}
 	}
 	return routes, failed
 }
@@ -467,82 +430,53 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	return outcome{kept: true, over: false, failed: false}
 }
 
-// apply keeps what was read of route, and says whether anything an entry shows changed. The actions of a type that did not
+// apply keeps what was read of route, and says whether it differs from what was held. The actions of a type that did not
 // move are kept: under the catalog's revision and the type's digest, of a connection that was not marked. publish is held.
 func (b *Builder) apply(route resourceRoute, next *routeState, stamp fillStamp) bool {
 	old := b.fill.routes[route]
 	next.seen = stamp.marks
+	if old == nil {
+		connectionRoom(route.plugin, next, b.limits.perPlugin)
+		b.fill.routes[route] = next
+		return true
+	}
 	b.mu.Lock()
-	marked := old != nil && b.markOf(route) > old.seen
+	marked := b.markOf(route) > old.seen
 	b.mu.Unlock()
-	same := old != nil && !marked && old.revision == next.revision
-	changed := old == nil || marked || !old.omitted.equal(next.omitted) || old.scopeValues != next.scopeValues ||
-		len(old.types) != len(next.types)
-	facts := b.factsOf(route.plugin)
-	// A connection has a place, and so is surveyed, whether or not it declares anything that is shown.
-	facts.place(route.connection)
-	gone := map[string]*typeState{}
-	if old != nil {
-		for _, t := range old.types {
-			gone[t.id] = t
+	same := !marked && old.revision == next.revision && (!cutActions(old) || !moved(old, next))
+	for _, t := range next.types {
+		at, found := slices.BinarySearchFunc(old.types, t.id, compareTypeID)
+		if !found {
+			continue
+		}
+		kept := old.types[at]
+		t.failed = kept.failed
+		if same && !differs(kept, t) {
+			// The omissions are copied: the room of the connection adds to them.
+			t.actions, t.left, t.cut, t.pending, t.indexed = kept.actions, kept.left.clone(), kept.cut, kept.pending, kept.indexed
 		}
 	}
-	for _, t := range next.types {
-		kept := gone[t.id]
-		delete(gone, t.id)
-		// Every type is applied, whatever has changed already.
-		changed = b.applyType(route, facts, t, kept, same) || changed
-	}
-	for id := range gone {
-		facts.drop(route.connection, id, true, true)
-	}
-	b.applyScopeValues(route, facts, next.scopeValues)
+	connectionRoom(route.plugin, next, b.limits.perPlugin)
 	b.fill.routes[route] = next
-	if changed {
-		b.changed(route.plugin)
-	}
-	return changed
+	was := *old
+	was.seen = next.seen
+	return marked || !reflect.DeepEqual(&was, next)
 }
 
-// applyType keeps one type of a read: its operations become facts, and what was read of its actions stays while it may
-// hold. It says whether anything of an entry changed. publish is held.
-func (b *Builder) applyType(route resourceRoute, facts *pluginFacts, t, kept *typeState, same bool) bool {
-	declared := kept != nil && kept.digest == t.digest && kept.opsKey == t.opsKey
-	changed := !declared
-	if !declared {
-		facts.drop(route.connection, t.id, false, true)
-	}
-	for i := range t.ops {
-		facts.put(route.connection, declarationKey{t.ops[i].id, t.ops[i].digest}, heldFact{
-			typ: t.id, face: t.face, facet: t.facet, keywords: t.keywords, op: t.ops[i].name, action: nil, on: nil,
-		})
-	}
-	switch {
-	case kept == nil:
-	case same && kept.digest == t.digest && kept.within == t.within:
-		t.failed, t.left, t.pending, t.trimmed, t.indexed = kept.failed, kept.left, kept.pending, kept.trimmed, kept.indexed
-	default:
-		t.failed = kept.failed
-		changed = facts.drop(route.connection, t.id, true, false) || kept.indexed != t.indexed || changed
-	}
-	// What the type says is in its facts; only the read of its actions needs it again.
-	t.ops = nil
-	if !t.pending {
-		t.facet, t.keywords = nil, nil
-	}
-	return changed
+// differs says that what a type declares moved.
+func differs(old, next *typeState) bool {
+	return old.digest != next.digest || old.opsKey != next.opsKey || old.within != next.within
 }
 
-// applyScopeValues keeps the one operation that has no type. publish is held.
-func (b *Builder) applyScopeValues(route resourceRoute, facts *pluginFacts, declared bool) {
-	if !declared {
-		facts.drop(route.connection, "", false, true)
-		return
-	}
-	key := declarationKey{resourceID(route.plugin, LaneOp, "", opScopeValues), contentDigest(opScopeValues)}
-	facts.put(route.connection, key, heldFact{
-		typ: "", face: "", facet: nil, keywords: nil, op: opScopeValues, action: nil, on: nil,
-	})
+// moved says that a type of old is gone or differs in next, or that next has one more.
+func moved(old, next *routeState) bool {
+	return !slices.EqualFunc(old.types, next.types, func(x, y *typeState) bool { return x.id == y.id && !differs(x, y) })
+}
+
+// cutActions says that the connection's room left actions out. Their room is its own to give: when any of its types moves,
+// all are read again.
+func cutActions(state *routeState) bool {
+	return slices.ContainsFunc(state.types, func(t *typeState) bool { return t.cut })
 }
 
 // actionTasks are the reads of actions that route has pending: what failed last goes last.
@@ -617,8 +551,7 @@ func retryable(err error) bool {
 }
 
 // applyActions keeps the actions of one type, that they cannot be read, or, of a read that may succeed later, only that it
-// failed. An answer of either other kind replaces what was held of the type's actions, and what was left out of them.
-// publish is held.
+// failed. publish is held.
 func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction.Descriptor, err error, again bool) {
 	state := b.fill.routes[route]
 	if state == nil {
@@ -635,25 +568,82 @@ func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction
 		state.types[at] = &t
 		return
 	}
-	facts := b.factsOf(route.plugin)
-	facts.drop(route.connection, typ, true, false)
-	t.pending, t.failed, t.trimmed, t.indexed = false, 0, false, err == nil
-	t.left = omissions{keys: nil, more: 0}
-	var actions []actionFact
+	t.pending, t.failed, t.cut, t.indexed = false, 0, false, err == nil
+	t.actions, t.left = nil, omissions{keys: nil, more: 0}
 	if err == nil {
-		actions, t.left = admitActions(route.plugin, &t, list, b.limits.perPlugin)
+		t.actions, t.left, t.cut = admitActions(route.plugin, &t, list, b.limits.perPlugin)
+		t.indexed = !t.cut
 	}
-	for i := range actions {
-		facts.put(route.connection, declarationKey{actions[i].id, actions[i].variant}, heldFact{
-			typ: typ, face: t.face, facet: t.facet, keywords: t.keywords, op: "", action: &actions[i], on: nil,
-		})
-	}
-	// What the type says is in its facts from here on.
-	t.facet, t.keywords = nil, nil
 	state.types[at] = &t
-	b.changed(route.plugin)
-	// The room is applied when what was added may be past it, and before a publication (trimHeld): not after every read.
-	if facts.added > b.limits.perPlugin {
-		b.trim(route.plugin, facts, b.inventory)
+	connectionRoom(route.plugin, state, b.limits.perPlugin)
+}
+
+// scopeKey is the key of the one operation of a plugin that has no type.
+func scopeKey(plugin string) declarationKey {
+	return declarationKey{resourceID(plugin, LaneOp, "", opScopeValues), contentDigest(opScopeValues)}
+}
+
+// connectionRoom keeps of what one connection declared the first room by id and content, and counts the rest. It depends
+// on that connection's declarations alone. A type that loses actions says that it lacks some.
+func connectionRoom(plugin string, state *routeState, room int) {
+	count := 0
+	for _, t := range state.types {
+		count += len(t.ops) + len(t.actions)
 	}
+	if state.scopeValues {
+		count++
+	}
+	if count <= room {
+		return
+	}
+	keys := make([]declarationKey, 0, count)
+	for _, t := range state.types {
+		for i := range t.ops {
+			keys = append(keys, declarationKey{t.ops[i].id, t.ops[i].digest})
+		}
+		for i := range t.actions {
+			keys = append(keys, declarationKey{t.actions[i].id, t.actions[i].variant})
+		}
+	}
+	if state.scopeValues {
+		keys = append(keys, scopeKey(plugin))
+	}
+	slices.SortFunc(keys, compareDeclarations)
+	first := keys[max(room, 0)]
+	past := func(k declarationKey) bool { return compareDeclarations(k, first) >= 0 }
+	for i, t := range state.types {
+		state.types[i] = typeRoom(t, past, &state.omitted)
+	}
+	if scope := scopeKey(plugin); state.scopeValues && past(scope) {
+		state.scopeValues = false
+		state.omitted.addKey(scope.digest())
+	}
+}
+
+// typeRoom is t without what is past its connection's room: the operations are counted in left, which the next read of the
+// types starts over, and the actions with the type, which keeps them until they are read again.
+func typeRoom(t *typeState, past func(declarationKey) bool, left *omissions) *typeState {
+	op := func(o opFact) bool { return past(declarationKey{o.id, o.digest}) }
+	action := func(a actionFact) bool { return past(declarationKey{a.id, a.variant}) }
+	if !slices.ContainsFunc(t.ops, op) && !slices.ContainsFunc(t.actions, action) {
+		return t
+	}
+	next := *t
+	next.ops, next.actions = nil, nil
+	for _, o := range t.ops {
+		if op(o) {
+			left.addKey(declarationKey{o.id, o.digest}.digest())
+			continue
+		}
+		next.ops = append(next.ops, o)
+	}
+	for _, a := range t.actions {
+		if !action(a) {
+			next.actions = append(next.actions, a)
+			continue
+		}
+		next.left.addKey(declarationKey{a.id, a.variant}.digest())
+		next.cut, next.indexed = true, false
+	}
+	return &next
 }

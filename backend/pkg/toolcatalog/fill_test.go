@@ -928,10 +928,10 @@ func TestTheRoomOfAPluginBoundsTheActionsKept(t *testing.T) {
 
 	b.publish.Lock()
 	var kept []string
-	for _, of := range b.fill.facts[fixturePlugin].types {
-		for key, fact := range of {
-			if fact.action != nil {
-				kept = append(kept, key.id)
+	for _, state := range b.fill.routes {
+		for _, typ := range state.types {
+			for _, action := range typ.actions {
+				kept = append(kept, action.id)
 			}
 		}
 	}

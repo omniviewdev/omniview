@@ -131,10 +131,9 @@ type Builder struct {
 	reads       uint64
 	inventory   Inventory
 	actions     map[string][][]sdkaction.Descriptor
-	fill        fillState               // what the fill has read under the hold (fill.go)
-	fillVersion uint64                  // counts the changes of what the fill read, across holds
-	trims       uint64                  // counts the walks of what the fill holds to keep it within a plugin's room
-	resources   map[string]resourcePart // the resource entries of each plugin, made of it
+	fill        fillState       // what the fill has read under the hold (fill.go)
+	selections  uint64          // counts the selections of a plugin's resource entries
+	resources   map[string]part // the resource entries of each plugin, selected from it
 	// confirmed are the connections that the last build read as connected: the fill reads no other, where the relay's
 	// projection keeps the last readiness.
 	confirmed map[string][]string
@@ -343,7 +342,7 @@ func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) 
 type generation struct {
 	read        reading
 	plugins     map[string]part
-	resources   map[string]resourcePart
+	resources   map[string]part
 	selected    selectionStamp
 	host        part
 	hostApplied uint64
@@ -359,7 +358,6 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	b.trimHeld(read.inventory)
 	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
@@ -407,7 +405,8 @@ func (b *Builder) prune(inventory Inventory, names map[string]string) {
 	for route := range b.fill.routes {
 		_, running := names[route.plugin]
 		if !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection) {
-			b.forgetRoute(route)
+			delete(b.fill.routes, route)
+			delete(b.fill.failed, route)
 		}
 	}
 }
@@ -692,24 +691,29 @@ func (b *Builder) publishHost() {
 	b.publishOver(host, applied, hosted)
 }
 
-// publishResources publishes the resource entries as they are now over the last build. publish is held.
+// publishResources publishes the resource entries as they are selected now over the last build, if they differ from those
+// published. publish is held.
 func (b *Builder) publishResources() {
-	b.publishOver(b.host, b.hostApplied, b.hostRead)
-}
-
-// publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
-// entries as they are now. publish is held.
-func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
-	b.trimHeld(b.inventory)
 	for {
-		if b.tryPublishOver(host, applied, hosted) {
+		if b.tryPublishOver(b.host, b.hostApplied, b.hostRead, true) {
 			return
 		}
 	}
 }
 
-// tryPublishOver publishes unless a mark or a hold arrived while the resource entries were selected. publish is held.
-func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family) bool {
+// publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
+// entries as they are now. publish is held.
+func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
+	for {
+		if b.tryPublishOver(host, applied, hosted, false) {
+			return
+		}
+	}
+}
+
+// tryPublishOver publishes unless a mark or a hold arrived while the resource entries were selected, and says whether it is
+// done. With onlyChanged it publishes nothing when the selection is what is published. publish is held.
+func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family, onlyChanged bool) bool {
 	number := b.snapshot.Generation + 1
 	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
@@ -721,6 +725,9 @@ func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family) boo
 	}
 	if !b.selectionCurrent(selected) {
 		return false
+	}
+	if onlyChanged && sameResources(resources, b.resources) {
+		return true
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
 	b.resources = resources
@@ -761,7 +768,7 @@ func confirmedOnly(inventory Inventory, confirmed map[string][]string) Inventory
 }
 
 // compose makes the snapshot of the parts. publish is held.
-func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part, resources map[string]resourcePart) Snapshot {
+func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part, resources map[string]part) Snapshot {
 	next := Snapshot{ //nolint:exhaustruct // The caller sets what was read.
 		Generation: number, Plugins: names, offered: host.offered,
 	}
@@ -788,7 +795,7 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 	parts := make([][]*Entry, 0, 2*len(order)+1)
 	parts = append(parts, take(ident.HostPlugin, host))
 	for _, plugin := range order {
-		parts = append(parts, take(plugin, plugins[plugin]), take(plugin, resources[plugin].part))
+		parts = append(parts, take(plugin, plugins[plugin]), take(plugin, resources[plugin]))
 	}
 	same = same && offset == len(previous)
 	if same {

@@ -54,8 +54,6 @@ type routeState struct {
 	// omitted are the types and query languages that have no entry.
 	omitted     omissions
 	scopeValues bool
-	// reopened says that actions of it that were cut are to be read again.
-	reopened bool
 	// seen is the last mark that was taken into account.
 	seen uint64
 }
@@ -66,9 +64,10 @@ type typeState struct {
 	digest [sha256.Size]byte
 	// opsKey tells the operations apart: they also follow what the host has of the type.
 	opsKey string
-	// ops, facet and keywords are what a read of the types says, until they are facts (facts.go): facet and keywords stay
-	// only while the actions are to be read.
+	// ops and actions are what the connection declares of the type, within its room, and facet and keywords what their
+	// entries say of it.
 	ops      []opFact
+	actions  []actionFact
 	facet    *ResourceFacet
 	keywords []string
 	// face is the digest of what the entries say of the type, apart from whether its actions are indexed.
@@ -76,12 +75,11 @@ type typeState struct {
 	// within says that the type is one of the first maxIndexedTypes, and actionable that it declares actions. pending says
 	// that they are to be read, and indexed that nothing of them is missing.
 	within, actionable, pending, indexed bool
-	// left are the actions that have no entry.
+	// left are the actions that have no entry, and cut says that some of them are past the connection's room.
 	left omissions
+	cut  bool
 	// failed orders the types whose last read may succeed later: 0 for one that did not fail so.
 	failed uint64
-	// trimmed says that facts of it were cut for the plugin's room: they are read again when there is room.
-	trimmed bool
 }
 
 // maxOmitted bounds the things left out that are told apart, for one connection or one type. Past it each is counted
@@ -112,9 +110,7 @@ func (o *omissions) addKey(key [sha256.Size]byte) {
 	o.keys[key] = struct{}{}
 }
 
-func (o omissions) equal(other omissions) bool {
-	return o.more == other.more && maps.Equal(o.keys, other.keys)
-}
+func (o omissions) clone() omissions { return omissions{keys: maps.Clone(o.keys), more: o.more} }
 
 func compareTypeID(t *typeState, id string) int { return cmp.Compare(t.id, id) }
 
@@ -143,7 +139,7 @@ type actionFact struct {
 func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 	out := &routeState{
 		provider: answer.Catalog.Provider, revision: answer.Catalog.Revision, types: nil, omitted: omissions{keys: nil, more: 0},
-		scopeValues: false, reopened: false, seen: 0,
+		scopeValues: false, seen: 0,
 	}
 	declared := answer.Catalog.Types
 	admitted := make(map[string]bool, min(len(declared), l.types))
@@ -207,8 +203,8 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, 
 	}
 	state := &typeState{
 		id: t.Type, digest: sha256.Sum256(encoded), opsKey: "", ops: nil, facet: facet, keywords: keywordList(t.Keywords), face: "",
-		within: false, actionable: false, pending: false, indexed: true, left: omissions{keys: nil, more: 0}, failed: 0,
-		trimmed: false,
+		within: false, actionable: false, pending: false, indexed: true, actions: nil, left: omissions{keys: nil, more: 0},
+		cut: false, failed: 0,
 	}
 	var names []string
 	var get, actionable bool
@@ -283,9 +279,10 @@ func contentDigest(parts ...string) string {
 }
 
 // admitActions are what the entries of the actions of a type that an agent is offered are made of, the first limit of them
-// by id, and what of them has no entry.
-func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limit int) ([]actionFact, omissions) {
+// by id, what of them has no entry, and whether any is past the limit.
+func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limit int) ([]actionFact, omissions, bool) {
 	var left omissions
+	var cut bool
 	eligible := make([]*sdkaction.Descriptor, 0, len(list))
 	for i := range list {
 		d := &list[i]
@@ -304,12 +301,14 @@ func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limi
 		if i > 0 && d.ID == eligible[i-1].ID {
 			continue
 		}
-		if len(out) >= limit {
-			left.add("action", t.id, d.ID)
-			continue
-		}
 		digest, err := sdkaction.DescriptorDigest(*d)
 		if err != nil {
+			continue
+		}
+		id, variant := resourceID(plugin, LaneAction, t.id, d.ID), contentDigest(digest, t.face)
+		if len(out) >= limit {
+			cut = true
+			left.addKey(declarationKey{id, variant}.digest())
 			continue
 		}
 		title := titleText(d.Label)
@@ -317,7 +316,7 @@ func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limi
 			title = titleText(d.ID)
 		}
 		out = append(out, actionFact{
-			id: resourceID(plugin, LaneAction, t.id, d.ID), digest: digest, variant: contentDigest(digest, t.face),
+			id: id, digest: digest, variant: variant,
 			name: d.ID, title: title, summary: summaryText(d.Description), keywords: keywordList(d.Keywords), effect: d.Effect,
 			hints: Hints{
 				ReadOnly: d.Effect == sdkaction.EffectRead, Destructive: d.Effect == sdkaction.EffectDestructive,
@@ -326,7 +325,7 @@ func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limi
 			scope: d.Scope,
 		})
 	}
-	return out, left
+	return out, left, cut
 }
 
 // newActionEntry is the entry of the action that fact was read from.
