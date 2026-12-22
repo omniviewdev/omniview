@@ -610,7 +610,7 @@
     border-color: var(--_fill);
   }
 
-  /* The glyph of a failing or attention block keeps one size on screen, 12 px, so that it is read at any scale. Its round ground is 16 px, and shrinks to the height of a smaller block so that it does not cover the neighbours. */
+  /* The glyph of a failing or attention block keeps one size on screen, 12 px, so that it is read at any scale. Its round ground is 16 px, and shrinks to the height of a smaller block so that it does not cover the neighbours. At the smallest scales the glyph itself still overlaps them, by choice: a failure that can be seen is worth more than a clean edge, and errors stay on top. */
   .alarm {
     position: absolute;
     box-sizing: border-box;

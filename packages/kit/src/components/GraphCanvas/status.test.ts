@@ -49,7 +49,7 @@ describe('status observations', () => {
   it.each(roles)('names a known %s verdict, counts it as affected only if it is a problem, and never counts an unknown as a verdict', (role) => {
     const nodes = [observed('a', role, { groupId: 'g' }), node('b', { groupId: 'g' }), observed('c', 'error', { groupId: 'g', state: 'last-seen' })];
     const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
-    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ ...(role === 'healthy' ? undefined : { role }), affected: role === 'attention' || role === 'error' ? 1 : 0, observed: 2, total: 3 });
+    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ ...(role === 'progress' || role === 'attention' || role === 'error' ? { role } : undefined), affected: role === 'attention' || role === 'error' ? 1 : 0, observed: 2, total: 3 });
   });
 
   it('counts a present member as observed whether or not it has a verdict, and claims healthy only when every one has that verdict', () => {
@@ -60,6 +60,12 @@ describe('status observations', () => {
     expect(rollup).toEqual({ affected: 0, observed: 5, total: 5 });
     const whole = nodes.map((item) => observed(item.id, 'healthy', member));
     expect(graphStatus(model(whole), shape)!.rollups.get(shape.holder.get('app')!)).toEqual({ role: 'healthy', affected: 0, observed: 5, total: 5 });
+  });
+
+  it('says that a fold was only partly observed even where no member has a verdict', () => {
+    const nodes = Array.from({ length: 12 }, (_, i) => node(`m${String(i).padStart(2, '0')}`, { groupId: 'g', state: i < 6 ? 'present' : 'last-seen' }));
+    const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
+    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('m00')!)).toEqual({ affected: 0, observed: 6, total: 12 });
   });
 
   it('counts only siblings in a stack, all originals in a closed frame and reads replacements through the same fold', () => {
