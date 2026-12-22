@@ -147,6 +147,35 @@ func TestMCPResourceActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) 
 	}
 }
 
+// No text of a provider's that is in a resource action shows a credential that a line break or another character splits
+// from its name.
+func TestMCPResourceActionShowsNoSplitCredential(t *testing.T) {
+	const token = "abcdef0123456789abcdef"
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: "widgets", Provider: "native", Authority: "authority-a"}
+	for _, between := range []string{"\n", "\r\n", "\u2028", "\v"} {
+		words := "Send Bearer" + between + token
+		descriptor := sdkaction.Descriptor{
+			ID: "restart", Scope: sdkaction.ScopeType, Label: words, Description: words, Effect: sdkaction.EffectWrite,
+			ParamsSchema: &sdkaction.Schema{
+				Description: words, AdditionalProperties: new(false),
+				Properties: map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}},
+			},
+		}
+		projected, ok := ProjectMCPResourceAction(&descriptor, &resourcev2.ResourceType{Type: "widgets", DisplayName: words}, &target)
+		require.True(t, ok)
+		shown, err := json.Marshal([]any{projected.Title, projected.Description, projected.InputSchema})
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+
+		cleaned, valid := MCPObjectSchema(descriptor.ParamsSchema)
+		require.True(t, valid)
+		MCPCleanSchema(cleaned)
+		shown, err = json.Marshal(cleaned)
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+	}
+}
+
 func TestMCPResourceBindingSchemaWireShape(t *testing.T) {
 	dimensions := []resourcev2.Dimension{{Name: "namespace"}, {Name: "workspace"}}
 	target := resourcev2.ReadTarget{Provider: "native", Authority: "cluster-a", Type: "items"}

@@ -42,8 +42,7 @@ func TestPluginActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) {
 	})
 	schema.Description = hostile
 	descriptor := sdkaction.Descriptor{
-		// Over the bound of a title and within what is read of one.
-		ID: "mark", Label: "Mark\u202e\x1b[31m\nit " + strings.Repeat("l", 512), Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: schema,
+		ID: "mark", Label: "Mark\u202e\x1b[31m\nit " + strings.Repeat("l", 1<<10), Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: schema,
 	}
 	info := toolInfo("fixture-plugin", "Fixture", descriptor, toolcatalog.PluginKind)
 	require.Equal(t, StatusOK, info.Status)
@@ -154,6 +153,27 @@ func TestAMetricLeftOutIsSaidInTheSingular(t *testing.T) {
 	}
 	description := metricTool(t, "Items", metrics).Description
 	require.True(t, strings.HasSuffix(description, ". 1 more metric is not listed. 1 metric has an id this tool cannot offer."), description)
+}
+
+// A name, a title or a description that a relay lists shows no credential that a line break or another character splits
+// from its name.
+func TestNoListingShowsASplitCredential(t *testing.T) {
+	const token = "abcdef0123456789abcdef"
+	for _, between := range []string{"\n", "\r\n", "\u2028", "\v", "\u00a0"} {
+		words := "Send Bearer" + between + token
+		spec := ResourceSpec{Area: AreaSkills, Plugin: "fixture-plugin", URI: "omniview://skills/fixture-plugin/x", Name: words, Title: words, Description: words}
+		info := toolInfo("fixture-plugin", words, sdkaction.Descriptor{
+			ID: "mark", Label: words, Description: words, Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}}),
+		}, pluginTool)
+		require.Equal(t, StatusOK, info.Status)
+		shown, err := json.Marshal([]any{
+			mcpResource(spec), mcpTool(info), listConnectionsInfo("fixture-plugin", words).Title,
+			mcpPrompt(listedPrompt{name: "fixture-plugin_x", spec: PromptSpec{Plugin: "fixture-plugin", Name: "x", Title: words, Description: words}}),
+		})
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+	}
 }
 
 // A provider's resources and prompts, described plainly, are listed as they are described.

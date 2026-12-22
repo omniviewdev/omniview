@@ -20,27 +20,108 @@ func TestShownAsIsRefusesOnlyWhatNormalisingWouldChange(t *testing.T) {
 	}
 }
 
-// The part of a long text that is read ends at a space, so that no credential in it is cut away from the part that names it:
-// userinfo cut before its "@" looks like a host and a port.
-func TestTheCutDoesNotSplitACredentialFromWhatNamesIt(t *testing.T) {
-	const reach = 4 * DescriptionBytes
-	for name, kept := range map[string]string{
-		"userinfo": "https://user:hunter",
-		// What is left out of what is shown ends no token, and neither does a space that no pattern takes for one.
-		"userinfo that a control is in":         "https://user:hun\vter",
-		"userinfo that a no-break space is in":  "https://user:hun\u00a0ter",
-		"userinfo that a carriage return is in": "https://user:hun\rter",
+// every is what each entry of the cleaner makes of text.
+func every(text string) []string {
+	return []string{Description(text), Clean(text, DescriptionBytes), Inline(text, DescriptionBytes), Inline(text, LabelBytes)}
+}
+
+// Nothing is cut before the whole text is redacted, so no cut parts a credential from what names it, whatever stands
+// between them: userinfo without its "@" looks like a host and a port.
+func TestNoCutPartsACredentialFromWhatNamesIt(t *testing.T) {
+	for name, between := range map[string]string{
+		"nothing":              "",
+		"vertical tab":         "\v",
+		"form feed":            "\f",
+		"next line":            "\u0085",
+		"line separator":       "\u2028",
+		"no-break space":       "\u00a0",
+		"a space in an escape": "\x1b[1 q",
+		"a space in a title":   "\x1b]0; t\x07",
 	} {
 		t.Run(name, func(t *testing.T) {
-			// The control characters are read and not shown, so what stands at the cut would be shown right after "see".
-			text := "see " + strings.Repeat("\x00", reach-len("see ")-1-len(kept)) + " " + kept + "2secret@example.test/path"
-			require.Equal(t, kept, text[reach-len(kept):reach])
-			require.Equal(t, "see", Description(text))
-			require.Equal(t, "see ", Clean(text, DescriptionBytes))
-			require.Equal(t, "see ", Inline(text, DescriptionBytes))
+			url := "https://user:hunter2secret" + between + "@example.test/"
+			// At the start of a text far longer than what is shown, and behind padding that is read and not shown.
+			for _, text := range []string{
+				"see " + url + strings.Repeat("p", 4*DescriptionBytes), "see " + strings.Repeat("\x00", 4*DescriptionBytes-64) + " " + url,
+			} {
+				for _, shown := range every(text) {
+					require.NotContains(t, shown, "hunter2")
+				}
+			}
 		})
 	}
-	require.Empty(t, Description(strings.Repeat("x", reach+1)), "one token that does not end in what is read")
+	long := strings.Repeat("x", 100*DescriptionBytes)
+	require.Equal(t, long[:DescriptionBytes], Description(long), "a long word is cut, not left out")
+	for _, shown := range every(strings.Repeat("x", 256<<10+1)) {
+		require.Empty(t, shown, "a text that is too long to read whole is not shown")
+	}
+}
+
+// What stands between a word and the credential that it names does not hide the credential: a line break, another space,
+// or what is not shown at all.
+func TestACredentialThatSomethingSplitsFromItsNameIsFound(t *testing.T) {
+	for name, between := range map[string]string{
+		"line feed":                "\n",
+		"carriage return and feed": "\r\n",
+		"line separator":           "\u2028",
+		"vertical tab":             "\v",
+		"form feed":                "\f",
+		"next line":                "\u0085",
+		"no-break space":           "\u00a0",
+		"null":                     "\x00",
+		"zero width space":         "\u200b",
+		"terminal escape":          "\x1b[1m",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, text := range []string{"Send Bearer" + between + "abcdef0123456789", `{"a":"Send Bearer` + between + `abcdef0123456789"}`} {
+				for _, shown := range every(text) {
+					require.NotContains(t, shown, "abcdef0123456789", "%q", text)
+				}
+			}
+		})
+	}
+}
+
+// What is invisible can split a credential as well as part it from its name, so then nothing of the text is shown.
+func TestACredentialThatIsSplitTwiceLeavesNoEnd(t *testing.T) {
+	for _, shown := range every("Send Bearer\x00abcdef\x00ghijklmnop") {
+		require.Equal(t, "[REDACTED]", shown)
+	}
+}
+
+// What an escape of JSON writes is read as what it stands for, in a key and in a value.
+func TestACredentialThatAnEscapeSpellsIsFound(t *testing.T) {
+	for name, text := range map[string]string{
+		"an escaped space in a key":   `{"Bearer\u0020abcdef0123456789":"x"}`,
+		"an escaped letter in a key":  `{"\u0042earer abcdef0123456789":"x"}`,
+		"an escaped space in a value": `{"a":"Bearer\u0020abcdef0123456789"}`,
+		"a line break in a value":     `{"a":"Bearer\nabcdef0123456789"}`,
+		"an escaped control":          `{"a":"Bearer\u000babcdef0123456789"}`,
+		"a document in a string":      `{"a":"{\"Bearer\\u0020abcdef0123456789\":1}"}`,
+		"not a document":              `the header {"Bearer\u0020abcdef0123456789"} is sent`,
+		"an escaped URL":              `see {"u":"https:\/\/user:abcdef0123456789\u0040example.test"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, shown := range every(text) {
+				require.NotContains(t, shown, "abcdef0123456789")
+			}
+		})
+	}
+}
+
+// An example of JSON with no credential in it is shown as it was written, names of credentials and all.
+func TestAnExampleOfJSONIsUnchanged(t *testing.T) {
+	const example = "{\n  \"kind\": \"Widget\",\n  \"spec\": {\"automountServiceAccountToken\": true, \"max_token\": 4096, " +
+		"\"tokenExpirationSeconds\": 3600, \"notes\": [\"a: b\", \"é \\u00e9 \\\\n\", \"{\\\"password_policy\\\": 12}\"]}\n}"
+	// Byte for byte, not as the same JSON.
+	for shown, want := range map[string]string{
+		Description(example):             example,
+		Clean(example, DescriptionBytes): example,
+	} {
+		require.Zero(t, strings.Compare(want, shown), shown)
+	}
+	line := Inline(example, DescriptionBytes)
+	require.Zero(t, strings.Compare(strings.ReplaceAll(example, "\n", " "), line), line)
 }
 
 // A key of a document is shown as its text is, so a credential in one is removed as in any text.
