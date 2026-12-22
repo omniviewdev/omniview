@@ -63,6 +63,9 @@ export class AuthorityEvidence {
  * CatalogPresentationChange is the payload of EventCatalogPresentation.
  */
 export class CatalogPresentationChange {
+    /**
+     * PluginID and ConnectionID are empty in what a page of a browser is told: any catalog it holds may have changed.
+     */
     "pluginId": string;
     "connectionId": string;
 

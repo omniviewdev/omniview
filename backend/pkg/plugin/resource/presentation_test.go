@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
@@ -76,10 +79,58 @@ func presentedType(name string, p *resource.TypePresentation) resource.ResourceT
 	return descriptor
 }
 
+// hintWindow is a window as Wails builds it, to the extent that a signal reaches it: a native window is told through its
+// own, and records what it was told.
+type hintWindow struct {
+	application.Window
+	id uint
+
+	mu      sync.Mutex
+	told    []string
+	emitted []string
+}
+
+func (w *hintWindow) ID() uint { return w.id }
+
+func (w *hintWindow) OnWindowEvent(events.WindowEventType, func(*application.WindowEvent)) func() {
+	return func() {}
+}
+
+func (w *hintWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.record(&w.told, event.Name, event.Data)
+}
+
+func (w *hintWindow) record(into *[]string, name string, data any) {
+	encoded, err := json.Marshal(data)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if name == "resource/catalog/presentation" && err == nil {
+		*into = append(*into, string(encoded))
+	}
+}
+
+func (w *hintWindow) heard(from *[]string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(*from)
+}
+
+// hintPage is the page of a browser: Wails names it by a client, cannot address it, and sends what it emits to every page.
+type hintPage struct{ *hintWindow }
+
+func (p hintPage) ClientID() string { return "client" }
+
+func (p hintPage) EmitEvent(name string, data ...any) bool {
+	p.record(&p.emitted, name, data[0])
+	return true
+}
+
 // presentationFixture is one plugin of one type per document. It counts the calls for a schema.
 type presentationFixture struct {
 	ctrl      *controller
-	emitter   *recordingEmitter
+	wrapper   *ServiceWrapper
+	realm     *invocation.WindowRealm
+	window    *hintWindow
 	provider  *mockProvider
 	declared  []resource.ResourceType
 	documents map[string]string
@@ -90,8 +141,10 @@ type presentationFixture struct {
 
 func newPresentationFixture(t *testing.T, documents map[string]string, types ...resource.ResourceType) *presentationFixture {
 	t.Helper()
-	ctrl, emitter := newTestControllerWithEmitter(t)
-	f := &presentationFixture{ctrl: ctrl, emitter: emitter, declared: types, documents: documents, revision: "r1", calls: &atomic.Int64{}}
+	ctrl, _ := newTestControllerWithEmitter(t)
+	f := &presentationFixture{ctrl: ctrl, window: &hintWindow{id: 1}, declared: types, documents: documents, revision: "r1", calls: &atomic.Int64{}}
+	f.realm = invocation.NewWindowRealm(ctrl.RetireSourceOwner)
+	f.wrapper = &ServiceWrapper{Ctrl: ctrl, Realm: f.realm}
 	f.provider = &mockProvider{
 		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 			catalog := canonicalTestCatalog("proof", "unused")
@@ -113,24 +166,24 @@ func newPresentationFixture(t *testing.T, documents map[string]string, types ...
 	return f
 }
 
-// signals is what the host told every window about presentations, as each window reads it.
-func (f *presentationFixture) signals(t *testing.T) []string {
+// signals is what the fixture's window was told. It waits for the deliveries under way, so it runs inside a bubble.
+func (f *presentationFixture) signals(*testing.T) []string {
+	synctest.Wait()
+	return f.window.heard(&f.window.told)
+}
+
+// readAs reads the catalog of a connection as the runtime of a window does.
+func (f *presentationFixture) readAs(t *testing.T, window application.Window, connection string) resource.Catalog {
 	t.Helper()
-	var out []string
-	for _, event := range f.emitter.EventsWithKey("resource/catalog/presentation") {
-		require.Len(t, event.Data, 1)
-		encoded, err := json.Marshal(event.Data[0])
-		require.NoError(t, err)
-		out = append(out, string(encoded))
-	}
-	return out
+	ctx := context.WithValue(context.Background(), application.WindowKey, window)
+	catalog, err := f.wrapper.Catalog(ctx, "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: connection}})
+	require.NoError(t, err)
+	return catalog
 }
 
 func (f *presentationFixture) catalog(t *testing.T) resource.Catalog {
 	t.Helper()
-	catalog, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "conn-1"}})
-	require.NoError(t, err)
-	return catalog
+	return f.readAs(t, f.window, "conn-1")
 }
 
 func (f *presentationFixture) readSchema(t *testing.T, typ string) {
@@ -304,6 +357,67 @@ func TestAHeldSchemaThatIsNoLongerCurrentServesNoHint(t *testing.T) {
 	}
 }
 
+// An authority can be replaced with no change of the catalog revision: the hints read under the old one are withdrawn.
+func TestAHintIsWithdrawnWhenItsAuthorityIsReplaced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		epoch := bindingTestEpoch(t)
+		declared := declaredPresentation(column("size", "spec", "size"))
+		presented := func(backing string) resource.Catalog {
+			catalog := bindingTestCatalog(t, epoch, "unchanged", backing)
+			catalog.Types[0].DefaultRepresentation = catalog.Types[0].Representations[0].ID
+			catalog.Types[0].Presentation = declared
+			return catalog
+		}
+		f := newPresentationFixture(t, nil)
+		catalog := presented("before")
+		f.provider.ResolveSchemaFunc = func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			return inlineSchemaBinding(presentationSchema(false)), nil
+		}
+		registerMockPlugin(f.ctrl, "p1", &bindingTestProvider{mockProvider: f.provider, catalog: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			return catalog, nil
+		}})
+		route := bindingTestRequest().Route
+		f.readAs(t, f.window, route.Connection)
+		representation := catalog.Types[0].Representations[0]
+		_, err := f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", resource.SchemaRequest{Route: route, Type: "objects", Target: resource.SchemaTarget{Representation: &representation}})
+		require.NoError(t, err)
+		require.Len(t, presentationOf(t, f.readAs(t, f.window, route.Connection), "objects").Columns, 1)
+		before := f.signals(t)
+
+		catalog = presented("after")
+		_, err = f.ctrl.ResolveTarget(testInvocationContext(), "p1", bindingTestRequest())
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{`{"pluginId":"p1","connectionId":"binding-route","type":"objects","withdrawn":true}`}, f.signals(t)[len(before):])
+	})
+}
+
+// A signal names a plugin, a connection and a type, so it goes only to the native windows that were served that
+// connection's catalog. A page of a browser cannot be addressed: what is emitted to it is heard by every page, so it
+// names nothing.
+func TestASignalReachesOnlyTheWindowsThatHoldTheCatalog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		declared := declaredPresentation(column("size", "spec", "size"))
+		f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+		elsewhere, closed, page := &hintWindow{id: 2}, &hintWindow{id: 3}, hintPage{&hintWindow{id: 4}}
+		f.catalog(t)
+		f.readAs(t, elsewhere, "conn-2")
+		f.readAs(t, closed, "conn-1")
+		f.readAs(t, page, "conn-1")
+		closedScope, err := f.realm.AdmitWindow(closed)
+		require.NoError(t, err)
+		f.ctrl.RetireSourceOwner(closedScope.Principal().Owner())
+
+		f.readSchema(t, "widgets")
+
+		assert.Equal(t, []string{`{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":false}`}, f.signals(t))
+		assert.Empty(t, elsewhere.heard(&elsewhere.told), "a window that holds another connection learns nothing")
+		assert.Empty(t, closed.heard(&closed.told), "a window that is gone is told nothing")
+		assert.Empty(t, page.heard(&page.told))
+		assert.Equal(t, []string{`{"pluginId":"","connectionId":"","withdrawn":false}`}, page.heard(&page.emitted))
+	})
+}
+
 func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
 	const (
 		added     = `{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":false}`
@@ -381,6 +495,10 @@ func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
 // Every way a block leaves the host process: the window's catalog read, the observation that the connection broker hands
 // another plugin and the relay reads, the schema answers, the schema binding, the signal and the log.
 func TestNoServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
+	synctest.Test(t, noServingPathCarriesAHintThatWasNotAdmitted)
+}
+
+func noServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
 	marked, named := column("pin", "spec", "pin"), column("token", "spec", "apiToken")
 	marked.Title, named.Title = "UNVETTED-MARKED", "UNVETTED-NAMED"
 	declared := declaredPresentation(column("size", "spec", "size"), marked, named)
@@ -392,10 +510,10 @@ func TestNoServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
 	sent := map[string]any{}
 
 	read := func(stage string) {
-		sent[stage+" catalog"] = f.catalog(t)
-		window, err := (&ServiceWrapper{Ctrl: f.ctrl}).Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: route})
+		host, err := f.ctrl.Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: route})
 		require.NoError(t, err)
-		sent[stage+" window"] = window
+		sent[stage+" catalog"] = host
+		sent[stage+" window"] = f.catalog(t)
 	}
 	read("before")
 

@@ -8,6 +8,14 @@ import { useResourceTypes } from './useResourceTypes';
 const native = vi.hoisted(() => ({
   catalog: vi.fn(),
   listeners: new Map<string, (event: { data: unknown }) => void>(),
+  link: (_state: 'up' | 'down' | 'unknown') => undefined as void,
+}));
+vi.mock('../../eventsReconnect', () => ({
+  observeEventsLink: (listener: (state: 'up' | 'down' | 'unknown') => void) => {
+    native.link = listener;
+    listener('unknown');
+    return () => undefined;
+  },
 }));
 vi.mock('@wailsio/runtime', () => ({
   Events: {
@@ -86,6 +94,33 @@ describe('a signal about the presentation of a catalog', () => {
 
     const next = mount();
     await waitFor(() => expect(next.result.current.data?.[0]?.presentation).toEqual(hinted));
+  });
+
+  it('reads every catalog again for a signal that names none, which is what a page of a browser is told', async () => {
+    native.catalog.mockResolvedValueOnce(answer(hinted)).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+
+    await signal({ pluginId: '', connectionId: '', withdrawn: true });
+
+    await waitFor(() => expect(screen.result.current.data?.map((type) => type.presentation)).toEqual([status, status]));
+    expect(native.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the hints when the events connection goes, and reads the catalog again when it comes back', async () => {
+    native.catalog.mockResolvedValueOnce(answer(hinted)).mockResolvedValue(answer(status));
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+
+    // What the host withdraws while the connection is down is told to nobody.
+    await act(async () => native.link('down'));
+    await waitFor(() => expect(screen.result.current.data?.map((type) => type.presentation)).toEqual([status, status]));
+    expect(native.catalog).toHaveBeenCalledTimes(1);
+
+    await act(async () => native.link('up'));
+    await waitFor(() => expect(screen.result.current.data?.[1]?.presentation).toEqual(hinted));
+    expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
+    expect(native.catalog).toHaveBeenCalledTimes(2);
   });
 
   it('keeps an answer that was still on its way from restoring what was withdrawn', async () => {

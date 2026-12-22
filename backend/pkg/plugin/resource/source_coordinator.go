@@ -935,6 +935,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	sc := c.sources
 	// Fence publication before sweeping either arm, even if admission is still in progress.
 	sc.delivery.Retire(owner)
+	c.releaseCatalogs(owner)
 	sc.mu.Lock()
 	c.searchObservations.dropActor(owner)
 	// The owner leaves every session it read. A session that other owners read on stays open for them; one that no owner reads is closed.
