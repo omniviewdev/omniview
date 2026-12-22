@@ -4,6 +4,8 @@ The performance budgets of the telemetry frame plan ("09 Telemetry frame impleme
 budgets") are targets for the signals code. This page records what the code does **today**, so that no path gets
 slower and so that "at or better than logs v2" has a number to be compared with. S0 records baselines, not verdicts.
 [Hub (S3)](#hub-s3) compares the new reader with its targets beside the metric coordinator's baselines.
+[The signals provider and the logs port (S2)](#the-signals-provider-and-the-logs-port-s2) lists the rows of S2; none of
+them is recorded yet.
 
 **Every number on this page is a local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner
 class.** Where the page cannot give a number it says so and why. Nothing here was guessed.
@@ -33,7 +35,7 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 |----------|----------------|----------------------|
 | Go frame build and validate, 10,000-point series | S1 builds the frame (plugin-sdk v0.45.0). Builder told its rows, then `Validate`, on S0's dataset: **58.0 µs** on a grid (5.8 ns/point; 87 kB and 59 allocations; spread 1%), **90.1 µs** irregular (9.0 ns/point; 169 kB and 59 allocations; spread 3%). `Validate` alone: 6.2 µs on a grid and 14.0 µs irregular, 22 allocations and 1,048 B whatever the length. The SDK's `AllocsPerRun` tests hold that the allocations do not grow with the rows. | SDK `pkg/signals` `BenchmarkFrameBuildValidate`, `BenchmarkFrameValidate` (table "SDK frame") |
 | Proto size, series | Legacy per-point wire size, 10,000 points: **19 B/point** with times on whole seconds and no labels, **24 B/point** with millisecond times, **67 B/point** with millisecond times and two labels on every point. Finite window series: 19 and 24 B/point. **S1's frame, beside it:** **8.04 B/point** on a grid (78.5 KiB for 10,000 points; 8.02 for a 3-decimal dataset) and **12.03 B/point** irregular (117.5 KiB; 12.01 for 3 decimals), the arithmetic of one 8-byte double and a validity bit, and 4-byte microsecond steps off the grid. | `plugin-sdk` `pkg/v1/metric` `BenchmarkSeriesProto` (table "SDK series proto"); `pkg/signals` `BenchmarkFrameProto` (table "SDK frame") |
-| promql decode, 10,000 points | Grafana builtin's decoder: median 7.03 ms, 703 ns/point, 54 MB/s, 63,330 allocs (spread 44%). The Kubernetes plugin's own Prometheus decoder (a second one) is in the read-only plugin repository and was not benchmarked. | `internal/builtinplugins/grafana` `BenchmarkPrometheusDecode`, `BenchmarkPrometheusRange` |
+| promql decode, 10,000 points | Grafana builtin's decoder: median 7.03 ms, 703 ns/point, 54 MB/s, 63,330 allocs (spread 44%). The Kubernetes plugin's own Prometheus decoder (a second one) is in the read-only plugin repository and was not benchmarked. S2's decoder, `pkg/signals/promql`, is [not recorded](#the-signals-provider-and-the-logs-port-s2). | `internal/builtinplugins/grafana` `BenchmarkPrometheusDecode`, `BenchmarkPrometheusRange` |
 | Window JSON, 10,000-point on-grid series | Today's finite window as JSON on a regular grid: **578.6 KiB** (59.25 B/point), encoded in 1.73 ms (spread 64%). The parse into columns is a browser row and was **not measured** (see "Browser rows"). **S1's frame, beside it:** **188.5 KiB** (19.30 B/point) for the same dataset, encoded in 384 µs (spread 9%) with no allocation; **58.2 KiB** (5.96 B/point) for a 3-decimal dataset (315 µs). The 17-digit values alone are 19.2 B each as shortest text, so the full-precision size is the values' own. | `backend/pkg/plugin/metric` `BenchmarkFiniteWindowJSON/grid`; SDK `pkg/signals` `BenchmarkFrameWindowJSON` |
 | Window JSON, 10,000-point irregular series | **616.5 KiB** (63.13 B/point), encoded in 2.52 ms (spread 38%). **S1's frame, beside it:** **276.3 KiB** (28.29 B/point) for the same dataset, encoded in 525 µs (spread 16%); **146.0 KiB** (14.95 B/point) for a 3-decimal dataset (400 µs). | `BenchmarkFiniteWindowJSON/irregular`; SDK `BenchmarkFrameWindowJSON` |
 | Hub query, cache hit | S0's coordinator: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). [S3](#hub-s3): 7.56 µs and 341 µs per query; p95 12.33 µs and 571 µs. The window round trip through the desktop adapter is **not measured**. | `BenchmarkFiniteQuery/targets=N/cache-hit`, `BenchmarkHubQuery/subjects=N/cache-hit` |
@@ -78,7 +80,7 @@ nightly run"); "H" is hand-run. Tables of every measured row follow this one.
 |-----------|-----------|-----|--------|
 | SDK follow, 1 / 20 / 100 sources, read of 1 or 100 lines | SDK `BenchmarkFollow` (input built before the timer starts: the old `BenchmarkFollow100Sources` timed it) | N | 0.46 to 7.3 million lines/s; 856 to 2,150 cpu-ns/line with 1-line reads, 244 to 394 with 100-line reads; 272 to 299 B/line; 1.2 allocs/line (100-line reads), 3.2 (1-line reads) |
 | Reader pieces: line scan, timestamp split | SDK `BenchmarkScanLines`, `BenchmarkSplitTimestamp` | N | scan 55 to 60 ns/line at 120 to 167 B, 283 ns at 4 KB; split 30 to 38 ns (4 ns with no timestamp), 0 allocs |
-| Reader pieces: severity detection | none | n/a | **Not measurable**: `DetectSeverity` does not exist (S2 builds it; question 5 is with Joshua). |
+| Reader pieces: severity detection | SDK `BenchmarkDetect` (`pkg/severity`), `BenchmarkDetectInReader` (`pkg/signals/logs`); logs v2 detects nothing | H | [Not recorded](#the-signals-provider-and-the-logs-port-s2). S2 built `severity.Detect`. |
 | Wire: convert, marshal, unmarshal, convert back | SDK `BenchmarkWire` | N | 139 B/line on the wire for 120-byte lines, 187 B for 167-byte JSON lines; unmarshal 236 allocs per 100-line batch |
 | Host to window: encode, one and three windows | host `BenchmarkHostToWindow`, `BenchmarkWindowAppend`, `BenchmarkThroughput` | N | 100 plain lines: 18.1 kB host JSON, 19.4 kB at the window, so **every 100-line payload is over Wails' 8 KiB inline limit** and travels by the parked-payload fetch; three windows cost 1.8 to 2.2 times one |
 | End to end, 1k / 10k / 50k lines/s, 1 and 20 sources | host `BenchmarkEndToEnd` | H | all six cells sustained their rate with no dropped payload, 50k lines/s included (in this container; the Go side only). p95: 79 / 81 ms at 1k, 35 / 19 ms at 10k, 9.2 / 17.7 ms at 50k (1 / 20 sources). CPU 8 to 31% of one core. |
@@ -440,12 +442,92 @@ Hits refresh recency, not the 30 s lifetime or the time through which a range ca
   window repeats the encoding (1.8 to 2.2 times the cost for three windows).
 - Reconnects wait out a 1 s backoff, and a replay of more than 1,000 lines takes another stream opening.
 
+## The signals provider and the logs port (S2)
+
+The code is plugin-sdk v0.60.0, the version `go.mod` pins. **Every result is Not recorded.** The machine was
+overloaded on 2026-12-22, when these rows were written, and no benchmark of this section was run. A budget is a target
+and no test asserts it.
+
+| Row | Benchmark | Budget | Result |
+|-----|-----------|--------|--------|
+| `severity.Detect`, 150 B line with no level | `pkg/severity` `BenchmarkDetect/150B` (also `150B-json`, `150B-logfmt`, `150B-klog`) | under 100 ns, 0 allocs | Not recorded |
+| `severity.Detect`, 4 KB line with no level | `pkg/severity` `BenchmarkDetect/4KB` (also `4KB-json`, `4KB-logfmt`, `4KB-klog`) | none | Not recorded |
+| Detection inside the reader | `pkg/signals/logs` `BenchmarkDetectInReader/{shape}/{detect,none}` | none | Not recorded |
+| promql decode, 10,000 points | `pkg/signals/promql` `BenchmarkDecode/10000points` (also `10000ownpoints`, `256subjects`) | at most 2 ms (the Grafana builtin's decoder: 7.03 ms) | Not recorded |
+| Wire, a current query of 256 subjects and its numeric answer | `pkg/signals` `BenchmarkQueryWire/{request,response}` | none | Not recorded |
+| Wire, decode of a 4 MiB response | `pkg/signals` `BenchmarkDecodeResponse4MiB` | none | Not recorded |
+| One `Query` of 256 rows, loopback gRPC beside an in-process call | `pkg/signals/plugin` `BenchmarkQueryRoundTrip/{in-process,loopback}` | none | Not recorded |
+| signalstest, wall time on the minimal provider | `go test -count=1` of `pkg/signals/signalstest/minimal` | under 10 s | Not recorded |
+
+### Logs v2 and the port, side by side
+
+`{shape}` is `plain-120B`, `json-167B`, `escapes-120B`, `4KB` and `1MiB`. "Compared" says whether the two benchmarks
+do the same work, so that `benchstat` may judge one against the other. The S0 numbers of logs v2 above are of another
+commit and another run, and are not the left side of these pairs.
+
+| Suite row | Logs v2, `pkg/v2/logs` | Result | Port, `pkg/signals/logs` | Result | Compared |
+|-----------|------------------------|--------|--------------------------|--------|----------|
+| Line scan | `ScanLines/{shape}` | Not recorded | `ScanLines/{shape}` | Not recorded | yes |
+| Timestamp split | `SplitTimestamp/{utc,micros,nanos,offset,none}` | Not recorded | the same names | Not recorded | yes |
+| Wire | `Wire/{convert,marshal,unmarshal,convert-back}/{shape}` | Not recorded | the same names | Not recorded | yes |
+| Follow | `Follow/sources={1,20,100}/read={1,100}-line` | Not recorded | `Follow/{1,20,100}sources/{1,100}-line` | Not recorded | **no** |
+| Idle cost | `Idle/sessions=100/sources={20,100}` | Not recorded | `Idle` | Not recorded | **no** |
+| Stalled host | `StalledHost/sources={20,100}` | Not recorded | `StalledHost` | Not recorded | **no** |
+| Reconnect and resume | `Resume/replay={100,999,3000}` | Not recorded | `Resume/{1,100}sources` | Not recorded | **no** |
+| Long follow with pod churn | `Churn/{restart,replace}` | Not recorded | `Churn` | Not recorded | **no** |
+| Many sessions on one plugin | `SharedOutput/slow={0s,200µs,2ms}` | Not recorded | `SharedOutput` | Not recorded | **no** |
+
+In the wire rows a port batch is a frame: `convert` builds the frame and its message, `convert-back` checks and reads
+it, and the batch's source entry has two labels where logs v2's has three.
+
+Why the other six are not compared, from the benchmarks at v0.60.0:
+
+- **Follow.** An iteration of logs v2 is 10,000 lines of about 30 bytes, fed to a session of a fixed input. An
+  operation of the port is one line of about 80 bytes from a stream that never ends, into a sink that takes everything
+  at once. Lines that the port delivers before the timer starts count toward its operations.
+- **Idle cost.** Logs v2 holds 100 sessions and reports their goroutines, heap, CPU and timers. The port times one
+  scheduler between messages and reports its timers.
+- **Stalled host.** Logs v2 reports what is held for a host that takes nothing. The port times the handling of one
+  chunk, and empties the output each time.
+- **Reconnect and resume.** Logs v2 breaks and replays a stream and reports openings, repeated lines and backoff. The
+  port times the engine's scheduling of one break.
+- **Churn.** Logs v2 runs 2,000 restarts or replacements and reports the catalog and table sizes. The port times one
+  add, selection and removal in the engine.
+- **Shared output.** Logs v2 has four sessions and a consumer with a set delay. The port has eight sessions and a
+  consumer that never waits.
+
+"At or better than logs v2" can therefore be judged on scan, split and wire only. The other six need port benchmarks of
+logs v2's shape in the SDK.
+
+### Recording these rows
+
+In the container of "How the numbers were taken", under the benchmark lock, with the module cache holding the modules
+(both commands stay offline) and `benchstat` on `PATH`:
+
+```bash
+OUT=/path/to/results scripts/signals/logs-compare.sh sdk-signals
+```
+
+It runs both sides of every family at the pinned SDK, five samples each, fails when an expected row is missing, and
+writes each side's output and `benchstat.txt` (the compared families only) to `OUT`. Keep them with the commit that
+records the numbers. `sdk-signals --list` prints the rows and runs no benchmark. The rows of the first table are run
+with:
+
+```bash
+export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOMAXPROCS=2
+sdk=github.com/omniviewdev/plugin-sdk
+for row in severity:Detect signals/promql:Decode signals/logs:DetectInReader signals:QueryWire \
+  signals:DecodeResponse4MiB signals/plugin:QueryRoundTrip; do
+  go test "$sdk/pkg/${row%:*}" -run '^$' -bench "^Benchmark${row#*:}\$" -benchtime 500ms -count 5 -benchmem -cpu 2
+done
+go test -count=1 "$sdk/pkg/signals/signalstest/minimal" # five times; the median of the reported times
+```
+
 ## Rows that cannot be measured today
 
 | Plan row or suite row | Why |
 |-----------------------|-----|
 | Check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (binding, chart, events list, metrics view) does not exist yet. |
-| `DetectSeverity` | Does not exist (S2). Question 5 is with Joshua. |
 | Hub query through the desktop adapter | The [hub](#hub-s3) is measured in process. The adapter is not built yet. |
 | Runtime ingest, kit, hidden and background windows, window taking, table scroll, logs view, window memory in logs | Need a browser. The container image has no Playwright browsers and S0 did not install them, so none was run. See "Browser rows". |
 | Multi-source ordering, catch-up and view changes | Window and kit behaviours; not built. |
@@ -471,6 +553,9 @@ These need Chromium or the real Wails window, and **were not run in S0**.
 host and, with `SDK_ROOT` set to a plugin-sdk checkout, the idle, stalled-host, shared-output, churn and resume rows of
 the SDK. Run it inside a container limited with `--cpus 2` and hold the machine's benchmark lock around it. It does
 not run in CI.
+
+`scripts/signals/logs-compare.sh sdk-signals` runs the SDK rows of logs v2 beside the port's (see
+[Recording these rows](#recording-these-rows)).
 
 The hub's recurring poll and full-cache rows use `-benchtime=1x -count=5`. Run these separately from the query
 rows, under the same lock and CPU limit:
@@ -654,3 +739,57 @@ of the telemetry tool (`BenchmarkTelemetryTool/logs/...`) and the two logs packa
 Rows whose spread above is over 30% on this machine are the first to produce false alarms; `BenchmarkThroughput`,
 which depends on goroutine scheduling, is the least stable of the host's logs rows, and is the first to leave the list
 if the gate proves too noisy.
+
+The rows of S2, after the host pins a release that carries them (v0.60.0 does). The port's `BenchmarkFollow` is left
+out: lines delivered before its timer starts count toward its operations.
+
+```bash
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/severity <<'CASES'
+BenchmarkDetect/150B
+BenchmarkDetect/4KB
+CASES
+
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals/promql <<'CASES'
+BenchmarkDecode/10000points
+BenchmarkDecode/10000ownpoints
+BenchmarkDecode/256subjects
+CASES
+
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals/plugin <<'CASES'
+BenchmarkQueryRoundTrip/in-process
+BenchmarkQueryRoundTrip/loopback
+CASES
+
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals/logs <<'CASES'
+BenchmarkScanLines/plain-120B
+BenchmarkScanLines/json-167B
+BenchmarkScanLines/escapes-120B
+BenchmarkScanLines/4KB
+BenchmarkScanLines/1MiB
+BenchmarkSplitTimestamp/utc
+BenchmarkSplitTimestamp/micros
+BenchmarkSplitTimestamp/nanos
+BenchmarkSplitTimestamp/offset
+BenchmarkSplitTimestamp/none
+BenchmarkWire/convert/plain-120B
+BenchmarkWire/convert/json-167B
+BenchmarkWire/convert/escapes-120B
+BenchmarkWire/convert/4KB
+BenchmarkWire/convert/1MiB
+BenchmarkWire/marshal/plain-120B
+BenchmarkWire/marshal/json-167B
+BenchmarkWire/marshal/escapes-120B
+BenchmarkWire/marshal/4KB
+BenchmarkWire/marshal/1MiB
+BenchmarkWire/unmarshal/plain-120B
+BenchmarkWire/unmarshal/json-167B
+BenchmarkWire/unmarshal/escapes-120B
+BenchmarkWire/unmarshal/4KB
+BenchmarkWire/unmarshal/1MiB
+BenchmarkWire/convert-back/plain-120B
+BenchmarkWire/convert-back/json-167B
+BenchmarkWire/convert-back/escapes-120B
+BenchmarkWire/convert-back/4KB
+BenchmarkWire/convert-back/1MiB
+CASES
+```
