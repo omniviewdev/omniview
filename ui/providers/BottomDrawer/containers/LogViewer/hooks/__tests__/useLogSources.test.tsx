@@ -238,6 +238,17 @@ describe('the debounced sync of the selected sources, once the session has ended
     expect(screen.queryByText(/conflict|ended/i)).toBeNull();
   });
 
+  it('sends nothing for a viewer that left before its sync was due', async () => {
+    const hook = mount({ events: [], sessionId: 'session-1' }, surfaces);
+    await settle();
+    expect(view(hook).sources).toEqual(['web-0/app', 'web-1/app']);
+    hook.unmount();
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(client.update.calls).toEqual([]);
+  });
+
   it('shows the same when the rejection arrives after the viewer left', async () => {
     const late = Promise.withResolvers<never>();
     client.update.result = { pending: late.promise };
