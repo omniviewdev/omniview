@@ -521,6 +521,16 @@ func (pm *pluginManager) retireCredential(id string) bool {
 	return false
 }
 
+// recoveringLostBind reports what retireCredential would, and changes nothing: the plugin has no bind because the host
+// lost it and is recovering the plugin.
+func (pm *pluginManager) recoveringLostBind(id string) bool {
+	pm.credentialBinds.mu.Lock()
+	defer pm.credentialBinds.mu.Unlock()
+	_, bound := pm.credentialBinds.processes[id]
+	_, recovering := pm.credentialBinds.recovering[id]
+	return !bound && recovering
+}
+
 // endCredential ends a bind that has left the holder: the steps of retireCredential after the first, whoever ended it, the
 // host or the plugin. What this run remembers of the plugin's grants that a target rejected ends with the bind: what the plugin reads next
 // it reads through the references of a bind that is new (StoredCredentials.forgetGrants).

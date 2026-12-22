@@ -102,35 +102,43 @@ func TestTheProviderOfARunningPluginIsFoundAndAStoppedOneIsNot(t *testing.T) {
 	assert.Equal(t, 1, second.closed())
 }
 
-// The hub asks for providers from many goroutines while plugins start and stop: -race is what this test is for.
-func TestProvidersAreReadWhilePluginsStartAndStop(t *testing.T) {
+// heldClose is a provider whose close does not return until the test releases it.
+type heldClose struct {
+	*closable
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (h *heldClose) Close(ctx context.Context) error {
+	err := h.closable.Close(ctx)
+	h.closing <- struct{}{}
+	<-h.release
+	return err
+}
+
+// The close of a provider waits for its streams. While it waits, the hub's goroutines are answered that the plugin has no
+// provider, and a second stop closes nothing.
+func TestAProviderIsGoneBeforeItsCloseReturns(t *testing.T) {
 	controller := signalsprovider.NewController(logging.NewNop())
-	provider := newClosable()
-	done := make(chan struct{})
+	provider := &heldClose{closable: newClosable(), closing: make(chan struct{}, 2), release: make(chan struct{})}
+	require.NoError(t, controller.OnPluginStart("fixture-plugin", config.PluginMeta{}, serving(provider)))
+	stopped := make(chan error)
+	go func() { stopped <- controller.OnPluginStop("fixture-plugin", config.PluginMeta{}) }()
+	<-provider.closing
+
 	var readers sync.WaitGroup
 	for range 4 {
 		readers.Go(func() {
-			for {
-				if got, ok := controller.Provider("fixture-plugin"); ok {
-					assert.Same(t, provider, got)
-				}
-				select {
-				case <-done:
-					return
-				default:
-				}
-			}
+			_, ok := controller.Provider("fixture-plugin")
+			assert.False(t, ok, "a provider that is closing is not handed out")
 		})
 	}
-	for range 100 {
-		require.NoError(t, controller.OnPluginStart("fixture-plugin", config.PluginMeta{}, serving(provider)))
-		require.NoError(t, controller.OnPluginStop("fixture-plugin", config.PluginMeta{}))
-	}
-	close(done)
 	readers.Wait()
-	_, ok := controller.Provider("fixture-plugin")
-	assert.False(t, ok)
-	assert.Equal(t, 100, provider.closed())
+	require.NoError(t, controller.OnPluginStop("fixture-plugin", config.PluginMeta{}))
+
+	close(provider.release)
+	require.NoError(t, <-stopped)
+	assert.Equal(t, 1, provider.closed())
 }
 
 func TestAPluginStartedAgainIsServedByItsNewProvider(t *testing.T) {

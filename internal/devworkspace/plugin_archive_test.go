@@ -93,8 +93,9 @@ func TestArchiveRuntimeChangesHostReuseFingerprint(t *testing.T) {
 func TestArchiveReadinessIsCapabilityAware(t *testing.T) {
 	backend := sdkconfig.PluginMeta{ID: "p", Capabilities: []string{"resource", "ui"}}
 	frontend := sdkconfig.PluginMeta{ID: "f", Capabilities: []string{"ui"}}
-	// A capability the host knows and serves nothing for is never active, so readiness does not wait for it.
+	// The host serves signals, so readiness waits for a declared "signals" as for every backend capability.
 	signals := sdkconfig.PluginMeta{ID: "s", Capabilities: []string{"resource", "signals"}}
+	// The host serves nothing for agent guidance, so it is never active and readiness does not wait for it.
 	agent := sdkconfig.PluginMeta{ID: "a", Capabilities: []string{"agent"}, Agent: &sdkconfig.AgentSpec{Instructions: "agent/instructions.md"}}
 	for name, tc := range map[string]struct {
 		info  sdktypes.PluginInfo

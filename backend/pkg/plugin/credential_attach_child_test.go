@@ -759,7 +759,7 @@ func TestACrashHandledWhileAnAttachIsInFlightIsRecovered(t *testing.T) {
 	crashed := make(chan struct{})
 	go func() {
 		defer close(crashed)
-		c.pm.HandlePluginCrash(credentialPluginID)
+		c.pm.reportCrash(credentialPluginID)
 	}()
 	require.Eventually(t, func() bool {
 		_, bound := boundCredentialOf(c.pm, credentialPluginID)

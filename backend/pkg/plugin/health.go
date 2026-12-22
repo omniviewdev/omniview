@@ -378,35 +378,26 @@ func (hc *HealthChecker) markFailedLocked(pluginID, lastError, reason string) li
 	return lifecycle.TransitionNotice{}
 }
 
-// HandleCrashWithBackoff handles a plugin crash with exponential backoff.
+// handleCrashWithBackoff recovers the generation that crashed, with exponential backoff.
 // Uses an iterative loop instead of recursion to avoid stack growth.
-func (hc *HealthChecker) HandleCrashWithBackoff(pluginID string) {
-	hc.handleCrashWithBackoff(pluginID, nil)
-}
-
 func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probedCrash) {
-	var unlock func()
-	var recoveryOptions *LoadPluginOptions
-	if expected != nil {
-		unlock = hc.pm.lockProbedCrash(pluginID, expected, lifecycle.PhaseRecovering)
-		if unlock == nil {
-			return
-		}
-		hc.pm.recordsMu.RLock()
-		record := expected.record
-		recoveryOptions = &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
-			ID: record.ID, Enabled: record.Enabled, DevMode: record.DevMode, DevPath: record.DevPath,
-			ReleaseChannel: record.ReleaseChannel, InstalledAt: record.InstalledAt,
-			ArchiveProvenance: record.ArchiveProvenance,
-		}}
-		hc.pm.recordsMu.RUnlock()
+	unlock := hc.pm.lockProbedCrash(pluginID, expected, lifecycle.PhaseRecovering)
+	if unlock == nil {
+		return
 	}
+	hc.pm.recordsMu.RLock()
+	record := expected.record
+	recoveryOptions := new(LoadPluginOptions)
+	recoveryOptions.ExistingState = &plugintypes.PluginStateRecord{ //nolint:exhaustruct // The load reads the rest from the plugin's files.
+		ID: record.ID, Enabled: record.Enabled, DevMode: record.DevMode, DevPath: record.DevPath,
+		ReleaseChannel: record.ReleaseChannel, InstalledAt: record.InstalledAt,
+		ArchiveProvenance: record.ArchiveProvenance,
+	}
+	hc.pm.recordsMu.RUnlock()
 	hc.mu.Lock()
 	if hc.pm.quit.started.Load() {
 		hc.mu.Unlock()
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
 		return
 	}
 
@@ -417,9 +408,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	if hc.consumeCrashBudgetLocked(pluginID) {
 		notice := hc.markFailedLocked(pluginID, "plugin keeps crashing (crash budget exhausted)", "crash budget exhausted")
 		hc.mu.Unlock()
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
 		notice.Notify()
 		hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
 			PluginID: pluginID,
@@ -443,9 +432,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		hc.logger.Errorw(context.Background(), "cannot start crash recovery: manager context is nil", "pluginID", pluginID)
 		delete(hc.recoveryStates, pluginID)
 		hc.mu.Unlock()
-		if unlock != nil {
-			unlock()
-		}
+		unlock()
 		return
 	}
 
@@ -459,9 +446,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	state.owner = ctx
 	hc.recoveryCancels[pluginID] = cancel
 	hc.mu.Unlock()
-	if unlock != nil {
-		unlock()
-	}
+	unlock()
 
 	defer func() {
 		hc.mu.Lock()
@@ -475,10 +460,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 	}()
 	// After each failed reload, ownership moves to the record published by
 	// that reload. Capture it while holding the lifecycle lock.
-	var owned *recoveryRecord
-	if expected != nil {
-		owned = &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
-	}
+	owned := &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
 
 	for {
 		// Check if cancelled (plugin uninstalled).
@@ -489,20 +471,16 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		default:
 		}
 
-		if expected != nil {
-			unlock = hc.lockRecoveryRecord(pluginID, owned)
-			if unlock == nil {
-				return
-			}
-			if ctx.Err() != nil {
-				unlock()
-				return
-			}
+		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		if unlock == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			unlock()
+			return
 		}
 		backoff, attempt, proceed, notice := hc.beginRecoveryAttempt(pluginID, state)
-		if expected != nil {
-			unlock()
-		}
+		unlock()
 		if !proceed {
 			notice.Notify()
 			hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{
@@ -544,41 +522,37 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 
 		unbindAttempt := hc.pm.lifecycleBind(attemptCtx, pluginID)
 		var err error
-		if expected == nil {
-			_, err = hc.pm.ReloadPlugin(pluginID)
-		} else {
-			unlock = hc.lockRecoveryRecord(pluginID, owned)
-			if unlock == nil {
-				attemptSpan.AddEvent("recovery.superseded")
-				unbindAttempt()
-				endAttempt(context.Canceled)
-				return
-			}
-			if ctx.Err() != nil {
-				unlock()
-				unbindAttempt()
-				endAttempt(ctx.Err())
-				return
-			}
-			if owned.record == nil {
-				if err = hc.pm.guardArchiveRecovery(pluginID); err == nil {
-					_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
-				}
-			} else {
-				_, err = hc.pm.reloadPluginLocked(pluginID)
-			}
-			if err != nil {
-				hc.pm.recordsMu.RLock()
-				record := hc.pm.records[pluginID]
-				owned = &recoveryRecord{record: record}
-				if record != nil {
-					owned.backend = record.Backend
-					owned.phase = record.Phase
-				}
-				hc.pm.recordsMu.RUnlock()
-			}
-			unlock()
+		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		if unlock == nil {
+			attemptSpan.AddEvent("recovery.superseded")
+			unbindAttempt()
+			endAttempt(context.Canceled)
+			return
 		}
+		if ctx.Err() != nil {
+			unlock()
+			unbindAttempt()
+			endAttempt(ctx.Err())
+			return
+		}
+		if owned.record == nil {
+			if err = hc.pm.guardArchiveRecovery(pluginID); err == nil {
+				_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
+			}
+		} else {
+			_, err = hc.pm.reloadPluginLocked(pluginID)
+		}
+		if err != nil {
+			hc.pm.recordsMu.RLock()
+			owned = new(recoveryRecord)
+			owned.record = hc.pm.records[pluginID]
+			if owned.record != nil {
+				owned.backend = owned.record.Backend
+				owned.phase = owned.record.Phase
+			}
+			hc.pm.recordsMu.RUnlock()
+		}
+		unlock()
 		unbindAttempt()
 		endAttempt(err)
 		if err != nil {

@@ -273,7 +273,7 @@ func TestACrashWhoseRecoveryMeetsAPluginOfAnotherProtocolIsNotRetried(t *testing
 	recorder.events = nil
 	recorder.mu.Unlock()
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	assert.Equal(t, 1, state.Attempts, "one attempt, and no second one begun: the loop does not come back for another backoff")
 	events := recorder.getEvents()

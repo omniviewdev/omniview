@@ -11,9 +11,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // ======================== isConnectionError tests ======================== //
@@ -104,12 +106,12 @@ func TestTriggerCrashRecovery_CallbackInvoked(t *testing.T) {
 	addPluginState(ctrl, "plugin-a")
 
 	var called atomic.Int32
-	ctrl.onCrashCallback = func(pluginID string) {
+	ctrl.onCrashCallback = func(pluginID string, _ plugintypes.PluginBackend) {
 		called.Add(1)
 		assert.Equal(t, "plugin-a", pluginID)
 	}
 
-	ctrl.triggerCrashRecovery("plugin-a", errors.New("connection lost"), "watch")
+	ctrl.triggerCrashRecovery("plugin-a", ctrl.plugins["plugin-a"], errors.New("connection lost"), "watch")
 
 	// The callback is invoked in a goroutine (go c.onCrashCallback(pluginID)),
 	// so give it a moment to execute.
@@ -123,13 +125,13 @@ func TestTriggerCrashRecovery_OnceSemantics(t *testing.T) {
 	addPluginState(ctrl, "plugin-a")
 
 	var callCount atomic.Int32
-	ctrl.onCrashCallback = func(_ string) {
+	ctrl.onCrashCallback = func(string, plugintypes.PluginBackend) {
 		callCount.Add(1)
 	}
 
 	// Trigger crash recovery three times for the same plugin.
-	for i := 0; i < 3; i++ {
-		ctrl.triggerCrashRecovery("plugin-a", errors.New("crash"), "watch")
+	for range 3 {
+		ctrl.triggerCrashRecovery("plugin-a", ctrl.plugins["plugin-a"], errors.New("crash"), "watch")
 	}
 
 	// Wait until the single allowed callback has a chance to run.
@@ -142,6 +144,29 @@ func TestTriggerCrashRecovery_OnceSemantics(t *testing.T) {
 		"callback must be invoked exactly once per sync.Once")
 }
 
+// failingWatch is a provider whose watch of its connections fails at once.
+type failingWatch struct{ resource.ConnectionBrowser }
+
+func (failingWatch) WatchConnections(context.Context, chan<- []types.Connection) error {
+	return errors.New("connection lost")
+}
+
+// A report is of the process whose stream failed, not of the one the plugin runs when the failure is seen.
+func TestACrashReportNamesTheProcessThatFailed(t *testing.T) {
+	ctrl := newCrashTestController()
+	backend := func() plugintypes.PluginBackend {
+		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})
+	}
+	failed := &pluginState{backend: backend()}
+	ctrl.plugins["plugin-a"] = &pluginState{backend: backend()}
+	reported := make(chan plugintypes.PluginBackend, 1)
+	ctrl.onCrashCallback = func(_ string, backend plugintypes.PluginBackend) { reported <- backend }
+
+	ctrl.listenForConnectionEvents(context.Background(), "plugin-a", failingWatch{}, failed)
+
+	assert.Same(t, failed.backend, <-reported)
+}
+
 func TestTriggerCrashRecovery_NilCallback_NoPanic(t *testing.T) {
 	ctrl := newCrashTestController()
 	addPluginState(ctrl, "plugin-a")
@@ -149,19 +174,19 @@ func TestTriggerCrashRecovery_NilCallback_NoPanic(t *testing.T) {
 
 	// Must not panic.
 	assert.NotPanics(t, func() {
-		ctrl.triggerCrashRecovery("plugin-a", errors.New("crash"), "watch")
+		ctrl.triggerCrashRecovery("plugin-a", ctrl.plugins["plugin-a"], errors.New("crash"), "watch")
 	})
 }
 
 func TestTriggerCrashRecovery_MissingPluginState_NoPanic(t *testing.T) {
 	ctrl := newCrashTestController()
 	// No plugin state for "unknown-plugin".
-	ctrl.onCrashCallback = func(_ string) {
+	ctrl.onCrashCallback = func(string, plugintypes.PluginBackend) {
 		t.Fatal("callback should not be invoked when there is no plugin state")
 	}
 
 	assert.NotPanics(t, func() {
-		ctrl.triggerCrashRecovery("unknown-plugin", errors.New("crash"), "watch")
+		ctrl.triggerCrashRecovery("unknown-plugin", nil, errors.New("crash"), "watch")
 	})
 }
 
@@ -171,7 +196,7 @@ func TestTriggerCrashRecovery_IndependentPlugins(t *testing.T) {
 	addPluginState(ctrl, "plugin-b")
 
 	var countA, countB atomic.Int32
-	ctrl.onCrashCallback = func(pluginID string) {
+	ctrl.onCrashCallback = func(pluginID string, _ plugintypes.PluginBackend) {
 		switch pluginID {
 		case "plugin-a":
 			countA.Add(1)
@@ -181,21 +206,21 @@ func TestTriggerCrashRecovery_IndependentPlugins(t *testing.T) {
 	}
 
 	// Crash plugin A.
-	ctrl.triggerCrashRecovery("plugin-a", errors.New("crash"), "watch")
+	ctrl.triggerCrashRecovery("plugin-a", ctrl.plugins["plugin-a"], errors.New("crash"), "watch")
 
 	assert.Eventually(t, func() bool {
 		return countA.Load() == 1
 	}, 2*1e9, 10*1e6, "plugin-a callback should fire")
 
 	// Crash plugin B -- it should still fire even though A already crashed.
-	ctrl.triggerCrashRecovery("plugin-b", errors.New("crash"), "connection")
+	ctrl.triggerCrashRecovery("plugin-b", ctrl.plugins["plugin-b"], errors.New("crash"), "connection")
 
 	assert.Eventually(t, func() bool {
 		return countB.Load() == 1
 	}, 2*1e9, 10*1e6, "plugin-b callback should fire independently")
 
 	// Trigger A again -- should NOT fire a second time.
-	ctrl.triggerCrashRecovery("plugin-a", errors.New("crash again"), "watch")
+	ctrl.triggerCrashRecovery("plugin-a", ctrl.plugins["plugin-a"], errors.New("crash again"), "watch")
 
 	// Small sleep-equivalent: use Eventually to confirm no extra call.
 	assert.Never(t, func() bool {
@@ -238,21 +263,21 @@ func TestSetCrashCallback(t *testing.T) {
 	assert.Nil(t, ctrl.onCrashCallback, "callback should initially be nil")
 
 	var invoked bool
-	ctrl.SetCrashCallback(func(_ string) {
+	ctrl.SetCrashCallback(func(string, plugintypes.PluginBackend) {
 		invoked = true
 	})
 
 	assert.NotNil(t, ctrl.onCrashCallback, "callback should be set after SetCrashCallback")
 
 	// Invoke to verify it's wired correctly.
-	ctrl.onCrashCallback("test")
+	ctrl.onCrashCallback("test", nil)
 	assert.True(t, invoked)
 }
 
 func TestFiniteRawTransportFailureTriggersCrashRecovery(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	var crashes atomic.Int32
-	ctrl.onCrashCallback = func(pluginID string) {
+	ctrl.onCrashCallback = func(pluginID string, _ plugintypes.PluginBackend) {
 		assert.Equal(t, "transport", pluginID)
 		crashes.Add(1)
 	}

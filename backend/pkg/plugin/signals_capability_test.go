@@ -2,13 +2,18 @@ package plugin
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
@@ -92,11 +97,192 @@ func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
 	controller := &trackingController{}
 	pm.connlessControllers[capability.Signals] = controller
 
-	pm.HandlePluginCrash("fixture-plugin")
+	pm.reportCrash("fixture-plugin")
 
 	controller.mu.Lock()
 	defer controller.mu.Unlock()
 	assert.Equal(t, []string{"fixture-plugin"}, controller.stopCalls)
+}
+
+// signalsProcess is the backend of a plugin's process that serves signals alone. onDispense runs while the host takes its
+// provider, which is while the plugin is being started.
+type signalsProcess struct {
+	*plugintypes.InProcessBackend
+	onDispense func()
+	dead       atomic.Bool
+}
+
+func (p *signalsProcess) Dispense(name string) (any, error) {
+	provider, err := p.InProcessBackend.Dispense(name)
+	if name == signalsplugin.PluginID && p.onDispense != nil {
+		p.onDispense()
+	}
+	return provider, err
+}
+
+func (p *signalsProcess) Exited() bool  { return p.dead.Load() || p.InProcessBackend.Exited() }
+func (p *signalsProcess) Healthy() bool { return !p.dead.Load() && p.InProcessBackend.Healthy() }
+
+// closedProvider counts how often the host closed it.
+type closedProvider struct {
+	*hubtest.Fake
+	closes atomic.Int32
+}
+
+func (p *closedProvider) Close(context.Context) error {
+	p.closes.Add(1)
+	return nil
+}
+
+func newSignalsProcess() (*signalsProcess, *closedProvider) {
+	provider := &closedProvider{Fake: hubtest.NewFake()}
+	return &signalsProcess{InProcessBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{
+		Providers: map[string]interface{}{signalsplugin.PluginID: provider},
+	})}, provider
+}
+
+// signalsManager is the host's manager with the host's signals controller, and one installed plugin that declares the
+// capability. A crash that it accepts is not recovered: the manager's context has ended, so its retry gives up at once.
+func signalsManager(t *testing.T) (*pluginManager, *signalsprovider.Controller) {
+	t.Helper()
+	roots := appstate.NewTestService(t)
+	catalog, err := NewCatalog(nil)
+	require.NoError(t, err)
+	controller := signalsprovider.NewController(testLogger(t))
+	pm, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, controller,
+		nil, nil, nil, nil, nil, catalog).(*pluginManager)
+	require.True(t, ok)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	pm.ctx = ctx
+	installPluginFixture(t, pm, "fixture-plugin", []string{"signals"}, true)
+	return pm, controller
+}
+
+// servedBy makes the manager's next loads start the processes given, in turn.
+func servedBy(pm *pluginManager, processes ...*signalsProcess) {
+	started := 0
+	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
+		process := processes[started]
+		started++
+		return process, nil
+	}
+}
+
+func TestARunningPluginIsServedByTheSignalsControllerUntilItStops(t *testing.T) {
+	pm, controller := signalsManager(t)
+	process, provider := newSignalsProcess()
+	servedBy(pm, process)
+
+	_, err := pm.LoadPlugin("fixture-plugin", nil)
+	require.NoError(t, err)
+	found, ok := controller.Provider("fixture-plugin")
+	require.True(t, ok)
+	assert.Same(t, provider, found)
+
+	require.NoError(t, pm.UnloadPlugin("fixture-plugin"))
+	_, ok = controller.Provider("fixture-plugin")
+	assert.False(t, ok)
+	assert.Equal(t, int32(1), provider.closes.Load())
+}
+
+// The report of a crash waits for the start that is in flight, and then takes the provider that the start registered.
+func TestACrashReportedWhileThePluginStartsTakesItsProvider(t *testing.T) {
+	pm, controller := signalsManager(t)
+	process, provider := newSignalsProcess()
+	servedBy(pm, process)
+	reported, handled := make(chan struct{}), make(chan struct{})
+	pm.crashReported = func() { close(reported) }
+	process.onDispense = func() {
+		go func() {
+			defer close(handled)
+			pm.HandlePluginCrash("fixture-plugin", process)
+		}()
+		// The report is now either waiting for the start to end, or has been handled without waiting.
+		select {
+		case <-reported:
+		case <-handled:
+		}
+	}
+
+	_, err := pm.LoadPlugin("fixture-plugin", nil)
+	require.NoError(t, err)
+	<-handled
+
+	_, ok := controller.Provider("fixture-plugin")
+	assert.False(t, ok, "the process crashed: the hub finds no provider")
+	assert.Equal(t, int32(1), provider.closes.Load())
+}
+
+// A report that arrives late is of the process it names, and not of the one that has replaced it.
+func TestACrashReportOfAReplacedProcessLeavesTheReplacementsProvider(t *testing.T) {
+	pm, controller := signalsManager(t)
+	first, _ := newSignalsProcess()
+	second, replacement := newSignalsProcess()
+	servedBy(pm, first, second)
+	_, err := pm.LoadPlugin("fixture-plugin", nil)
+	require.NoError(t, err)
+	_, err = pm.ReloadPlugin("fixture-plugin")
+	require.NoError(t, err)
+
+	pm.HandlePluginCrash("fixture-plugin", first)
+
+	found, ok := controller.Provider("fixture-plugin")
+	require.True(t, ok)
+	assert.Same(t, replacement, found)
+	assert.Zero(t, replacement.closes.Load())
+	info, err := pm.GetPlugin("fixture-plugin")
+	require.NoError(t, err)
+	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase, "nothing of the replacement is retired")
+}
+
+// An archive install that is refused and cannot be rolled back leaves the plugin failed. The rollback resumes the
+// process that ran before, whose provider is registered again, and then finds that it cannot finish: no provider is left.
+func TestAFailedArchiveRollbackLeavesNoSignalsProvider(t *testing.T) {
+	for name, fail := range map[string]func(*testing.T, *pluginManager, *signalsProcess){
+		"the resumed process has exited": func(_ *testing.T, _ *pluginManager, process *signalsProcess) {
+			process.dead.Store(true)
+		},
+		"the inventory cannot be restored": func(t *testing.T, pm *pluginManager, _ *signalsProcess) {
+			require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte("{"), 0600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm, controller := signalsManager(t)
+			process, provider := newSignalsProcess()
+			servedBy(pm, process)
+			servers := &transactionDevServers{}
+			pm.devServerMgr = servers
+			source := devSourceFixture(t, "id: fixture-plugin\nversion: 1.0.0\ncapabilities: [signals]\n")
+			_, err := servers.StartDevServerForPath("fixture-plugin", source)
+			require.NoError(t, err)
+			_, err = pm.LoadPlugin("fixture-plugin", &LoadPluginOptions{DevMode: true, DevModePath: source})
+			require.NoError(t, err)
+			require.NoError(t, pm.writePluginStateJSON())
+			// The dev server does not stop, so the install is refused before the process is touched, and the rollback resumes it.
+			servers.stopErr = errors.New("the dev server does not stop")
+			process.onDispense = func() {
+				if lock := pm.pluginOpsLock("fixture-plugin"); lock.TryLock() {
+					lock.Unlock()
+					t.Error("the provider is taken without the plugin's lock, which a crash report waits for")
+				}
+				fail(t, pm, process)
+			}
+
+			_, err = pm.InstallPluginFromPath(writeTestTarball(t, []tarEntry{
+				{name: "plugin.yaml", mode: 0644, body: "id: fixture-plugin\nversion: 0.4.0\ncapabilities: [signals]\n"},
+				{name: "bin/", mode: 0755, dir: true},
+				{name: "bin/plugin", mode: 0755, body: "candidate executable"},
+			}))
+
+			var problem *apperror.AppError
+			require.ErrorAs(t, err, &problem)
+			require.Equal(t, "Plugin archive rollback requires recovery", problem.Title)
+			_, ok := controller.Provider("fixture-plugin")
+			assert.False(t, ok, "a plugin that requires recovery has no provider")
+			assert.Equal(t, int32(2), provider.closes.Load(), "once when it is resumed, and once when the rollback fails")
+		})
+	}
 }
 
 // A plugin that does not report the capability is asked for nothing of it, whatever its manifest says.
