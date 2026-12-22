@@ -164,7 +164,7 @@ func takesConnectionID(schema map[string]any) bool {
 // ObjectSchema projects an admitted plain-JSON SDK tool schema. It retains
 // exact numbers while refusing values that MCP's registration decoder cannot read.
 func ObjectSchema(schema *sdkaction.Schema) (map[string]any, bool) {
-	raw, err := json.Marshal(schema)
+	raw, err := json.Marshal(boundedSchema(schema))
 	if err != nil {
 		return nil, false
 	}

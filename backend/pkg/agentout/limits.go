@@ -13,6 +13,11 @@ const (
 	// LabelBytes is the most bytes of one name or title that a plugin wrote (see [Inline]),
 	// and of the id of an action, a metric, a query language or a representation.
 	LabelBytes = 256
+	// TextBytes is the most of one text of a plugin that is read to be shown. A longer one
+	// is not shown ([TooLong] says so): cut before it is redacted, it could lose what names a
+	// credential in it, and the SDK lets a descriptor hold far more than this.
+	TextBytes = 256 << 10
+
 	// IdentifierBytes is the most bytes of a resource type, a dimension, a property name or
 	// an enumerated value that a caller sends back (see [ShownAsIs]).
 	IdentifierBytes = 512

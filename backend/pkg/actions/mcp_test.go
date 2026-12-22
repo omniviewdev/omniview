@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -167,9 +168,9 @@ func TestMCPResourceActionShowsNoSplitCredential(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, string(shown), token, "%q", between)
 
-		cleaned, valid := MCPObjectSchema(descriptor.ParamsSchema)
+		cleaned, valid := toolcatalog.ObjectSchema(descriptor.ParamsSchema)
 		require.True(t, valid)
-		MCPCleanSchema(cleaned)
+		toolcatalog.CleanSchema(cleaned)
 		shown, err = json.Marshal(cleaned)
 		require.NoError(t, err)
 		require.NotContains(t, string(shown), token, "%q", between)

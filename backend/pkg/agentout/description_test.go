@@ -1,10 +1,13 @@
 package agentout
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
 // An identifier is shown as it is unless normalising it would change it. What it reads like changes nothing: it is not a
@@ -39,22 +42,149 @@ func TestNoCutPartsACredentialFromWhatNamesIt(t *testing.T) {
 		"a space in a title":   "\x1b]0; t\x07",
 	} {
 		t.Run(name, func(t *testing.T) {
-			url := "https://user:hunter2secret" + between + "@example.test/"
-			// At the start of a text far longer than what is shown, and behind padding that is read and not shown.
-			for _, text := range []string{
-				"see " + url + strings.Repeat("p", 4*DescriptionBytes), "see " + strings.Repeat("\x00", 4*DescriptionBytes-64) + " " + url,
-			} {
-				for _, shown := range every(text) {
-					require.NotContains(t, shown, "hunter2")
+			const password = "https://user:hunter2secret"
+			url := password + between + "@example.test/"
+			for _, limit := range []int{DescriptionBytes, LabelBytes} {
+				// Behind padding that is read and not shown, so placed that a cut at four times the bound would fall between
+				// the password and its "@".
+				padding := strings.Repeat("\x00", 4*limit-5-len(password))
+				for _, text := range []string{"see " + url + strings.Repeat("p", 4*limit), "see " + padding + " " + url} {
+					require.NotContains(t, Clean(text, limit), "hunter2")
+					require.NotContains(t, Inline(text, limit), "hunter2")
 				}
 			}
 		})
 	}
 	long := strings.Repeat("x", 100*DescriptionBytes)
 	require.Equal(t, long[:DescriptionBytes], Description(long), "a long word is cut, not left out")
-	for _, shown := range every(strings.Repeat("x", 256<<10+1)) {
-		require.Empty(t, shown, "a text that is too long to read whole is not shown")
+}
+
+// A text that is too long to read whole is not shown: a description says so, and a name is left to what stands for it.
+func TestATextThatIsTooLongSaysSo(t *testing.T) {
+	const sentence = "Description too long to show."
+	for _, text := range []string{strings.Repeat("x", 256<<10+1), strings.Repeat(" ", 256<<10) + "x"} {
+		require.Equal(t, sentence, Description(text))
+		require.Equal(t, sentence, Clean(text, DescriptionBytes))
+		require.Empty(t, Inline(text, LabelBytes))
+		require.Empty(t, Label(text))
 	}
+}
+
+// A pattern that reaches across a line break can take the name on the next line for a value, and leave what that name
+// names. A text where it does is not shown.
+func TestAMatchAcrossLinesLeavesNoCredentialBehind(t *testing.T) {
+	for name, c := range map[string]struct{ text, secret string }{
+		"a key under a key":        {"secret:\n  password: hunter2", "hunter2"},
+		"a list of schemes":        {"Schemes: basic, bearer\npassword: hunter2", "hunter2"},
+		"names with no value":      {"Set these:\nusername:\npassword:\ntoken: hunter2", "hunter2"},
+		"in a document":            {`{"a":"secret:\n  password: hunter2"}`, "hunter2"},
+		"a header":                 {"Authorization: Bearer\nabcdef0123456789", "abcdef0123456789"},
+		"a token under a key":      {"secret:\n  token: opaque", "opaque"},
+		"a scheme and then a line": {"password=bearer \nabcdef0123456789", "abcdef0123456789"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, shown := range every(c.text) {
+				require.NotContains(t, shown, c.secret)
+			}
+		})
+	}
+	// Nothing of it is lost without saying so.
+	require.Equal(t, "[REDACTED]", Description("scheme: bearer\nbearerFormat: JWT"))
+}
+
+// Two readings of a text that disagree on what is a credential show none of it.
+func TestReadingsThatDisagreeShowNothing(t *testing.T) {
+	for name, c := range map[string]struct{ text, secret string }{
+		"another space taken for the value":    {"Bearer \u00a0 opaque", "opaque"},
+		"an escaped invisible character":       {`{"msg":"Bea\u200brer opaque"}`, "opaque"},
+		"an invisible character in a document": {"{\"msg\":\"Bea\u200brer opaque\"}", "opaque"},
+		"an example in prose":                  {`Example: {"cookie":"opaque"}`, "opaque"},
+		"two documents":                        {"{\"cookie\":\"opaque\"}\n{}", "opaque"},
+		"an array in prose":                    {`see [{"cookie":"opaque"}] here`, "opaque"},
+		"a document in a document twice":       {`{"a":"{\"b\":\"{\\\"cookie\\\":\\\"opaque\\\"}\"}"}`, "opaque"},
+		"a document deeper than is read":       {nested(6, `{"cookie":"opaque"}`), "opaque"},
+		"an example in a string of a document": {`{"a":"Example: {\"cookie\":\"opaque\"}"}`, "opaque"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, shown := range every(c.text) {
+				require.NotContains(t, shown, c.secret, "%q", c.text)
+			}
+		})
+	}
+}
+
+// The documents within a text are looked for within bounds. One too large to be read by its keys is judged as flat text; a
+// text with more of them, or more to look through, than is read is not shown.
+func TestATextWithMoreDocumentsThanAreReadIsNotShown(t *testing.T) {
+	const secret = `{"cookie":"opaque"}`
+	for name, before := range map[string]string{
+		"documents":       strings.Repeat(`{"a":1} `, 64),
+		"braces to close": strings.Repeat("{ ", 2000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotContains(t, Clean(before+secret, TextBytes), "opaque")
+		})
+	}
+	// Brackets that hold no member do not count.
+	require.Equal(t, strings.Repeat("see [1] ", 200)+`{"cookie":"[REDACTED]"}`, Clean(strings.Repeat("see [1] ", 200)+secret, TextBytes))
+}
+
+// FuzzCleanShowsNothingThatALineByLineReadingHides holds the cleaner to what redacting a text line by line hides, as it
+// stands, once normalised and once read: whatever that hides, no entry of the cleaner shows.
+func FuzzCleanShowsNothingThatALineByLineReadingHides(f *testing.F) {
+	const secret = "zq9secretvalue"
+	for _, seed := range []string{
+		"secret:\n  password: " + secret,
+		"Schemes: basic, bearer\npassword: " + secret,
+		"Set these:\nusername:\npassword:\ntoken: " + secret,
+		`{"a":"secret:\n  password: ` + secret + `"}`,
+		"Authorization: Bearer\n" + secret,
+		"password=bearer \n" + secret,
+		"Bearer \u00a0 " + secret,
+		"Bea\u200brer " + secret,
+		`Example: {"cookie":"` + secret + `"}`,
+		"see https://user:" + secret + "\x1b[1 q@example.test/",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		lines := devdiag.RedactLines(text)
+		if strings.Contains(normalise(lines), secret) || strings.Contains(asRead(lines), secret) {
+			return
+		}
+		for _, shown := range every(text) {
+			if strings.Contains(shown, secret) {
+				t.Fatalf("%q shows %q", text, shown)
+			}
+		}
+	})
+}
+
+// nested is document held as a string in a document, levels deep.
+func nested(levels int, document string) string {
+	for range levels {
+		held, err := json.Marshal(map[string]string{"a": document})
+		if err != nil {
+			panic(err)
+		}
+		document = string(held)
+	}
+	return document
+}
+
+// What is shown is laid out last: an escape that stands for a line break cannot put one in a title.
+func TestATitleStaysOneLine(t *testing.T) {
+	text := "Bear\u200ber" + `\u0020opaque\nNext`
+	for _, shown := range []string{Inline(text, LabelBytes), Label(text)} {
+		require.NotContains(t, shown, "\n")
+		require.NotContains(t, shown, "opaque")
+	}
+}
+
+// What is invisible does not blank a text by itself: a credential that both readings find is removed where it stands.
+func TestAJoinedEmojiDoesNotBlankAText(t *testing.T) {
+	require.Equal(t, "Family \U0001F468\U0001F469 icon. Set token=[REDACTED] here.",
+		Description("Family \U0001F468\u200d\U0001F469 icon. Set token=abc123secretvalue here."))
 }
 
 // What stands between a word and the credential that it names does not hide the credential: a line break, another space,
