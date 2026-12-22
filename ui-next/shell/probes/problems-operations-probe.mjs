@@ -37,7 +37,7 @@
 //   geometry.foot    the footer is the mock's 33 px, says `N problems` / `N operations`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
-//   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the mock's warning and error colours
+//   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's warning and error roles (the mock's recorded error red predates the contrast change)
 //   layout.fit       with the column of tools the table of each tool still fits the room it has at the sizes of the window (1440 x 900 and 1280 x 800, decision A15): the table's region does not scroll sideways. At 800 x 600, which is no size
 //                    of the window, the Operations table is wider than its room and scrolls with its identity column pinned, as it did before the column; the scene says so in the report and asserts nothing there
 //   layout.clip      a word that does not fit its cell is cut WITH an ellipsis (a cell says "..." where it cuts), at 1440 x 900, 1280 x 800 and 800 x 600, in every column of both tools
@@ -59,7 +59,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg, uptime as machineUptime } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { awaitFonts, ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
+import { awaitFonts, ENGINES, launch, resolveColor } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -173,11 +173,12 @@ const PERTURBATIONS = {
   // The table's window and its keys: rows a third of a row high, and a region that cannot scroll.
   'tiny-rows': { sections: ['virtual'], css: ':root { --ov-row-height: 3px !important; --ov-lh-16: 1px !important; --ov-row-pad: 1px !important; }', expected: /^virtual\.rows\b/ },
   'no-scroll': { sections: ['virtual'], css: '[role="region"] { overflow: hidden !important; }', expected: /^virtual\.last\b/ },
-  // The boxes: a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px down, a count in another colour.
+  // The boxes: a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px down, an error dot in the warning's colour, a count in another colour.
   'tall-rows': { sections: ['geometry'], css: 'tbody > tr > td { block-size: 28px !important; }', expected: /^geometry\.row\b/ },
   'footer-up': { sections: ['geometry'], css: '[data-ov-part="footer"] { transform: translateY(-4px); }', expected: /^geometry\.fill\b/ },
   'footer-words': { sections: ['geometry'], css: '[data-ov-part="footer"] > * { margin-inline-start: 4px !important; }', expected: /^geometry\.foot\b/ },
   'dot-down': { sections: ['geometry'], css: '[data-shell-part="toolBadge"][data-kind="dot"] { transform: translateY(4px); }', expected: /^geometry\.tab\b/ },
+  'dot-tone': { sections: ['geometry'], css: '[data-shell-part="toolBadge"][data-tone="error"] { background-color: var(--ov-warning-fg) !important; }', expected: /^geometry\.tab\b/ },
   'count-colour': { sections: ['geometry'], css: '[data-shell-part="toolBadge"][data-kind="count"] { color: rgb(1, 2, 3) !important; }', expected: /^geometry\.tab\b/ },
   // The words of a cell: an ellipsis taken away from every cell that draws one, and the cut of the fixed columns taken away (their words run under the next cell).
   'clip-off': { sections: ['layout'], css: 'td, td * { text-overflow: clip !important; }', expected: /^layout\.clip\b/ },
@@ -842,12 +843,13 @@ async function tabs(page, where) {
   });
   await settle();
   const warned = await page.evaluate(READ_TABS);
-  const dots = [['the warning dot of Problems', warned.problems, MOCK.dot.warning, 'Problems, 2 warnings']];
+  const dots = [['the warning dot of Problems', warned.problems, '--ov-warning-fg', MOCK.dot.warning, 'Problems, 2 warnings']];
   await page.evaluate(() => window.__po.fail('failure'));
   await settle();
   const failed = await page.evaluate(READ_TABS);
-  dots.push(['the error dot of Operations', failed.operations, MOCK.dot.error, 'Operations, 1 unread failure']);
-  for (const [what, tab, paint, name] of dots) {
+  dots.push(['the error dot of Operations', failed.operations, '--ov-error-fg', MOCK.dot.error, 'Operations, 1 unread failure']);
+  const fills = new Set();
+  for (const [what, tab, token, paint, name] of dots) {
     const dot = tab.badge;
     check('geometry.tab', where, dot !== null && dot.kind === 'dot' && tab.name === name, () => `${what}: the tab is named ${JSON.stringify(tab.name)} and draws ${JSON.stringify(dot)}, wanted a dot, named ${JSON.stringify(name)}`);
     if (dot === null) continue;
@@ -855,8 +857,15 @@ async function tabs(page, where) {
     near('geometry.tab', where, `${what}: its height`, MOCK.dot.height, dot.rect[3]);
     near('geometry.tab', where, `${what}: the distance from the tab's top edge`, MOCK.dot.top, dot.rect[1] - tab.tab[1]);
     near('geometry.tab', where, `${what}: the distance from the tab's end edge`, MOCK.dot.end, tab.tab[0] + tab.tab[2] - dot.rect[0] - dot.rect[2]);
-    check('geometry.tab', where, dot.background === paint.backgroundColor && dot.radius === paint.borderRadius, () => `${what}: fill ${dot.background} radius ${dot.radius}, mock ${paint.backgroundColor} ${paint.borderRadius}`);
+    // A token that is empty or no colour has no paint: `resolveColor` alone would answer with the inherited ink.
+    const defined = await page.evaluate((property) => CSS.supports('color', getComputedStyle(document.body).getPropertyValue(property).trim()), token);
+    const fill = defined ? await resolveColor(page, token) : undefined;
+    check('geometry.tab', where, dot.background === fill, () => `${what}: fill ${dot.background}, ${token} ${fill ?? 'does not resolve to a colour'}`);
+    check('geometry.tab', where, dot.radius === paint.borderRadius, () => `${what}: radius ${dot.radius}, mock ${paint.borderRadius}`);
+    fills.add(dot.background);
   }
+
+  check('geometry.tab', where, fills.size === dots.length, () => `the warning and error dots are not told apart: ${[...fills].join(', ')}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
