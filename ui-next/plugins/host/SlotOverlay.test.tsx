@@ -139,7 +139,7 @@ describe('the layer', () => {
     await frame();
     await expand();
     expect(within(rowOf(1)).getByText('No running plugin declares this point.')).toBeInTheDocument();
-    const rows = [...legend().querySelectorAll('li')];
+    const rows = [...legend().querySelectorAll('li > button')];
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveAttribute('data-ext-row', '1');
     expect(rows[1]).toHaveTextContent(`–${point}`);

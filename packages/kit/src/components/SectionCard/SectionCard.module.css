@@ -71,6 +71,12 @@
     margin-block: calc(-1 * var(--ov-row-pad));
   }
 
+  /* A focused command of the lane is above what starts under the lane, such as a table's sticky header, which would paint over its ring. */
+  .actions :focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+
   .body {
     min-width: 0;
   }

@@ -127,7 +127,7 @@ export function RevocationsSheet({ entries, rows, settled, onClose }: SheetProps
   return (
     <Sheet title={REVOKING.sheet.title} meta={REVOKING.sheet.meta} size="narrow" onClose={onClose} data-cu-part="revocations-sheet" footer={<FormActions cancel={{ label: REVOKING.sheet.close, onSelect: onClose }} />}>
       {/* The sheet's body scrolls where the leases are many, and holds nothing to press: the list is a tab stop of its own, so that the keys that scroll can reach it. */}
-      <div role="region" aria-label={REVOKING.sheet.title} tabIndex={0} className={styles.leases} data-cu-part="revocations-list">
+      <div role="region" aria-label={REVOKING.sheet.title} tabIndex={0} data-ov-scroll-region="" className={styles.leases} data-cu-part="revocations-list">
         {entries.length === 0 ? <Notice tone="success">{REVOKING.sheet.none}</Notice> : null}
         {entries.map((entry) => (
           <Lease key={entry.id} entry={entry} lead={{ label: REVOKING.credential, value: nameOf(entry) }} />

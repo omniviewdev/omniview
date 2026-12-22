@@ -324,6 +324,7 @@ export function DataTable<TRow>({
       className={styles.region}
       role="region"
       aria-label={label}
+      data-ov-scroll-region=""
       tabIndex={0}
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}

@@ -70,7 +70,7 @@ export function ActionRuns({ model, actions, say }: { readonly model: GraphModel
       content = (
         <>
           {actions.runs.length === 0 ? <EmptyState compact icon="history" title={words.empty} /> : (
-            <div className={styles.actionRows} role="group" aria-label={words.list} tabIndex={0}>
+            <div className={styles.actionRows} role="region" data-ov-scroll-region="" aria-label={words.list} tabIndex={0}>
               <ListRows label={words.list} rows={actions.runs.map((run) => rowOf(run, say))} />
             </div>
           )}

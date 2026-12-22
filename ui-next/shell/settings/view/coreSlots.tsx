@@ -119,7 +119,8 @@ export function createHostSlots(views: PluginViews = pluginViews): SlotRegistry 
       />
     ),
   });
-  slots.registerPolicy({ id: 'host:material', fields: MATERIAL_FIELDS, concise: true, rollback: true, useRules: (fieldId) => useMaterialRules(fieldId) });
+  // Each of these says in a line what surface it paints, beside the sketch of it behind the info button; the rows stay concise otherwise.
+  slots.registerPolicy({ id: 'host:material', fields: MATERIAL_FIELDS, concise: true, helpLine: true, rollback: true, useRules: (fieldId) => useMaterialRules(fieldId) });
   slots.registerPolicy({
     id: 'host:appearance-live',
     fields: ['appearance.density', 'appearance.textSize', 'appearance.tabLabels', 'appearance.motion'],

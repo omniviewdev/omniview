@@ -53,6 +53,8 @@ describe('structure', () => {
     render(<DataTable label="Items" rows={items(100)} getRowKey={getRowKey} columns={columns} />);
     const region = screen.getByRole('region', { name: 'Items' });
     expect(region.getAttribute('tabindex')).toBe('0');
+    // The one Tab stop of the table scrolls by keyboard and draws no ring around the whole table (base.css, the scroll-region contract).
+    expect(region.hasAttribute('data-ov-scroll-region')).toBe(true);
     const table = within(region).getByRole('table');
     expect(table.tagName).toBe('TABLE');
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);

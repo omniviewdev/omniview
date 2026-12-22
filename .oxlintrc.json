@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [],
-  "jsPlugins": ["./scripts/ui-audit/webkit.mjs"],
+  "jsPlugins": ["./scripts/ui-audit/webkit.mjs", "./scripts/ui-audit/layout.mjs"],
   "categories": {
     "correctness": "off"
   },
@@ -29,14 +29,18 @@
       "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
       "rules": {
         "webkit/stable-table-key": "error",
-        "webkit/explicit-wheel-passivity": "error"
+        "webkit/explicit-wheel-passivity": "error",
+        "layout/focusable-host": "error",
+        "layout/region-tab-stop": "error"
       }
     },
     {
       "files": ["**/*.test.*", "**/*.spec.*", "**/*.stories.*", "**/*.examples.*", "**/__tests__/**", "**/probes/**"],
       "rules": {
         "webkit/stable-table-key": "off",
-        "webkit/explicit-wheel-passivity": "off"
+        "webkit/explicit-wheel-passivity": "off",
+        "layout/focusable-host": "off",
+        "layout/region-tab-stop": "off"
       }
     },
     {

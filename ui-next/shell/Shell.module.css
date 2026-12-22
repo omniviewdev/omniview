@@ -1,6 +1,6 @@
 /* The window and the plugin frame (ch16 §B R1, R4 to R7, S10). Host composition, so every rule sits in ov.shell, above the kit's parts.
    The shell's own metrics are the exceptions to the closed scales that the chapter names: the 40 px top row, the 5 px gutters (S98), the
-   40 px rail, the 244 px sidebar, the 360 px right region and the 32 px status bar; they are track sizes, not spacing. The panel's region (panel/Panel.module.css) is the `auto` track: 0 px while it is hidden. */
+   40 px rail, the sidebar (244 px by default, resizable), the 360 px right region and the 32 px status bar; they are track sizes, not spacing. The panel's region (panel/Panel.module.css) is the `auto` track: 0 px while it is hidden. */
 @layer ov.shell {
   /* Columns: a 5 px gutter, the frame, a 5 px gutter. Rows: the top row, the frame, a 5 px gutter (the panel's handle sits there), the panel (`auto`: its own size, nothing while hidden), the
      status bar. */
@@ -43,8 +43,9 @@
     --_rail: 45px;
   }
 
+  /* The sidebar's track is its own inline size: 244 px by default, the width the user chose, or its 40 px column (Sidebar.module.css). */
   .frame[data-sidebar] {
-    --_sidebar: 244px;
+    --_sidebar: auto;
     --_gutter: 5px;
   }
 
@@ -73,11 +74,6 @@
 
   /* The mock draws no ring on the island (frame__island:focus-visible { outline: 0 }): the page inside is what the focus is for. */
   .island:focus-visible {
-    outline: 0;
-  }
-
-  /* A palette arrival keeps the focused panel's position in the tab order. Only that focus is quiet. */
-  .island [role='tabpanel'][data-shell-arrival-focus]:focus-visible {
     outline: 0;
   }
 }

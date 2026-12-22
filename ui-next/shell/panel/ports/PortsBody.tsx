@@ -151,7 +151,7 @@ export function PortsBody({ store }: PortsBodyProps) {
     content = <PanelEmpty icon={PORTS_ICON} title={PORTS_EMPTY.title} hint={PORTS_EMPTY.hint} />;
   } else {
     content = (
-      <div className={styles.scroll} tabIndex={-1}>
+      <div className={styles.scroll} tabIndex={-1} data-ov-scroll-region="">
         <PortsTable rows={view.rows} copied={view.copied} actions={store} />
       </div>
     );
@@ -160,7 +160,7 @@ export function PortsBody({ store }: PortsBodyProps) {
   const stopping = view.rows.filter((row) => row.state === 'stopping').length;
 
   return (
-    <div ref={root} className={styles.ports} data-shell-part="portsBody" data-ports-status={view.status} tabIndex={-1} onFocus={remember} onBlur={forget}>
+    <div ref={root} className={styles.ports} data-shell-part="portsBody" data-ports-status={view.status} data-ov-scroll-region="" tabIndex={-1} onFocus={remember} onBlur={forget}>
       {content}
       {view.status === 'ready' ? (
         <CollectionFooter

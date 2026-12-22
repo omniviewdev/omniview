@@ -196,7 +196,7 @@
   }
 
   .option:has(> input:checked:focus-visible) {
-    outline-color: var(--ov-fg);
+    outline-color: currentcolor;
   }
 
   @media (forced-colors: active) {

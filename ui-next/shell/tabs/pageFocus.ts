@@ -1,4 +1,4 @@
-import { focusEntry, requestEntry } from '@omniviewdev/kit';
+import { focusEntry, focusSearch, requestEntry } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 
 const ISLAND = '[data-shell-region="island"]';
@@ -25,6 +25,43 @@ export function focusShownPage(island = document.querySelector<HTMLElement>(ISLA
 
   island.focus({ preventScroll: true });
   return island.ownerDocument.activeElement === island;
+}
+
+/** The page on screen: the shown layer of a visible keep-alive slot (hidden slots hold layers too), else the empty window's page. */
+function shownLayer(island: HTMLElement | null): Element | null {
+  for (const slot of island?.querySelectorAll<HTMLElement>('[data-page-slot]') ?? []) {
+    if (slot.style.display !== 'none') {
+      const layer = slot.querySelector('[data-page-layer="shown"]');
+      if (layer) {
+        return layer;
+      }
+    }
+  }
+
+  // The empty window's page (Home with no tab open) is not a tab's layer: it is what the island shows.
+  return island?.querySelector('[data-page-empty]') ?? null;
+}
+
+/** The regions that hold surfaces of their own, which `/` searches before the page when the focus is inside one. */
+const OWN_SEARCH = '[data-shell-region="panel"], [data-shell-region="inspector"]';
+
+/**
+ * The search field a `/` asks for: the nearest surface around `from` that has one (the bottom panel, the right region), then the page on screen. Only the kit's `SearchField` counts (`focusSearch`). A page with no field
+ * moves nothing, and the focus does not fall back to the page's frame: the key is for a field or for nothing. `from` is where the key was pressed; omit it for the page alone.
+ */
+export function focusPageSearch(from: Element | null = null, island = document.querySelector<HTMLElement>(ISLAND)): boolean {
+  const own = from?.closest(OWN_SEARCH);
+  if (own && focusSearch(own)) {
+    return true;
+  }
+
+  const layer = shownLayer(island);
+  return layer !== null && focusSearch(layer);
+}
+
+/** Whether the page on screen has a search field that `focusPageSearch` can reach: what a command's availability says. */
+export function hasPageSearch(island = document.querySelector<HTMLElement>(ISLAND)): boolean {
+  return shownLayer(island)?.querySelector('input[data-ov-search]') != null;
 }
 
 /** Activity reconnects layout effects on reveal. A staged layer waits for release, not just mount. */

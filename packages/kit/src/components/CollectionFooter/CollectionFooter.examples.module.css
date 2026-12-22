@@ -3,8 +3,15 @@
    (the kit's parts have no `className`). */
 @layer ov.plugin {
   .frame {
-    width: 100%;
+    width: calc(100% + var(--ov-spacing-8));
     min-width: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: hidden;
+  }
+
+  /* A selection with its commands needs a whole row of the parts page. */
+  [data-example^='CollectionFooter/Selected'] {
+    grid-column: 1 / -1;
   }
 }

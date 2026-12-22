@@ -189,7 +189,10 @@
     text-decoration: underline;
   }
 
+  /* The button is taller than its 16 px lane, so its ring lies over the control above: it is drawn over it. */
   .retry:focus-visible {
+    position: relative;
+    z-index: 1;
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }

@@ -417,6 +417,7 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
         aria-multiselectable={compareOn ? true : undefined}
         aria-activedescendant={active < 0 || !activeMounted ? undefined : `${uid}-${String(active)}`}
         tabIndex={0}
+        data-ov-scroll-region=""
         data-ov-part="scroller"
         onKeyDown={onKeyDown}
         onClick={onClick}

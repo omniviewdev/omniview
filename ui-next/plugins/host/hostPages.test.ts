@@ -287,6 +287,22 @@ describe('the host pages that ask for an entry in the rail', () => {
     expect(tabs.getSnapshot().order).toHaveLength(3);
   });
 
+  it('shows the tab that already holds a page that asks to be reused, wherever it is in the strip, and opens one when none does', () => {
+    registerHostPage(railed('rail-reuse', 3, { singleton: false, reuse: true }));
+    const { tabs } = world();
+    const reused = hostPageOf(route('rail-reuse'))!;
+
+    const first = openHostPage(tabs, reused, 'toolbar');
+    tabs.open({ route: route('widgets', 'acme') }, { how: 'new' });
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+    expect(tabs.getSnapshot().active).not.toBe(first.status === 'done' ? first.id : undefined);
+
+    const again = openHostPage(tabs, reused, 'toolbar');
+    expect(again.status === 'done' && first.status === 'done' ? again.id : undefined).toBe(first.status === 'done' ? first.id : 'missing');
+    expect(tabs.getSnapshot().active).toBe(first.status === 'done' ? first.id : undefined);
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+  });
+
   it('tells a page that asks which tab shows it, each time an entry opens it and the open is done, the tab that is shown again included, and tells it nothing when the open is refused', () => {
     const told: string[] = [];
     registerHostPage(
@@ -377,5 +393,82 @@ describe('the badges of the rail\'s entries of the host pages', () => {
     expect(badges.getSnapshot().has('badge-driven')).toBe(false);
     stop();
     expect(driven.listening()).toBe(0);
+  });
+});
+
+describe('the commands the top row draws a button for', () => {
+  it('names Home and Plugins as the registry has them, and runs a command as the palette\'s row does: Home is shown where it is open', () => {
+    registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
+    registerHostPage(page('plugins', 'Plugins', 'puzzle'));
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+
+    expect(palette.windowCommands?.items).toEqual([
+      { id: 'host.home', title: 'Home', icon: 'house' },
+      { id: 'host.plugins', title: 'Plugins', icon: 'puzzle' },
+    ]);
+    palette.windowCommands?.run('host.home');
+    palette.windowCommands?.run('host.plugins');
+    palette.windowCommands?.run('host.home');
+    palette.windowCommands?.run('host.plugins');
+    expect(tabs.getSnapshot().order.map((id) => {
+      const shown = tabs.getSnapshot().tabs[id]?.location.route;
+      return shown?.kind === undefined ? shown?.contribution : undefined;
+    })).toEqual(['home', 'plugins']);
+  });
+
+  it('opens the page of a button in a tab of its own: Plugins does not replace the Home tab the person just opened, and Home is shown again from Plugins', () => {
+    registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
+    registerHostPage(page('plugins', 'Plugins', 'puzzle'));
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+
+    palette.windowCommands?.run('host.home');
+    const home = tabs.getSnapshot().active;
+    palette.windowCommands?.run('host.plugins');
+
+    const state = tabs.getSnapshot();
+    expect(state.order).toHaveLength(2);
+    expect(state.order[0]).toBe(home);
+    expect(state.tabs[state.order[0]]?.location.route).toMatchObject({ contribution: 'home' });
+    expect(state.active).not.toBe(home);
+
+    palette.windowCommands?.run('host.home');
+    expect(tabs.getSnapshot().active).toBe(home);
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+  });
+
+  it('opens Home and Plugins from a palette row as their buttons do: neither replaces the other\'s tab', () => {
+    registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
+    registerHostPage(page('plugins', 'Plugins', 'puzzle'));
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+    const choose = (command: string) => {
+      commandsOf(palette);
+      const row = palette.store.getSnapshot().rows.find((candidate) => candidate.action.type === 'run' && candidate.action.command.id === command);
+      expect(palette.store.activate(row?.id ?? '')).toMatchObject({ status: 'ran', outcome: 'done' });
+    };
+
+    choose('host.home');
+    const home = tabs.getSnapshot().active;
+    choose('host.plugins');
+
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+    expect(tabs.getSnapshot().order[0]).toBe(home);
+    expect(tabs.getSnapshot().tabs[home ?? '']?.location.route).toMatchObject({ contribution: 'home' });
+
+    choose('host.home');
+    expect(tabs.getSnapshot().active).toBe(home);
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+  });
+
+  it('lists Search this page in the palette, and not among the commands Keyboard settings can bind: its key is fixed', () => {
+    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty><input data-ov-search></div></div>';
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+
+    expect(commandsOf(palette).map((command) => command.command)).toContain('host.page.search');
+    expect(palette.commands().map((command) => command.id)).not.toContain('host.page.search');
+    document.body.innerHTML = '';
   });
 });

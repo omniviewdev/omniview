@@ -1,31 +1,10 @@
-import { Icon, tip } from '@omniviewdev/kit';
-import { useCommandChord } from '../chords/useKeymap';
+import { TopRowButton } from '../TopRowButton';
 import { useSettings } from './context';
-import styles from './Gear.module.css';
 
 /**
- * The top row's Settings control (ch16 S6, the Window actions: Settings `⌘,`; the mock's `#topbar-settings`): a 20 px glyph in a 30 px face, a button and a Tab stop (decision A14), named Settings, with its chord as
- * `aria-keyshortcuts` and in its tip. It takes the focus when it is pressed (Safari does not focus a button it was clicked on), so the element the sheet gives the focus back to when it closes is this one. Kit part it should become:
- * the window actions' button, with the Search control. The glyph is the mock's gear, the kit's `settings` (`LuSettings`).
+ * The top row's Settings control (ch16 S6, the Window actions: Settings `⌘,`; the mock's `#topbar-settings`): a top-row button named Settings that opens the sheet (`TopRowButton` says the rest). The glyph is the mock's gear, the kit's `settings` (`LuSettings`).
  */
 export function Gear() {
   const control = useSettings();
-  const chord = useCommandChord('host.settings.open');
-  return (
-    <button
-      type="button"
-      className={styles.gear}
-      aria-label="Settings"
-      aria-haspopup={control.mode === 'sheet' ? 'dialog' : undefined}
-      aria-keyshortcuts={chord?.keys}
-      data-shell-part="settings"
-      {...tip(chord === undefined ? 'Settings' : `Settings\n${chord.text}`)}
-      onClick={(event) => {
-        event.currentTarget.focus({ preventScroll: true });
-        control.open();
-      }}
-    >
-      <Icon name="settings" size={20} />
-    </button>
-  );
+  return <TopRowButton part="settings" label="Settings" icon="settings" command="host.settings.open" opens={control.mode === 'sheet' ? 'dialog' : undefined} onPress={control.open} />;
 }

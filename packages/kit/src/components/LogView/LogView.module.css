@@ -164,11 +164,6 @@
     overscroll-behavior: contain;
   }
 
-  .list:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   /* The content is as wide as the viewport, or as the widest mounted row when a line does not fit: a long line scrolls sideways. */
   .canvas {
     box-sizing: border-box;
@@ -512,6 +507,8 @@
     position: absolute;
     inset-block: var(--ov-table-header-height) 0;
     inset-inline: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: auto;
     pointer-events: none;
   }
@@ -640,6 +637,11 @@
     flex: 0 0 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
+  }
+
+  /* The strip is at the foot of the view, 2 px under its buttons: their ring is inside them. */
+  .actions > button:focus-visible {
+    outline-offset: -2px;
   }
 
   /* The probe the view reads the row height from: the height a row has at this density and text size, never a guess (the table does the same). */

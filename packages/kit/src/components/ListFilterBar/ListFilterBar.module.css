@@ -342,6 +342,8 @@
     gap: var(--ov-spacing-4);
     min-block-size: 0;
     min-inline-size: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: hidden auto;
     overscroll-behavior: contain;
   }

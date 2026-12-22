@@ -45,9 +45,4 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
-
-  .details:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
 }

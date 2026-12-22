@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import { fallbackOf } from '../../shared/visualRef';
 import { BrandMark } from '../BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
@@ -19,6 +19,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
   const metadata = typeof entry.metadata === 'string' ? entry.metadata : entry.metadata?.text;
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
+  const intent = useIntent(entry.onIntent);
   const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
@@ -32,6 +33,10 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       tabIndex={-1}
       className={styles.item}
       data-ov-menu-item={row.index}
+      onPointerEnter={intent?.onPointerEnter}
+      onPointerLeave={intent?.onPointerLeave}
+      onFocus={intent?.onFocus}
+      onBlur={intent?.onBlur}
       data-ov-destructive={entry.destructive === true ? '' : undefined}
       data-ov-tip={reason}
       aria-label={entry.label}
@@ -72,6 +77,54 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       {submenu === undefined ? null : <span className={styles.arrow}><Icon name="chevron-right" /></span>}
     </button>
   );
+}
+
+type Intent = NonNullable<MenuRow['entry']['onIntent']>;
+
+/** The handlers that tell an item's intent, and `off` for whatever is still on when the item goes away: a menu that closes gives no leave and may give no blur. */
+function useIntent(onIntent: Intent | undefined) {
+  const told = useRef(new Map<'pointer' | 'focus', Intent>());
+  useEffect(() => {
+    const held = told.current;
+    return () => {
+      for (const [how, to] of held) {
+        to('off', how);
+      }
+
+      held.clear();
+    };
+  }, []);
+  if (onIntent === undefined) {
+    return undefined;
+  }
+
+  const on = (how: 'pointer' | 'focus') => {
+    told.current.set(how, onIntent);
+    onIntent('on', how);
+  };
+
+  const off = (how: 'pointer' | 'focus') => {
+    const to = told.current.get(how);
+    told.current.delete(how);
+    to?.('off', how);
+  };
+
+  return {
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') {
+        on('pointer');
+      }
+    },
+    onPointerLeave: () => {
+      off('pointer');
+    },
+    onFocus: () => {
+      on('focus');
+    },
+    onBlur: () => {
+      off('focus');
+    },
+  };
 }
 
 type RowsProps = { readonly nodes: MenuModel['nodes']; readonly expanded: Expanded | undefined };
@@ -116,6 +169,16 @@ type PanelProps = {
   readonly parentPlaced?: boolean;
 };
 
+/** How far the first item's top is below the panel's top: a panel beside a row or a trigger is moved up by it, so that the item lines up with what opened it. */
+function leadOf(popup: HTMLDivElement, mode: MenuView['mode']): number {
+  const win = popup.ownerDocument.defaultView;
+  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
+  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
+    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
+  const offset = first?.offsetTop ?? 0;
+  return border + (offset > 0 ? offset : mode === 'context' ? 6 : 8);
+}
+
 function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElement): MenuPosition {
   const position = level.position;
   if (position.kind === 'point') {
@@ -123,21 +186,20 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
   }
 
   if (position.kind === 'trigger') {
+    if (mode === 'flyout') {
+      const rect = position.element.getBoundingClientRect();
+      return { kind: 'beside', panel: rect, rowTop: rect.top, lead: leadOf(popup, mode), side: undefined };
+    }
+
     return { kind: 'trigger', rect: position.element.getBoundingClientRect(), align: mode === 'dropdown' ? 'end' : 'start' };
   }
 
   const side = position.panel.getAttribute('data-ov-side');
-  const win = popup.ownerDocument.defaultView;
-  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
-  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
-    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
-  const offset = first?.offsetTop ?? 0;
-  const lead = border + (offset > 0 ? offset : mode === 'dropdown' ? 8 : 6);
   return {
     kind: 'branch',
     panel: position.panel.getBoundingClientRect(),
     rowTop: position.row.getBoundingClientRect().top,
-    lead,
+    lead: leadOf(popup, mode),
     side: side === 'left' || side === 'right' ? side : undefined,
   };
 }
@@ -193,7 +255,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     const viewport = popup.ownerDocument.documentElement;
     const position = positionOf(level, mode, popup);
     if (level.depth === 0) {
-      controller.anchor(level, position.kind === 'trigger' ? position.rect : undefined);
+      controller.anchor(level, position.kind === 'trigger' ? position.rect : position.kind === 'beside' ? position.panel : undefined);
     }
 
     const size = popup.getBoundingClientRect();

@@ -55,9 +55,17 @@ export function requestFocus(root: Element, enter: (surface: Element) => boolean
   return stop;
 }
 
-/** A popup or a search lane already scoped by its owner. */
+/**
+ * Focus and select the search field of a surface: a popup, a sheet or a page. The field is the one `SearchField` draws (it carries `data-ov-search`), so a surface needs no code of its own to have one.
+ * Fields inside a nested dialog, menu or popover of the surface are not the surface's. Returns false, and moves nothing, when the surface has none that can take the focus.
+ */
 export function focusSearch(root: Element): boolean {
-  return tryFocus(root, 'input[type="search"]');
+  if (!tryFocus(root, 'input[data-ov-search]')) {
+    return false;
+  }
+
+  (root.ownerDocument.activeElement as HTMLInputElement).select();
+  return true;
 }
 
 /**

@@ -8,7 +8,9 @@
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
 //
 // What it checks, per engine and viewport:
-//   parity     without scope, for 1, 2, 5, 6, 8, 12 and 30 tabs, every rectangle of the top row against the mock within 1 px; with long scope values and 30 tabs, the space left for the tabs, the selected tab in view, and the drag lane;
+//   parity     without scope, for 1, 2, 5, 6, 8, 12 and 30 tabs, every rectangle of the top row against the mock within 1 px, where the mock's tabs end before what the shell reserves (the scope track and the wider window actions: the mock's
+//              drag lane, less what is reserved, still at its 48 px; elsewhere the rules and not the mock judge the strip, every tab's width included, and the notes say which readings need a new reference); with long scope values and 30 tabs, the scope track at the window's size, the space left for the tabs, the selected tab in view, and the drag lane;
+//   lane       the tabs, the strip, the new-tab control, the drag lane, the scope track and the actions are the same rectangles on a page with scope faces and on one without, for 1, 5, 12 and 30 tabs
 //              the scroll state of the strip, and the paint (fill, edge,
 //              outline, colour, radius) of the tab on screen, a tab at rest, the close control, the new-tab control and Back, at rest, hovered and focused
 //   keyboard   with real key presses: Tab lands on the tab on screen, the arrows move the focus and select nothing, Home and End, Enter and Space select, Delete closes and moves the focus to the neighbour,
@@ -29,6 +31,7 @@
 //              as "~25", an exact number as "1") every row's rectangle, its glyph's, its label's and the label's text are the ones they were, no label is cut that was not, the slot is where it was, and
 //              the layout-shift observer where the engine has one reads 0 over the arrival; the host tells the plugin's hook which groups of its tree are open on screen, and follows the user's clicks on one
 //   controls   NEGATIVE_CONTROL=<name> runs only `arrival` (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise) with one perturbation, which the probe must see: the exit code is 0 when it did.
+//              lane-content: the scope track takes the width of its content, as the row did before the track was reserved (`laneInvariance`; ASSERTION_OFF=tabs-lane-invariant lets it pass);
 //              slot-width: the slot of a count holds no width (`min-inline-size: 0`, as a tree that does not hold it); slot-undeclared: the plugin's skeleton declares no slot (`?counts=late`). Without the
 //              assertions for a label's and a slot's rectangle neither is seen: every other check agrees with the perturbed page (the layout-shift observer reads 0 for both, the row and the glyph stand, and the digits are where the mock puts them)
 // Exit code 1 when anything differs.
@@ -45,8 +48,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-strip.json'), 'utf8'));
 // The negative controls: one perturbation of what the sidebar does when its counts arrive, which the probe must see. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
-  'slot-width': { expected: /^arrival .*: the label of "widgets" moved or was cut/ },
-  'slot-undeclared': { expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'slot-width': { phase: 'arrival', expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'slot-undeclared': { phase: 'arrival', expected: /^arrival .*: the label of "widgets" moved or was cut/ },
+  'lane-content': { phase: 'lane', expected: /^lane .*: tabs-lane-invariant: / },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
@@ -64,6 +68,12 @@ const hostUrl = (origin, query = '') => `${origin}/shell/probes/host-fixture.htm
 const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
+// What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
+const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const ACTIONS = 144;
+const LANE_MIN = 48;
+const NEW_TAB = 4 + 28;
+const TAB_GAP = 4;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The shell's side of the reference's reading: the same names, from the shell's own markup.
@@ -98,6 +108,7 @@ const READ = () => {
     plusSvg: rect(plus === null ? null : q('svg', plus)),
     lane: rect(q('[data-shell-part="dragLane"]')),
     scope: rect(q('[data-shell-part="lane"]')),
+    scopeTrack: rect(q('[data-shell-part="scopeTrack"]')),
     scopeDrag: q('[data-shell-part="lane"]') ? getComputedStyle(q('[data-shell-part="lane"]')).getPropertyValue('--wails-draggable').trim() : null,
     actions: rect(q('[data-shell-part="actions"]')),
     tabs: faces.map(rect),
@@ -110,7 +121,12 @@ const READ = () => {
   };
 };
 
-/** The differences between the mock's reading and the shell's, in px: the largest, and a line for each beyond the tolerance. */
+/**
+ * The differences between the mock's reading and the shell's, in px: the largest, and a line for each beyond the tolerance.
+ * The shell reserves a scope track and wider window actions (the mock has no track and narrower actions), so what the strip and the drag lane share is smaller than the mock's by `taken`. A reading the mock made with room to spare
+ * (its drag lane, less `taken`, still at its 48 px floor) is compared whole, with the lane shortened by `taken`; a reading where the mock's tabs would reach into what the shell reserves is not the mock's to judge: it is held to the
+ * rules instead (no overlap, the floor of the lane, the new-tab control in view), and listed in the notes so that the reference is re-measured with the track.
+ */
 function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
   const problems = [];
   let worst = 0;
@@ -126,7 +142,28 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
       if (delta > tolerance) problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${delta})`);
     }
   };
-  for (const name of ['topRow', 'safe', 'navBack', 'navBackSvg', 'navForward', 'navForwardSvg', 'strip', 'scroller', 'plus', 'plusSvg', 'lane']) near(name, mock[name], shell[name]);
+  for (const name of ['topRow', 'safe', 'navBack', 'navBackSvg', 'navForward', 'navForwardSvg']) near(name, mock[name], shell[name]);
+  const taken = (shell.scopeTrack?.[2] ?? 0) + ((shell.actions?.[2] ?? 138) - 138);
+  const fits = mock.lane !== null && mock.lane !== undefined && mock.lane[2] - taken >= 48;
+  if (!fits) {
+    report.notes.push(`parity ${where}: the mock's drag lane is ${mock.lane?.[2]} px and the shell reserves ${taken} px more, so the strip is held to the rules and not to the mock; re-measure the mock with the track`);
+    const right = (box) => box[0] + box[2];
+    if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
+    if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
+    if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    const count = mock.tabs.length;
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const expected = Math.min(208, Math.max(96, room / count));
+    if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
+    shell.tabs.forEach((tab, index) => {
+      if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
+    });
+    for (const problem of problems) fail(`parity ${where}`, problem);
+    return { worst, problems: problems.length };
+  }
+  for (const name of ['strip', 'scroller', 'plus', 'plusSvg']) near(name, mock[name], shell[name]);
+  near('lane', [mock.lane[0], mock.lane[1], mock.lane[2] - taken, mock.lane[3]], shell.lane);
   if (mock.tabs.length !== shell.tabs.length) problems.push(`tabs: mock ${mock.tabs.length} shell ${shell.tabs.length}`);
   // For 12 tabs and more the reference keeps only the first three and last two faces when the file was too big; it keeps them all when it fits.
   const wanted = mock.tabs.length === shell.tabs.length ? mock.tabs.map((rectangle, index) => [rectangle, shell.tabs[index], index]) : [];
@@ -175,12 +212,45 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   const active = got.tabs[got.activeIndex];
   const [left, , width] = got.scroller ?? [0, 0, 0];
   const right = (box) => box[0] + box[2];
-  if (!scope || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - Math.min(640, viewport.width * 0.5)) > 1 || Math.abs(right(scope) - got.actions[0]) > 1) fail(where, `long scope does not fit its header budget: ${JSON.stringify(scope)}`);
+  // The scope track is the window's: a fraction of its width, 240 px at least and 400 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
+  const track = got.scopeTrack;
+  if (!track || Math.abs(track[2] - scopeTrack(viewport.width)) > 1 || Math.abs(right(track) - got.actions[0]) > 1) fail(where, `the scope track is not the window's size: ${JSON.stringify(track)}`);
+  if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);
   if (width < 96 || !active || active[2] < 96 || active[0] < left - 1 || right(active) > left + width + 1) fail(where, `selected tab is not fully visible: ${JSON.stringify(active)} in ${JSON.stringify(got.scroller)}`);
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The tabs do not depend on the page's scope: the same tabs on a page with scope faces and on one without are the same rectangles, for a few tabs and for a crowded strip, and so are the drag lane and the scope track.
+// The negative control `lane-content` gives the scope track the width of its content (what the row did before the track was reserved); the assertion named `tabs-lane-invariant` must see it, and ASSERTION_OFF=tabs-lane-invariant lets it pass.
+const LANE_INVARIANCE_COUNTS = [1, 5, 12, 30];
+async function laneInvariance(browser, engine, viewportName, viewport, origin) {
+  const read = async (query) => {
+    const { page, context, errors } = await open(browser, fixtureUrl(origin, query), viewport);
+    await normalizeFont(page, { rootVar: '--ov-font-ui' });
+    if (CONTROL === 'lane-content') await page.addStyleTag({ content: '[data-shell-part="scopeTrack"] { flex: 0 1 auto !important; }' });
+    await sleep(250);
+    const got = await page.evaluate(READ);
+    await context.close();
+    return { got, errors };
+  };
+  for (const count of LANE_INVARIANCE_COUNTS) {
+    const where = `lane ${engine} ${viewportName} ${count} tabs`;
+    // `case=tabs` is the frame with two scope faces, `case=bare` the one with none: the same tabs ("Page 1" ...), the same window.
+    const [withFaces, without] = [await read(`case=tabs&tabs=${count}&active=1`), await read(`case=bare&tabs=${count}&active=1`)];
+    if (withFaces.got.scope === null) fail(where, 'the page that declares scope has no lane');
+    if (without.got.scope !== null) fail(where, 'the page that declares none drew a lane');
+    const same = (a, b) => a !== null && b !== null && a.length === b.length && a.every((value, index) => Math.abs(value - b[index]) <= 1);
+    const differences = [];
+    if (withFaces.got.tabs.length !== without.got.tabs.length || withFaces.got.tabs.some((rectangle, index) => !same(rectangle, without.got.tabs[index]))) differences.push('the tabs');
+    for (const name of ['strip', 'scroller', 'plus', 'lane', 'scopeTrack', 'actions']) if (!same(withFaces.got[name], without.got[name])) differences.push(name);
+    if (differences.length > 0 && process.env.ASSERTION_OFF !== 'tabs-lane-invariant') fail(where, `tabs-lane-invariant: ${differences.join(', ')} differ between a page with scope faces and one without`);
+    report.parity[where] = { differences, track: withFaces.got.scopeTrack?.[2] ?? null };
+    for (const error of [...withFaces.errors, ...without.errors]) fail(`errors ${where}`, error);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -761,10 +831,11 @@ for (const engineName of engineNames) {
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     if (CONTROL !== '') {
-      await arrival(browser, engineName, viewportName, viewport, production.origin);
+      await (PERTURBATIONS[CONTROL].phase === 'lane' ? laneInvariance : arrival)(browser, engineName, viewportName, viewport, production.origin);
       continue;
     }
     await parity(browser, engineName, viewportName, viewport, production.origin);
+    await laneInvariance(browser, engineName, viewportName, viewport, production.origin);
     await states(browser, engineName, viewportName, viewport, production.origin);
     await keyboard(browser, engineName, viewportName, viewport, production.origin);
     await drag(browser, engineName, viewportName, viewport, production.origin);

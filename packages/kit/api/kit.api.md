@@ -1448,6 +1448,9 @@ export type FindingCell = {
 export function focusEntry(root: Element): boolean;
 
 // @public
+export function focusSearch(root: Element): boolean;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -2491,7 +2494,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-left' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
 
 // @public (undocumented)
 export type IconProps = {
@@ -3249,7 +3252,15 @@ export type MenuEntry = {
     readonly count?: number | undefined;
     readonly disabled?: boolean | string | undefined;
     readonly destructive?: boolean | undefined;
+    readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
     readonly hints?: readonly MenuKeyHint[] | undefined;
+};
+
+// @public
+export type MenuFlyoutTriggerAttributes = MenuTriggerAttributes & {
+    readonly onPointerOver: (event: PointerEvent_2<HTMLElement>) => void;
+    readonly onPointerMove: (event: PointerEvent_2<HTMLElement>) => void;
+    readonly onPointerLeave: (event: PointerEvent_2<HTMLElement>) => void;
 };
 
 // @public (undocumented)
@@ -3320,7 +3331,10 @@ export type MenuSubmenu = MenuEntry & {
 };
 
 // @public
-export function menuTrigger(id: string, contextKey?: string, mode?: MenuTriggerMode): MenuTriggerAttributes;
+export function menuTrigger(id: string, contextKey: string | undefined, mode: 'flyout'): MenuFlyoutTriggerAttributes;
+
+// @public (undocumented)
+export function menuTrigger(id: string, contextKey?: string, mode?: Exclude<MenuTriggerMode, 'flyout'>): MenuTriggerAttributes;
 
 // @public (undocumented)
 export type MenuTriggerAttributes = {
@@ -3330,8 +3344,8 @@ export type MenuTriggerAttributes = {
     readonly 'aria-haspopup'?: 'menu';
 };
 
-// @public (undocumented)
-export type MenuTriggerMode = 'dropdown' | 'context';
+// @public
+export type MenuTriggerMode = 'dropdown' | 'context' | 'flyout';
 
 // @public
 export function Meter(input: MeterProps): JSX.Element;
@@ -4011,7 +4025,7 @@ export type PopoverProps = {
 } & ExpandState & DataAttributes;
 
 // @public
-export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+export type PopoverWidth = 'compact' | 'narrow' | 'standard' | 'wide';
 
 // @public
 export const presetInForce: (chosen: RangePresetValue, offered: readonly RangePresetValue[]) => RangePresetValue;
@@ -4107,6 +4121,7 @@ export function RailItem(input: RailItemProps): JSX.Element;
 export type RailItemProps = {
     readonly label: string;
     readonly icon: IconName;
+    readonly visual?: VisualRef | undefined;
     readonly brand?: string | undefined;
     readonly image?: string | undefined;
     readonly status?: PluginIconProps['status'];
@@ -4118,7 +4133,7 @@ export type RailItemProps = {
     readonly problem?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
     readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
-} & DataAttributes;
+} & Partial<Pick<MenuFlyoutTriggerAttributes, 'onPointerOver' | 'onPointerMove' | 'onPointerLeave'>> & DataAttributes;
 
 // @public
 export type RangePresetOption = {
@@ -4836,6 +4851,7 @@ export type SliderProps = {
     readonly value: number;
     readonly onValueChange?: ((value: number) => void) | undefined;
     readonly onCommit?: ((value: number) => void) | undefined;
+    readonly onCancel?: (() => void) | undefined;
     readonly min?: number | undefined;
     readonly max?: number | undefined;
     readonly step?: number | undefined;
@@ -4987,6 +5003,7 @@ export type StackProps = {
     readonly direction?: StackDirection;
     readonly gap?: SpacingStep;
     readonly pad?: SpacingStep;
+    readonly bleed?: SpacingStep;
     readonly align?: StackAlign;
     readonly justify?: StackJustify;
     readonly children?: ReactNode;

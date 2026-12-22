@@ -1,6 +1,7 @@
 /* The island's one tabpanel hosts the mounted pages. React hides all but the tab on screen (`display: none`), so hidden pages cost no layout or paint. */
 @layer ov.shell {
-  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. The app's one scrollbar (`global.css`) has a transparent track: the reserved 8 px lane is invisible until there is something to scroll to. */
+  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. The app's one scrollbar (`global.css`) has a transparent track: the reserved 8 px lane is invisible until there is something to scroll to.
+     It is a scroll region (`data-ov-scroll-region`, the kit's contract): a Tab stop that scrolls by keyboard and draws no ring around the island's content. */
   .page {
     flex: 1 1 auto;
     min-inline-size: 0;
@@ -9,11 +10,6 @@
     overflow-y: scroll;
     scrollbar-gutter: auto;
     overscroll-behavior: contain;
-  }
-
-  .page:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* One page's own inset: its content starts 12 px inside the island (the mock's `.content`). */

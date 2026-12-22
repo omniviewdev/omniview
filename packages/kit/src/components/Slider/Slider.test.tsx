@@ -113,6 +113,37 @@ describe('Slider', () => {
     },
   );
 
+  it('says once that a gesture ended without a commit: a release on the starting value, Escape, blur or unmount', () => {
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    const { rerender, unmount } = render(slider({ onCommit, onCancel }));
+    fireEvent.pointerDown(range(), pointer);
+    move(90);
+    rerender(slider({ onCommit, onCancel, value: 40 }));
+    move(62);
+    fireEvent.pointerUp(range(), pointer);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(range(), pointer);
+    move(90);
+    fireEvent.keyDown(range(), { key: 'Escape' });
+    fireEvent.pointerUp(range(), pointer);
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(range(), pointer);
+    move(90);
+    fireEvent.blur(range());
+    fireEvent.pointerUp(range(), pointer);
+    expect(onCancel).toHaveBeenCalledTimes(3);
+    fireEvent.pointerDown(range(), pointer);
+    move(90);
+    fireEvent.pointerUp(range(), pointer);
+    expect(onCancel).toHaveBeenCalledTimes(3);
+    expect(onCommit.mock.calls).toEqual([[90]]);
+    fireEvent.pointerDown(range(), pointer);
+    move(70);
+    unmount();
+    expect(onCancel).toHaveBeenCalledTimes(4);
+  });
+
   it('consumes Escape during a gesture, drops trailing inputs, and leaves idle Escape to the enclosing dialog', () => {
     const onCommit = vi.fn();
     const onValueChange = vi.fn();

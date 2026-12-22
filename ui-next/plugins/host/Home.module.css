@@ -113,13 +113,6 @@
     min-inline-size: 0;
   }
 
-  /* Rows align their text with the section title: a list reaches 12 px past the content edge so that the row's own 12 px puts its text on that edge and its hover fill is not cut (the mock's `.home .rove { margin-inline: -12px }`). */
-  .rows {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's -12px: the scale has no negative step */
-    margin-inline: calc(-1 * var(--ov-spacing-12));
-    min-inline-size: 0;
-  }
-
   /* A row is one native button and paints its own hover; its focus ring is drawn inside it, as the mock's row button draws it. The mock's row (`.listrow__main`): the row height at the least, the row padding above and below and 12 px
      beside the content, 8 px between its parts, the control radius. It takes the page's type, as its words do, so the line of a plugin's name and state is one line of it. */
   .row {

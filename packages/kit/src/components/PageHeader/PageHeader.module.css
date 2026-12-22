@@ -199,7 +199,11 @@
     align-items: center;
     min-width: 0;
     overflow: clip;
-    overflow-clip-margin: 4px;
+  }
+
+  /* The lane clips: a fact's Copy draws its ring inside itself. */
+  .facts button:focus-visible {
+    outline-offset: -2px;
   }
 
   .fact {
@@ -277,7 +281,6 @@
     min-inline-size: 0;
     min-block-size: var(--ov-control-height);
     margin-inline-start: auto;
-    overflow: hidden;
   }
 
   .reason + .slot {
@@ -288,7 +291,6 @@
     flex: 0 1 var(--_op-size);
     inline-size: auto;
     min-inline-size: min(240px, 100%);
-    overflow: visible;
   }
 
   /* At rest the slot is a box of no width with 12 px before it: the one gap between the title and the commands. While an operation shows it has 12 px on

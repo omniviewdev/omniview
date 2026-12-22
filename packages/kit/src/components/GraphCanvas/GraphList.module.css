@@ -28,6 +28,8 @@
   /* Keep the reason and page controls in view even when a single row fills the table. */
   .root[data-ov-paged='true'] > [data-ov-roving] {
     min-height: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: auto;
   }
 

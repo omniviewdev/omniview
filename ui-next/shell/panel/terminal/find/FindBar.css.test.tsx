@@ -150,21 +150,20 @@ describe('the find bar\'s stylesheet', () => {
     expect(declared('.field')['min-inline-size']).toBe('0');
   });
 
-  it('leaves the bar as wide as its parts and no wider: no width of its own, and a cap at the panel\'s width less the inset the bar keeps on each side', () => {
+  it('leaves the bar as wide as its parts and no wider, in a dock that keeps the same inset on each side of the panel', () => {
     const bar = declared('.bar');
-    for (const property of ['inline-size', 'width', 'min-inline-size', 'min-width', 'flex']) {
+    for (const property of ['inline-size', 'width', 'max-inline-size', 'flex']) {
       expect(bar[property], property).toBeUndefined();
     }
 
-    expect(bar.position).toBe('absolute');
-    expect(bar['inset-inline-start']).toBe('var(--ov-spacing-12)');
-    expect(bar['max-inline-size']).toBe('calc(100% - 2 * var(--ov-spacing-12))');
+    expect(bar['min-inline-size']).toBe('0');
+    expect(declared('.dock')).toMatchObject({ position: 'absolute', 'inset-inline': 'var(--ov-spacing-12)', display: 'flex' });
   });
 
-  it('is the two rules of the two boxes the component draws, and no other: nothing in it is dead', () => {
+  it('is the three rules of the three boxes the component draws, and no other: nothing in it is dead', () => {
     const classes = new Set(rules.flatMap((rule) => [...rule.selector.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((found) => found[1])));
-    expect([...classes].sort()).toEqual(['bar', 'field']);
-    expect(rules).toHaveLength(2);
+    expect([...classes].sort()).toEqual(['bar', 'dock', 'field']);
+    expect(rules).toHaveLength(3);
   });
 });
 
@@ -177,6 +176,7 @@ describe('the bar the component draws', () => {
     expect(styles.field).toBeTruthy();
     const bar = document.querySelector('[data-shell-part="terminalFind"]');
     expect(bar).toHaveClass(styles.bar ?? '');
+    expect(bar?.parentElement).toHaveClass(styles.dock ?? '');
     const parts = [...(bar?.children ?? [])];
     expect(parts).toHaveLength(2);
     expect(parts[0]).toHaveClass(styles.field ?? '');

@@ -100,12 +100,6 @@
     overscroll-behavior: contain;
   }
 
-  /* The body is a tab stop while its content overflows it, so that the facts can be scrolled from the keyboard (axe `scrollable-region-focusable`): its focus is drawn inside it, as a tab panel's is. */
-  .body:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   /* A list of short texts: chips that wrap, 8 px across and 4 px down. A chip gives way to the line with an ellipsis. */
   .chips {
     display: flex;

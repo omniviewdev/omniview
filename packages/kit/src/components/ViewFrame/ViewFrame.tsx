@@ -127,6 +127,7 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         data-ov-view={resetKey}
         role="region"
         aria-label={label}
+        data-ov-scroll-region=""
         tabIndex={focusable && fill !== true ? 0 : undefined}
         onScroll={(event) => {
           // A body with nothing to scroll (the view's content has not arrived, or the view was just shown) holds no offset: its start is not where the person left the view.

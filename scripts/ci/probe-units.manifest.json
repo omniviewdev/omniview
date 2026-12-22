@@ -82,6 +82,22 @@
       "source-tip"
     ]
   },
+  "packages/kit/probes/ring-clip-parts-a-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-parts-b-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-parts-c-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/ring-clip-probe.mjs": {
+    "probe": true,
+    "controls": ["clip-zero-gutter", "covered-ring", "scroll-region-ring", "huge-ring"]
+  },
   "packages/kit/probes/row-menu-probe.mjs": {
     "probe": true,
     "controls": [
@@ -516,7 +532,8 @@
     "probe": true,
     "controls": [
       "slot-width",
-      "slot-undeclared"
+      "slot-undeclared",
+      "lane-content"
     ]
   },
   "ui-next/shell/probes/terminal-accessible-probe.mjs": {

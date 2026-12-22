@@ -321,6 +321,7 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       const node = document.createElement('div');
       node.className = styles.details ?? '';
       node.tabIndex = 0;
+      node.setAttribute('data-ov-scroll-region', '');
       node.setAttribute('role', 'region');
       node.setAttribute('aria-label', 'Line annotations');
       const text = document.createElement('div');

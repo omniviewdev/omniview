@@ -43,7 +43,6 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    overflow: hidden;
     border-radius: var(--ov-radius-island);
     background-color: var(--ov-surface-content);
     color: var(--ov-fg);

@@ -34,11 +34,6 @@
     overscroll-behavior: contain;
   }
 
-  .scroller:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   .window {
     min-width: 0;
   }
@@ -123,8 +118,8 @@
 
   /* While the list has the focus, the active row says so: the stronger selection fill and a ring, as the picker's rows do. */
   .scroller:focus-visible [data-ov-active] {
-    outline: 1px solid var(--ov-focus-ring);
-    outline-offset: -1px;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   .scroller:focus-visible .item[data-ov-active] {

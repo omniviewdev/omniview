@@ -1,4 +1,4 @@
-import { RailItem, RovingGroup } from '@omniviewdev/kit';
+import { RailItem, RovingGroup, menuTrigger, useMenu } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './RailItem.examples.module.css';
 
@@ -48,3 +48,31 @@ export const WithCount = () => (
     </RovingGroup>
   </div>
 );
+
+/**
+ * A collapsed navigation: one item per top-level place, drawn with the place's own visual. A group opens a flyout beside it when the pointer rests on it, or with a click, Enter, Space or the right arrow,
+ * listing its places with their counts and the current one checked; a place navigates on a click. The item that holds the current place carries the accent bar.
+ */
+export const CollapsedNavigation = () => {
+  const [current, setCurrent] = useState('items');
+  const groups = useMenu((key) => (key !== 'workloads' ? null : [{
+    kind: 'radio',
+    id: 'places',
+    value: current,
+    options: [
+      { id: 'items', label: 'Items', visual: { fallback: 'box' }, count: 42 },
+      { id: 'records', label: 'Records', visual: { fallback: 'server' }, count: 8 },
+    ],
+    onChange: setCurrent,
+  }]));
+  return (
+    <div className={styles.rail}>
+      <RovingGroup label="Navigation" kind="column" data-ov-tip-side="right">
+        <RailItem icon="house" visual={{ fallback: 'house' }} label="Overview" current={current === 'overview'} onClick={() => {
+          setCurrent('overview');
+        }} />
+        <RailItem icon="layers" visual={{ fallback: 'layers' }} label="Workloads" current={current === 'items' || current === 'records'} {...menuTrigger(groups, 'workloads', 'flyout')} />
+      </RovingGroup>
+    </div>
+  );
+};

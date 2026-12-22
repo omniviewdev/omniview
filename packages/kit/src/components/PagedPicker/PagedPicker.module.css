@@ -175,8 +175,8 @@
   .list:focus-visible .option[data-ov-active] {
     background-color: var(--ov-selection-active);
     background-image: var(--_ov-selection-indicator, none);
-    outline: 1px solid var(--ov-focus-ring);
-    outline-offset: -1px;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   /* The mark of a choice (the mock's `.cb`): a 16 px box with the radius of a control, the island fill and the raised edge; the accent, edge and all, with the check when the row is chosen. */
@@ -266,6 +266,11 @@
     height: var(--_line);
     padding: 0 var(--ov-spacing-8);
     color: var(--ov-fg-muted);
+  }
+
+  /* The frame clips: a button of the tail line draws its ring inside itself. */
+  .tail > button:focus-visible {
+    outline-offset: -2px;
   }
 
   .failure {

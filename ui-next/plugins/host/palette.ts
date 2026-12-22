@@ -56,7 +56,8 @@ import type { HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
-import { allHostPages, openHostPage } from './hostPages';
+import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -497,6 +498,11 @@ type HostCommand = {
   readonly run: () => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
 };
 
+/** The host pages the top row draws a button for, in its order. */
+const WINDOW_PAGES: readonly string[] = [HOME_PAGE_ID, 'plugins'];
+
+const PAGE_SEARCH = 'host.page.search';
+
 /**
  * The commands the host can run from here, made from what is true now: the tab commands (`shell/tabs/commands.ts`, the tab context menu's too), Toggle panel (when there is a panel), New terminal and the Terminal's screen reader switch (when the window has the Terminal tool), Settings (when the window has them),
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
@@ -537,6 +543,21 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
+  // The key `/` runs this on the page on screen, and the palette lists it where that page has a search field to go to. From the palette it runs one task later, when the palette has given the focus back, as Settings does.
+  if (hasPageSearch()) {
+    commands.push({
+      id: PAGE_SEARCH,
+      title: 'Search this page',
+      context: 'Window',
+      icon: 'search',
+      shortcut: '/',
+      run: () => {
+        setTimeout(focusPageSearch, 0);
+        return true;
+      },
+    });
+  }
+
   if (panel !== undefined) {
     commands.push({
       id: 'host.panel.maximize',
@@ -555,6 +576,26 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       icon: 'panel-bottom',
       run: () => {
         togglePanel(panel);
+        return true;
+      },
+    });
+    commands.push({
+      id: 'host.sidebar.toggle',
+      title: 'Toggle sidebar',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.toggleSidebar();
+        return true;
+      },
+    });
+    commands.push({
+      id: 'host.sidebar.resetWidth',
+      title: 'Reset sidebar width',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.resetSidebar();
         return true;
       },
     });
@@ -724,8 +765,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab and the command opens a new one every
-  // time, as the design lab's does (`openHostPage`, `plain: 'new'`, shell-regions.js).
+  // The host's own pages. Home and Plugins (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
@@ -734,7 +774,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       context: 'Window',
       icon: page.icon,
       run: () => {
-        const opened = openHostPage(tabs, page, 'command');
+        const opened = openHostPage(tabs, page, 'command', WINDOW_PAGES.includes(page.id) ? 'new' : undefined);
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
       },
     });
@@ -1286,9 +1326,24 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
+  // The top row's Home and Plugins buttons run these two commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
+  const windowCommands = WINDOW_PAGES.flatMap((id) => {
+    const page = allHostPages().find((candidate) => candidate.id === id && candidate.unavailable?.() === undefined);
+    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon }];
+  });
   return {
     store, announcer, opening, attach, run,
-    commands: () => commandsOf(deps, changeTheme, bars).map(({ id, title }) => ({ id, title })),
+    windowCommands: {
+      items: windowCommands,
+      run: (id) => {
+        const outcome = run({ id });
+        if (typeof outcome === 'object' && 'reason' in outcome && outcome.reason !== undefined) {
+          announcer.announce(outcome.reason);
+        }
+      },
+    },
+    // What Keyboard settings lists: every command but the page search, whose key is fixed (`isPageSearchKey`).
+    commands: () => commandsOf(deps, changeTheme, bars).filter(({ id }) => id !== PAGE_SEARCH).map(({ id, title }) => ({ id, title })),
     seat: (next) => {
       bars = next;
     },

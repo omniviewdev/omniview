@@ -16,7 +16,7 @@ export function EditorPlaceholder({ phase, kind }: {
   return (
     <div className={styles.placeholder}>
       <span className={styles.statusMessage} role="status">{label}</span>
-      <span className={styles.phaseIcon} role="img" aria-label={label} data-ov-tip={label} tabIndex={failed ? 0 : undefined}>
+      <span className={styles.phaseIcon} role="img" aria-label={label} data-ov-tip={label} tabIndex={failed ? 0 : undefined} data-ov-tip-target={failed ? '' : undefined}>
         <Icon name={failed ? 'status-error' : 'loader'} size={20} data-ov-editor-loading={failed ? undefined : 'true'} />
       </span>
     </div>

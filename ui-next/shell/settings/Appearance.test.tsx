@@ -2,6 +2,7 @@ import { ThemeCatalog, ThemeProvider } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PropsWithChildren } from 'react';
+import { LivePreviewContext, type LivePreview } from '../../livePreview';
 import { fakeHost, fakeWindows } from './model/testing';
 import { mount, settle, teardown } from './testing';
 import SettingsWindow from './window';
@@ -17,6 +18,116 @@ afterEach(() => {
 const range = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name });
 const drag = { pointerId: 4, isPrimary: true, pointerType: 'mouse', button: 0 };
 const move = (input: HTMLInputElement, value: number) => fireEvent.input(input, { target: { value: String(value) } });
+
+/** A window's preview sink that records what a row sends it, for the settings it declares live. */
+function sink(live: readonly string[]) {
+  const calls: Array<readonly [string, ...Array<string | number>]> = [];
+  const gestures = new Map<number, string>();
+  const value: LivePreview = {
+    supports: (setting) => live.includes(setting),
+    preview: (setting, percent) => calls.push(['preview', setting, percent]),
+    end: (setting) => calls.push(['end', setting]),
+    commit: (setting) => {
+      if (!live.includes(setting)) {
+        return undefined;
+      }
+
+      gestures.set(gestures.size + 1, setting);
+      return gestures.size;
+    },
+    release: (gesture, outcome) => calls.push(['release', gestures.get(gesture)!, outcome]),
+  };
+  const wrapper = ({ children }: PropsWithChildren) => <LivePreviewContext.Provider value={value}>{children}</LivePreviewContext.Provider>;
+  return { calls, wrapper };
+}
+
+describe('Live preview while dragging', () => {
+  const material = { 'appearance.windowMaterial': 'translucent' };
+
+  it('previews each step, sends the form nothing until release, then one commit and a release that says it took', async () => {
+    const live = sink(['appearance.chromeOpacity']);
+    const m = await mount({ values: material, wrapper: live.wrapper });
+    const input = range('Window frame opacity');
+    fireEvent.pointerDown(input, drag);
+    for (const value of [77, 100, 8, 0]) {
+      move(input, value);
+    }
+
+    expect(live.calls).toEqual([77, 100, 8, 0].map((value) => ['preview', 'appearance.chromeOpacity', value]));
+    expect(m.host.calls.commit).toEqual([]);
+    fireEvent.pointerUp(input, drag);
+    await settle(m.clock);
+    expect(m.host.calls.commit).toEqual([{ 'appearance.chromeOpacity': 0 }]);
+    expect(live.calls.slice(4)).toEqual([['release', 'appearance.chromeOpacity', 'saved']]);
+  });
+
+  it('ends the gesture on Escape, and neither commits nor releases', async () => {
+    const live = sink(['appearance.menuOpacity']);
+    const m = await mount({ values: material, wrapper: live.wrapper });
+    const input = range('Menu and picker opacity');
+    fireEvent.pointerDown(input, drag);
+    move(input, 22);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.pointerUp(input, drag);
+    expect(live.calls).toEqual([['preview', 'appearance.menuOpacity', 22], ['preview', 'appearance.menuOpacity', 90], ['end', 'appearance.menuOpacity']]);
+    expect(m.host.calls.commit).toEqual([]);
+  });
+
+  it('tells the sink a refused save did not take, so the saved value shows again', async () => {
+    const live = sink(['appearance.sheetOpacity']);
+    const m = await mount({ values: material, wrapper: live.wrapper });
+    m.host.next.commit = async () => {
+      throw new Error('disk unavailable');
+    };
+
+    move(range('Dialog and sheet opacity'), 40);
+    await settle(m.clock);
+    expect(live.calls.at(-1)).toEqual(['release', 'appearance.sheetOpacity', 'failed']);
+  });
+
+  it('sends the sink nothing for a setting the window does not declare live, and still commits it', async () => {
+    const live = sink(['appearance.chromeOpacity']);
+    const m = await mount({ values: material, wrapper: live.wrapper });
+    const input = range('Sidebar and page opacity');
+    fireEvent.pointerDown(input, drag);
+    move(input, 50);
+    fireEvent.pointerUp(input, drag);
+    await settle(m.clock);
+    expect(live.calls).toEqual([]);
+    expect(m.host.calls.commit).toEqual([{ 'appearance.contentOpacity': 50 }]);
+  });
+});
+
+describe('Where each background setting shows', () => {
+  const surfaces = [['Window frame opacity', /top bar/], ['Sidebar and page opacity', /sidebar/], ['Menu and picker opacity', /menus/], ['Dialog and sheet opacity', /dialogs/], ['Window material', /desktop show through/]] as const;
+
+  it('says where each shows on its row, with no reserved lane and no "Saved."', async () => {
+    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
+    for (const [, words] of surfaces) {
+      expect(screen.getByText(words)).toBeInTheDocument();
+    }
+
+    move(range('Sidebar and page opacity'), 40);
+    await settle(m.clock);
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
+  it('opens the picture from an info button, and Escape closes it alone and gives the focus back', async () => {
+    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
+    for (const [label, words] of surfaces) {
+      const button = screen.getByRole('button', { name: `Where ${label} shows` });
+      await m.user.click(button);
+      // By selector: the test setup's stand-in for the top layer leaves jsdom believing the popover is shut, which gives it no accessible name.
+      const panel = () => document.querySelector(`[role="dialog"][aria-label="Where ${label} shows"]`);
+      expect(panel()?.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toMatch(words);
+      await m.user.keyboard('{Escape}');
+      expect(panel()).toBeNull();
+      expect(button).toHaveFocus();
+    }
+
+    expect(m.onClose).not.toHaveBeenCalled();
+  });
+});
 
 describe('Theme', () => {
   it('shows a preview from each built-in palette and checks only the saved ID', async () => {
@@ -326,7 +437,7 @@ describe('Window material', () => {
     expect(material).toHaveValue('glass');
     expect(screen.getByRole('option', { name: 'Liquid Glass' })).toBeDisabled();
     expect(within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', { name: 'Clear' })).toBeChecked();
-    expect(range('Content')).not.toHaveAttribute('aria-disabled');
+    expect(range('Sidebar and page opacity')).not.toHaveAttribute('aria-disabled');
     expect(m.host.calls.commit).toEqual([]);
   });
 
@@ -350,17 +461,17 @@ describe('Window material', () => {
 
   it('locks the opacity sliders while the window material is opaque, and frees them for translucent and glass', async () => {
     const m = await mount();
-    for (const name of ['Window chrome', 'Content', 'Menus', 'Sheets and dialogs']) {
+    for (const name of ['Window frame opacity', 'Sidebar and page opacity', 'Menu and picker opacity', 'Dialog and sheet opacity']) {
       expect(range(name)).toHaveAttribute('aria-disabled', 'true');
     }
 
-    const input = range('Content');
+    const input = range('Sidebar and page opacity');
     move(input, 20);
     expect(m.host.calls.commit).toEqual([]);
     teardown();
     for (const material of ['translucent', 'glass']) {
       await mount({ values: { 'appearance.windowMaterial': material } });
-      expect(range('Content')).not.toHaveAttribute('aria-disabled', 'true');
+      expect(range('Sidebar and page opacity')).not.toHaveAttribute('aria-disabled', 'true');
       teardown();
     }
   });
@@ -368,7 +479,7 @@ describe('Window material', () => {
   it('honors a system opacity override without a preference write', async () => {
     capabilities.forcedOpaque = true;
     const m = await mount({ values: { 'appearance.windowMaterial': 'translucent', 'appearance.contentOpacity': 79 } });
-    const input = range('Content');
+    const input = range('Sidebar and page opacity');
     expect(input).toHaveAttribute('aria-disabled', 'true');
     expect(input.valueAsNumber).toBe(79);
     move(input, 20);
@@ -384,7 +495,7 @@ describe('Window material', () => {
     }
 
     const before = state.form.getSnapshot();
-    const input = range('Window chrome');
+    const input = range('Window frame opacity');
     fireEvent.pointerDown(input, drag);
     for (const value of [77, 100, 8, 0]) {
       move(input, value);
@@ -402,7 +513,7 @@ describe('Window material', () => {
 
   it('takes the latest committed value on Escape during a drag, without closing Settings or sending a change', async () => {
     const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
-    const input = range('Menus');
+    const input = range('Menu and picker opacity');
     fireEvent.pointerDown(input, drag);
     move(input, 22);
     act(() => {
@@ -421,7 +532,7 @@ describe('Window material', () => {
     const host = fakeHost({ 'appearance.windowMaterial': 'translucent' });
     const windows = fakeWindows({ requestId: 1, target: '/settings?category=appearance', visible: true });
     render(<SettingsWindow client={host.client} windows={windows.client} />);
-    const input = await screen.findByRole<HTMLInputElement>('slider', { name: 'Sheets and dialogs' });
+    const input = await screen.findByRole<HTMLInputElement>('slider', { name: 'Dialog and sheet opacity' });
     fireEvent.pointerDown(input, drag);
     move(input, 42);
     expect(input.valueAsNumber).toBe(42);
@@ -432,7 +543,7 @@ describe('Window material', () => {
       windows.emit({ ...windows.state, visible: true });
     });
     fireEvent.pointerUp(document.body, drag);
-    expect(range('Sheets and dialogs').valueAsNumber).toBe(96);
+    expect(range('Dialog and sheet opacity').valueAsNumber).toBe(96);
     expect(host.calls.commit).toEqual([]);
   });
 
@@ -442,7 +553,7 @@ describe('Window material', () => {
       throw new Error('disk unavailable');
     };
 
-    const input = range('Content');
+    const input = range('Sidebar and page opacity');
     move(input, 40);
     await settle(m.clock);
     expect(m.host.calls.commit).toEqual([{ 'appearance.contentOpacity': 40 }]);
@@ -463,7 +574,7 @@ describe('Window material', () => {
       'appearance.windowMaterial': 'opaque', 'appearance.glassStyle': 'regular', 'appearance.chromeOpacity': 62,
       'appearance.contentOpacity': 94, 'appearance.menuOpacity': 90, 'appearance.sheetOpacity': 96,
     }]);
-    expect(range('Content').valueAsNumber).toBe(94);
+    expect(range('Sidebar and page opacity').valueAsNumber).toBe(94);
     expect(screen.getByRole('radio', { name: 'Compact' })).toBeChecked();
     expect(reset).toHaveAttribute('aria-disabled', 'true');
   });

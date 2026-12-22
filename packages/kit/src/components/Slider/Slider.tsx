@@ -11,6 +11,8 @@ export type SliderProps = {
   readonly onValueChange?: ((value: number) => void) | undefined;
   /** Apply one changed value on release, or on a standalone assistive-technology adjustment. Never called on cancellation. */
   readonly onCommit?: ((value: number) => void) | undefined;
+  /** A gesture ended without a commit: cancelled (Escape, blur, a lock, unmount) or released on the value it started from. Called once per such gesture, after any `onValueChange`. */
+  readonly onCancel?: (() => void) | undefined;
   /** Inclusive lower bound, 0 by default. */
   readonly min?: number | undefined;
   /** Inclusive upper bound, 100 by default. */
@@ -49,12 +51,12 @@ type GestureEnd = 'commit' | 'cancel' | 'suppress';
  * @category Inputs
  * @icon sliders-horizontal
  */
-export function Slider({ value, onValueChange, onCommit, min = 0, max = 100, step = 1, unit, stopLabels, label, invalid, readOnly, disabledReason, ...rest }: SliderProps) {
+export function Slider({ value, onValueChange, onCommit, onCancel, min = 0, max = 100, step = 1, unit, stopLabels, label, invalid, readOnly, disabledReason, ...rest }: SliderProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const accepted = Math.max(min, Math.min(max, value));
   const [draft, setDraft] = useState<number | null>(null);
   const active = useRef<Gesture | null>(null);
-  const latest = useRef({ accepted, onValueChange, onCommit });
+  const latest = useRef({ accepted, onValueChange, onCommit, onCancel });
 
   const settleGesture = useCallback((action: GestureEnd) => {
     const gesture = active.current;
@@ -75,21 +77,24 @@ export function Slider({ value, onValueChange, onCommit, min = 0, max = 100, ste
     gesture.cancelled = action !== 'commit';
 
     const current = latest.current;
-    if (action === 'commit') {
-      if (gesture.last !== gesture.start) {
-        current.onCommit?.(gesture.last);
-      }
-    } else if (gesture.last !== current.accepted) {
+    if (action === 'commit' && gesture.last !== gesture.start) {
+      current.onCommit?.(gesture.last);
+      return;
+    }
+
+    if (action !== 'commit' && gesture.last !== current.accepted) {
       current.onValueChange?.(current.accepted);
     }
+
+    current.onCancel?.();
   }, []);
 
   useLayoutEffect(() => {
-    latest.current = { accepted, onValueChange, onCommit };
+    latest.current = { accepted, onValueChange, onCommit, onCancel };
     if (control.locked) {
       settleGesture('suppress');
     }
-  }, [accepted, onValueChange, onCommit, control.locked, settleGesture]);
+  }, [accepted, onValueChange, onCommit, onCancel, control.locked, settleGesture]);
   useLayoutEffect(() => () => {
     settleGesture('cancel');
   }, [settleGesture]);

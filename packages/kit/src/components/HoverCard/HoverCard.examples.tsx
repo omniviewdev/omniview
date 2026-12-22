@@ -16,6 +16,7 @@ import {
   type LinkHandler,
   type PageLinkTarget,
 } from '@omniviewdev/kit';
+import styles from './HoverCard.examples.module.css';
 
 // The parts page draws every example at once. This example supplies its one hover host, with legacy session keys and a local preview.
 
@@ -147,7 +148,7 @@ export function TabsWithCards() {
   );
   return (
     <LinkProvider handler={QUIET}>
-      {typeof HTMLElement.prototype.showPopover === 'function' ? <HoverCardHost render={render}>{tabs}</HoverCardHost> : tabs}
+      <div className={styles.tabs}>{typeof HTMLElement.prototype.showPopover === 'function' ? <HoverCardHost render={render}>{tabs}</HoverCardHost> : tabs}</div>
     </LinkProvider>
   );
 }
