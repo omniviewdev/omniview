@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -255,6 +255,28 @@ func (c *compiled) admitNeeds(errs *[]LoadError) {
 		}
 	}
 	c.needsBody = slices.Contains(c.data.Needs, check.NeedBody)
+	for _, name := range slices.Sorted(maps.Keys(c.data.Bind)) {
+		c.failf(errs, "bind", "unsupported binding kind %s", bindingKind(c.data.Bind[name]))
+	}
+}
+
+// bindingKind is the name, in a pack, of the one kind that a binding declares.
+func bindingKind(binding check.Binding) string {
+	switch {
+	case binding.Related != nil:
+		return "related"
+	case binding.History != nil:
+		return "history"
+	case binding.Metric != nil:
+		return "metric"
+	case binding.Events != nil:
+		return "events"
+	case binding.Findings != nil:
+		return "findings"
+	case binding.Detector != nil:
+		return "detector"
+	}
+	return "none"
 }
 
 func (c *compiled) admitClock(errs *[]LoadError) {

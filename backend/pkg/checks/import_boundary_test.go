@@ -28,7 +28,7 @@ func TestChecksImportBoundary(t *testing.T) {
 		sdk + "action":                    true,
 		host + "resourcecatalog":          true,
 		host + "resourcecatalog/celtypes": true,
-		host + "celprofile":               true,
+		sdk + "celprofile":                true,
 	}
 	checked := 0
 	for file, imports := range sourceImports(t) {

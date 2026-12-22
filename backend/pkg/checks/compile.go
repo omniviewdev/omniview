@@ -14,8 +14,8 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 
@@ -252,7 +252,12 @@ func (c *compiled) expression(env *cel.Env, field, source string, errs *[]LoadEr
 		c.failf(errs, field, "%v", err)
 		return nil, nil
 	}
-	prog, err := env.Program(checked, celprofile.ProgramOptions()...)
+	options, err := celprofile.ProgramOptions()
+	if err != nil {
+		c.failf(errs, field, "%v", err)
+		return nil, nil
+	}
+	prog, err := env.Program(checked, options...)
 	if err != nil {
 		c.failf(errs, field, "the expression cannot be run: %v", err)
 		return nil, nil

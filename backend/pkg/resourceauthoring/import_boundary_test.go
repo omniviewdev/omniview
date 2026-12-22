@@ -20,7 +20,7 @@ import (
 // to P13, and importing them here would invite a second implementation.
 func TestAuthoringImportBoundary(t *testing.T) {
 	allowed := map[string]bool{
-		"github.com/omniviewdev/omniview/backend/pkg/celprofile":            true,
+		"github.com/omniviewdev/plugin-sdk/pkg/celprofile":                  true,
 		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query": true,
 		"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog":       true,
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2":                 true,

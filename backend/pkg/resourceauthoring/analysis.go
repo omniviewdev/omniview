@@ -7,8 +7,8 @@ import (
 	"cel.dev/cel-go/cel"
 	celast "cel.dev/cel-go/common/ast"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 )
 
 // Parser context.

@@ -14,8 +14,8 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -182,7 +182,7 @@ func (b *binding) readBody(ctx context.Context) failure {
 			b.body.fail = failure{reason: check.ReasonUnavailable, detail: detailBodyRead}
 			return b.body.fail
 		}
-		converted, err := celtypes.ToCEL(value)
+		converted, err := celprofile.ToCEL(value)
 		if err != nil {
 			b.body.fail = failure{reason: check.ReasonInvalid, detail: detailBodyValue}
 			return b.body.fail
