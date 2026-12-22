@@ -6660,45 +6660,49 @@ async function standIn(page, answer, scope) {
   return async () => page.unroute('**/wails/runtime', handler);
 }
 
-/** The navigation and Appearance group order. Settings with a dedicated editor are not rows to type. */
-const SETTINGS_PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'];
-const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration'];
-const APPEARANCE_ORDER = ['theme', 'density', 'textSize', 'motion', 'windowMaterial', 'glassStyle', 'chromeOpacity', 'contentOpacity', 'menuOpacity', 'sheetOpacity'];
+/** Settings with a dedicated editor of the host are not rows to type. */
+const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration', 'keymap.bindings', 'layout.document'];
 const SETTINGS_DRAWN_TYPES = ['toggle', 'integer', 'float', 'password', 'text', 'select'];
 
-/** The host's drawable rows in their page order, with the host's labels. */
+/** What the host declares in order: its `order`, then its label. */
+const byDeclaredOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.label.localeCompare(b.label, 'en');
+
+/** The host's drawable rows as a page draws them: those of no group, then each group's in the declared order, a nested group after its parent's rows; with the host's labels, and none that its condition hides. */
 function settingsRowsOf(snapshot, category) {
-  const settings = snapshot.categories[category]?.settings ?? {};
-  const keys = Object.keys(settings).sort();
-  const ordered = category === 'appearance' ? [...APPEARANCE_ORDER.filter((key) => Object.hasOwn(settings, key)), ...keys.filter((key) => !APPEARANCE_ORDER.includes(key))] : keys;
-  return ordered
-    .map((key) => ({ id: `${category}.${key}`, setting: settings[key] }))
+  const { settings = {}, groups = [] } = snapshot.categories[category] ?? {};
+  const rowsIn = (group) => Object.entries(settings)
+    .filter(([, setting]) => (setting.group ?? '') === group)
+    .map(([key, setting]) => ({ id: `${category}.${key}`, setting, order: setting.order, label: setting.label === '' ? setting.id : setting.label }))
+    .sort(byDeclaredOrder);
+  const under = (parent) => groups.filter((group) => (group.parent ?? '') === parent).sort(byDeclaredOrder).flatMap((group) => [...rowsIn(group.id), ...under(group.id)]);
+  const shown = ({ visibleWhen: when }) => when === undefined || when === null || (when.equals === undefined || when.equals === null ? settings[when.setting].value !== when.notEquals : settings[when.setting].value === when.equals);
+  return [...rowsIn(''), ...under('')]
     .filter(({ id, setting }) => {
       const secret = setting.sensitive === true || setting.type === 'password';
-      return !SETTINGS_NOT_DRAWN.includes(id) && setting.devOnly !== true && SETTINGS_DRAWN_TYPES.includes(setting.type) && (!secret || snapshot.stored?.[id] !== undefined);
+      const retired = Boolean(setting.deprecated) && setting.value === setting.default; // A deprecated setting is offered only while it is not at its default.
+      return !SETTINGS_NOT_DRAWN.includes(id) && setting.devOnly !== true && SETTINGS_DRAWN_TYPES.includes(setting.type) && (!secret || snapshot.stored?.[id] !== undefined) && shown(setting) && !retired;
     })
-    .map(({ id, setting }) => ({ id, label: setting.label === '' ? setting.id : setting.label }));
+    .map(({ id, label }) => ({ id, label }));
 }
 
-/** The pages the sheet lists for the host's snapshot, the design's order first and the others after them, by label. */
+/** The pages the sheet lists for the host's snapshot: the declared order, each page followed by the pages that name it as their parent. */
 function settingsPagesOf(snapshot) {
-  const rank = (id) => {
-    const index = SETTINGS_PAGE_ORDER.indexOf(id);
-    return index === -1 ? SETTINGS_PAGE_ORDER.length : index;
-  };
-  return Object.entries(snapshot.categories)
-    .filter(([id, entry]) => settingsRowsOf(snapshot, id).length > 0 || (id === 'resourceVisuals' && entry.settings.configuration !== undefined))
-    .sort(([a, left], [b, right]) => rank(a) - rank(b) || (left.label || a).localeCompare(right.label || b, 'en'))
-    .map(([id, entry]) => ({ id, title: entry.label === '' ? id : entry.label }));
+  const pages = Object.entries(snapshot.categories).map(([id, entry]) => ({ id, parent: entry.parent ?? '', order: entry.order, label: entry.label || id })).sort(byDeclaredOrder);
+  const under = (parent) => pages.filter((page) => page.parent === parent).flatMap((page) => [{ id: page.id, title: page.label }, ...under(page.id)]);
+  return under('');
 }
 
 /** The rows a root has drawn, with the labels they carry. */
 const rowsDrawn = async (root) => root.locator('[data-settings-row]').evaluateAll((rows) => rows.map((row) => ({ id: row.getAttribute('data-settings-row'), label: row.querySelector('label')?.textContent ?? '' })));
 
-const settingsTreeItems = '[data-settings-part="tree"] [role="treeitem"]';
-const settingsPage = (root, id) => root.locator(`${settingsTreeItems}[data-settings-page="${id}"]`);
+// The sidebar is the kit's Tree, one for the host's pages and one for the plugins': a row is its page's id, and the current one says `aria-selected`.
+const settingsTreeItems = '[data-settings-part="nav"] [role="treeitem"]';
+const settingsCurrent = `${settingsTreeItems}[aria-selected="true"]`;
+const settingsPage = (root, id) => root.locator(`${settingsTreeItems}[data-ov-id="${id}"]`);
 
 const paneHeadingBox = (root) => root.locator('[data-settings-part="page"] > header').boundingBox();
+/** Where the pane starts and how wide its content may be: a scrollbar that takes room (WebKit's) is not part of it. */
+const paneBox = (root) => root.locator('[data-settings-part="content"]').evaluate((element) => ({ x: element.getBoundingClientRect().x, width: element.clientWidth }));
 
 /** The part of a box that two boxes share, or `undefined` when they do not meet. */
 function overlap(a, b) {
@@ -6753,7 +6757,7 @@ async function sheetByChord(page) {
  */
 async function settingsSheet(c) {
   const { engine, base, asserting } = c;
-  await c.commit({ 'terminal.cursorBlink': true });
+  await c.commit({ 'terminal.blinkingCursor': false });
   const page = await c.page(1440, 900);
   const mac = await page.evaluate(() => navigator.platform.includes('Mac'));
   const mod = mac ? 'Meta' : 'Control';
@@ -6764,11 +6768,12 @@ async function settingsSheet(c) {
   const palette = page.getByRole('dialog', { name: 'Search' });
   const nav = dialog.locator('[data-settings-part="nav"]');
   const filter = nav.locator('input[data-settings-part="search"]');
-  const core = nav.locator(`${settingsTreeItems}[data-settings-branch="core"]`);
-  const plugins = nav.locator(`${settingsTreeItems}[data-settings-branch="plugins"]`);
-  const current = nav.locator(`${settingsTreeItems}[data-settings-page][aria-current="page"]`);
+  // A page with pages under it: the one row of the tree that opens and closes here.
+  const parent = settingsPage(dialog, 'appearance');
+  const caption = nav.locator('[data-settings-part="plugins-heading"]');
+  const current = dialog.locator(settingsCurrent);
   const hasFocus = async (locator) => locator.evaluate((element) => element === document.activeElement);
-  const onPage = async () => current.getAttribute('data-settings-page');
+  const onPage = async () => current.getAttribute('data-ov-id');
   await gear.waitFor({ timeout: 30_000 });
   await afterFrames(page);
   const snapshot = await c.snapshot();
@@ -6814,20 +6819,22 @@ async function settingsSheet(c) {
     const frame = await dialog.locator('[data-ov-part="frame"]').boundingBox();
     assert.deepEqual([Math.round(frame.width), Math.round(frame.height)], [1280, 800], `${engine}: ${how}: the sheet is 1280 by 800 px`);
     const sidebar = await nav.boundingBox();
-    const pane = await dialog.locator('[data-settings-part="content"]').boundingBox();
+    const pane = await paneBox(dialog);
     const form = await paneHeadingBox(dialog);
-    assert.deepEqual([sidebar.width, pane.x - sidebar.x - sidebar.width, form.x - pane.x, pane.x + pane.width - form.x - form.width].map(Math.round), [244, 5, 12, 12], `${engine}: ${how}: sidebar and gutter leave equal page insets`);
+    assert.deepEqual([sidebar.width, pane.x - sidebar.x - sidebar.width, form.x - pane.x, pane.x + pane.width - form.x - form.width].map(Math.round), [244, 5, 24, 24], `${engine}: ${how}: sidebar and gutter leave equal page insets`);
     assert.ok(Math.abs(frame.x + frame.width / 2 - 720) <= 1 && Math.abs(frame.y + frame.height / 2 - 450) <= 1, `${engine}: ${how}: and is centred in the window`);
     assert.equal(Math.round((await dialog.locator('[data-ov-part="header"]').boundingBox()).height), 41, `${engine}: ${how}: its header is 41 px`);
     assert.equal(await dialog.locator('[data-ov-part="header"]').getByRole('button', { name: 'Close', exact: true }).count(), 1, `${engine}: ${how}: and holds its Close`);
     assert.ok(await filter.isVisible(), `${engine}: ${how}: the tree has a search field`);
-    assert.equal(await core.getAttribute('aria-expanded'), 'true', `${engine}: ${how}: Core starts expanded`);
-    assert.equal(await plugins.getAttribute('aria-expanded'), 'true', `${engine}: ${how}: Plugins starts expanded`);
-    const leaves = nav.locator(`${settingsTreeItems}[data-settings-page]:visible`);
-    assert.deepEqual(await leaves.evaluateAll((items) => items.map((item) => ({ id: item.dataset.settingsPage, title: item.querySelector('[data-settings-part="tree-label"]').textContent }))), pages, `${engine}: ${how}: the pluginless host lists only its real categories, in the design's order`);
+    assert.equal(await parent.getAttribute('aria-expanded'), 'true', `${engine}: ${how}: a page with pages under it starts expanded`);
+    assert.equal(await caption.innerText(), 'Plugins', `${engine}: ${how}: the plugins' pages stand under their own caption`);
+    const leaves = dialog.locator(`${settingsTreeItems}:visible`);
+    assert.deepEqual(await leaves.evaluateAll((items) => items.map((item) => ({ id: item.dataset.ovId, title: item.querySelector('[data-ov-part="label"]').textContent }))), pages, `${engine}: ${how}: the pluginless host lists only its real categories, in the declared order`);
     assert.equal(await onPage(), pages[0].id, `${engine}: ${how}: the sheet opens on the first page`);
     assert.deepEqual(await rowsDrawn(dialog), settingsRowsOf(snapshot, pages[0].id), `${engine}: ${how}: the rows are the host's own, with the host's labels`);
-    assert.ok(await hasFocus(current), `${engine}: ${how}: the focus is on the page that is on screen`);
+    assert.ok(await hasFocus(filter), `${engine}: ${how}: the focus is in the search field`);
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await hasFocus(current), `${engine}: ${how}: and the arrow down from it goes to the page that is on screen`);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     assert.ok(await c.until(5000, async () => hasFocus(origin)), `${engine}: Escape closes the sheet that ${how} opened and gives the focus back to the control that had it`);
@@ -6836,21 +6843,21 @@ async function settingsSheet(c) {
   // A toggle: pressed, applied on the host at once, and still applied after the page is reloaded (the reload is the sheet's own: a copy of the host's answer that forgets it makes the assertion fail).
   await chord();
   await dialog.waitFor();
-  await core.press('ArrowLeft');
-  assert.equal(await core.getAttribute('aria-expanded'), 'false', `${engine}: Left collapses Core`);
-  assert.equal(await settingsPage(dialog, 'terminal').isVisible(), false, `${engine}: a collapsed Core hides its pages`);
-  await core.press('ArrowRight');
-  assert.equal(await core.getAttribute('aria-expanded'), 'true', `${engine}: Right expands Core`);
+  await parent.press('ArrowLeft');
+  assert.equal(await parent.getAttribute('aria-expanded'), 'false', `${engine}: Left collapses a page with pages under it`);
+  assert.equal(await settingsPage(dialog, 'layout').isVisible(), false, `${engine}: a collapsed page hides its pages`);
+  await parent.press('ArrowRight');
+  assert.equal(await parent.getAttribute('aria-expanded'), 'true', `${engine}: Right expands it`);
   await settingsPage(dialog, 'terminal').click();
-  const blink = dialog.getByRole('switch', { name: 'Cursor Blink' });
-  const reset = dialog.getByRole('button', { name: 'Reset Cursor Blink to default' });
-  assert.equal(await blink.getAttribute('aria-checked'), 'true', `${engine}: the cursor blinks, which is the host's default`);
+  const blink = dialog.getByRole('switch', { name: 'Blinking cursor' });
+  const reset = dialog.getByRole('button', { name: 'Reset Blinking cursor to default' });
+  assert.equal(await blink.getAttribute('aria-checked'), 'false', `${engine}: the cursor does not blink, which is the host's default`);
   assert.equal(await reset.count(), 0, `${engine}: and a row at its default has no Reset`);
   await blink.click();
-  assert.ok(await c.until(5000, async () => (await c.held('terminal.cursorBlink')) === false), `${engine}: a toggle pressed in the sheet is applied on the host at once, with no Save`);
+  assert.ok(await c.until(5000, async () => (await c.held('terminal.blinkingCursor')) === true), `${engine}: a toggle pressed in the sheet is applied on the host at once, with no Save`);
   await reset.waitFor();
   const reopen = async () => {
-    await page.reload({ waitUntil: 'load' });
+    await c.reload(page);
     await sheetByChord(page);
     await settingsPage(dialog, 'terminal').click();
     await blink.waitFor();
@@ -6859,7 +6866,7 @@ async function settingsSheet(c) {
     if (id !== SETTINGS_CALLS.snapshot) return false;
     const response = await route.fetch();
     const answer = await response.json();
-    answer.categories.terminal.settings.cursorBlink.value = true;
+    answer.categories.terminal.settings.blinkingCursor.value = false;
     return answerWith(route, answer);
   };
   let putBack;
@@ -6875,7 +6882,7 @@ async function settingsSheet(c) {
       await reopen();
     },
     async () => {
-      assert.equal(await blink.getAttribute('aria-checked'), 'false', `${engine}: a toggle applied in the sheet is still applied after the page is reloaded`);
+      assert.equal(await blink.getAttribute('aria-checked'), 'true', `${engine}: a toggle applied in the sheet is still applied after the page is reloaded`);
     },
   );
   await reset.waitFor();
@@ -6885,14 +6892,16 @@ async function settingsSheet(c) {
   await dialog.waitFor();
   assert.equal(await onPage(), 'terminal', `${engine}: the sheet opens on the page it was left on`);
   await blink.click();
-  assert.ok(await c.until(5000, async () => (await c.held('terminal.cursorBlink')) === true), `${engine}: pressed again, the toggle is applied again`);
+  assert.ok(await c.until(5000, async () => (await c.held('terminal.blinkingCursor')) === false), `${engine}: pressed again, the toggle is applied again`);
   await reset.waitFor({ state: 'detached' });
 
   // A value the host refuses: its words in the lane, the typed text kept, the host's value untouched. Escape takes the draft first and closes the sheet second.
-  await filter.fill('Host profiling port');
-  await nav.getByRole('button', { name: /Host profiling port/i }).waitFor();
+  // The port can be set only while a profiling switch is on. The server it names starts with the app's next start, so none starts here.
+  await c.commit({ 'developer.pprof_enabled': true });
+  await filter.fill('Profiling port');
+  await nav.getByRole('button', { name: /Profiling port/i }).waitFor();
   await filter.press('Enter');
-  const port = dialog.getByRole('spinbutton', { name: 'Host profiling port' });
+  const port = dialog.getByRole('spinbutton', { name: 'Profiling port' });
   assert.ok(await c.until(5000, async () => hasFocus(port)), `${engine}: Enter on a setting search opens its page and focuses its field`);
   assert.equal(await onPage(), 'developer', `${engine}: the tree marks the page containing the search hit`);
   assert.equal(await filter.inputValue(), '', `${engine}: choosing a search hit restores the unfiltered tree`);
@@ -6924,12 +6933,13 @@ async function settingsSheet(c) {
   );
   assert.equal(await port.inputValue(), '70000', `${engine}: the field keeps the text that was typed`);
   assert.equal(await c.held('developer.pprof_port'), kept, `${engine}: and the host keeps the port it had`);
-  assert.ok(await c.until(5000, async () => (await dialog.locator('[data-settings-part="live"]').textContent()) === `Host profiling port: ${refusal.message}`), `${engine}: the sheet says the refusal in its own polite live region`);
+  assert.ok(await c.until(5000, async () => (await dialog.locator('[data-settings-part="live"]').textContent()) === `Profiling port: ${refusal.message}`), `${engine}: the sheet says the refusal in its own polite live region`);
   await port.press('Escape');
   assert.equal(await port.inputValue(), String(kept), `${engine}: Escape in a field with a refused draft takes the draft`);
   assert.equal(await dialog.count(), 1, `${engine}: and the sheet stays`);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
+  await c.commit({ 'developer.pprof_enabled': false });
 }
 
 /**
@@ -6960,14 +6970,14 @@ async function settingsWindow(c) {
         shell: document.querySelectorAll('[data-shell-part="window"]').length,
         dialogs: document.querySelectorAll('dialog').length,
         caption: caption === null ? null : { height: Math.round(caption.getBoundingClientRect().height), title: caption.querySelector('h1')?.textContent, close: close?.getAttribute('aria-label'), drag: getComputedStyle(caption).getPropertyValue('--wails-draggable').trim(), closeDrag: close === null || close === undefined ? '' : getComputedStyle(close).getPropertyValue('--wails-draggable').trim() },
-        current: document.querySelector('[data-settings-part="tree"] [data-settings-page][aria-current="page"]')?.getAttribute('data-settings-page'),
+        current: document.querySelector('[data-settings-part="nav"] [role="treeitem"][aria-selected="true"]')?.getAttribute('data-ov-id'),
         rows: [...document.querySelectorAll('[data-settings-row]')].map((row) => ({ id: row.getAttribute('data-settings-row'), label: row.querySelector('label')?.textContent ?? '' })),
       };
     });
   const onPage = async (id) =>
     page.waitForFunction(
-      (wanted) => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'true' && document.querySelector('[data-settings-part="tree"] [data-settings-page][aria-current="page"]')?.getAttribute('data-settings-page') === wanted && document.querySelectorAll('[data-settings-row]').length > 0,
-      id,
+      ([wanted, row]) => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'true' && document.querySelector(row)?.getAttribute('data-ov-id') === wanted && document.querySelectorAll('[data-settings-row]').length > 0,
+      [id, settingsCurrent],
       { timeout: 15_000 },
     );
 
@@ -6976,8 +6986,8 @@ async function settingsWindow(c) {
   assert.equal(await c.show('/settings?category=terminal'), 'settings', `${engine}: the host answers OpenSettings with the window it shows`);
   await onPage('terminal');
   const form = await paneHeadingBox(frame);
-  const pane = await frame.locator('[data-settings-part="content"]').boundingBox();
-  assert.deepEqual([Math.round(form.x), Math.round(pane.x + pane.width - form.x - form.width)], [266, 12], `${engine}: the native form fills its pane with equal insets`);
+  const pane = await paneBox(frame);
+  assert.deepEqual([Math.round(form.x), Math.round(pane.x + pane.width - form.x - form.width)], [278, 24], `${engine}: the native form fills its pane with equal insets`);
   assert.deepEqual(
     await read(),
     { shell: 0, dialogs: 0, caption: { height: 41, title: 'Settings', close: 'Close', drag: 'drag', closeDrag: 'no-drag' }, current: 'terminal', rows: settingsRowsOf(snapshot, 'terminal') },
@@ -7050,7 +7060,7 @@ async function settingsWindow(c) {
  */
 async function settingsReconnect(c) {
   const { engine, base, asserting } = c;
-  await c.commit({ 'terminal.cursorBlink': true });
+  await c.commit({ 'terminal.blinkingCursor': false });
   const windowPage = await c.page(1280, 800);
   const sockets = [];
   await windowPage.routeWebSocket(/\/wails\/events/, (ws) => {
@@ -7062,18 +7072,18 @@ async function settingsReconnect(c) {
   });
   await windowPage.goto(`${base}/?screen=settings-window`, { waitUntil: 'load' });
   await c.show('/settings?category=terminal');
-  const toggle = '[data-settings-row="terminal.cursorBlink"] [role="switch"]';
+  const toggle = '[data-settings-row="terminal.blinkingCursor"] [role="switch"]';
   await windowPage.locator(toggle).waitFor({ timeout: 20_000 });
   const shows = async () => windowPage.locator(toggle).getAttribute('aria-checked');
   const staleSnapshot = (text) => async (route, id) => (id === SETTINGS_CALLS.snapshot ? answerWith(route, text) : false);
   // The act, made again under a perturbation and once it is undone: the page's events socket is dropped, the host changes before the runtime opens another one (a second later), and the page is touched in no other way. `wanted` is what the
   // host holds after it.
-  let wanted = 'true';
+  let wanted = 'false';
   const outage = async () => {
     await c.until(10_000, async () => sockets.length > 0);
     for (const ws of sockets.splice(0)) ws.close({ code: 1006, reason: 'the seam drops the events connection' });
     wanted = wanted === 'true' ? 'false' : 'true';
-    await c.commit({ 'terminal.cursorBlink': wanted === 'true' });
+    await c.commit({ 'terminal.blinkingCursor': wanted === 'true' });
   };
   const follows = async () =>
     windowPage
@@ -7101,7 +7111,7 @@ async function settingsReconnect(c) {
   );
   // The new socket carries the host's events again.
   wanted = wanted === 'true' ? 'false' : 'true';
-  await c.commit({ 'terminal.cursorBlink': wanted === 'true' });
+  await c.commit({ 'terminal.blinkingCursor': wanted === 'true' });
   assert.ok(await follows(), `${engine}: the Settings window follows the next change on its new events connection`);
 }
 
@@ -7111,7 +7121,7 @@ async function settingsReconnect(c) {
  */
 async function settingsTruth(c) {
   const { engine, base, asserting } = c;
-  await c.commit({ 'terminal.cursorBlink': true });
+  await c.commit({ 'terminal.blinkingCursor': false });
   const sheet = await c.page(1440, 900);
   await open(sheet, base);
   const dialog = await sheetByChord(sheet);
@@ -7120,11 +7130,11 @@ async function settingsTruth(c) {
   await windowPage.goto(`${base}/?screen=settings-window`, { waitUntil: 'load' });
   await c.show('/settings?category=terminal');
   await windowPage.waitForFunction(
-    () => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'true' && document.querySelector('[data-settings-part="tree"] [data-settings-page][aria-current="page"]')?.getAttribute('data-settings-page') === 'terminal' && document.querySelectorAll('[data-settings-row]').length > 0,
-    null,
+    (row) => document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') === 'true' && document.querySelector(row)?.getAttribute('data-ov-id') === 'terminal' && document.querySelectorAll('[data-settings-row]').length > 0,
+    settingsCurrent,
     { timeout: 15_000 },
   );
-  const toggle = '[data-settings-row="terminal.cursorBlink"] [role="switch"]';
+  const toggle = '[data-settings-row="terminal.blinkingCursor"] [role="switch"]';
   const inSheet = dialog.locator(toggle);
   const inWindow = windowPage.locator(toggle);
   // What the last press asked the host for: the toggle flips, so it is the opposite of what the pressed page showed BEFORE the press. The host is not read after the click (the click returns before the commit has reached the host, and a
@@ -7132,7 +7142,7 @@ async function settingsTruth(c) {
   // shows it within `ms` and is polled every 20 ms on the page's own clock.
   let asked = '';
   const reaches = async (page, ms) => {
-    await c.until(5000, async () => String(await c.held('terminal.cursorBlink')) === asked);
+    await c.until(5000, async () => String(await c.held('terminal.blinkingCursor')) === asked);
     return page.waitForFunction(({ selector, wanted }) => document.querySelector(selector)?.getAttribute('aria-checked') === wanted, { selector: toggle, wanted: asked }, { polling: 20, timeout: ms }).then(
       () => true,
       () => false,
@@ -7142,7 +7152,7 @@ async function settingsTruth(c) {
   // A miss is told apart, so that a failure says what happened and is not a bare timeout: LATE (it arrived, and about how late) or NEVER (30 s more, and what the host holds and what the page shows).
   const describeMiss = async (page) => {
     const started = Date.now();
-    const value = String(await c.held('terminal.cursorBlink'));
+    const value = String(await c.held('terminal.blinkingCursor'));
     const arrived = await page
       .waitForFunction(({ selector, wanted }) => document.querySelector(selector)?.getAttribute('aria-checked') === wanted, { selector: toggle, wanted: value }, { polling: 100, timeout: 30_000 })
       .then(() => true, () => false);
@@ -7186,7 +7196,7 @@ async function settingsTruth(c) {
   console.log(`${engine}: a change made in the Settings window reached the sheet in ${String(lag.toSheet)} ms, and a change made in the sheet reached the window in ${String(lag.toWindow)} ms (the bound is 2000)`);
 
   // A draft in the sheet, and the window changes a different setting: the sheet takes the change and keeps the draft.
-  const shell = dialog.getByRole('textbox', { name: 'Default Shell' });
+  const shell = dialog.getByRole('textbox', { name: 'Startup shell' });
   const lane = dialog.locator('[data-settings-row="terminal.defaultShell"] [data-ov-part="lane"]');
   const had = await c.held('terminal.defaultShell');
   const draft = '/bin/ba';
@@ -7210,13 +7220,13 @@ async function settingsTruth(c) {
   await shell.press('Escape');
   assert.equal(await shell.inputValue(), had, `${engine}: Escape takes the draft`);
   assert.equal(await dialog.count(), 1, `${engine}: and the sheet stays`);
-  await c.commit({ 'terminal.cursorBlink': true });
+  await c.commit({ 'terminal.blinkingCursor': false });
 
-  // One committed motion preference controls both documents, not just the selected radio in the open sheet.
+  // One committed motion preference controls both documents, not just the choice shown in the open sheet.
   await settingsPage(dialog, 'appearance').click();
-  const motion = dialog.locator('[data-settings-row="appearance.motion"]');
-  for (const [label, preference] of [['Reduced', 'reduced'], ['Normal', 'normal'], ['Follow System', 'system']]) {
-    await motion.getByRole('radio', { name: label, exact: true }).click();
+  const motion = dialog.locator('[data-settings-row="appearance.motion"]').getByRole('combobox');
+  for (const [label, preference] of [['Reduced', 'reduced'], ['Normal', 'normal'], ['Follow system', 'system']]) {
+    await motion.selectOption({ label });
     await Promise.all([sheet, windowPage].map((page) => page.waitForFunction((value) => document.documentElement.dataset.ovMotion === value, preference, { timeout: 5000 })));
     assert.equal(await c.held('appearance.motion'), preference, `${engine}: ${label} is committed and painted in both windows`);
   }
@@ -7243,7 +7253,7 @@ async function settingsSlots(c) {
       // The wait ends on the page's own state (its rows, or the failed notice) and is bounded. When it is lost, the failure says what the page was doing and what the host held at that moment, so a slow runner's
       // lost page is told from a host that refused it: no CI run has shown the cause of the one 30 s wait of 2026-11-24 (WebKit, PR #705), and 3 runs in a 2-CPU arm64 container and 1 in the CI image under emulation had none.
       try {
-        await page.waitForFunction(() => (document.querySelector('[data-settings-part="tree"] [data-settings-page][aria-current="page"]')?.getAttribute('data-settings-page') === 'terminal' && document.querySelectorAll('[data-settings-row]').length > 0) || document.querySelector('[data-settings-state="failed"]') !== null, null, { timeout: 30_000 });
+        await page.waitForFunction((row) => (document.querySelector(row)?.getAttribute('data-ov-id') === 'terminal' && document.querySelectorAll('[data-settings-row]').length > 0) || document.querySelector('[data-settings-state="failed"]') !== null, settingsCurrent, { timeout: 30_000 });
       } catch (error) {
         const seen = await page
           .evaluate(() => ({ text: document.body.innerText.slice(0, 200), state: document.querySelector('[data-settings-state]')?.getAttribute('data-settings-state') ?? null, rows: document.querySelectorAll('[data-settings-row]').length }))
@@ -7316,8 +7326,8 @@ async function settingsSecrets(c) {
   const reopen = async () => {
     await sheetByChord(page);
     await settingsPage(dialog, 'telemetry').click();
-    // The header is under Advanced, which opens by itself once one is saved.
-    const advanced = dialog.getByRole('button', { name: 'Advanced' });
+    // The header is under Export Endpoint, a group that starts folded and opens by itself once something in it is saved.
+    const advanced = dialog.getByRole('button', { name: /^Export Endpoint/ });
     if ((await advanced.getAttribute('aria-expanded')) !== 'true') {
       await advanced.click();
     }
@@ -7391,18 +7401,18 @@ async function settingsSecrets(c) {
     return answerWith(route, answer);
   };
   let putBack;
-  await page.reload({ waitUntil: 'load' });
+  await c.reload(page);
   await reopen();
   await asserting(
     'settings-secret-saved',
     async () => {
       putBack = await standIn(page, forgetsStored, 'host');
-      await page.reload({ waitUntil: 'load' });
+      await c.reload(page);
       await reopen();
     },
     async () => {
       await putBack();
-      await page.reload({ waitUntil: 'load' });
+      await c.reload(page);
       await reopen();
     },
     async () => {
@@ -7426,12 +7436,12 @@ async function settingsSecrets(c) {
  */
 async function settingsPopups(c) {
   const { engine, base, asserting } = c;
-  await c.commit({ 'terminal.cursorBlink': false, 'terminal.cursorStyle': 'block' });
+  await c.commit({ 'terminal.blinkingCursor': true, 'terminal.bell': 'visual' });
   const page = await c.page(1440, 900);
   await open(page, base);
   const dialog = await sheetByChord(page);
   await settingsPage(dialog, 'terminal').click();
-  const reset = dialog.getByRole('button', { name: 'Reset Cursor Blink to default' });
+  const reset = dialog.getByRole('button', { name: 'Reset Blinking cursor to default' });
   await reset.waitFor();
   const tipSelector = '[role="tooltip"][popover]';
   const tip = page.locator(tipSelector);
@@ -7475,7 +7485,7 @@ async function settingsPopups(c) {
   };
   await paint(false);
   assert.equal(facts.open, true, `${engine}: the tooltip of the Reset button is open inside the open sheet (:popover-open)`);
-  assert.equal(facts.text, 'Reset Cursor Blink to default', `${engine}: and says what the button does`);
+  assert.equal(facts.text, 'Reset Blinking cursor to default', `${engine}: and says what the button does`);
   assert.equal(facts.inert, false, `${engine}: the tooltip is not inert`);
   assert.ok(facts.box.x >= 0 && facts.box.y >= 0 && facts.box.x + facts.box.width <= facts.viewport.width && facts.box.y + facts.box.height <= facts.viewport.height, `${engine}: and lies inside the viewport`);
   await asserting(
@@ -7487,32 +7497,33 @@ async function settingsPopups(c) {
     },
   );
 
-  // Type-ahead in a native select inside the sheet: the first letters of an option choose it, and the host takes the choice.
-  const cursorStyle = dialog.getByRole('combobox', { name: 'Cursor Style' });
+  // Type-ahead in a native select inside the sheet: the first letters of an option choose it, and the host takes the choice. The letters begin no page's name: with the select disabled they reach the sidebar tree, which would
+  // move to such a page and take the select away.
+  const bell = dialog.getByRole('combobox', { name: 'Bell' });
   const typeAhead = async (disable = false) => {
     // A native select keeps a type-ahead prefix between key presses. Give each attempt a fresh field, not the prefix left by the previous attempt.
     await settingsPage(dialog, 'general').click();
-    await c.commit({ 'terminal.cursorStyle': 'block' });
+    await c.commit({ 'terminal.bell': 'visual' });
     await settingsPage(dialog, 'terminal').click();
-    assert.ok(await c.until(5000, async () => (await cursorStyle.inputValue()) === 'block'), `${engine}: the sheet follows the host to the first option of the select`);
-    if (disable) await cursorStyle.evaluate((element) => { element.disabled = true; });
-    await cursorStyle.focus();
-    await page.keyboard.type('Under', { delay: 30 });
+    assert.ok(await c.until(5000, async () => (await bell.inputValue()) === 'visual'), `${engine}: the sheet follows the host to the option it holds`);
+    if (disable) await bell.evaluate((element) => { element.disabled = true; });
+    await bell.focus();
+    await page.keyboard.type('Off', { delay: 30 });
   };
   await typeAhead();
   await asserting(
     'settings-typeahead',
     async () => {
-      assert.ok(await c.until(5000, async () => (await c.held('terminal.cursorStyle')) === 'underline'), `${engine}: before the fault, the host received the first type-ahead choice`);
+      assert.ok(await c.until(5000, async () => (await c.held('terminal.bell')) === 'off'), `${engine}: before the fault, the host received the first type-ahead choice`);
       await typeAhead(true);
     },
     () => typeAhead(),
     async () => {
-      assert.equal(await cursorStyle.inputValue(), 'underline', `${engine}: typing the first letters of an option in the sheet's select chooses it`);
+      assert.equal(await bell.inputValue(), 'off', `${engine}: typing the first letters of an option in the sheet's select chooses it`);
     },
   );
-  assert.ok(await c.until(5000, async () => (await c.held('terminal.cursorStyle')) === 'underline'), `${engine}: and the host holds the choice`);
-  await c.commit({ 'terminal.cursorBlink': true, 'terminal.cursorStyle': 'block' });
+  assert.ok(await c.until(5000, async () => (await c.held('terminal.bell')) === 'off'), `${engine}: and the host holds the choice`);
+  await c.commit({ 'terminal.blinkingCursor': false, 'terminal.bell': 'visual' });
 }
 
 /** Part of s, the watch over errors, after the others: no page of the scenario wrote an error, the host's log holds no settings error, and none of the secrets that were typed is in it. */
@@ -7571,6 +7582,8 @@ async function checkSettings(browser, engine, work) {
   const exited = new Promise((resolve) => host.child.once('exit', resolve));
   const { asserting, verdict } = withControls(SETTINGS_GROUP, CONTROLS);
   const pages = [];
+  /** The pages whose document is being replaced: from the call of a reload (`c.reload`) to the commit of the new document. */
+  const replacing = new Set();
   const call = async (service, method, ...args) => callBound(host.base, service, method, ...args);
   const snapshot = async () => call(SETTINGS_SERVICE, 'GetSnapshot', { kind: 'host' });
   const c = {
@@ -7602,11 +7615,21 @@ async function checkSettings(browser, engine, work) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     },
-    // A page of the engine, whose errors are kept: a script error, and a console error that Settings itself wrote (`[settings] ...`).
+    reload: async (page) => {
+      replacing.add(page);
+      await page.reload({ waitUntil: 'load' });
+    },
+    // A page of the engine, whose errors are kept: a script error, and a console error that Settings itself wrote (`[settings] ...`). A reload cuts the calls in flight, which an engine reports as a page error
+    // (`CUT_BY_A_RELOAD`): that kind, while the document is being replaced, is the page's going away.
     page: async (width, height) => {
       const page = await browser.newPage({ viewport: { width, height } });
       pages.push(page);
-      page.on('pageerror', (error) => c.errors.push(`pageerror: ${error.message}`));
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) replacing.delete(page);
+      });
+      page.on('pageerror', (error) => {
+        if (!(replacing.has(page) && CUT_BY_A_RELOAD.test(error.message))) c.errors.push(`pageerror: ${error.message}`);
+      });
       page.on('console', (message) => {
         if (message.type() === 'error' && message.text().startsWith('[settings]')) c.errors.push(`console: ${message.text()}`);
       });
@@ -15486,56 +15509,6 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([items, await told.locator('[data-notices-part="message"]').allTextContents(), await told.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))], [SHOWN_MENU, ['tools (one)'], ['Info: Describe · alpha']], `${engine}: the owner's header menu lists the contributor's items after its own and its information item is told as a notice with its text, titled with the item and the thing it was chosen for`),
     );
 
-    // A SCROLL THAT WAS OVER BEFORE THE MENU OPENED does not dismiss it (EX14). The browser delivers a scroll event a frame after the scroll it reports, so a trigger that is scrolled into view and pressed in the same task, as an automated click does, opens its menu and then gets the event. The trigger is where
-    // the menu was laid out: the menu stays. The page is made tall so that its scroll container scrolls. The scenario runs HERE, outside the assertion that can be removed, and the assertion reads what it left: the control's fault is applied (the container scrolls once more once the menu is open, which does move the
-    // trigger, and the menu is dismissed, as it is for a person who scrolls) whether the assertion that must see it is there or not, and its undo runs the clean scenario again for the assertion that follows it.
-    await plant('main', '<div style="height: 4000px" data-decoy></div>');
-    const pressAfterScroll = async (scrollAgain) => {
-      const open = await page.evaluate(async (again) => {
-        const trigger = [...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for '));
-        let scroller = document.scrollingElement;
-        for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
-          const { overflowY } = getComputedStyle(node);
-          if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
-            scroller = node;
-            break;
-          }
-        }
-
-        const frames = (count) => new Promise((resolve) => {
-          const next = (left) => (left === 0 ? resolve(undefined) : requestAnimationFrame(() => next(left - 1)));
-          next(count);
-        });
-        scroller.scrollTop = 200;
-        await frames(3);
-        scroller.scrollTop = 0;
-        trigger.click();
-        await frames(3);
-        if (again) {
-          scroller.scrollTop = 120;
-          await frames(3);
-        }
-
-        return document.querySelector('[role="menu"]') !== null;
-      }, scrollAgain);
-      await page.keyboard.press('Escape');
-      await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
-      return open;
-    };
-
-    const pressed = { open: await pressAfterScroll(false) };
-    await asserting(
-      'menu-scroll',
-      async () => {
-        pressed.open = await pressAfterScroll(true);
-        assert.equal(pressed.open, false, `${engine}: the control's scroll once the header menu was open moved its trigger and dismissed it, so the fault is applied whether or not the assertion that sees it is there`);
-      },
-      async () => {
-        pressed.open = await pressAfterScroll(false);
-      },
-      async () => assert.equal(pressed.open, true, `${engine}: a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out`),
-    );
-    await unplant();
     // By the keyboard, its other item opens the contributor's tool in the window's one tab, and Back returns to the owner's page.
     await moreActions().focus();
     await page.keyboard.press('ArrowDown');
@@ -15841,6 +15814,57 @@ async function checkExtensions(browser, engine, binary, work) {
       headerDecoy.undo,
       async () => assert.deepEqual([await headerMenu(), await cardMenu('alpha'), await cardMenu('beta')], [['Sort board', '—', 'Describe', 'Open'], ['Pin to board', '—', 'Describe', 'Open'], ['Pin to board']], `${engine}: the owner's board, a custom page, adds the contributor's two items to its header menu and to the menu of the first thing's card, and none to the second thing's, through the helper the page is given`),
     );
+    // A SCROLL THAT WAS OVER BEFORE THE MENU OPENED does not dismiss it (EX14). The browser delivers a scroll event a frame after the scroll it reports, so a trigger that is scrolled into view and pressed in the same task, as an automated click does, opens its menu and then gets the event. The trigger is where
+    // the menu was laid out: the menu stays. It is the board's header menu, on a page that scrolls whole (a detail page's header is the fixed chrome of the kit's `ViewFrame` and never moves), and the page is made tall so that it scrolls. The scenario runs HERE, outside the assertion that can be removed, and the
+    // assertion reads what it left: the control's fault is applied (the page scrolls once more once the menu is open, which does move the trigger, and the menu is dismissed, as it is for a person who scrolls) whether the assertion that must see it is there or not, and its undo runs the clean scenario again for the
+    // assertion that follows it.
+    await plant('[data-shell-part="page"]', '<div style="height: 4000px" data-decoy></div>');
+    const pressAfterScroll = async (scrollAgain) => {
+      const open = await page.evaluate(async (again) => {
+        const trigger = [...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for '));
+        let scroller = document.scrollingElement;
+        for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
+          const { overflowY } = getComputedStyle(node);
+          if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+            scroller = node;
+            break;
+          }
+        }
+
+        const frames = (count) => new Promise((resolve) => {
+          const next = (left) => (left === 0 ? resolve(undefined) : requestAnimationFrame(() => next(left - 1)));
+          next(count);
+        });
+        scroller.scrollTop = 200;
+        await frames(3);
+        scroller.scrollTop = 0;
+        trigger.click();
+        await frames(3);
+        if (again) {
+          scroller.scrollTop = 120;
+          await frames(3);
+        }
+
+        return document.querySelector('[role="menu"]') !== null;
+      }, scrollAgain);
+      await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'detached', timeout: 30_000 });
+      return open;
+    };
+
+    const pressed = { open: await pressAfterScroll(false) };
+    await asserting(
+      'menu-scroll',
+      async () => {
+        pressed.open = await pressAfterScroll(true);
+        assert.equal(pressed.open, false, `${engine}: the control's scroll once the header menu was open moved its trigger and dismissed it, so the fault is applied whether or not the assertion that sees it is there`);
+      },
+      async () => {
+        pressed.open = await pressAfterScroll(false);
+      },
+      async () => assert.equal(pressed.open, true, `${engine}: a scroll that was over before the header menu opened, whose event is delivered after it, leaves the menu open where it was laid out`),
+    );
+    await unplant();
     // The same body read in NO connection, the lobby (a custom page of scope plugin, which is what a landing is): the plugin's sidebar is not mounted for it, so the contributor's item that opens its tool has nowhere to open and is not offered, and its information item is, in the header's menu and in a card's.
     await open(page, host.base, `#/${OWNER}/lobby`);
     await card('gamma').waitFor({ timeout: 30_000 });
@@ -15857,15 +15881,13 @@ async function checkExtensions(browser, engine, binary, work) {
     const lobbyVerb = (name) => page.locator('main').getByRole('button', { name, exact: true });
     const settingsSheet = page.getByRole('dialog', { name: 'Settings' });
     const ownSettings = `plugin/${OWNER}`;
-    // The sidebar is the kit's Tree, one for the host's pages and one for the plugins': a row is its page's id, and the current one says `aria-selected`.
-    const settingsRows = '[data-settings-part="nav"] [role="treeitem"]';
     const settingsShown = async () => ({
-      current: await settingsSheet.locator(`${settingsRows}[aria-selected="true"]`).evaluateAll((items) => items.map((item) => item.dataset.ovId)),
+      current: await settingsSheet.locator(settingsCurrent).evaluateAll((items) => items.map((item) => item.dataset.ovId)),
       shown: await settingsSheet.locator('[data-settings-part="page"]').evaluateAll((sections) => sections.map((section) => section.dataset.settingsPageId)),
     });
     await lobbyVerb('Settings').click();
     await waitUntil('Settings to open on a page', async () => (await settingsShown()).shown.length > 0, 30_000);
-    const ownSettingsItem = marking(settingsSheet.locator(`${settingsRows}[data-ov-id="${ownSettings}"]`), 'aria-selected', 'false');
+    const ownSettingsItem = marking(settingsPage(settingsSheet, ownSettings), 'aria-selected', 'false');
     await asserting(
       'lobby-settings',
       ownSettingsItem.perturb,
