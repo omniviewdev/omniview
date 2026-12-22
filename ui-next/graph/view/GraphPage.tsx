@@ -150,7 +150,9 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const [page, narrow] = useNarrow<HTMLDivElement>(DETAILS_ROOM);
   const [, stacked] = useNarrow(STACK_ROOM, page);
   const offered = state.access.kind === 'ready' && state.request.view !== 'query';
-  const open = offered && (state.ui.details === undefined ? !narrow || state.request.view === 'history' : state.ui.details === 'open');
+  const history = state.request.view === 'history';
+  const chosen = history ? state.ui.historyDetails : state.ui.details;
+  const open = offered && (chosen === undefined ? history || !narrow : chosen === 'open');
   const opening = useRef(false);
   const focusToggle = useCallback(() => {
     page.current?.querySelector<HTMLElement>('[data-graph-details-toggle]')?.focus();
@@ -172,7 +174,10 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
     };
   }, [focusToggle]);
   // What a closed pane would say, which its toggle says for it: a read of the details that failed, or what the person selected.
-  const hidden = !offered || open || state.request.view === 'history' ? undefined : state.details?.kind === 'failed' ? 'failed' : state.selection === undefined ? undefined : 'selection';
+  const failed = state.details?.kind === 'failed' || state.compare.detail.kind === 'failed';
+  // The map of the kinds selects apart from a graph, and only while it is what Explore shows.
+  const selected = state.selection !== undefined || (state.schema.shown && state.schema.selected !== undefined);
+  const hidden = !offered || open || history ? undefined : failed ? 'failed' : selected ? 'selection' : undefined;
   const setOpen = (next: boolean) => {
     // Only a pane that this opens takes the focus: one that is open already stays where it is.
     opening.current = next && !open;

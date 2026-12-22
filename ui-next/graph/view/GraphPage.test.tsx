@@ -1119,6 +1119,15 @@ describe('the Graph page: the axis and what was left out', () => {
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
   });
 
+  it('says on the closed toggle that a kind chosen on the map has a card', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(DETAILS_ROOM - 1);
+    await firstOpen();
+    expect(screen.getByRole('button', { name: 'Details pane' })).toBeDefined();
+    await chooseCentre();
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details pane: selection' })).toBeDefined();
+  });
+
   it('chooses a kind on the map: its card says its token and count, the finder lists its resources 50 to a page, and choosing one centres Explore', async () => {
     const made = await firstOpen();
     screen.getByRole('group', { name: /^Map of / }).focus();
@@ -1666,6 +1675,23 @@ describe('the Graph page: the comparison of two times', () => {
     return made;
   }
 
+  it('says on the closed toggle that the versions of what is compared could not be read', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(DETAILS_ROOM - 1);
+    const made = await comparing();
+    await selectCentre();
+    await act(async () => {
+      for (const call of made.history.calls.history) {
+        call.reject(new Error('no'));
+      }
+
+      await settle();
+    });
+
+    expect(made.history.calls.history.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details pane: failed' })).toBeDefined();
+  });
+
   it('holds the word of the two versions that are on their way in the pending part', async () => {
     await comparing();
     await selectCentre();
@@ -2150,7 +2176,7 @@ describe('the Graph page: the layout a tab starts in', () => {
   });
 
   it('lists the versions in History with the details pane closed by the person', async () => {
-    const made = mount({ memory: { details: 'closed' }, params: { ...paramsOf(REQUEST), view: 'history' } });
+    const made = mount({ memory: { historyDetails: 'closed' }, params: { ...paramsOf(REQUEST), view: 'history' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
@@ -2228,11 +2254,14 @@ describe('the Graph page: the details pane on a narrow page', () => {
 
   it('leaves an open pane as it was when a resource with no page is activated: no choice saved, and no focus taken by the next pane', async () => {
     const made = mount({ memory: {} });
+    const open = vi.fn((_resource: unknown) => 'unavailable');
+    graph.open = open;
     await ready(made);
     await selectCentre();
     await act(async () => {
       await userEvent.setup().keyboard('{Enter}');
     });
+    expect(open).toHaveBeenCalledTimes(1);
     expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).not.toHaveProperty('details', 'open');
 
     const history = screen.getByRole('tab', { name: 'History' });
@@ -2257,6 +2286,33 @@ describe('the Graph page: the details pane on a narrow page', () => {
       await userEvent.setup().click(toggle());
     });
     expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
+  });
+
+  it('keeps History’s choice of the pane apart from Explore’s', async () => {
+    const made = mount({ memory: {} });
+    await ready(made);
+    const view = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name }));
+        await settle();
+      });
+    };
+
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('History');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('Explore');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('History');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('marks the closed toggle by name and glyph for a hidden selection and for a failed read of its details, and moves no focus', async () => {

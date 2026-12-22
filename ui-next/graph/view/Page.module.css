@@ -612,6 +612,12 @@
     overflow: visible;
   }
 
+  /* The changes of a comparison scroll inside their list, which needs a height of its own here. */
+  .page[data-stacked] .explorer .changes {
+    flex: none;
+    block-size: 320px;
+  }
+
   .page[data-stacked] .centre,
   .page[data-stacked] > .details {
     flex: none;
@@ -620,6 +626,12 @@
 
   .page[data-stacked] .centre > [data-graph-panel] {
     flex: none;
+  }
+
+  /* The inspector's body scrolls, and keeps a wheel to itself even with nothing to scroll: here it grows with its content, and the page scrolls. */
+  .page[data-stacked] > .details [data-ov-part='body'] {
+    overflow: visible;
+    overscroll-behavior: auto;
   }
 
   /* The room beside the canvas, whose wheel zooms, is where a wheel scrolls the page past it. */
