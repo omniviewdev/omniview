@@ -598,6 +598,11 @@
       border: 1px solid var(--_system-ink);
     }
 
+    /* A member with no observation must not look like a healthy one. */
+    .cell:not([data-ov-activity]) {
+      border-style: dotted;
+    }
+
     .item[data-ov-block]:not([data-ov-mark]),
     .item[data-ov-block][data-ov-tone]:not([data-ov-mark]) {
       border-color: var(--_system-ink);
