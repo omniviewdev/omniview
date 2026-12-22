@@ -23,7 +23,7 @@ import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, chang
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 import { TOOLBAR_ROOM } from './Centre';
-import { DETAILS_ROOM } from './GraphPage';
+import { DETAILS_ROOM, STACK_ROOM } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -2136,12 +2136,37 @@ describe('the Graph page: the layout a tab starts in', () => {
     expect(chosen.history.calls.neighbourhood[0]?.request).not.toHaveProperty('attributes');
   });
 
-  it('draws every resource of a source that answers none of the facts it was asked for, with no failure and no second read', async () => {
+  it('asks a second time, once, for the facts a type of the answer hints at', async () => {
+    const visual = { id: 1, graph: { types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'pool' } }] } };
+    const made = mount({ memory: {}, graphVisuals: { get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined), subscribe: () => () => undefined } });
+    await ready(made);
+    const reads = made.history.calls.neighbourhood;
+    expect(reads.map((call) => call.request.attributes)).toEqual([HOST_FACTS, ['pool', ...HOST_FACTS]]);
+    await act(async () => {
+      reads[1]?.resolve(READ);
+      await settle();
+    });
+    expect(reads).toHaveLength(2);
+  });
+
+  it('lists the versions in History with the details pane closed by the person', async () => {
+    const made = mount({ memory: { details: 'closed' }, params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+      made.history.calls.history[0]?.resolve(versions([version('1000')]));
+      await settle();
+    });
+    expect(screen.getByRole('region', { name: 'Resource history' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Details pane' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
+  });
+
+  it('draws every resource of a source that answers none of the facts it was asked for, with no failure', async () => {
     const made = mount({ memory: {} });
     await ready(made);
     expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(made.history.calls.neighbourhood).toHaveLength(1);
   });
 });
 
@@ -2195,15 +2220,79 @@ describe('the Graph page: the details pane on a narrow page', () => {
     await selectCentre();
     expect(pane()).toBeNull();
     await act(async () => {
-      await userEvent.setup().click(toggle());
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Details pane: selection' }));
     });
     expect(within(pane()!).getByRole('heading', { name: 'w1' })).toBeDefined();
     expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).toMatchObject({ details: 'open' });
   });
 
+  it('leaves an open pane as it was when a resource with no page is activated: no choice saved, and no focus taken by the next pane', async () => {
+    const made = mount({ memory: {} });
+    await ready(made);
+    await selectCentre();
+    await act(async () => {
+      await userEvent.setup().keyboard('{Enter}');
+    });
+    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).not.toHaveProperty('details', 'open');
+
+    const history = screen.getByRole('tab', { name: 'History' });
+    history.focus();
+    await act(async () => {
+      fireEvent.click(history);
+      await settle();
+    });
+    expect(screen.getByRole('complementary', { name: 'Version details' })).not.toHaveFocus();
+    expect(history).toHaveFocus();
+  });
+
+  it('stands open in History on a narrow page until the person closes it', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {}, params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    expect(screen.getByRole('complementary', { name: 'Version details' })).toBeDefined();
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
+  });
+
+  it('marks the closed toggle by name and glyph for a hidden selection and for a failed read of its details, and moves no focus', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    expect(screen.queryByRole('button', { name: 'Details pane: selection' })).toBeNull();
+    const glyph = toggle().innerHTML;
+
+    await selectCentre();
+    const marked = screen.getByRole('button', { name: 'Details pane: selection' });
+    expect(marked.innerHTML).not.toBe(glyph);
+    expect(screen.getByRole('group', { name: /^Graph, / })).toHaveFocus();
+
+    await act(async () => {
+      made.history.calls.history.at(-1)?.reject(new Error('no'));
+      await settle();
+    });
+    expect(screen.getByRole('button', { name: 'Details pane: failed' })).toBeDefined();
+    expect(screen.getByRole('group', { name: /^Graph, / })).toHaveFocus();
+  });
+
+  it('stacks the panes by the width of the page, not of the window', async () => {
+    const room = width(STACK_ROOM - 1);
+    await ready(mount({ memory: {} }));
+    expect(document.querySelector('[data-panes]')).toHaveAttribute('data-stacked');
+    cleanup();
+
+    room.mockReturnValue(STACK_ROOM);
+    await ready(mount({ memory: {} }));
+    expect(document.querySelector('[data-panes]')).not.toHaveAttribute('data-stacked');
+  });
+
   it('stands open on a wide page, and gives the focus to the toggle when a narrowing page closes it', async () => {
-    // Only the observer of the page's own width is told: the kit's observers expect entries.
-    let resized: (() => void) | undefined;
+    // Only the observers of the page's own width are told: the kit's observers expect entries.
+    const resized: Array<() => void> = [];
     vi.stubGlobal('ResizeObserver', class {
       readonly observe: (element: Element) => void;
       readonly unobserve = vi.fn();
@@ -2211,7 +2300,7 @@ describe('the Graph page: the details pane on a narrow page', () => {
       constructor(notify: () => void) {
         this.observe = (element) => {
           if (element.hasAttribute('data-panes')) {
-            resized = notify;
+            resized.push(notify);
           }
         };
       }
@@ -2223,7 +2312,9 @@ describe('the Graph page: the details pane on a narrow page', () => {
 
     room.mockReturnValue(DETAILS_ROOM - 1);
     act(() => {
-      resized?.();
+      for (const notify of resized) {
+        notify();
+      }
     });
     expect(pane()).toBeNull();
     expect(toggle()).toHaveFocus();

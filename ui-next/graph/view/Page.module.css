@@ -226,34 +226,6 @@
     justify-content: center;
   }
 
-  /* A window narrower than the native app's least (a zoomed one, or a browser): beside the shell's rail and sidebar no two panes fit, so they stand one above the other in the order of the keyboard and the page scrolls. */
-  @media (max-width: 900px) {
-    .page {
-      display: flex;
-      flex-direction: column;
-      gap: var(--ov-spacing-4);
-      overflow-y: auto;
-    }
-
-    /* The pane scrolls whole: a list that scrolled alone would have no height under the connection. */
-    .explorer {
-      flex: none;
-      max-block-size: 40%;
-      overflow-y: auto;
-    }
-
-    .explorer .scroll {
-      flex: none;
-      overflow: visible;
-    }
-
-    .centre,
-    .page > .details {
-      flex: none;
-      block-size: 100%;
-    }
-  }
-
   /* The right pane: the details of what is selected, or the sentence that says nothing is. */
   .details > * {
     flex: 1 1 auto;
@@ -617,5 +589,49 @@
     gap: var(--ov-spacing-8);
     align-items: center;
     padding-block-end: var(--ov-spacing-8);
+  }
+
+  /* A page too narrow for two panes side by side (`STACK_ROOM`; a secondary or a zoomed window): they stand one above the other in the order of the keyboard. The page is the one scroller of the centre and the details, and each part that
+     takes what a pane has left is given a height of its own. */
+  .page[data-stacked] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    overflow-y: auto;
+  }
+
+  /* The pane scrolls whole: a list that scrolled alone would have no height under the connection. */
+  .page[data-stacked] .explorer {
+    flex: none;
+    max-block-size: 40%;
+    overflow-y: auto;
+  }
+
+  .page[data-stacked] .explorer .scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page[data-stacked] .centre,
+  .page[data-stacked] > .details {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page[data-stacked] .centre > [data-graph-panel] {
+    flex: none;
+  }
+
+  /* The room beside the canvas, whose wheel zooms, is where a wheel scrolls the page past it. */
+  .page[data-stacked] .canvas {
+    flex: none;
+    block-size: 360px;
+    padding-inline: var(--ov-spacing-24);
+  }
+
+  .page[data-stacked] .versions,
+  .page[data-stacked] .results {
+    flex: none;
+    block-size: 320px;
   }
 }

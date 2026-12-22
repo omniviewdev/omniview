@@ -111,7 +111,7 @@ The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer an
 
 **Why.** At the 250-resource cap Rings draws dots with no names, and it draws no status; Structure shows the same read as a few cards and stacks with counts (UX audit, findings 4 and 10).
 
-**What it costs.** Structure asks the host for recorded facts that Rings do not. A graph that carries facts is read again for changes, at most once in `FACTS_GAP_MS`, instead of applying the changes the host tells. For a window that does not hold the whole reach, the host admits every member of a walk that asks for facts before it applies the node budget, and the answer has no settled instant. A source that answers no facts gives cards without chips.
+**What it costs.** Structure asks the host for recorded facts that Rings do not. Rings and Structure both read the graph again for changes. A graph that carries facts, as Structure's does, is read again for every change the host reports, with at least `FACTS_GAP_MS` between reads. For a window that does not hold the whole reach, the host admits every member of a walk that asks for facts before it applies the node budget, and the answer has no settled instant. A source that answers no facts gives cards without chips.
 
 ## The status line counts the connections that loop back (F13)
 

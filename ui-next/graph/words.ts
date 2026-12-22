@@ -16,6 +16,8 @@ export type Mark = { readonly label: string; readonly description: string };
 
 /** The control that opens and closes the details pane. Not the pane's own name: "Details" is also the disclosure of a failed read. */
 export const DETAILS_PANE = 'Details pane';
+/** The same control while the closed pane holds what the person should know of. */
+export const DETAILS_HIDDEN = { selection: 'Details pane: selection', failed: 'Details pane: failed' } as const;
 
 export const LANDMARK = {
   explorer: 'Find and filter',

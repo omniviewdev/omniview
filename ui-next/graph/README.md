@@ -185,7 +185,7 @@ The page body is one model (`core/model.ts`) read by panes. A strip of views (`v
 
 ## The panes and a narrow page
 
-The **Details pane** toggle, at the end of the strip of views, closes and opens the pane at the end (Explore and History). Until a person chooses, the pane stands open on a page of at least `DETAILS_ROOM` (1400 px) and closed below it; the tab keeps the choice. Opening it moves the focus into it; Escape there, or a page that narrows and closes it, gives the focus to the toggle. Below 1280 px the side panes give way to the graph. In a window under 900 px (a zoomed one: the native window is never that narrow) the panes stand one above the other, in the order of the keyboard, and the page scrolls. A centre that is too low for its toolbar, graph and axis scrolls.
+The **Details pane** toggle, at the end of the strip of views, closes and opens the pane at the end (Explore and History). Until a person chooses, the pane stands open in History, and elsewhere on a page of at least `DETAILS_ROOM` (1400 px); the tab keeps the choice. A closed pane's toggle changes its glyph and name while something is selected, or a read of its details failed. Opening it moves the focus into it; Escape there, or a page that narrows and closes it, gives the focus to the toggle. Below 1280 px the side panes give way to the graph. On a page under `STACK_ROOM` (720 px; a secondary window may be 640 px wide, and a zoomed one is narrower than it says) the panes stand one above the other, in the order of the keyboard, and the page is what scrolls. Side by side, a centre that is too low for its toolbar, graph and axis scrolls.
 
 ## Rings and Structure
 

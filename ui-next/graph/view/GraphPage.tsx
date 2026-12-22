@@ -46,6 +46,9 @@ const NO_PARAMS: Params = Object.freeze({});
 /** Below this width the three panes leave the graph's toolbar less than about 700 px, so the details pane starts closed. */
 export const DETAILS_ROOM = 1400;
 
+/** Below this width no pane fits beside another: they stand one above the other. A secondary window may be 640 px wide, less the shell's rail and sidebar. */
+export const STACK_ROOM = 720;
+
 /** What the pane at the end is given: it takes the focus when it is opened, Escape closes it, and the toggle takes the focus back when a pane that holds it goes. */
 export type DetailsPaneProps = {
   readonly ref: (pane: HTMLElement | null) => (() => void) | undefined;
@@ -143,10 +146,11 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
 
   const [timeZone] = useState(viewerZone);
   const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
-  // The details pane: the person's choice, or open where the page has room for it beside the graph.
+  // The details pane: the person's choice, or open where the page has room for it beside the graph. History is read in it, so it starts open there at any width.
   const [page, narrow] = useNarrow<HTMLDivElement>(DETAILS_ROOM);
+  const [, stacked] = useNarrow(STACK_ROOM, page);
   const offered = state.access.kind === 'ready' && state.request.view !== 'query';
-  const open = offered && (state.ui.details === undefined ? !narrow : state.ui.details === 'open');
+  const open = offered && (state.ui.details === undefined ? !narrow || state.request.view === 'history' : state.ui.details === 'open');
   const opening = useRef(false);
   const focusToggle = useCallback(() => {
     page.current?.querySelector<HTMLElement>('[data-graph-details-toggle]')?.focus();
@@ -167,8 +171,11 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
       }
     };
   }, [focusToggle]);
+  // What a closed pane would say, which its toggle says for it: a read of the details that failed, or what the person selected.
+  const hidden = !offered || open || state.request.view === 'history' ? undefined : state.details?.kind === 'failed' ? 'failed' : state.selection === undefined ? undefined : 'selection';
   const setOpen = (next: boolean) => {
-    opening.current = next;
+    // Only a pane that this opens takes the focus: one that is open already stays where it is.
+    opening.current = next && !open;
     model.setDetails(next ? 'open' : 'closed');
   };
 
@@ -185,10 +192,10 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   };
 
   return (
-    <div ref={page} className={styles.page} data-panes={open ? 'three' : 'two'}>
+    <div ref={page} className={styles.page} data-panes={open ? 'three' : 'two'} data-stacked={stacked ? '' : undefined}>
       <GraphFocus state={state} drawn={routed} />
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />
-      <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} details={offered ? { open, setOpen } : undefined} />
+      <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} details={offered ? { open, setOpen, hidden } : undefined} />
       {open ? <Details model={model} state={state} say={say} timeZone={timeZone} pane={pane} /> : null}
     </div>
   );

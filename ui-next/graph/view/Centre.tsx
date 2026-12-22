@@ -7,7 +7,7 @@ import type { GraphModel, GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, ignoredBanners, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/schema';
 import { LINK_MODES } from '../core/types';
-import { AXIS, CANVAS, COMPARE, DETAILS_PANE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
+import { AXIS, CANVAS, COMPARE, DETAILS_HIDDEN, DETAILS_PANE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
 import { GraphDetailLayer, LiveMeasures, useGraphDetail } from './GraphDetailLayer';
@@ -29,11 +29,14 @@ type CentreProps = {
   readonly timeZone: string | undefined;
   readonly openSettings: ((target: string) => void) | undefined;
   /** The details pane, when the view has one. */
-  readonly details?: { readonly open: boolean; readonly setOpen: (open: boolean) => void } | undefined;
+  readonly details?: { readonly open: boolean; readonly setOpen: (open: boolean) => void; readonly hidden: keyof typeof DETAILS_HIDDEN | undefined } | undefined;
 };
 
 /** The room for the whole toolbar of Explore on one line when the views and layouts are drawn with their words; below it they are glyphs. */
 export const TOOLBAR_ROOM = 1080;
+
+/** The glyph of the closed pane's toggle: its own, or the mark of what the pane holds. */
+const DETAILS_ICONS = { none: 'panel-right-open', selection: 'info', failed: 'triangle-alert' } as const;
 
 /** What the key says of what is drawn. */
 const LEGEND: GraphLegend = {
@@ -207,7 +210,9 @@ function Canvas({ model, state, say, plan, time, run, controls, details }: Canva
             const resource = linkedResourceOf(scene, id);
             if (resource !== undefined && openResource(resource) === 'unavailable') {
               model.select({ kind: 'node', id });
-              details?.setOpen(true);
+              if (details?.open === false) {
+                details.setOpen(true);
+              }
             }
           }}
           onViewChange={controls.onViewChange}
@@ -366,10 +371,10 @@ export function Centre(props: CentreProps) {
         <ViewTabs id={tabs} model={model} state={state} />
         {details === undefined ? null : (
           <IconButton
-            {...tip(DETAILS_PANE)}
+            {...tip(details.hidden === undefined ? DETAILS_PANE : DETAILS_HIDDEN[details.hidden])}
             data-graph-details-toggle=""
-            icon="panel-right-open"
-            label={DETAILS_PANE}
+            icon={DETAILS_ICONS[details.hidden ?? 'none']}
+            label={details.hidden === undefined ? DETAILS_PANE : DETAILS_HIDDEN[details.hidden]}
             pressed={details.open}
             onClick={() => {
               details.setOpen(!details.open);
