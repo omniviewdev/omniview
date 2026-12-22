@@ -205,19 +205,15 @@ func TestAProcessThatAnnouncesToolsFailsItsStart(t *testing.T) {
 	assert.Empty(t, resources.startCalls, "no controller starts for a plugin that is refused")
 }
 
-// A capability the host knows and serves nothing for yet (`signals`, whose lane S2 adds; `agent`, whose content AC7
-// reads) fails no start, starts no controller, and is not listed as active: the plugin runs with the rest.
+// A capability the host knows and serves nothing for yet (`agent`, whose content AC7 reads) fails no start, starts no
+// controller, and is not listed as active: the plugin runs with the rest.
 func TestAKnownCapabilityThatTheHostDoesNotServeIsNeitherAFailureNorActive(t *testing.T) {
-	for _, unserved := range []string{"signals", "agent"} {
-		t.Run(unserved, func(t *testing.T) {
-			record, spies := startedWith(t, []string{"resource", unserved}, []string{"resource", unserved})
+	record, spies := startedWith(t, []string{"resource", "agent"}, []string{"resource", "agent"})
 
-			assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities, "only what the host serves is active")
-			assert.Empty(t, record.UndeclaredCapabilities, "it is declared: the window has no mismatch to name")
-			assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
-			assert.Zero(t, capabilityStartsOf(spies, capability.Capability(unserved)), "nothing is served for it")
-		})
-	}
+	assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities, "only what the host serves is active")
+	assert.Empty(t, record.UndeclaredCapabilities, "it is declared: the window has no mismatch to name")
+	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
+	assert.Zero(t, capabilityStartsOf(spies, capability.Agent), "nothing is served for it")
 }
 
 // The host ignores agent content until it reads it (AC7): a plugin that ships only agent guidance installs through the

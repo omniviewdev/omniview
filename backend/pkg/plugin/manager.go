@@ -209,6 +209,7 @@ func NewManager(
 	logsController pluginlogs.Controller,
 	logsV2Controller plugintypes.Controller,
 	metricController pluginmetric.Controller,
+	signalsController plugintypes.Controller,
 	boundary *invocation.Boundary,
 	managers map[string]plugintypes.PluginManager,
 	settingsProvider pkgsettings.Provider,
@@ -237,6 +238,7 @@ func NewManager(
 			capability.Log:       logsController,
 			capability.LogV2:     logsV2Controller,
 			capability.Metric:    metricController,
+			capability.Signals:   signalsController,
 		},
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,

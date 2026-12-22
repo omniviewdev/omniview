@@ -9,7 +9,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// Providers is where the hub finds the provider that serves a plugin. The host's plugin manager implements it (S5 puts the providers behind it); the hub imports no plugin.
+// Providers is where the hub finds the provider that serves a plugin. The host's plugin manager holds the implementation (backend/pkg/plugin/signalsprovider); the hub imports no plugin.
 // It may be called from many goroutines, and it answers false for a plugin that has no provider now, which the hub tells a caller as unavailable.
 type Providers interface {
 	Provider(plugin string) (signals.Provider, bool)
