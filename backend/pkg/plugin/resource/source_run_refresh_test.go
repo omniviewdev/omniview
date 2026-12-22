@@ -399,6 +399,9 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 		require.Len(t, first.Cursors, 2)
 		since = first.Cursors
 		require.Empty(t, pull())
+	} else {
+		// The window has spent its budget, so the refresh is still to be told when the host refuses the reader.
+		d.exhaustBudget(t, b.Principal().Owner())
 	}
 	rig.runEnds(t, "p1", "conn-1", "old", sdkaction.OutcomeSucceeded)
 	synctest.Wait()
@@ -417,7 +420,7 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	var events []viewdata.Event
 	if sink == "native" {
 		before := len(wb.batches)
-		d.run(t, viewdata.BatchInterval)
+		d.run(t, time.Second)
 		events = slices.Concat(wb.batches[before:]...)
 	} else {
 		events = pull().Events
