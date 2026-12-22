@@ -39,9 +39,22 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 	}
 }
 
+// adoptSearchCatalogLocked takes the catalog that a reader joins the session under as the one its rows are evidence of, when no window's search has read them yet: refreshSearchCatalog
+// passed the session by. The reader's binding is of the same contract. The session's and the coordinator's locks are held.
+func (s *sourceSession) adoptSearchCatalogLocked(binding sourceBinding) {
+	if len(s.searchActors) != 0 || s.searchCatalog.revision == "" || s.status.State == sourceStateOpening {
+		return
+	}
+	stamp := s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route)
+	if stamp.revision == binding.CatalogRevision {
+		s.searchCatalog = stamp
+		s.describeSearchLocked(binding.Descriptor)
+	}
+}
+
 func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	// The refresh sends the snapshot the session holds again, to the owners that the host admits.
-	if !s.lockAdmitted(true, false) {
+	if !s.lockAdmitted(true, true) {
 		return
 	}
 	defer s.unlockAdmitted()
@@ -64,6 +77,15 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 		}
 		if resourcev2.SourceOperationalContractEqual(binding.Descriptor, descriptor, request) &&
 			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == refresh.stamp {
+			if s.recordedLocked() {
+				// The stream goes on under the same contract, so the members it holds are evidence under this catalog too.
+				s.searchCatalog = refresh.stamp
+				s.describeSearchLocked(descriptor)
+				s.coordinator.ctrl.pluginsMu.RLock()
+				s.publishSearchSnapshotLocked(s.ctx, s.ticket.search, false, nil)
+				s.coordinator.ctrl.pluginsMu.RUnlock()
+				return
+			}
 			if err := s.refreshLocked(s.ctx, &sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
 				// The old attempt is gone. Publish that loss without making the
 				// watch ineligible for a later, compatible catalog.

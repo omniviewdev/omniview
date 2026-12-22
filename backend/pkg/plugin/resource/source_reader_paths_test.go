@@ -29,6 +29,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 			"(*sourceView).statusLocked",                     // the ticket of the caller's critical section, or no rows
 			"(*sourceView).changesLocked",                    // after a queue overflow, inside the ticket that admitted the changes
 			"(*sourceView).emitLoop",                         // lockAdmitted, in the catch-up
+			"(*sourceSession).refreshViewFor",                // lockAdmitted: the refresh of a page on a session that the host records
 		},
 		// The worker takes a fresh ticket for the exact staged prefix before queueing a page.
 		"publishPage":   {"(*sourceView).emitLoop"},
@@ -43,14 +44,14 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked", "(*sourceSession).commitSnapshotLocked"},
 		// The search stores of the windows are fed.
-		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked"},
+		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked", "(*sourceSession).refreshSearchCatalog"},
 		"observeSearchSnapshotLocked": {"(*sourceSession).commitSnapshotLocked"},
 		"observeSearchChangesLocked":  {"(*sourceSession).applyLocked"},
 		// A session reads its source again and sends the rows it holds to its readers again: a refresh. Each of its callers takes the ticket first (lockAdmitted), which the check below
-		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, the end of an action run (source_run_refresh.go) and the host's own reading
+		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, a reader that joins a session that failed, the end of an action run (source_run_refresh.go) and the host's own reading
 		// again of a linked source that no view reads.
 		"refreshBoundLocked": {
-			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*visualDemand).refresh",
+			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*sourceSession).restartFailed", "(*visualDemand).refresh",
 		},
 	}
 	found, gates, calls := callSitesOf(t, expected)

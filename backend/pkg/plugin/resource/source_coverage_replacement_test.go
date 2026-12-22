@@ -136,7 +136,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", otherTarget.Target.Route, otherA.Record.Reference)
 	require.NoError(t, err)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	partial := sourceNextOpen(t, provider)
 	b2 := coverageObservation(target.Target, "B", "uid-b2", "opaque:a/b")
 	c := coverageObservation(target.Target, "C", "uid-c", "opaque:c")
@@ -185,7 +185,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, partial.request.Generation, progressStamp.generation)
 	require.Equal(t, *progress, progressStamp.coverage)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	unknown := sourceNextOpen(t, provider)
 	unknownEnd := finishCoverageSnapshot(t, events, view, unknown.stream, resourcev2.EnumerationUnknown, "unknown")
 	requireCoverageRows(t, events, view, unknownEnd)
@@ -199,7 +199,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, unknown.request.SessionID, unknownStamp.sessionID)
 	require.Equal(t, unknown.request.Generation, unknownStamp.generation)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	complete := sourceNextOpen(t, provider)
 	completeEnd := finishCoverageSnapshot(t, events, view, complete.stream, resourcev2.EnumerationExhausted, "empty commit")
 	requireCoverageRows(t, events, view, completeEnd)

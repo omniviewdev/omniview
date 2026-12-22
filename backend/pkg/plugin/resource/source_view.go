@@ -63,6 +63,7 @@ type sourceView struct {
 	ctrl                *controller
 	transientLedger     *sourceWindowScratch
 	id, owner, targetID string
+	viewKey             viewdata.Key // Fixed when the view is published: the key of the binding it reads, or none.
 	mu                  sync.Mutex
 	syncParent          trace.SpanContext
 	wake                chan struct{}
@@ -224,7 +225,7 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 	if object == nil || status.State != sourceStateFollowing && status.State != sourceStateFinished {
 		return nil
 	}
-	state := viewdata.StateOfSession(v.session.viewKey, status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
 	state.Phase = object.phase
 	if state.Phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
@@ -237,10 +238,10 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 // state is the table of the source sessions (viewdata.StateOfSession) applied to the status the event carries and to when the session last confirmed its snapshot. An event of a
 // view that reads no binding, and one that carries no status, is told as it is.
 func (v *sourceView) withState(event *viewdata.Event) int {
-	if event.Status == nil || event.State != nil || v.session.viewKey.Audience().None() {
+	if event.Status == nil || event.State != nil || v.viewKey.Audience().None() {
 		return 0
 	}
-	state := viewdata.StateOfSession(v.session.viewKey, *event.Status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
 		state.AsOf = time.Time{}

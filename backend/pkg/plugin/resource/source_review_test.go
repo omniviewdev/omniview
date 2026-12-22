@@ -323,16 +323,6 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 			results <- openErr
 		}()
 	}
-	for range opens {
-		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(<-results))
-	}
-	// A fresh snapshot-only request must not claim the source while an
-	// updates session for the same logical target is being rebound.
-	_, err = ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "none"})
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
-	ctrl.sources.mu.Lock()
-	require.Len(t, ctrl.sources.sessions, 1)
-	ctrl.sources.mu.Unlock()
 	select {
 	case <-provider.opens:
 		t.Fatal("open during recovery started a duplicate source")
@@ -340,6 +330,9 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 	}
 	session.mu.Unlock()
 	locked = false
+	for range opens {
+		require.NoError(t, <-results, "an open waits for the session to be bound again, and joins it")
+	}
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	require.Eventually(t, func() bool {
@@ -347,13 +340,17 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 		defer session.mu.Unlock()
 		return session.status.State == "following"
 	}, 5*time.Second, time.Millisecond)
+	require.Empty(t, provider.opens)
+	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
+	ctrl.sources.mu.Unlock()
 	another := sourceTestOpen(t, ctrl, current)
 	require.Same(t, session, retryTestSession(ctrl, another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
-func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
+func TestSourceOpenBindsASessionAgainWhoseRecoveryFailed(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
@@ -382,48 +379,24 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("binding recovery did not start")
 	}
-	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	request := HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.openView(testInvocationContext(), "p1", request)
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	close(resume)
 	require.Eventually(t, func() bool {
 		session.mu.Lock()
 		defer session.mu.Unlock()
 		return session.status.State == "failed" && session.status.Error != nil
 	}, 5*time.Second, time.Millisecond)
-	for _, updates := range []string{"ifSupported", "none"} {
-		request.Updates = updates
-		opened, openErr := ctrl.openView(testInvocationContext(), "p1", request)
-		require.Empty(t, opened.ViewID)
-		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(openErr))
-	}
 	select {
 	case <-provider.opens:
-		t.Fatal("failed binding recovery reopened the source")
+		t.Fatal("a failed recovery opened the source")
 	default:
 	}
-	// A later route epoch must not inherit the earlier recovery failure.
-	session.mu.Lock()
-	locked := true
-	t.Cleanup(func() {
-		if locked {
-			session.mu.Unlock()
-		}
-	})
-	ctrl.pluginsMu.Lock()
-	err = ctrl.invalidateSourceRoutesLocked("p1", []string{target.Target.Route.Connection}, false)
-	ctrl.pluginsMu.Unlock()
-	require.NoError(t, err)
-	current = admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	request = HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.openView(testInvocationContext(), "p1", request)
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
-	require.Contains(t, err.Error(), "Source binding is being renewed.")
-	session.mu.Unlock()
-	locked = false
+	// Nothing else tries the binding again: the reader that opens the collection next does, for every reader of the session.
+	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	another := sourceTestOpen(t, ctrl, current)
+	require.Same(t, session, retryTestSession(ctrl, another.ViewID))
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 

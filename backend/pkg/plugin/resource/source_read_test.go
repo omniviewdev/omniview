@@ -219,7 +219,7 @@ func TestSourceReadRemovalProvenanceFollowsBatchOrder(t *testing.T) {
 	b := coverageObservation(target.Target, "B", "old-b", "r1")
 	keyA, keyB := coverageAddress(t, a), coverageAddress(t, b)
 	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "before refresh", a, b)
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, interest.session.refresh(ctx))
 	second := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, second.stream, resourcev2.EnumerationPartial, "kept stale")
 	baseline := nativeBaseline(ctx, t, interest, keyA, keyB)
@@ -262,7 +262,7 @@ func TestSourceReadStaleEvidenceAndFreshness(t *testing.T) {
 	keyA, keyB := coverageAddress(t, a), coverageAddress(t, b)
 	finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "complete", a)
 	baseline := nativeBaseline(ctx, t, interest, keyA)
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, interest.session.refresh(ctx))
 	second := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, second.stream, resourcev2.EnumerationPartial, "partial", b)
 	var refreshed time.Time
@@ -302,7 +302,7 @@ func TestSourceReadStaleEvidenceAndFreshness(t *testing.T) {
 	require.Greater(t, next.revision, current.revision)
 	require.Empty(t, delta, "coverage progress is not a membership change")
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, interest.session.refresh(ctx))
 	third := sourceNextOpen(t, provider)
 	finishCoverageSnapshot(t, events, view, third.stream, resourcev2.EnumerationExhausted, "complete again", b)
 	_, delta = nativeChanges(ctx, t, interest, next)
