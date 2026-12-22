@@ -244,27 +244,29 @@ No cell moved by more than 3 ms. The largest steps are the first call of the 4,0
 
 #### Lines on tracks of their own (ux-routes)
 
-The pass that sets unrelated lines apart, and the limit on detours ([the decision](DECISIONS.md#each-line-has-a-track-of-its-own-and-a-detour-stays-near-the-frames-proposed-ux-routes)). Measured on 2026-12-21 against `93b5a3a96` (main), four alternating rounds of each bench (`FLOW_SAMPLES=10`, `SHAPE_SAMPLES=20`, `STEADY_SAMPLES=20`) at one-minute loads of 7 to 23. **No run was at a load under 4, so no budget is shown met.** Each cell is the lowest p95 of the four, first call / warm, ms.
+The pass that sets unrelated lines apart, and the limit on detours ([the decision](DECISIONS.md#each-line-has-a-track-of-its-own-and-a-detour-stays-near-the-frames-proposed-ux-routes)). Measured on 2026-12-21 against `93b5a3a96` (main), four alternating rounds of each bench (`FLOW_SAMPLES=10`, `SHAPE_SAMPLES=20`, `STEADY_SAMPLES=20`) at one-minute loads of 5 to 20. **No run was at a load under 4, so no budget is shown met.** Each cell is the lowest p95 of the four, first call / warm, ms.
 
 | Bench, case | Before | After |
 | --- | --- | --- |
-| `flow.bench`, cluster of 60 nodes, right | 5.0 / 0.7 | 6.9 / 1.1 |
-| `flow.bench`, cluster of 60 nodes, down | 5.0 / 0.7 | 6.2 / 0.8 |
-| `flow.bench`, cluster of 250 nodes, right | 9.2 / 2.3 | 13.4 / 3.5 |
-| `flow.bench`, cluster of 250 nodes, down | 9.3 / 2.1 | 13.8 / 2.5 |
-| `shape.bench`, 250 inputs, 225 drawn, right | 11.7 / 2.5 | 19.1 / 3.9 |
-| `shape.bench`, 250 inputs, 225 drawn, down | 11.8 / 2.0 | 16.9 / 3.0 |
-| `shape.bench`, 4,096 inputs, 235 drawn, right | 25.3 / 7.3 | 31.0 / 7.8 |
-| `shape.bench`, 4,096 inputs, 235 drawn, down | 28.1 / 6.9 | 31.3 / 8.5 |
-| `steady.bench`, 250 drawn, right | 5.0 / 1.6 | 7.5 / 3.0 |
-| `steady.bench`, 250 drawn, down | 5.1 / 1.7 | 5.6 / 2.1 |
-| `steady.bench`, 1,000 drawn, right | 10.0 / 4.3 | 19.4 / 12.3 |
-| `steady.bench`, 1,000 drawn, down | 10.2 / 4.7 | 17.8 / 9.4 |
+| `flow.bench`, cluster of 60 nodes, right | 6.1 / 1.0 | 8.5 / 1.4 |
+| `flow.bench`, cluster of 60 nodes, down | 5.5 / 0.8 | 7.4 / 1.0 |
+| `flow.bench`, cluster of 250 nodes, right | 11.6 / 2.6 | 15.3 / 4.1 |
+| `flow.bench`, cluster of 250 nodes, down | 12.0 / 2.4 | 21.7 / 5.4 |
+| `shape.bench`, 250 inputs, 225 drawn, right | 12.5 / 2.7 | 16.0 / 3.8 |
+| `shape.bench`, 250 inputs, 225 drawn, down | 11.1 / 2.1 | 15.9 / 3.5 |
+| `shape.bench`, 4,096 inputs, 235 drawn, right | 26.2 / 7.4 | 31.6 / 8.5 |
+| `shape.bench`, 4,096 inputs, 235 drawn, down | 24.7 / 7.7 | 31.8 / 8.5 |
+| `steady.bench`, 250 drawn, right | 5.7 / 1.8 | 8.3 / 3.6 |
+| `steady.bench`, 250 drawn, down | 5.1 / 2.0 | 6.0 / 3.0 |
+| `steady.bench`, 1,000 drawn, right | 10.7 / 4.9 | 17.5 / 11.1 |
+| `steady.bench`, 1,000 drawn, down | 11.4 / 5.4 | 18.0 / 11.9 |
 
+- **This is compute time, not time on the page's thread.** Since perf5 a flow is laid out in a worker, and the limits of rows 702 to 705 are held to what is left on the page. There an answer arrives later by the difference between the columns.
+- **Without a worker the page pays all of it.** Where a worker cannot start, or has stopped, the page's thread is busy for the "after" column: at 250 drawn nodes 16 ms for a first drawing where row 702 allows 8, and 6 to 8 ms for a first update where row 703 allows 4; at 1,000 nodes 18 ms for a first update where row 704 allows 12. The first calls of 702, 703 and 705 were over before this change too. The first update of 704 was under, and is not now.
 - No survivor moved and none waited in any run.
-- Rows 702, 703 and 705: a first call was over its budget before and is further over; a warm one stays under it. Row 704 (12 ms): the first update was under it here before and is over it now, and the warm one is at it to the right (12.3) and under it down.
-- The pass looks at every line of the drawing on each update, also at those that did not change: that is why the update of 1,000 nodes pays most. Nearly half of an update there is this pass. It keeps nothing between updates, which is what makes a partial route equal a full one.
-- Row 712: 35,123 bytes for the four entries against 32,495 at `93b5a3a96`, so 25,403 added where the budget is 24 kB: **over, and it needs the owner's decision**.
+- The 250-node cluster down, unfolded, has one aisle that is too full, so a new drawing of it is widened, routed and drawn a second time. The folded cluster, which is what the canvas draws, has none.
+- About half of an update of 1,000 nodes is this pass. It looks at every line each time, also at those that did not change; keeping groups of them was measured and rejected (the decision).
+- Row 712: 35,435 bytes for the four entries against 32,508 at `93b5a3a96` by the same command, so 25,715 added where the budget is 24 kB: **over, and it needs the owner's decision**.
 
 #### First calls after the cold-start work (perf4)
 
