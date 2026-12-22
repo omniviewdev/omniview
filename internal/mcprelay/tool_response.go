@@ -6,7 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -37,24 +37,16 @@ func checkedToolResult(result *mcp.CallToolResult, err error) (*mcp.CallToolResu
 	return result, nil
 }
 
-// relayToolResult is the reply of a tool that a plugin or the host runs. Both go through the reply path (see reply.go).
-func relayToolResult(ctx context.Context, tool ToolInfo, connection string, result *actions.MCPReply, err error) (*mcp.CallToolResult, error) {
+// relayToolResult is the reply of a tool of a host family, which goes through the reply path (see reply.go). The answer of a plugin's action is made by [pluginToolResult] in
+// [Relay.dispatchHubAction].
+func relayToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Reply, err error) (*mcp.CallToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
 	if result == nil {
 		return nil, errMissingToolResult
 	}
-	if tool.ConnectionOwner != "" && result.IsError {
-		return errorResult(delegatedToolFailure(result.ErrorCode)), toolResultError{code: result.ErrorCode}
-	}
-	var out *mcp.CallToolResult
-	var replyErr error
-	if tool.Host {
-		out, replyErr = hostToolResult(ctx, tool, result)
-	} else {
-		out, replyErr = pluginToolResult(ctx, tool, connection, result)
-	}
+	out, replyErr := hostToolResult(ctx, tool, result)
 	if replyErr != nil {
 		return nil, replyErr
 	}
@@ -101,18 +93,5 @@ func safeToolFailure(code string) string {
 		return "DELEGATION_NOT_ACTIVE: The delegated tool call is not active."
 	default:
 		return toolFailed
-	}
-}
-
-func delegatedToolFailure(code string) string {
-	switch code {
-	case "CONFLICT":
-		return "CONFLICT: The object changed during the update."
-	case codeTimeout:
-		return "TIMEOUT: The operation timed out."
-	case codeUnsupported:
-		return "UNSUPPORTED: The operation is not supported."
-	default:
-		return safeToolFailure(code)
 	}
 }

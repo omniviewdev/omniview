@@ -1,6 +1,6 @@
 // Package mcprelay serves one Streamable HTTP MCP endpoint on loopback. It
-// relays tool calls to plugins that expose the SDK "tools" capability and to
-// the host's own tool families, and it serves the resources and prompts that
+// relays tool calls to the connection and plugin actions that plugins offer
+// agents and to the host's own tool families, and it serves the resources and prompts that
 // host providers register, with completion of their arguments, and tells a
 // client, with no content, when a resource it subscribed to changed. Every call
 // is admitted against the relay's policy by the authority.
@@ -32,8 +32,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/ownservers"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -42,7 +42,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -69,7 +68,6 @@ var _ ConfigStore = (*settingsstore.Store)(nil)
 type Options struct {
 	Log         logging.Logger
 	Store       ConfigStore
-	Tools       tools.Controller
 	Connections resource.Service
 	Version     string
 	Authority   *Authority
@@ -88,8 +86,8 @@ type Options struct {
 	// (fourth) of the owner (third): the connection changes or stops, the owner or the consumer stops. A call of a tool that borrows a
 	// connection is bound to it while the person decides. nil: no tool borrows a connection.
 	WatchBorrowedRoute func(context.Context, string, string, string) context.Context
-	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, actions.HostFamily).
-	HostTools []actions.HostFamily
+	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, toolcatalog.HostTools).
+	HostTools []toolcatalog.HostTools
 	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
@@ -118,7 +116,6 @@ type Options struct {
 type Relay struct {
 	log                  logging.Logger
 	store                ConfigStore
-	tools                tools.Controller
 	connections          resource.Service
 	version              string
 	gens                 *generations // the servers that sessions are served by, newest last (generations.go)
@@ -133,7 +130,7 @@ type Relay struct {
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
-	hostTools            []actions.HostFamily
+	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
@@ -155,7 +152,6 @@ type Relay struct {
 	unsubscribeInventory func()
 	lifecycleCtx         context.Context
 	lifecycleCancel      context.CancelFunc
-	unsubscribeTools     func()
 	unsubscribeBorrowed  func()
 
 	instructionSource       InstructionSource
@@ -202,7 +198,6 @@ func New(o Options) *Relay {
 	r := &Relay{
 		log:              o.Log.Named("MCPRelay"),
 		store:            o.Store,
-		tools:            o.Tools,
 		connections:      o.Connections,
 		version:          o.Version,
 		gens:             newGenerations(),
@@ -245,7 +240,7 @@ func New(o Options) *Relay {
 		r.log.Warnw(r.lifecycleCtx, "mcp relay: calls of a provider's watch had not returned when the relay stopped", "calls", calls)
 	}, r.readmitSubscription, r.authority.policyRevision)
 	for _, family := range r.hostTools {
-		if gated, ok := family.(PluginGated); ok {
+		if gated, ok := family.(toolcatalog.PluginGated); ok {
 			gated.SetPluginGate(r.pluginReachable)
 		}
 	}
@@ -266,11 +261,6 @@ func New(o Options) *Relay {
 	r.gens.install(r.newGeneration(r.currentInstructions()))
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
-	}
-	if source, ok := o.Tools.(interface{ Subscribe(func()) func() }); ok {
-		r.unsubscribeTools = source.Subscribe(r.toolsChanged)
-	} else {
-		o.Tools.OnChange(r.toolsChanged)
 	}
 	for _, family := range r.hostTools {
 		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
@@ -305,9 +295,6 @@ func (r *Relay) ServiceShutdown() error {
 	r.resyncMu.Unlock()
 	if r.unsubscribeInventory != nil {
 		r.unsubscribeInventory()
-	}
-	if r.unsubscribeTools != nil {
-		r.unsubscribeTools()
 	}
 	if r.unsubscribeBorrowed != nil {
 		r.unsubscribeBorrowed()
@@ -650,10 +637,9 @@ type lentConnection struct {
 func lentKey(consumer, owner string) string { return consumer + "\x00" + owner }
 
 // grantInventory is every connection that a plugin may be granted of another plugin's: what BorrowedConnections answers for each
-// pair of running plugins, whatever tools the borrower has now. Discovery keeps it, the settings list it, and a call and its
+// pair of running plugins, whatever actions the borrower has now. Discovery keeps it, the settings list it, and a call and its
 // callbacks are admitted on what BorrowedConnections answers for the tool's own owner. A pair it cannot read lends nothing.
-// The plugins are those with resources, those with tools and the owners that the tools name: a plugin that only borrows may have
-// no resources of its own.
+// The plugins are the running ones: a plugin that only borrows may have no resources of its own.
 func (r *Relay) grantInventory(ctx context.Context) []lentConnection {
 	if r.borrowedConnections == nil {
 		return nil
@@ -670,23 +656,14 @@ func (r *Relay) grantInventory(ctx context.Context) []lentConnection {
 	return out
 }
 
-// inventoryPlugins is every plugin that may lend or borrow: those with resources, those with tools and the owners the tools name.
+// inventoryPlugins is every plugin that may lend or borrow: the running plugins, which include the owner that a connection action
+// of another plugin borrows from.
 func (r *Relay) inventoryPlugins(ctx context.Context) []string {
 	known := map[string]bool{}
 	if r.connections != nil {
 		if running, err := r.connections.ListPlugins(ctx); err == nil {
 			for _, id := range running {
 				known[id] = true
-			}
-		}
-	}
-	if r.tools != nil {
-		for id, declared := range r.tools.ListAll() {
-			known[id] = true
-			for i := range declared.Tools {
-				if owner := declared.Tools[i].ConnectionOwner; owner != "" {
-					known[owner] = true
-				}
 			}
 		}
 	}
@@ -806,9 +783,7 @@ func (r *Relay) discoverLoop() {
 func (r *Relay) discover(revision uint64) {
 	hosted, hostCalls := hostCatalog(r.hostTools)
 	refused, refusedErr := r.refusedIDs()
-	declared := r.tools.ListAll()
-	catalog := BuildCatalog(declared)
-	catalog = append(catalog, hosted...)
+	catalog := hosted
 	listingCtx := invocation.HostContext(r.lifecycleCtx)
 	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
 	defer discoveryCancel()
@@ -819,8 +794,11 @@ func (r *Relay) discover(revision uint64) {
 	if r.connections != nil {
 		inventory := r.readConnections(discoveryCtx)
 		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
-		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
-		catalog = append(catalog, r.agentActionCatalog(discoveryCtx, declared, connected, configured, lent)...)
+		catalog = append(catalog, r.resourceGroupCatalog(configured)...)
+		// The actions are read under a bound of their own: a read of the connection states that used the whole of discoveryCtx must not leave the hub's lists to fail on a context that ended.
+		actionCtx, actionCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
+		catalog = append(catalog, r.agentActionCatalog(actionCtx, connected, configured, lent)...)
+		actionCancel()
 	}
 	catalog = withListConnections(catalog)
 
@@ -863,7 +841,7 @@ func (r *Relay) discover(revision uint64) {
 // resourceGroupCatalog is the grouped resource tools of every plugin that has
 // a configured connection: the tools are offered before the connection is
 // connected, and their first call starts it.
-func (r *Relay) resourceGroupCatalog(configured map[string][]string, declared map[string]tools.PluginTools) []ToolInfo {
+func (r *Relay) resourceGroupCatalog(configured map[string][]string) []ToolInfo {
 	pluginIDs := make([]string, 0, len(configured))
 	for pluginID, connections := range configured {
 		if len(connections) > 0 {
@@ -873,28 +851,24 @@ func (r *Relay) resourceGroupCatalog(configured map[string][]string, declared ma
 	sort.Strings(pluginIDs)
 	var catalog []ToolInfo
 	for _, pluginID := range pluginIDs {
-		catalog = append(catalog, resourceGroupTools(pluginID, r.pluginName(pluginID, declared))...)
+		catalog = append(catalog, resourceGroupTools(pluginID, r.pluginName(pluginID))...)
 	}
 	return catalog
 }
 
 // pluginName is what a person calls a plugin: the name the host knows, else
-// the name its tools declare, else its ID.
-func (r *Relay) pluginName(pluginID string, declared map[string]tools.PluginTools) string {
+// its ID.
+func (r *Relay) pluginName(pluginID string) string {
 	if r.names != nil {
 		if name := r.names(pluginID); name != "" {
 			return name
 		}
 	}
-	if name := declared[pluginID].Meta.Name; name != "" {
-		return name
-	}
 	return pluginID
 }
 
 // withListConnections adds the list_connections tool of every plugin whose
-// grouped resource tools the catalog holds and that has none yet (a plugin
-// with connection-scoped tools of its own has one from BuildCatalog).
+// grouped resource tools or connection actions the catalog holds and that has none yet.
 func withListConnections(catalog []ToolInfo) []ToolInfo {
 	listed := map[string]bool{}
 	for _, tool := range catalog {
@@ -913,10 +887,10 @@ func withListConnections(catalog []ToolInfo) []ToolInfo {
 	return catalog
 }
 
-// toolsChanged publishes the cheap snapshot of the plugins' and the host's
-// own tools before returning. Resource discovery remains coalesced, but
-// removed or replaced tools must not retain callable handlers while an
-// unrelated resource scan runs: the grouped resource tools of the last
+// toolsChanged publishes the cheap snapshot of the host's own tools before
+// returning. Resource discovery remains coalesced, but removed or replaced
+// tools must not retain callable handlers while an unrelated resource scan
+// runs: the grouped resource tools and the actions of the hub of the last
 // discovery are kept until the next one.
 func (r *Relay) toolsChanged() {
 	r.mu.Lock()
@@ -926,8 +900,7 @@ func (r *Relay) toolsChanged() {
 
 	hosted, hostCalls := hostCatalog(r.hostTools)
 	refused, refusedErr := r.refusedIDs()
-	catalog := BuildCatalog(r.tools.ListAll())
-	catalog = append(catalog, hosted...)
+	catalog := hosted
 	r.mu.Lock()
 	if !r.loaded || r.stopped || r.toolsRevision != revision {
 		r.mu.Unlock()
@@ -1367,28 +1340,13 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
-		return relayToolResult(ctx, tool, "", reply.MCPReply, err)
+		return relayToolResult(ctx, tool, reply.Reply, err)
 	case tool.actionPin != nil:
 		return r.dispatchHubAction(ctx, tool, attempt, args)
 	default:
-		ctx = tools.WithGeneration(ctx, tool.Generation)
-		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
-		reply, err := r.tools.CallTool(ctx, tool.PluginID, attempt.connection, tool.Name, args)
-		attempt.dispatched = reply.Dispatched
-		return relayToolResult(ctx, tool, attempt.connectionID(), replyOfCustomTool(reply.Result), err)
+		// No other tool is in the catalog: a call that reaches here is for something that was not listed.
+		return nil, errAuthority
 	}
-}
-
-// replyOfCustomTool is the reply of a tool of the tools lane in the host's own reply type. The custom-tool branch is the only user of the tools lane's type; it goes with the branch.
-func replyOfCustomTool(result *sdktools.Result) *actions.MCPReply {
-	if result == nil {
-		return nil
-	}
-	content := make([]actions.MCPText, len(result.Content))
-	for i, block := range result.Content {
-		content[i] = actions.MCPText{Text: block.Text}
-	}
-	return &actions.MCPReply{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, ErrorCode: result.ErrorCode}
 }
 
 // preflightProviderAccess asks the provider about an armed action, once, within the one preflight that the call's authority opens for

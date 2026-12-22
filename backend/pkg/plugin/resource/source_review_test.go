@@ -586,6 +586,17 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 	}
 }
 
+// sourceHold makes the test one reader of a session that it runs itself: the host asks the plugin for nothing that nobody reads.
+func sourceHold(t *testing.T, s *sourceSession) {
+	t.Helper()
+	sc := s.coordinator
+	interest := &sourceInterest{id: "direct-reader", owner: "direct-reader", operation: sourceOpenOperation, target: s.target, ctx: context.WithValue(testInvocationContext(), skipVisualDemandKey{}, true)}
+	require.NoError(t, sc.registerInterest(interest))
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.attachInterestLocked(interest, s)
+}
+
 func sourceDirectTestSession(t *testing.T, opener resourcev2.SourceStreamOpener, mode string) *sourceSession {
 	t.Helper()
 	ctrl, _, _, target := sourceTestFixture(t)

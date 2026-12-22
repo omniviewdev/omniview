@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -111,22 +112,46 @@ func (b *Broker) laneOf(ctx context.Context, kind string) (*lane, bool) {
 	return b.person, true
 }
 
+// seat is a question's place in its line, and for a page's question in the pages' share: taken by reserve, and given back when the question it is used
+// for is answered, or by release when none is asked.
+type seat struct {
+	line  *lane
+	hold  func()
+	taken atomic.Bool
+}
+
+// release gives back a place that no question was asked in.
+func (s *seat) release() {
+	if s != nil && s.taken.CompareAndSwap(false, true) {
+		s.line.leave(s.hold)
+	}
+}
+
 // Ask waits for consent. Its deadline includes time waiting for the approver.
 // A full queue or an unavailable approver fails closed, and a question that does
 // not match the caller it was admitted for is refused as an internal error.
 func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string) {
+	place, reason := b.reserve(ctx, req.Kind)
+	if reason != "" {
+		return false, reason
+	}
+	return b.askIn(ctx, place, req)
+}
+
+// reserve takes the place a question of the kind would wait in, or says why none can be asked.
+func (b *Broker) reserve(ctx context.Context, kind string) (*seat, string) {
 	if ctx.Err() != nil {
-		return false, confirmationCancelled
+		return nil, confirmationCancelled
 	}
 	if b == nil {
-		return false, confirmationUnavailable
+		return nil, confirmationUnavailable
 	}
-	line, matches := b.laneOf(ctx, req.Kind)
+	line, matches := b.laneOf(ctx, kind)
 	if !matches {
-		return false, confirmationInternal
+		return nil, confirmationInternal
 	}
 	if line == nil || line.approver == nil {
-		return false, confirmationUnavailable
+		return nil, confirmationUnavailable
 	}
 	// A page's question holds a place in the share for as long as it holds its place in the line, and both are given back at one point (lane.leave): a question
 	// whose asker has gone still holds its place until the approver lets go of it.
@@ -134,21 +159,33 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	if pageLaneOf(ctx) != "" {
 		var held bool
 		if hold, held = b.holdPagePlace(ctx); !held {
-			return false, confirmationBusy
+			return nil, confirmationBusy
 		}
 	}
-	req.RequestedAt = time.Now()
 	select {
 	case line.admitted <- struct{}{}:
 	default:
 		if hold != nil {
 			// A page is told the limit, whatever the line is full of; a press in a menu keeps the answer it had.
 			hold()
-			return false, confirmationBusy
+			return nil, confirmationBusy
 		}
-		return false, confirmationUnavailable
+		return nil, confirmationUnavailable
 	}
+	return &seat{line: line, hold: hold, taken: atomic.Bool{}}, ""
+}
 
+// askIn asks a question in a place reserve took for it.
+func (b *Broker) askIn(ctx context.Context, place *seat, req access.Confirmation) (bool, string) {
+	if ctx.Err() != nil {
+		place.release()
+		return false, confirmationCancelled
+	}
+	if !place.taken.CompareAndSwap(false, true) {
+		return false, confirmationInternal
+	}
+	line, hold := place.line, place.hold
+	req.RequestedAt = time.Now()
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()
 	originalScope := req.Target.Scope

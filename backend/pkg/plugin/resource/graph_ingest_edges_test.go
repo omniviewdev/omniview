@@ -300,6 +300,7 @@ func TestIngestCutsTheEdgesOfAMemberAtTheBoundAndSaysSo(t *testing.T) {
 	release := rig.sink.of("part", "pods")[0].upserts[0]
 	assert.Len(t, release.Edges, maxGraphIngestEdges, "a member holds no more edges than the history keeps for one resource")
 	require.NoError(t, release.Validate())
+	ingestPassReported(t, rig, pods)
 	assert.Equal(t, []string{
 		fmt.Sprintf("graph history cut the edges of resources that hold more than it records pluginID=p1 connection_id=conn-1 type=pods count=%d limit=256", over+1),
 	}, loggedLines(sink), "the cut is said once for the pass, with how many edges it left out: the links, and the edge of the declaration, held more than the bound")

@@ -46,15 +46,33 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 	if machine != nil {
 		machine.ForcePhase(lifecycle.PhaseFailed, fatalSourceTransportMessage)
 	}
+	pm.retireFailedBackend(id)
+}
+
+// retireFailedBackend takes back what the process of a plugin that is marked failed holds of the host. No crash report
+// of a failed plugin is taken, so whatever marks it failed while its process may still run calls this.
+func (pm *pluginManager) retireFailedBackend(id string) {
 	pm.retireConnectionSharing(id)
 	pm.retireActivities(id)
 	pm.retireHostGraph(id)
+	pm.retireSignalsProvider(id)
 	pm.retireCredential(id)
 }
 
 type probedCrash struct {
 	record  *plugintypes.PluginRecord
 	backend plugintypes.PluginBackend
+	// reported is set for a controller's report, and not for a failed probe or a lost bind.
+	reported bool
+}
+
+// sameLoad reports whether record is of the load that expected is of. A preference write republishes a copy of a
+// record, which keeps the load's state machine; a load makes a new one.
+func sameLoad(record, expected *plugintypes.PluginRecord) bool {
+	if record == nil || expected == nil {
+		return false
+	}
+	return record == expected || (expected.StateMachine != nil && record.StateMachine == expected.StateMachine)
 }
 
 // lockProbedCrash keeps the record stable until the caller releases the lock.
@@ -66,7 +84,7 @@ func (pm *pluginManager) lockProbedCrash(id string, expected *probedCrash, phase
 	lock.Lock()
 	pm.recordsMu.RLock()
 	record := pm.records[id]
-	current := record == expected.record && record != nil && record.Backend == expected.backend && record.Phase == phase
+	current := sameLoad(record, expected.record) && record.Backend == expected.backend && record.Phase == phase
 	pm.recordsMu.RUnlock()
 	if !current {
 		lock.Unlock()
@@ -90,6 +108,6 @@ func (pm *pluginManager) reloadProbedCrash(id string, expected *probedCrash) (bo
 		return false, nil
 	}
 	defer unlock()
-	_, err := pm.reloadPluginLocked(id)
+	_, err := pm.recoveryReload(id, expected)
 	return true, err
 }

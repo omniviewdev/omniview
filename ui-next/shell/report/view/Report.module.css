@@ -209,4 +209,115 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  .pictures {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .picture {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: var(--ov-spacing-12);
+    align-items: start;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .pictureBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+  }
+
+  .thumb {
+    display: block;
+    padding: 0;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-chrome);
+    cursor: zoom-in;
+    overflow: hidden;
+  }
+
+  .thumbImage {
+    display: block;
+    inline-size: 100%;
+    block-size: 80px;
+    object-fit: contain;
+  }
+
+  .zoom {
+    max-block-size: 70dvh;
+    overflow: auto;
+  }
+
+  .zoomImage {
+    display: block;
+    max-inline-size: 100%;
+    margin-inline: auto;
+  }
+
+  .zoom[data-actual='true'] .zoomImage {
+    max-inline-size: none;
+  }
+
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .stage {
+    max-block-size: 50dvh;
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-chrome);
+  }
+
+  .canvas {
+    display: block;
+    max-inline-size: 100%;
+    margin-inline: auto;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .numbers {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--ov-spacing-8);
+  }
+
+  .consent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    color: var(--ov-fg-secondary);
+  }
+
+  .receipt {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-13);
+    overflow-wrap: anywhere;
+  }
+
+  .twoUp {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ov-spacing-8);
+  }
 }

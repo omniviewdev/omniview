@@ -1,9 +1,26 @@
 package window
 
 import (
+	"context"
 	"errors"
 	"strings"
 )
+
+// OwnsReportPage checks the live native instance, not a caller-supplied window name.
+// Keep this off Service's method set: it is only for host authorization.
+func OwnsReportPage(ctx context.Context, s *Service) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.registry.get(ReportWindowName)
+	if !ok || s.shuttingDown || entry.kind != KindReport {
+		return false
+	}
+	owner, ok := entry.native.(pageOwner)
+	return ok && owner.ownsPage(ctx)
+}
 
 // Longest plugin id and crash id the window accepts.
 const maxReportIDLen = 200

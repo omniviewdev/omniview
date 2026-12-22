@@ -7,7 +7,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const tanstack = 'import { useQuery } from "@tanstack/react-query";';
-const runtime = 'import { useResources } from "@omniviewdev/runtime/ui/v2";';
+const runtime = 'import { useResources } from "@omniviewdev/runtime";';
 const view = (body, imports = tanstack) => `${imports}\nfunction View() { ${body} }`;
 const regression = (code) => ({ code, errors: [{ messageId: "contentReset" }] });
 
@@ -66,7 +66,8 @@ new RuleTester({
     regression(view("const { data: rows, isRefetching: busy } = runQuery(opts); const refreshing = busy as boolean; return refreshing ? null : <Rows data={rows} />;", 'import { useQuery as runQuery } from "@tanstack/react-query";')),
     regression(view("const q = Query.useInfiniteQuery(opts); return q['isFetching'] === true ? <Skeleton /> : <Rows data={q.data} />;", 'import * as Query from "@tanstack/react-query";')),
     regression(view("const { resources: { isFetching: pending, data: rows } } = useResources(opts); return pending ? <LoadingBody /> : <Rows data={rows} />;", runtime)),
-    regression(view("const read = Runtime.useResources(opts); const r = read.resources; if (r.isRefetching) return null; return <Rows data={r.data} />;", 'import * as Runtime from "@omniviewdev/runtime/ui/v2";')),
+    regression(view("const read = Runtime.useResources(opts); const r = read.resources; if (r.isRefetching) return null; return <Rows data={r.data} />;", 'import * as Runtime from "@omniviewdev/runtime";')),
+    regression(view("const read = Runtime.useConnections(opts); const c = read.connections; if (c.isRefetching) return null; return <Rows data={c.data} />;", 'import * as Runtime from "@omniviewdev/runtime/ui/v2";')),
     regression(view("const { resourceTypes: catalog } = useResourceTypes(opts); return catalog.isFetching ? <Skeleton /> : <Rows data={catalog.data} />;", 'import { useResourceTypes } from "@omniviewdev/runtime/ui/v2";')),
     regression(view("const { resource } = useResource(opts); return resource.isFetching ? null : <Details data={resource.data} />;", 'import { useResource } from "@omniviewdev/runtime";')),
   ],

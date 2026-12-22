@@ -19,7 +19,7 @@ import (
 func providersRelay(b *testing.B, plugins, perPlugin int) *Relay {
 	b.Helper()
 	relay := New(Options{
-		Log: logging.NewNop(), Tools: &fakeTools{}, Version: "bench",
+		Log: logging.NewNop(), Version: "bench",
 		Resources: []ResourceProvider{newFakeResources(manyResources(plugins, perPlugin)...)},
 		Prompts:   []PromptProvider{newFakePrompts(manyPrompts(plugins, perPlugin)...)},
 	})

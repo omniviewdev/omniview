@@ -39,6 +39,7 @@ const view = (): DetailView => ({
 /** The page that says the name in its lane, and the key nowhere. */
 const sprocketPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (_context: ContextV1) => ({ scope: lane, source: source() }),
 };

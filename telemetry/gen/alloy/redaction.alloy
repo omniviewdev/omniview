@@ -164,6 +164,7 @@ otelcol.processor.redaction "registry" {
     "protocol",
     "protocol_version",
     "provider_count",
+    "pyroscope.profile.id",
     "reason",
     "records",
     "refused",

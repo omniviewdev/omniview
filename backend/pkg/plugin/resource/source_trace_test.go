@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -92,42 +93,63 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 	})
 }
 
-func TestSourceTraceOpenSessionLimit(t *testing.T) {
-	exporter := recordResourceSpans(t)
-	ctrl, _, _, target := sourceTestFixture(t)
-	sc := ctrl.sources
-	sc.mu.Lock()
-	for i := range maxSourceSessions {
-		s := lingeringSessionOf(target.Target.Route.Connection, i, 0)
-		s.ctx = t.Context()
-		sc.sessions[s.key] = s
+func TestSourceTraceDistinguishesProviderCancellationFromClose(t *testing.T) {
+	for _, providerFailure := range []bool{true, false} {
+		t.Run(fmt.Sprintf("providerFailure=%t", providerFailure), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				exporter := recordResourceSpans(t)
+				ctrl, _, provider, target := sourceTestFixture(t)
+				view := sourceTestOpen(t, ctrl, target)
+				first := sourceNextOpen(t, provider)
+				if providerFailure {
+					sourceSend(first.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "CANCELLED", Message: "private"}})
+					synctest.Wait()
+				}
+				require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
+				synctest.Wait()
+				requireCanceledSnapshot(t, exporter.GetSpans(), providerFailure)
+			})
+		})
 	}
-	sc.mu.Unlock()
-	_, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
-	sc.mu.Lock()
-	clear(sc.sessions)
-	remaining := len(sc.interests)
-	sc.mu.Unlock()
-	require.Zero(t, remaining)
-	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
-	for _, span := range exporter.GetSpans() {
-		if span.Name == telemetrykeys.SpanViewdataOpen {
-			require.Contains(t, span.Attributes, telemetrykeys.AttrReason.String("connection_sessions"))
-			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorCode.String("RESOURCE_LIMIT"))
-			require.Contains(t, span.Attributes, telemetrykeys.AttrErrorType.String("unavailable"))
-			return
-		}
-	}
-	t.Fatal("missing viewdata.open")
 }
 
-func TestSourceTraceProviderCannotNameAdmissionGate(t *testing.T) {
-	exporter := recordResourceSpans(t)
-	_, span := tracer.Start(t.Context(), telemetrykeys.SpanViewdataOpen)
-	endSourceOpen(span, resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached."))
-	got := exporter.GetSpans()[0]
-	require.Contains(t, got.Attributes, telemetrykeys.AttrReason.String("other"))
-	require.Contains(t, got.Attributes, telemetrykeys.AttrErrorCode.String("RESOURCE_LIMIT"))
+func TestSourceTraceProviderCancellationDuringHandover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exporter := recordResourceSpans(t)
+		rig := newAudienceRig(t, nil)
+		_, ctx := rig.window(t)
+		list, _, _ := openedBeside(ctx, t, rig, "a", "", "a")
+		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
+		own := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		exporter.Reset()
+		sourceSend(own.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "CANCELLED"}})
+		synctest.Wait()
+		require.True(t, streamClosed(own))
+		requireCanceledSnapshot(t, exporter.GetSpans(), true)
+	})
+}
+
+func requireCanceledSnapshot(t *testing.T, spans tracetest.SpanStubs, providerFailure bool) {
+	t.Helper()
+	for _, span := range spans {
+		if span.Name != telemetrykeys.SpanResourceSourceSnapshot {
+			continue
+		}
+		attrs := make(map[string]string)
+		for _, attr := range span.Attributes {
+			attrs[string(attr.Key)] = attr.Value.AsString()
+		}
+		require.Equal(t, "CANCELED", attrs["omniview.error.code"])
+		if providerFailure {
+			require.Equal(t, codes.Error, span.Status.Code)
+			require.Equal(t, "provider_failure", attrs["stage"])
+		} else {
+			require.Equal(t, codes.Unset, span.Status.Code)
+			require.NotContains(t, attrs, "stage")
+		}
+		return
+	}
+	t.Fatal("missing source snapshot")
 }
 
 func TestSourceTraceRejectsProviderDimensions(t *testing.T) {

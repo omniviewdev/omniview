@@ -586,6 +586,7 @@ func (p *blockedSourceOpener) OpenSourceStream(ctx context.Context, _ resourcev2
 func TestSourceCoordinatorPendingOpenCancellation(t *testing.T) {
 	opener := &blockedSourceOpener{entered: make(chan struct{}), cancelled: make(chan struct{})}
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshot)
+	sourceHold(t, s)
 	s.run()
 	select {
 	case <-opener.entered:
@@ -650,6 +651,7 @@ func TestSourceCoordinatorCloseBoundedWhenRecvStalls(t *testing.T) {
 		stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
 		defer close(stream.release)
 		s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
+		sourceHold(t, s)
 		s.run()
 		select {
 		case <-stream.entered:
@@ -692,6 +694,7 @@ func TestSourceCoordinatorDropsOldGeneration(t *testing.T) {
 	opener.streams <- old
 	opener.streams <- current
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshotAndUpdates)
+	sourceHold(t, s)
 	s.run()
 	<-opener.opened
 	require.Eventually(t, func() bool {

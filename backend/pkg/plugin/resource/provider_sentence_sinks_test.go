@@ -326,7 +326,7 @@ func TestRPCFailureLogsCarryTheClassNotTheProviderSentence(t *testing.T) {
 		require.ErrorAs(t, err, &restored)
 		require.Equal(t, sinkHostile, restored.Message, "the premise: the SDK client restores the sentence")
 
-		ctrl.triggerCrashRecovery("p1", err, "connection")
+		ctrl.triggerCrashRecovery("p1", nil, err, "connection")
 
 		record := recordNamed(t, sink, "plugin event stream died")
 		class, ok := fieldOf(record, "errorClass")

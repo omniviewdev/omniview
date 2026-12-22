@@ -15,6 +15,8 @@ For `RESOURCE_LIMIT`, inspect `viewdata.open` → `reason`. `connection_sessions
 
 Providers may export `resourceTelemetryKinds` from their UI entry: a static map from exact native type keys to aliases declared in the `plugin.resource.kind` enum on their `telemetry.ui` span `source_view.sync`. The host never parses type keys or guesses aliases. Undeclared kinds collapse to `other` or are omitted. The relay separately reviews public aliases.
 
+ A canceled read that fails a live page is an error, unlike closing a page. In `resource.source_snapshot`, check `stage`: `admission` and `catalog` precede stream setup, `open` is setup, `receive` is a stream read, `provider_failure` is an explicit failure frame, and `frame_budget`, `validate` and `apply` are host checks. The stage identifies where the failure surfaced, not who canceled it.
+
 ## Dev tools
 
 - Build the UI Next assets as described in `AGENTS.md`. On macOS, `GOWORK=off GOTOOLCHAIN=local go test -tags fieldproof -count=1 -timeout=5m -v ./scripts/ui-next-telemetry/native` builds the production-tagged desktop with an isolated receiver and test profile. The overlay isolates Wails activation and lets the first opted-in window complete a page batch before quitting. The receiver must see a binding duration histogram with a positive observation count and the feature channel, not just host metrics.

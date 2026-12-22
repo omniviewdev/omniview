@@ -350,7 +350,7 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
               {view.items.map((item) =>
                 item.kind === 'row' ? (
                   <li key={`row:${item.record.id}`} className={styles.item}>
-                    <CentreRow record={item.record} expanded={expanded.has(item.record.id)} onToggle={toggle} onRemove={remove} onRun={run} />
+                    <CentreRow record={item.record} expanded={expanded.has(item.record.id)} onToggle={toggle} onRemove={remove} onRun={run} onReport={centre.reportError} />
                   </li>
                 ) : (
                   <li key={item.key} className={styles.label}>

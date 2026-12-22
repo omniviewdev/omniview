@@ -13,6 +13,9 @@ const first = buildModel(['a', 'b', 'c'].map(node), [link('a', 'b'), link('a', '
 const second = buildModel(['a', 'b', 'c', 'd'].map(node), [link('a', 'b'), link('a', 'c'), link('c', 'd')], undefined, false);
 const layoutOf = (model = first, seed?: GraphLayout): LayoutJob => ({ op: 'layout', model, steps: 0, flow, seed });
 
+/** What the page gets: the routing state stays in the worker. */
+const onPage = ({ routing: _, ...layout }: GraphLayout): GraphLayout => layout;
+
 /** A worker that answers when the test says, through the real worker protocol and a structured clone each way. */
 function fakeWorker() {
   const inbox: ToWorker[] = [];
@@ -59,15 +62,16 @@ describe('the layout client', () => {
     const fake = fakeWorker();
     const channel = createLayoutEngine(() => fake.worker).open();
     const got = answers();
+    const local = layoutGraph(first, 'flow', 0, undefined, flow);
     channel.request(layoutOf(), got.answer);
     fake.step();
-    expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
+    expect(got.done).toEqual([onPage(layoutGraph(first, 'flow', 0, undefined, flow))]);
 
     channel.request(layoutOf(second, got.done[0]), got.answer);
     const [made, seeded] = fake.runs();
     expect(seeded?.job.op === 'layout' ? seeded.job.seed : undefined).toEqual({ token: made?.id });
     fake.step();
-    expect(got.done[1]).toEqual(layoutGraph(second, 'flow', 0, got.done[0], flow));
+    expect(got.done[1]).toEqual(onPage(layoutGraph(second, 'flow', 0, local, flow)));
   });
 
   it('sends a seed the worker never saw whole, once, and tidies from it', () => {
@@ -81,9 +85,55 @@ describe('the layout client', () => {
     fake.step();
     const [tidy, layout] = fake.runs();
     const previous = tidy?.job.op === 'tidy' ? tidy.job.previous : undefined;
-    expect(previous?.layout).toBe(local);
+    expect(previous).toMatchObject({ layout: local });
     expect(layout?.job.op === 'layout' ? layout.job.seed : undefined).toEqual({ token: previous?.token });
-    expect(got.done).toEqual([tidyGraph(first, local, flow), layoutGraph(second, 'flow', 0, local, flow)]);
+    expect(got.done).toEqual([tidyGraph(first, local, flow), layoutGraph(second, 'flow', 0, local, flow)].map(onPage));
+  });
+
+  it('gives back the cards and lines of the seed that did not change as the page\'s own objects', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    channel.request(layoutOf(), got.answer);
+    fake.step();
+    channel.request(layoutOf(second, got.done[0]), got.answer);
+    fake.step();
+    const [before, after] = got.done;
+    const local = layoutGraph(first, 'flow', 0, undefined, flow);
+    const next = layoutGraph(second, 'flow', 0, local, flow);
+    expect(after!.nodes.map((item) => before!.nodes.includes(item))).toEqual(next.nodes.map((item) => local.nodes.includes(item)));
+    expect(after!.edges.map((item) => before!.edges.includes(item))).toEqual(next.edges.map((item) => local.edges.includes(item)));
+    expect(after!.nodes.some((item) => before!.nodes.includes(item))).toBe(true);
+    expect(after!.edges.some((item) => before!.edges.includes(item))).toBe(true);
+    for (const item of after!.nodes) {
+      expect(after!.byId.get(item.id)).toBe(item);
+    }
+  });
+
+  it('seeds from a layout relabelled on the page as the page would, from the routes the worker holds', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    const local = layoutGraph(first, 'flow', 0, undefined, flow);
+    const relabel = (layout: GraphLayout): GraphLayout => {
+      const nodes = layout.nodes.map((item) => item.id === 'b' ? { ...item, hidden: 3 } : item);
+      return { ...layout, nodes, byId: new Map(nodes.map((item) => [item.id, item])) };
+    };
+
+    channel.request(layoutOf(), got.answer);
+    fake.step();
+    const relabelled = relabel(got.done[0]!);
+    channel.request(layoutOf(second, relabelled), got.answer);
+    fake.step();
+    const next = layoutGraph(second, 'flow', 0, relabel(local), flow);
+    expect(got.done[1]).toEqual(onPage(next));
+    // The worker still knows which lines it kept: it did not route the drawing afresh.
+    expect(got.done[1]!.edges.map((item) => relabelled.edges.includes(item))).toEqual(next.edges.map((item) => local.edges.includes(item)));
+    channel.request({ op: 'tidy', model: first, flow, previous: relabelled }, got.answer);
+    const runs = fake.runs();
+    const tidy = runs.at(-1)!.job;
+    const seeded = runs[1]!.job;
+    expect(tidy.op === 'tidy' ? tidy.previous : undefined).toEqual({ token: seeded.op === 'layout' ? seeded.seed?.token : undefined });
   });
 
   it('keeps one job in the worker and only the newest waiting', () => {
@@ -158,6 +208,19 @@ describe('the layout client', () => {
     expect(fake.runs()).toHaveLength(1);
   });
 
+  it('moves no card when the worker fails after it made the seed', () => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const got = answers();
+    channel.request(layoutOf(), got.answer);
+    fake.step();
+    fake.worker.onerror?.(new Event('error'));
+    channel.request(layoutOf(second, got.done[0]), got.answer);
+    const local = layoutGraph(second, 'flow', 0, layoutGraph(first, 'flow', 0, undefined, flow), flow);
+    expect(got.done[1]!.nodes).toEqual(local.nodes);
+    expect(got.done[1]!.edges).toEqual(local.edges);
+  });
+
   it('makes the layouts on the page when the worker cannot be created', () => {
     const channel = createLayoutEngine(() => {
       throw new DOMException('refused by the content security policy', 'SecurityError');
@@ -165,6 +228,27 @@ describe('the layout client', () => {
     const got = answers();
     channel.request(layoutOf(first), got.answer);
     expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
+  });
+
+  it.each([Infinity, -Infinity, NaN, -0])('shapes nodes whose numbers are %s as the page does', (value) => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const family = (name: string, over: (index: number) => Partial<CanvasNode>) => Array.from({ length: 4 }, (_, i) => ({ ...node(`${name}-${i}`), kind: name, ...over(i) }));
+    const leaves = [
+      ...family('fold', () => ({ fold: { stackAt: value } })),
+      ...family('tier', () => ({ tier: value, fold: { stackAt: 2 } })),
+      ...family('mixed', (i) => ({ tier: i < 2 ? value : 0, fold: { stackAt: 2 } })),
+      ...family('step', () => ({ step: value, fold: { stackAt: 2 } })),
+      ...family('hidden', () => ({ hiddenConnections: value, fold: { stackAt: 2 } })),
+      ...family('findings', () => ({ findings: { count: value, severity: 'warning' as const }, fold: { stackAt: 2 } })),
+    ];
+    const input = { nodes: [node('root'), ...leaves], edges: leaves.map(({ id }) => link('root', id)) };
+    const shaped: ShapedGraph[] = [];
+    channel.request({ op: 'shape', input }, { done: (result) => shaped.push(result), fail: (error) => {
+      throw error;
+    } });
+    fake.step();
+    expect(shaped).toEqual([shapeGraph(input)]);
   });
 
   it('shapes in the worker and gives back the caller\'s own nodes, lines and frames, with the shaper\'s stacks as made', () => {

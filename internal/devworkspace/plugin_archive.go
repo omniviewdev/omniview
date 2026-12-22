@@ -19,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
@@ -401,6 +402,9 @@ func archivePluginReady(info sdktypes.PluginInfo) (bool, error) {
 	return true, nil
 }
 
+// archiveBackendCapability is a declared capability that a running plugin must have negotiated: a backend capability that the
+// host serves. One the host does not serve is never active, so readiness does not wait for it.
 func archiveBackendCapability(name string) bool {
-	return capability.Capability(name).IsBackend()
+	c := capability.Capability(name)
+	return c.IsBackend() && plugintypes.HostServes(c)
 }

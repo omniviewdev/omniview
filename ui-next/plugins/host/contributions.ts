@@ -1,7 +1,7 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
-import type { CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
@@ -59,10 +59,13 @@ export function connectionOf(route: TabRoute): string | undefined {
  * nothing to choose between) and the plugin reads it in that one, so the window knows it, and a page that forwards a port needs it. With two or more connections, with none, or with a list the window has not read (`choice.state`), nothing
  * says which one the page is read in, and the panel has none: the host does not guess.
  */
-export function panelConnectionOf(route: Route, choice: PluginChoice | undefined): string | undefined {
+export function panelConnectionOf(route: TabRoute, choice: Pick<PluginChoice, 'state' | 'keys'> | undefined): string | undefined {
   const named = connectionOf(route);
   return named ?? (choice?.state === 'ready' && choice.keys.length === 1 ? choice.keys[0] : undefined);
 }
+
+/** The page of a contribution a route names, as the host draws it: the plugin's own first page for one it does not have. */
+export const pageOf = (contribution: ContributionV1, route: Route): string => (Object.hasOwn(contribution.pages, route.contribution) ? route.contribution : contribution.home);
 
 /** The route's parameters a page's hook is told besides the connection (`RouteV1.params`): the ones that are text. For a detail page they are the object's identity. */
 export const textParamsOf = (route: Route): Readonly<Record<string, string>> =>

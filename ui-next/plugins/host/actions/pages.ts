@@ -174,6 +174,11 @@ export function useListActionPage<TRow>(options: PageOptions & {
   readonly bind?: BindList<TRow> | undefined;
   readonly clear: () => void;
   readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+  /**
+   * What an action from this page would target for a row: its displayed record's reference and the name the record gives it. `undefined` for a row an action could not target (it has no record, or one of another connection or of a type the page does not list).
+   * The record is the page's own answer for the row, unless `read` gives the one the caller already holds.
+   */
+  readonly referenceOf?: ((row: TRow, read?: () => HostRecord | undefined) => RowReference | undefined) | undefined;
   readonly header: PageActionBinding | undefined;
 } {
   const { actions, view, getRowKey, chosen, selection } = options;
@@ -287,8 +292,27 @@ export function useListActionPage<TRow>(options: PageOptions & {
     publish(binding);
   }, [actions, publish]);
 
-  return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus, header };
+  const referenceOf = useMemo(() => place === undefined || type === undefined || recordOf === undefined ? undefined : (row: TRow, read?: () => HostRecord | undefined): RowReference | undefined => {
+    const witness = instanceAt(place, read ?? (() => recordOf(row)), type.typeTarget);
+    if (witness === undefined) {
+      return undefined;
+    }
+
+    let name: unknown;
+    try {
+      name = witness.hostRecord.displayName;
+    } catch {
+      // A name the page cannot give is no name: the row is still named by its reference.
+    }
+
+    return { route: witness.target.route, reference: witness.target.reference, name: typeof name === 'string' ? name : undefined };
+  }, [place, type, recordOf]);
+
+  return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus, referenceOf, header };
 }
+
+/** The reference a list row's displayed record names, with the route it was read through, as an action from the page would target it. */
+export type RowReference = { readonly route: ActionTargetV1['route']; readonly reference: ResourceReference; readonly name: string | undefined };
 
 /** Bind what the list layout can actually act on, not the complete source or its retained rows. */
 export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFilter }: {

@@ -1446,6 +1446,94 @@ describe('the next window for a destructive request that names its subject', () 
   });
 });
 
+// An apply as the host asks for it: the change list is the host's own diff of the stored object and the edited copy, which the server has not checked.
+const applyRun = {
+  ...fixRun,
+  label: 'Apply',
+  title: 'Apply changes',
+  message: 'This replaces the resource with the edited copy.',
+  origin: undefined,
+  target: { ...fixRun.target, Action: 'update' },
+  context: {
+    checkID: '',
+    changes: [{ path: '/spec/replicas', op: 'replace', before: '1', after: '3' }, { path: '/metadata/labels/a\u202eb', op: 'add', after: '"x"' }],
+    previewedAt: '2026-12-15T13:00:05.123456789Z',
+    unchecked: true,
+  },
+};
+
+describe('the next window for an apply', () => {
+  it('says the server has not checked the change list, and lists the changes as quoted data', async () => {
+    const { prompt } = await showWire(applyRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Not checked')).toHaveAttribute('data-ov-role', 'attention');
+    expect(why.getByText('The server has not checked this change.')).toBeVisible();
+    expect(why.queryByText('Previewed')).toBeNull();
+    const [replace, add] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(replace).toHaveTextContent('Replace/spec/replicasBefore1After3');
+    // A character a person would not see is shown as what it is, not obeyed.
+    expect(add.textContent).not.toContain('\u202e');
+    expect(why.queryByText('Check', { selector: 'dt' })).toBeNull();
+    expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
+  });
+
+  it('says when a page of a plugin asked, names the plugin as text, and keeps the window\'s own apply as it was', async () => {
+    const { prompt } = await showWire({ ...applyRun, title: 'A page of sample-plugin asks to apply changes', pageOf: 'sample\u202eplugin' });
+    expect(prompt.getByRole('heading', { level: 1, name: 'A page of sample-plugin asks to apply changes' })).toBeVisible();
+    const asks = prompt.getByRole('group', { name: 'Asked by' });
+    expect(asks).toHaveTextContent('A page of sample⟦U+202E⟧plugin asks.');
+    expect(prompt.getByText('Plugin page')).toBeVisible();
+    expect(prompt.queryByText('IDE window')).toBeNull();
+    cleanup();
+
+    const own = await showWire(applyRun);
+    expect(own.prompt.queryByRole('group', { name: 'Asked by' })).toBeNull();
+    expect(own.prompt.getByText('IDE window')).toBeVisible();
+  });
+
+  it('draws a question whose list the server checked as before', async () => {
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
+    expect(why.queryByText('Not checked')).toBeNull();
+    expect(why.queryByText('The server has not checked this change.')).toBeNull();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
+
+  it('lists what the server would store instead beside what was asked for, as quoted data', async () => {
+    const serverChanges = [
+      { path: '/spec/injected', op: 'add', after: '"x\u202ey"' },
+      { path: '/spec/dropped', op: 'remove', before: '"kept"' },
+      { path: '/spec/replicas', op: 'replace', before: '3', after: '1' },
+    ];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined, serverChanges } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (3)' })).toBeVisible();
+    const [also, dropped, instead] = within(why.getByRole('list', { name: 'The server would also change, or would not keep' })).getAllByRole('listitem');
+    expect(also).toHaveTextContent('Also adds/spec/injectedServer would store');
+    expect(also.textContent).not.toContain('\u202e');
+    expect(dropped).toHaveTextContent('Would not keep/spec/droppedYou asked for"kept"');
+    expect(instead).toHaveTextContent('Stores instead/spec/replicasYou asked for3Server would store1');
+    // What was asked for stays a list of its own.
+    expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('counts the differences of the server it does not list, with and without listed ones', async () => {
+    const context = { ...applyRun.context, unchecked: undefined };
+    const some = await showWire({ ...applyRun, context: { ...context, serverChanges: [{ path: '/a', op: 'add', after: '1' }], omittedServerChanges: 5 } });
+    let why = within(some.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (6)' })).toBeVisible();
+    expect(why.getByText('+5 more not shown')).toBeVisible();
+    cleanup();
+
+    const none = await showWire({ ...applyRun, context: { ...context, omittedServerChanges: 2 } });
+    why = within(none.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (2)' })).toBeVisible();
+    expect(why.getByText('+2 more not shown')).toBeVisible();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
+});
+
 describe('the next window for a fix that says why', () => {
   it('names the check, quotes its sentences and lists its evidence in a section of its own', async () => {
     const { prompt } = await showWire(fixRun);
@@ -1785,6 +1873,17 @@ it.each([
   { problem: 'a preview time that is not a date', overrides: { context: { ...fixRun.context, previewedAt: '2026-13-45T25:61:61Z' } } },
   { problem: 'changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined } } },
   { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
+  { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
+  { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
+  { problem: 'server changes that are not a list', overrides: { context: { ...fixRun.context, serverChanges: {} } } },
+  { problem: 'a negative count of server changes', overrides: { context: { ...fixRun.context, omittedServerChanges: -1 } } },
+  { problem: 'a count of server changes that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, omittedServerChanges: 1 } } },
+  { problem: 'server changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'server changes beside a mark that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
+  { problem: 'an empty page origin', overrides: { pageOf: '' } },
+  { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },
+  { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);

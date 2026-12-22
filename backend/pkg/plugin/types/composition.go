@@ -10,14 +10,13 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // NativeProviders is one activation's SDK provider graph. Construct fresh providers
 // for each activation; never share providers between backend generations.
 // Resource and exec controllers own Close, logs owns Close when available,
 // networking owns StopAll, and metrics owns cancellation of its streams.
-// Settings and tools expose no disposal contract. Shutdown owns only shared
+// Settings exposes no disposal contract. Shutdown owns only shared
 // clients and other aggregate resources after all controllers have retired.
 type NativeProviders struct {
 	Resource resourcev2.Provider
@@ -30,7 +29,6 @@ type NativeProviders struct {
 	}
 	Networker   networker.Provider
 	Settings    settings.Provider
-	Tools       tools.Provider
 	Lifecycle   *NativeLifecycle
 	HealthCheck func() bool
 	Shutdown    func() error
@@ -78,9 +76,6 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 	}
 	if native.Settings != nil {
 		providers["settings"] = native.Settings
-	}
-	if native.Tools != nil {
-		providers["tools"] = native.Tools
 	}
 	if native.Lifecycle != nil {
 		providers[lifecycleProvider] = native.Lifecycle

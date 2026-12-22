@@ -25,7 +25,6 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -222,7 +221,6 @@ users:
 	sockets, err := os.MkdirTemp("/tmp", "ov-latency-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-	meta := config.PluginMeta{ID: captureID}
 	cmd := exec.Command(binary)
 	cmd.Dir = root
 	cmd.Env = []string{
@@ -232,7 +230,7 @@ users:
 		"OMNIVIEW_TELEMETRY_AUTH_HEADER=Authorization", "OMNIVIEW_TELEMETRY_AUTH_VALUE=" + receiver.Token,
 	}
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig: meta.GenerateHandshakeConfig(), SkipHostEnv: true, Cmd: cmd,
+		HandshakeConfig: sdk.HandshakeConfig(captureID), SkipHostEnv: true, Cmd: cmd,
 		VersionedPlugins: map[int]goplugin.PluginSet{1: {"resource": &resourceplugin.GRPCPlugin{}}},
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC}, StartTimeout: 15 * time.Second,
 		GRPCDialOptions: sdk.GRPCDialOptions(), AutoMTLS: true, GRPCBrokerMultiplex: true,

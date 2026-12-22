@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { activePageIn } from './core/context';
 import type { TabsStore } from './core/tabs';
 import { useTabsSelector } from './tabs/hooks';
 import type { PageTab } from './tabs/PageHost';
@@ -10,9 +11,8 @@ import type { PageTab } from './tabs/PageHost';
  */
 export function useInspectorPage(tabs: TabsStore, pageKey: ((tab: PageTab) => string) | undefined): string {
   return useTabsSelector(tabs, (state) => {
-    const id = tabs.selectors.active(state);
-    const location = id === null ? undefined : tabs.selectors.location(state, id);
-    return id === null || location === undefined ? '' : `${String(id)}|${pageKey?.({ id, location }) ?? location.key}|${String(location.generation)}`;
+    const page = activePageIn(tabs, state);
+    return page === undefined ? '' : `${String(page.tabId)}|${pageKey?.({ id: page.tabId, location: page.location }) ?? page.location.key}|${String(page.location.generation)}`;
   });
 }
 

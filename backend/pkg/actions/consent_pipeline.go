@@ -125,6 +125,11 @@ type pendingConsent struct {
 	unlink   func()
 	fence    *consentDispatchFence
 	done     sync.Once
+	// committed is set by commit, under the hub's consent lock: after it, the work was dispatched and nothing withdraws it.
+	committed bool
+	// refused is set, under the same lock, when the question was answered with anything but a yes (a decline, an expiry, a failure to ask): that answer
+	// stands, with its own class, and nothing withdraws it.
+	refused bool
 }
 
 type consentDispatchKey struct{}
@@ -197,7 +202,7 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.consentMu.Unlock()
 
 	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}}, nil
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false}, nil
 }
 
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
@@ -258,14 +263,50 @@ func (p *pendingConsent) commit() error {
 	// Shutdown holds the same lock when it revokes consent. A committed
 	// gate cannot be reported as undispatched even if observation stops.
 	p.fence.commit()
+	p.committed = true
 	p.end()
 	return nil
+}
+
+// answered marks the question answered. Anything but a yes stands as the answer: a withdrawal after it withdraws nothing. A yes can still be withdrawn
+// until the work is committed (during the recheck and the fence), and nothing is written then.
+func (p *pendingConsent) answered(yes bool) {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	p.refused = p.refused || !yes
+}
+
+// withdraw revokes the question and the work it gates, unless the work was already committed or the question was answered with anything but a yes: it says
+// whether it withdrew. It takes the lock that commit takes, so the work is either committed or withdrawn, never both.
+func (p *pendingConsent) withdraw() bool {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	if p.committed || p.refused {
+		return false
+	}
+	p.unlink()
+	return true
 }
 
 // askApprover puts a question to whoever answers for the admitted caller. The caller never fills in who asks: the kind, the session
 // and the grant come from the principal the host admitted, and the broker sends the question of an automation to the approver of
 // its grant and every other to the person's.
 func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation) error {
+	return h.askSeated(ctx, nil, confirmation)
+}
+
+// reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
+func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
+	request, _ := invocation.FromContext(ctx)
+	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()))
+	if reason != "" {
+		return nil, consentRefusal(reason)
+	}
+	return place, nil
+}
+
+// askSeated is askApprover in a place already held for the question; nil takes one now.
+func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
 	confirmation.Kind = string(principal.Kind())
@@ -276,7 +317,13 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 		return err
 	}
 
-	approved, reason := h.broker.Ask(ctx, confirmation)
+	var approved bool
+	var reason string
+	if place == nil {
+		approved, reason = h.broker.Ask(ctx, confirmation)
+	} else {
+		approved, reason = h.broker.askIn(ctx, place, confirmation)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

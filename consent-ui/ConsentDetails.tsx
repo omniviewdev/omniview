@@ -74,6 +74,9 @@ export function dependentsSummary({ total, partial = false }: DependentCounts): 
 /** What a count is, said once: advisory, from the moment the review was made. The host does not read it again before it asks. */
 export const DEPENDENTS_ADVISORY = 'Counted when this was asked and not checked again. A resource may be counted more than once.';
 
+/** What a change list the host computed itself says: from the stored object and the edited copy, with no answer from the plugin's server. */
+export const CHANGES_UNCHECKED = 'The server has not checked this change.';
+
 /**
  * What the counts of several targets say together, for the part of the page that is read before the details. Each target is in the tallies it earns, and a target can be in two:
  * - confirmed with links: the graph counted at least one dependency link to it, whatever else it did not read. A positive count that was read in part or to a bound is here.

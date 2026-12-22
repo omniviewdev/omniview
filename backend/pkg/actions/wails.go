@@ -31,7 +31,10 @@ const (
 	laneDelete         = "delete"
 	laneDeleteWithdraw = "delete-withdraw"
 	laneDeleteCurrent  = "delete-current"
+	laneApply          = "apply"
 	laneCommand        = "command"
+	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
+	laneRunWithdraw = "run-withdraw"
 	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
 	lanePreview = "preview"
 )
@@ -46,13 +49,16 @@ type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
 	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
+	PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error)
 	Access(context.Context, Target, []string) ([]resourcev2.ActionAccess, ActionObservation, error)
 	StreamAction(context.Context, string, resourcev2.ActionRequest) (string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	RunBulk(context.Context, string, BulkRequest) (sdkactivity.Record, error)
 	RetryAction(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
+	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
+	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
@@ -241,13 +247,15 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneRun || lane == laneRead)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead)
 	}
 	switch lane {
 	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
 	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
+	case laneRunWithdraw:
+		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
 	case laneTracked:
 		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:
@@ -260,11 +268,23 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runDeleteWithdraw(ctx, pluginID, encoded)
 	case laneDeleteCurrent:
 		return s.runDeleteCurrent(ctx, pluginID, encoded)
+	case laneApply:
+		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
+}
+
+// withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
+// by Preview, a finite run of a window and a page's run, and nowhere else: they answer the person who gave the input. An action of
+// the host (the apply) answers with the host's sentence only.
+func withPluginFields(action string, err error) error {
+	if inHostNamespace(action) {
+		return err
+	}
+	return apperror.WithFields(err)
 }
 
 // Preview asks what an action would change and carries the answer as JSON text:
@@ -274,7 +294,7 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 // is refused. Only an authenticated window may ask. Plugin page code shares
 // that window's JavaScript realm and can call this binding as the window.
 func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string, error) {
-	ctx, _, err := s.admit(ctx)
+	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -285,9 +305,19 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	if request.OperationID != "" {
 		return "", finishRunDecode(ctx, "resource.ActionPreview", pluginID, invalidRun("Action operation IDs are reserved for the host."))
 	}
+	if request.Action == ApplyActionID {
+		if err = s.requireHostWindow(ctx, scope.Principal()); err != nil {
+			return "", err
+		}
+		apply, previewErr := s.controller.PreviewApply(ctx, pluginID, request)
+		if previewErr != nil {
+			return "", classifyRunError(previewErr, false)
+		}
+		return encodeActionDescriptors(apply)
+	}
 	preview, _, err := s.controller.Preview(ctx, pluginID, request)
 	if err != nil {
-		return "", classifyRunError(err, false)
+		return "", withPluginFields(request.Action, classifyRunError(err, false))
 	}
 	return encodeActionDescriptors(preview)
 }
@@ -346,7 +376,7 @@ func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string)
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, withPluginFields(request.Action, err)
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
 }
@@ -451,6 +481,33 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 		return RunResult{}, err
 	}
 	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result}, err
+}
+
+// runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
+// in input is bounded by the value decoder.
+func (s *Service) runApply(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
+	var input ApplyRequest
+	if err := decodeRunObject(ctx, applyOperation, pluginID, laneApply, encoded, runObject{
+		{name: "route", destination: &input.Route, optional: false},
+		{name: "reference", destination: &input.Reference, optional: false},
+		{name: "input", destination: &input.Input, optional: false},
+	}); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	return recordRun(s.controller.RunApply(ctx, pluginID, input))
+}
+
+// requireHostWindow refuses a caller that is not a window the host made itself: an authenticated browser document reads no object for an apply and
+// starts no run of one, since only the host's own consent window can show what it changes.
+func (s *Service) requireHostWindow(ctx context.Context, caller invocation.Principal) error {
+	if s.windows.HostWindow(caller) {
+		return nil
+	}
+	err := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, applyWindowOnly), uuid.NewString())
+	return classifyRunError(finishRunDecode(ctx, applyOperation, "", err), true)
 }
 
 func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {

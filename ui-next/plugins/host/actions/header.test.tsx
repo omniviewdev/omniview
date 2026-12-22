@@ -52,7 +52,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
-    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(initial),
+    store, runner, snapshot: store.snapshot, current: store.current, active: () => store.items(initial), evidence: () => undefined, applyRecord: () => undefined,
     subscribe(listener) {
       publications.add(listener);
       const unwatch = store.subscribe(listener);

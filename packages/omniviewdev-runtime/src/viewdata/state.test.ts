@@ -29,6 +29,13 @@ describe('the words of a state', () => {
 });
 
 describe('the states the runtime makes itself', () => {
+   it.each(['CANCELLED', 'CANCELED', 'canceled'])('explains %s without exposing provider text', (code) => {
+     const state = failure('failed', code);
+     for (const page of [listSourceStateOf(state), detailStateOf(state)]) {
+       expect(page).toMatchObject({ kind: 'failed', message: 'The request was canceled. Retry to load this data.' });
+     }
+   });
+
   it('never read as healthy: no coverage is known, and none is kept current', () => {
     const made = [loadingState, idleState, ownState('loading', held), ownState('idle', held), failedState('FORBIDDEN', held), failedState('UNAVAILABLE', held), failedState(undefined, held)];
     for (const state of made) {

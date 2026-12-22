@@ -3,8 +3,16 @@ import type * as Runtime from '@omniviewdev/runtime/runtime';
 import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
+import { createTabContextStore } from '../../../shell/core/context';
+import { boot } from '../../../shell/core/panel/testing';
 import { acme } from '../../testing';
+import { createPageContext, type PageContextDeps } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
+import { createScopeSelection } from '../scopes';
+import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
+import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
+import { admitPageApply } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -63,6 +71,10 @@ afterEach(() => {
   }
 });
 
+/** The window's facts of the page on screen, as `createHost` gives them to the action host. */
+const factsOf = (deps: Pick<PageContextDeps, 'tabs' | 'plugins' | 'connections'>) =>
+  createPageContext({ ...deps, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => undefined }).facts;
+
 function descriptor(id: string, scope: ActionDescriptor['scope']): ActionDescriptor {
   return { id, scope, label: id, description: '', icon: '', streaming: false, effect: 'write' };
 }
@@ -76,7 +88,8 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
-  const actions = createActionHost({ plugins, connections, tabs, contributors, load: async (pluginID, route, type) => {
+  const facts = factsOf({ tabs, plugins, connections });
+  const actions = createActionHost({ plugins, connections, tabs, facts, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ pluginID, connection: route.connection, type, resolve, reject });
     return promise;
@@ -95,7 +108,7 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const stop = actions.attach();
   stops.push(stop);
   const ids = () => actions.active().map(action => action.ref.action);
-  return { actions, requests, tabs, plugins, connections, ids, open, stop };
+  return { actions, requests, tabs, plugins, connections, ids, open, stop, facts };
 }
 
 function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
@@ -109,7 +122,8 @@ function hostHarness(answers: Array<{ revision: number; actions: ActionDescripto
   });
   const plugins = pluginSource([owner]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
-  const actions = createActionHost({ plugins, connections: connectionStore([north]), tabs, load: async () => [], loadHost });
+  const connections = connectionStore([north]);
+  const actions = createActionHost({ plugins, connections, tabs, facts: factsOf({ tabs, plugins, connections }), load: async () => [], loadHost });
   stops.push(actions.attach());
   return { actions, loadHost, tabs };
 }
@@ -210,8 +224,9 @@ it('suppresses native discovery for explicit UI-only owners, not legacy or route
   const plugins = pluginSource([uiOnly, legacy]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   const peer = { pluginID: 'route-less', generation: 'one', signal: new AbortController().signal };
+  const connections = connectionStore([north]);
   const actions = createActionHost({
-    plugins, tabs, connections: connectionStore([north]),
+    plugins, tabs, connections, facts: factsOf({ tabs, plugins, connections }),
     contributors: { actionProviders: () => [peer], subscribeCatalogue: () => () => undefined },
   });
   stops.push(actions.attach());
@@ -246,7 +261,8 @@ it.each([true, false])('offers Preview only with the negotiated trait (%s) witho
   nativeList.mockResolvedValue([pinned]);
   features.mockResolvedValue({ traits: supported ? ['actionCatalog', 'actionPreview'] : ['actionCatalog'] });
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
-  const actions = createActionHost({ plugins: pluginSource([owner]), tabs });
+  const plugins = pluginSource([owner]);
+  const actions = createActionHost({ plugins, tabs, facts: factsOf({ tabs, plugins, connections: undefined }) });
   stops.push(actions.attach());
   const target = { pluginID: owner.id, route: { connection: 'north' }, reference: { address: { ...widget, scope: [], id: 'sample' } } };
   stops.push(actions.store.retain(target));
@@ -602,4 +618,313 @@ it('releases a window and can attach with new stores on StrictMode replay', asyn
   await nextTurn();
   expect(oldStore.items(pluginTarget)).toEqual([]);
   expect(actions.store.items(pluginTarget).map(item => item.ref.action)).toEqual(['New']);
+});
+
+it('projects the evidence of the foreground page, the same frozen object while the publication is the same', () => {
+  const { actions, open, tabs } = windowHost();
+  expect(actions.evidence()).toBeUndefined();
+  const place = open('north');
+  expect(actions.evidence()).toBeUndefined();
+  const slot = {};
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' } };
+  actions.publish(slot, place, { type, instance, current: () => true });
+  const visit = tabs.getSnapshot().activeVisit;
+  const typeSubject = { kind: 'type', route, plugin: owner.id, provider: widget.provider, type: widget.type };
+  const held = actions.evidence();
+  expect(held).toEqual({ tabId: place.tabId, visit, type: typeSubject, instance: { kind: 'resource', route, reference: instance.reference } });
+  expect(Object.isFrozen(held)).toBe(true);
+  // The page publishes again with what it published: nothing changed, and nobody is given a new object.
+  actions.publish(slot, place, { type: { ...type }, instance: { ...instance }, current: () => true });
+  expect(actions.evidence()).toBe(held);
+  // A focus that moves is a new publication; one that goes leaves the type.
+  const other: ActionTargetV1 = { ...instance, reference: { address: { ...instance.reference!.address, id: 'b' } } };
+  actions.publish(slot, place, { type, instance: other, instanceRevision: 'second', current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type: typeSubject, instance: { kind: 'resource', route, reference: other.reference } });
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toEqual({ tabId: place.tabId, visit, type: typeSubject });
+  actions.clear(slot);
+  expect(actions.evidence()).toBeUndefined();
+});
+
+it('projects nothing for the publication of a tab that is not on screen', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeDefined();
+  open('south');
+  expect(actions.evidence()).toBeUndefined();
+  // A page of the tab that went to the background publishes late: the foreground is not its tab, so it is refused and nothing is projected.
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toBeUndefined();
+  tabs.activate(place.tabId);
+  expect(actions.evidence()).toBeUndefined();
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.evidence()).toMatchObject({ tabId: place.tabId, type: { kind: 'type', type: widget.type } });
+});
+
+it('projects bounded, deeply frozen copies of the targets: nothing live, and no body of the record', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  const route = { connection: 'north' };
+  const address = { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [{ dimension: 'zone', value: 'east' }], id: 'a' };
+  const record = { displayName: 'alpha', fields: { note: 'SECRET-ROW' }, body: 'SECRET-BODY' } as unknown as ActionTargetV1['record'];
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address, incarnation: 'one' }, record };
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance, current: () => true });
+  const held = actions.evidence();
+  expect(JSON.stringify(held)).not.toContain('SECRET');
+  expect(held?.instance).toMatchObject({ kind: 'resource', label: 'alpha', reference: { incarnation: 'one' } });
+  // What the page does to its own objects afterwards changes nothing here, and nothing here can be changed.
+  route.connection = 'south';
+  address.id = 'changed';
+  address.scope.push({ dimension: 'late', value: 'x' });
+  expect(held?.instance).toMatchObject({ route: { connection: 'north' }, reference: { address: { id: 'a', scope: [{ dimension: 'zone', value: 'east' }] } } });
+  const shown = held?.instance;
+  expect(shown?.kind === 'resource' && Object.isFrozen(shown.route) && Object.isFrozen(shown.reference) && Object.isFrozen(shown.reference.address) && Object.isFrozen(shown.reference.address.scope)).toBe(true);
+});
+
+it('reads the targets as own data: a getter, a Proxy and a text of no bound are never run, followed or held', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  const route = { connection: 'north' };
+  let ran = false;
+  const record = Object.defineProperty({}, 'displayName', { enumerable: true, get() {
+    ran = true;
+    return 'run';
+  } }) as unknown as ActionTargetV1['record'];
+  const address = { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' };
+  const hooked = new Proxy({ pluginID: owner.id, route, reference: { address } }, { getOwnPropertyDescriptor() {
+    throw new Error('read');
+  } }) as ActionTargetV1;
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: hooked, current: () => true });
+  expect(actions.evidence()?.instance).toBeUndefined();
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: { pluginID: owner.id, route, reference: { address }, record }, current: () => true });
+  expect(ran).toBe(false);
+  expect(actions.evidence()?.instance).toBeDefined();
+  expect(actions.evidence()?.instance).not.toHaveProperty('label');
+  const huge: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { ...address, id: 'x'.repeat(20_000) } } };
+  actions.publish({}, place, { type: { pluginID: owner.id, route, typeTarget: widget }, instance: huge, current: () => true });
+  expect(actions.evidence()?.instance).toBeUndefined();
+});
+
+it('projects no evidence once the page says it is not current, and it again when it is', () => {
+  const { actions, open } = windowHost();
+  const place = open('north');
+  let current = true;
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish({}, place, { type, current: () => current });
+  expect(actions.evidence()).toBeDefined();
+  current = false;
+  expect(actions.evidence()).toBeUndefined();
+  current = true;
+  expect(actions.evidence()).toBeDefined();
+});
+
+it('gives the page context no row of the scope the person left, before the list has rebound to the new one', () => {
+  const zone = { dimension: 'zone', label: 'Zone', icon: 'globe', words: { all: 'All', other: 'zones', search: 'Search', empty: 'None' } } as const;
+  const scoped = { ...owner, contribution: acme({ scopes: [zone] }) };
+  const plugins = pluginSource([scoped]);
+  const connections = connectionStore([north]);
+  const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
+  const scopes = createScopeSelection();
+  const parts = createTabContextStore();
+  stops.push(parts.attach(tabs));
+  const source = createPageContext({ tabs, plugins, connections, scopes, parts, panel: boot().store, actions: () => actions });
+  const actions = createActionHost({ plugins, connections, tabs, facts: source.facts, load: async () => [] });
+  stops.push(actions.attach());
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+  const { active, tabs: byId } = tabs.getSnapshot();
+  const place = { entry: scoped, location: byId[active ?? ''].location, tabId: active ?? '', connection: 'north' };
+  // As a list page publishes: its evidence is current while the choice of scope is the one it was bound to.
+  const bound = scopes.get(owner.id, 'north', [zone]);
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'old-row' } } };
+  actions.publish({}, place, { type, instance, current: () => scopes.get(owner.id, 'north', [zone]) === bound });
+  expect(source.get()?.focus).toMatchObject({ reference: { address: { id: 'old-row' } } });
+  scopes.set(owner.id, 'north', zone, ['east']);
+  const record = source.get();
+  expect(record?.scope).toEqual([{ dimension: 'zone', values: ['east'] }]);
+  expect(record?.focus).toBeUndefined();
+  expect(record?.subject).toBeUndefined();
+});
+
+it('projects the evidence of a new visit of the same tab as another visit', () => {
+  const { actions, open, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  const first = actions.evidence();
+  open('south');
+  tabs.activate(place.tabId);
+  actions.publish(slot, place, { type, current: () => true });
+  const second = actions.evidence();
+  expect(second?.tabId).toBe(first?.tabId);
+  expect(second?.visit).not.toBe(first?.visit);
+});
+
+// A page's apply through the window's real action host and facts and the loader's admission: the record that leaves the window is the one the page on screen
+// published, verified as an invocation of the page's own action is, and the run is withdrawn when that stops being so.
+function applyWindow() {
+  const harness = windowHost();
+  const { actions, facts, tabs, plugins, connections } = harness;
+  stops.push(providePageApplyGate((pluginID, ask) => admitPageApply({
+    facts, record: () => actions.applyRecord(), subscribe: (listener) => {
+      const unsubscribe = [tabs.subscribe(listener), actions.subscribe(listener), plugins.subscribe(listener), connections.subscribe(listener)];
+      return () => {
+        for (const stop of unsubscribe) {
+          stop();
+        }
+      };
+    },
+  }, pluginID, ask)));
+  const record = (id: string, incarnation = 'first'): ActionTargetV1 => ({
+    pluginID: owner.id, route: { connection: 'north' }, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  const apply = (id = 'a', on = 'north', incarnation = 'first') => ({
+    route: { connection: on }, action: APPLY_ACTION, input: { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r1' } } },
+    reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  // The host as the runtime's run lane is to the loader: it waits for readiness, checks the page at send (nothing is sent when it is stale or stopped), and
+  // then answers what the host answered. A withdrawal is the host's answer too.
+  const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
+  const host: { ready: Promise<void>; answer: Promise<ActionOutcome>; withdrawn: Promise<boolean> } = { ready: Promise.resolve(), answer: Promise.resolve(ok), withdrawn: Promise.resolve(false) };
+  const sent: unknown[] = [];
+  const withdrawals: unknown[] = [];
+  const send: PageRunTransport = {
+    run: vi.fn(async () => ok),
+    apply: vi.fn(async (request: ActionRequestV2, signal: AbortSignal, hooks: PageApplyHooks): Promise<ActionOutcome> => {
+      await host.ready;
+      if (signal.aborted) {
+        return { status: 'cancelled' };
+      }
+
+      if (!hooks.current()) {
+        return { status: 'error', code: 'RESET_REQUIRED', message: 'The action target changed before the action was sent.' };
+      }
+
+      hooks.sent();
+      sent.push(request);
+      return host.answer;
+    }),
+    withdraw: vi.fn(async (request) => {
+      withdrawals.push(request);
+      return host.withdrawn;
+    }),
+  };
+  return { ...harness, record, apply, sent, send, host, withdrawals };
+}
+
+/** The nonce the window sent with an apply (its operation id). */
+const nonceOf = (request: unknown): unknown => typeof request === 'object' && request !== null && 'operationId' in request ? request.operationId : undefined;
+
+it('sends a page\'s apply of the record on screen as the window built it, and refuses any other', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'ok', value: { kind: 'null' } });
+  // The window names each apply with a fresh nonce of its own, which a withdrawal repeats.
+  expect(sent[0]).toEqual({ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: apply().input, operationId: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/) });
+  expect(Object.isFrozen(sent[0])).toBe(true);
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+  expect(nonceOf(sent[1])).not.toBe(nonceOf(sent[0]));
+  for (const [plugin, request] of [['other', apply()], [owner.id, apply('a', 'south')], [owner.id, apply('b')], [owner.id, apply('a', 'north', 'second')]] as const) {
+    await expect(runPageRequest(plugin, request, new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  }
+
+  expect(send.apply).toHaveBeenCalledTimes(2);
+});
+
+it('uses the record as it was published: a page that changes its published object in place names nothing new', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  const published = record('a') as { reference: { address: { id: string }; incarnation: string } };
+  actions.publish({}, place, { instance: published as ActionTargetV1, current: () => true });
+  published.reference.address.id = 'b';
+  published.reference.incarnation = 'second';
+  await expect(runPageRequest(owner.id, apply('b', 'north', 'second'), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+  expect(sent).toEqual([expect.objectContaining({ reference: record('a').reference })]);
+  expect(actions.evidence()?.instance).toMatchObject({ reference: record('a').reference });
+});
+
+it('refuses a record that the page\'s own verification no longer holds, as an invocation of its own action would be', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  let held = false;
+  actions.publish({}, place, { instance: record('a'), current: () => true, verify: () => held });
+  // The evidence of discovery is there; the check made before an invocation is not.
+  expect(actions.evidence()?.instance).toBeDefined();
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  held = true;
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+});
+
+it('refuses a page that is not on screen', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  open('north');
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  expect(send.apply).not.toHaveBeenCalled();
+});
+
+it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
+  for (const navigate of ['another tab', 'another record'] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { instance: record('a'), current: () => true });
+    const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
+    host.ready = ready;
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+    if (navigate === 'another tab') {
+      open('south');
+    } else {
+      actions.publish(slot, place, { instance: record('b'), current: () => true });
+    }
+
+    readied();
+    await expect(outcome).resolves.toEqual({ status: 'denied' });
+    expect(sent).toEqual([]);
+    expect(withdrawals).toEqual([]);
+    for (const stop of stops.splice(0).reverse()) {
+      stop();
+    }
+  }
+});
+
+it('withdraws a sent apply when the page moves while the person is asked, and answers the host\'s outcome: denied when the host withdrew it, the real outcome after the yes', async () => {
+  const failed: ActionOutcome = { status: 'error', code: 'CONFLICT', message: 'The resource changed since it was read.' };
+  const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
+  for (const [hostSays, withdrawn, expected] of [[{ status: 'denied' }, true, { status: 'denied' }], [ok, false, ok], [failed, false, failed]] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const place = open('north');
+    actions.publish({}, place, { instance: record('a'), current: () => true });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
+    host.answer = answered;
+    host.withdrawn = Promise.resolve(withdrawn);
+    const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+    vi.mocked(send.apply).mockImplementationOnce(async (request, _signal, hooks) => {
+      hooks.current();
+      hooks.sent();
+      sent.push(request);
+      ask();
+      return answered;
+    });
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+    await asked;
+    open('south');
+    // The window asks the host to withdraw what it has not been told yes to, naming the record, no document, and the nonce of this apply.
+    expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' }, operationId: nonceOf(sent[0]) }]);
+    answer(hostSays);
+    await expect(outcome).resolves.toEqual(expected);
+    for (const stop of stops.splice(0).reverse()) {
+      stop();
+    }
+  }
 });

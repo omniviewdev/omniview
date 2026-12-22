@@ -117,6 +117,9 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if spec.Kind == KindReport {
 		options.Title = "Report a problem"
 		options.EnableFileDrop = false
+		// Unlike the shell, the report form has no custom title bar or drag region.
+		options.Frameless = false
+		options.Mac.TitleBar = application.MacTitleBarDefault
 	}
 	if spec.Kind == KindSettings {
 		options.Title = "Settings"

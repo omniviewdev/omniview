@@ -12,7 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -47,7 +47,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay := New(Options{
-				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")}, Tools: &fakeTools{},
+				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.response + "}")},
 				Connections: &fakeConnections{}, Version: "test",
 			})
 			t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
@@ -67,7 +67,7 @@ func TestResponseSizeOnlyAnAbsentKeyTakesTheDefault(t *testing.T) {
 		saved.Response.Bytes = 131072
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
-		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Connections: &fakeConnections{}, Version: "test"})
 		t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 		require.NoError(t, relay.loadConfig())
 		require.Equal(t, 131072, relaySettingsConfig(relay).Response.Bytes)
@@ -262,12 +262,12 @@ type sizeFamily struct {
 func (*sizeFamily) ID() string   { return ident.HostPlugin }
 func (*sizeFamily) Name() string { return "Omniview" }
 
-func (f *sizeFamily) Tools() []actions.MCPHostTool {
-	return []actions.MCPHostTool{{
+func (f *sizeFamily) Tools() []toolcatalog.HostTool {
+	return []toolcatalog.HostTool{{
 		Descriptor: sdkaction.Descriptor{ID: "omniview/fixture.size.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		Handler: func(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 			f.seen.Store(int64(agentout.ResponseBytesFrom(ctx)))
-			return actions.MCPHostResult{MCPReply: textReply("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
+			return toolcatalog.HostResult{Reply: textReply("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
 		},
 	}}
 }
@@ -281,7 +281,7 @@ func (f *sizeFamily) Subscribe(changed func()) func() {
 // stands when the call is admitted.
 func TestResponseSizeReachesAHostHandlerInItsContext(t *testing.T) {
 	family := &sizeFamily{}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 

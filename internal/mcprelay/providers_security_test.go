@@ -197,7 +197,7 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 	log := logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
 	var relay *Relay
 	require.NotPanics(t, func() {
-		relay = New(Options{Log: log, Tools: &fakeTools{}, Resources: []ResourceProvider{newFakeResources(
+		relay = New(Options{Log: log, Resources: []ResourceProvider{newFakeResources(
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URI: "omniview://skills/p/a b", Name: "bad character"},
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URI: "omniview://plugins/p/x", Name: "outside its area"},
 			ResourceSpec{Area: AreaSkills, Plugin: "p", URI: "omniview://skills/p/mime", Name: "bad MIME type", MIMEType: "text/plain\r\nX: 1"},
@@ -245,10 +245,10 @@ func TestProvidersAFaultInAPluginsEntryNeverPanics(t *testing.T) {
 
 	// A fault in the host's own entry, and one in the area that the host chose, still panic.
 	require.PanicsWithValue(t, `mcprelay: providers: unknown area: "bogus"`, func() {
-		New(Options{Log: log, Tools: &fakeTools{}, Resources: []ResourceProvider{newFakeResources(ResourceSpec{Area: "bogus", Plugin: "p", URI: "omniview://bogus/x", Name: "n"})}})
+		New(Options{Log: log, Resources: []ResourceProvider{newFakeResources(ResourceSpec{Area: "bogus", Plugin: "p", URI: "omniview://bogus/x", Name: "n"})}})
 	})
 	require.PanicsWithValue(t, `mcprelay: providers: invalid MIME type: "text/plain; charset=utf-8"`, func() {
-		New(Options{Log: log, Tools: &fakeTools{}, Resources: []ResourceProvider{newFakeResources(
+		New(Options{Log: log, Resources: []ResourceProvider{newFakeResources(
 			ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/a", Name: "n", MIMEType: "text/plain; charset=utf-8"})}})
 	})
 }

@@ -29,6 +29,8 @@ export type NumberInputProps = {
   readonly step?: number | undefined;
   /** A muted word after the number: "px", "digits", "×". */
   readonly unit?: string | undefined;
+  /** What the field is for, shown until there is text: the value the server uses when none is set. Not a label, and never the value. */
+  readonly placeholder?: string | undefined;
   /** The accessible name when the field has no Field around it; inside a Field the Field's label names it. */
   readonly label?: string | undefined;
   readonly invalid?: boolean | undefined;
@@ -65,6 +67,7 @@ export function NumberInput({
   max,
   step,
   unit,
+  placeholder,
   label,
   invalid,
   readOnly,
@@ -187,6 +190,7 @@ export function NumberInput({
         inputMode="decimal"
         role="spinbutton"
         value={value}
+        placeholder={placeholder}
         readOnly={control.locked}
         required={control.required}
         autoComplete="off"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -231,6 +232,7 @@ func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string, curren
 }
 
 func (c *controller) dropSchemasLocked(pluginID, connection string) {
+	c.forgetPresentations(pluginID, connection)
 	if o := c.schemaViews; o != nil {
 		o.mu.Lock()
 		for route, readers := range o.follows {
@@ -314,9 +316,22 @@ func (r *schemaViewReader) schemaFieldsAt(ctx context.Context, pluginID string, 
 	if err != nil {
 		return schemaFieldsRead{}, err
 	}
-	return c.readSchemaFields(ctx, pluginID, request, r, func(schema *resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
+	return c.readSchemaFields(ctx, pluginID, request, r, pointerNames(pointer), func(schema *resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
 		return resourcecatalog.PathOfPointer(ctx, schema, pointer, resourcecatalog.DefaultPolicy())
 	})
+}
+
+// pointerNames are the member names that an RFC 6901 pointer passes through, unescaped: one per step, as PathOfPointer makes one segment per step.
+// A map value has no name in its segment, so the privacy of the key that selects it is read here. Text that is not a pointer has none; PathOfPointer refuses it.
+func pointerNames(pointer string) []string {
+	if pointer == "" || pointer[0] != '/' {
+		return nil
+	}
+	names := strings.Split(pointer[1:], "/")
+	for i, name := range names {
+		names[i] = strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
+	}
+	return names
 }
 
 // schemaDocumentPayload is the answer for a binding with no path: the editor's document of the whole type, as ResolveEditorSchema tells it.

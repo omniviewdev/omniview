@@ -1,7 +1,7 @@
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
-import { callPageRun, type CallActionOptions } from './callAction';
+import { callPageApply, callPageRun, type CallActionOptions, type PageApplyHooks } from './callAction';
 
 /** What a page's `runAction` asks for. The same shape as `callAction`'s: the plugin whose backend runs the action, the request, and a signal that stops the call. */
 export type RunActionOptions = CallActionOptions;
@@ -11,15 +11,17 @@ export type RunActionOptions = CallActionOptions;
  *
  * - `ok`: the action ran, and `value` is what it answered.
  * - `error`: the action was asked for and did not succeed. `code` is the host's class for the failure (`NOT_FOUND`, `CONFLICT`, `TIMEOUT`…) and `message` is the host's public sentence for it. A run that was
- *   sent may have changed something before it failed: the outcome does not say that the action did not run.
+ *   sent may have changed something before it failed: the outcome does not say that the action did not run. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
+ *   Pointer into the action's input and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin. The apply has no `fields`.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it.
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
- *   of the page's own plugin, an action of the host, a target that is not a resource, a permission the host refused). A page cannot tell these apart, and is not meant to. A decline is remembered for a
- *   short time: the same call is `denied` again without asking the person again.
+ *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
+ *   window withdrew an apply because the page on screen changed while it waited. A page cannot tell these apart, and is not meant to. A decline is remembered for a short time: the same call is `denied`
+ *   again without asking the person again.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value }
-  | { readonly status: 'error'; readonly code: string; readonly message: string }
+  | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
   | { readonly status: 'cancelled' }
   | { readonly status: 'denied' };
 
@@ -39,8 +41,18 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
     return { status: 'denied' };
   }
 
-  // The outcome holds the class and the host's public sentence of the problem and nothing else: not the request, not the answer, not the text of a transport failure.
-  return { status: 'error', code: code ?? problem.type, message: problem.detail };
+  // The outcome holds the class, the host's public sentence of the problem and the plugin's field map and nothing else: not the request, not the answer, not the text of a transport failure.
+  const { fields } = problem;
+  return { status: 'error', code: code ?? problem.type, message: problem.detail, ...(fields === undefined ? undefined : { fields }) };
+}
+
+/** `runAction` of a page's apply, as the window's loader sends it (`callPageApply`). Not exported from `ui/v2`. */
+export async function runPageApply(input: RunActionOptions, hooks: PageApplyHooks): Promise<ActionOutcome> {
+  try {
+    return { status: 'ok', value: await callPageApply(input, hooks) };
+  } catch (error) {
+    return outcomeOf(error, input.signal);
+  }
 }
 
 /**
@@ -49,7 +61,10 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
  * The page requests and the person approves. The host treats the call as a run that the window started from a row menu: it admits and validates the target and applies its policy. When the action is
  * destructive, or its descriptor declares a confirmation, the person is asked in the native window; an action that needs neither runs without a question, as it does from a row menu. A write is
  * recorded in the activity feed as it is for a person's press. A preview is a separate request that this call does not make. The page cannot approve for the person, pass a flag that skips a
- * question, name an action of the host or run an action of another plugin.
+ * question or run an action of another plugin. It names no action of the host but one: the apply, `omniview/resource.apply.v1`, of the record the page on screen published as its instance, in the
+ * connection it is read in, at the incarnation it read. The window reads the request once, as own data, and sends the request it builds from its own record and a copy of the document. When the page on
+ * screen changes before the send, nothing is sent and the page reads `denied`; after it, the window asks the host to withdraw the question, and the page reads `denied` only when the host withdrew it, and the
+ * apply's own outcome when the person had said yes. The person is always asked, with the list of changes. The stable build refuses the apply.
  *
  * It takes an instance or a type target and a finite action. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs in flight, and
  * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.

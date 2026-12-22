@@ -24,6 +24,7 @@ const noShells: readonly never[] = [];
 const base = widgetPage('Widgets', answering(WIDGETS));
 const detail: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/widgets',
   definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
     view: { tabs: { overview: { kind: 'overview', sections: [] } } } } }),
@@ -387,6 +388,18 @@ describe('a filter list under contributionV1', () => {
     const restored = await search();
     await user.click(await restored.findByRole('option', command));
     expect(await screen.findByRole('dialog', { name: 'Filter fields' })).toBeVisible();
+  });
+
+  it('offers Add filter for the filter list of a plugin whose id is `host`: only a registered host page is the host\'s', async () => {
+    const { page } = filtered();
+    const contribution = acme({ pages: { ...acme().pages, widgets: page, widget: detail } });
+    const named: PluginEntry = { id: 'host', name: 'Host plugin', phase: 'ready', generation: 'new', contribution: admitOrThrow({ contributionV1: contribution }) };
+    const { user } = mount(named);
+    expect(await screen.findByRole('button', { name: 'Add filter' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: /^Search/ }));
+    await user.keyboard('>add filter');
+    expect(await within(screen.getByRole('dialog', { name: 'Search' })).findByRole('option', { name: /^Command: Add filter/ })).toBeVisible();
   });
 
   it('does not broaden a saved legacy predicate that the new catalog cannot migrate', async () => {

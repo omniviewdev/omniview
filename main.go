@@ -50,10 +50,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
@@ -205,7 +206,7 @@ func boundServiceTypes() []any {
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
-		(*report.Service)(nil),
+		(*report.Binding)(nil),
 		(*crashsend.Binding)(nil),
 		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
@@ -946,7 +947,6 @@ func main() {
 	resourceController.SetConnectionChangeHook(metricController.BeginConnectionChange)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
-	toolsController := tools.NewController(log, resourceBoundary)
 
 	dataController := data.NewController(log, stateDir, func(change data.Changed) {
 		app.Event.Emit(data.ChangedEvent, change)
@@ -1004,7 +1004,8 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
-		toolsController,
+		signalsprovider.NewController(log),
+		resourceBoundary,
 		nil,
 		settingsProvider,
 		pluginRegistryClient,
@@ -1148,7 +1149,7 @@ func main() {
 	// tells its plugins to profile.
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
-	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc.Policy().ReportIssueURL, coreSettings, appService, pluginManager, slowness)
+	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
@@ -1270,20 +1271,27 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []actions.HostFamily{devTools.MCPTools(), graphTools}
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	defer stopHostCatalogEvents()
-	if registerErr := hostCatalog.RegisterHub(actions.DeleteHubEntry()); registerErr != nil {
-		fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
-		os.Exit(1)
+	hubEntries := []actions.HubEntry{actions.DeleteHubEntry()}
+	// Only a build whose consent window draws an apply's change list lists and runs the apply.
+	resourceController.SetChangeListConsent(consentShowsChangeLists)
+	if consentShowsChangeLists {
+		hubEntries = append(hubEntries, actions.ApplyHubEntry())
+	}
+	for _, entry := range hubEntries {
+		if registerErr := hostCatalog.RegisterHub(entry); registerErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: host catalog: %v\n", registerErr)
+			os.Exit(1)
+		}
 	}
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,
-		Tools:               toolsController,
 		Connections:         resourceController,
 		BorrowedConnections: borrowedConnections,
 		BorrowedChanged:     borrowedChanged,
@@ -1389,7 +1397,13 @@ func main() {
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(relayService),
-		application.NewService(reportService),
+		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
+			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
+				return false
+			}
+			_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
+			return admitErr == nil && authenticatedWindows.HostWindow(scope.Principal())
+		})),
 		application.NewService(crashsend.NewBinding(crashFlow)),
 	}
 

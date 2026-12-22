@@ -6,7 +6,5 @@ description: Test-only Go fixture for isolated workspace state and connection li
 license: Apache-2.0
 author:
   name: Omniview
-schema_version: 1
-sdk_protocol_version: 1
 capabilities:
   - resource

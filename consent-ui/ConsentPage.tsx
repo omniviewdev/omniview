@@ -15,7 +15,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges'] as const;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -62,6 +62,12 @@ export type RunContext = {
   readonly omittedChanges?: number;
   /** When the preview was taken, in milliseconds since the epoch. Absent: no preview was taken. */
   readonly previewedAt?: number;
+  /** Where what the server's dry run would store differs from the edit: `before` is what was asked for, `after` what the server would store. Only with a checked preview. */
+  readonly serverChanges?: readonly Change[];
+  /** How many such differences are not listed. */
+  readonly omittedServerChanges?: number;
+  /** The host computed the changes itself, from the stored object and the edited copy: the server has not checked them. Only with a preview. */
+  readonly unchecked?: true;
 };
 
 type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
@@ -73,6 +79,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   /** Only the host's own questions have one: the relay's and the settings' do not. */
   readonly subject?: Subject;
   readonly origin?: Origin;
+  /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
+  readonly pageOf?: string;
   readonly context?: RunContext;
   /** What the graph counted of what depends on the one target of a destructive action that a window started. Only that question has it; a batch carries its counts with each target. */
   readonly dependentCounts?: DependentCounts;
@@ -179,19 +187,29 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
   return changes;
 }
 
+function isOptionalCount(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+}
+
 function decodeContext(value: unknown): RunContext | undefined {
   if (!isJsonObject(value) || !hasOnly(value, contextFields)) {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
+  const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
   const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
   if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
-    || (omittedChanges !== undefined && (typeof omittedChanges !== 'number' || !Number.isSafeInteger(omittedChanges) || omittedChanges < 0))
+    || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
     || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
-    || (value.previewedAt !== undefined && previewedAt === undefined)) {
+    || (value.previewedAt !== undefined && previewedAt === undefined)
+    // The host sends the mark only when it is true, and only with the time it computed the changes.
+    || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
+    // What the server would store is known only from its dry run.
+    || (serverChanges !== undefined && stored === undefined)
+    || ((serverChanges !== undefined || omittedServerChanges !== undefined) && (previewedAt === undefined || unchecked === true))) {
     return undefined;
   }
 
@@ -200,7 +218,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {
@@ -228,6 +246,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
   if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
     || (data.context !== undefined && context === undefined)
+    // A page asks only through a window, and its plugin is named.
+    || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
     // The host counts what depends on a target for the one question of a destructive action that a window started, and for no other.
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || stage !== 'exact' || data.kind !== 'window' || data.effect !== 'destructive'))) {
     return undefined;

@@ -72,6 +72,27 @@
     stroke-width: 1.25;
   }
 
+  /* A reference or placement line at rest, so that it reads as background to the spine. It stays solid, which tells it from a weak line. It fades its own ink into the ground: the weak ink is no use for this, as in the
+     high-contrast themes it is the strongest ink there is. */
+  .edge[data-ov-quiet='true'] .line {
+    stroke-width: 1;
+  }
+
+  /* A muted line is faded as a whole already. */
+  .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
+    opacity: var(--_quiet, 0.72);
+  }
+
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .edge {
+    --_quiet: 1;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .edge {
+      --_quiet: 1;
+    }
+  }
+
   .arrow {
     fill: var(--_ink);
   }

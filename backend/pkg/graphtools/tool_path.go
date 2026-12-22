@@ -16,6 +16,7 @@ func pathSpec() spec {
 		label: "Find the chain between two resources",
 		description: "Find the shortest chain of relationships between two resources of one connection at an instant, up to " + hops + " hops. " +
 			"Both resources must be in the same connection. The answer says whether a chain was found; one that was not found is not proof that none exists unless the answer is whole.",
+		keywords:  []string{"path", "chain", wordDependencies, "route"},
 		operation: graphquery.OperationPath,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argFrom: targetSchema("The resource the chain starts at."),

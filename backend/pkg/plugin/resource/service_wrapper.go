@@ -60,7 +60,12 @@ func (s *ServiceWrapper) Features(ctx context.Context, pluginID string) (resourc
 	return s.Ctrl.Features(s.realmContext(ctx), pluginID)
 }
 func (s *ServiceWrapper) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	return s.Ctrl.Catalog(s.realmContext(ctx), pluginID, request)
+	ctx = s.realmContext(ctx)
+	// The window that is answered is told when what it was served of a presentation no longer holds.
+	if window, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		ctx = context.WithValue(ctx, catalogWindowKey{}, window)
+	}
+	return s.Ctrl.Catalog(ctx, pluginID, request)
 }
 func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error) {
 	return s.Ctrl.ResolveTarget(s.realmContext(ctx), pluginID, request)

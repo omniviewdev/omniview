@@ -111,7 +111,7 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			relay := New(Options{
-				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.context + "}")}, Tools: &fakeTools{},
+				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.context + "}")},
 				Connections: &fakeConnections{}, Version: "test",
 			})
 			t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
@@ -131,7 +131,7 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 		saved.Context = ContextPolicy{Sharing: SharingOff, SearchText: true}
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
-		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Connections: &fakeConnections{}, Version: "test"})
 		t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 		require.NoError(t, relay.loadConfig())
 		require.Equal(t, saved.Context, relaySettingsConfig(relay).Context)

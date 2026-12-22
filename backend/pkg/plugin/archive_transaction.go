@@ -341,6 +341,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			resumed := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
 			restoreArchiveRecordFields(resumed, previous, revision)
 			resumed.InstalledAt, resumed.Backend = installedAt, original.Backend
+			// Held from the start to the publication, as a load holds it: a report of the process's crash waits for both.
+			ops := pm.pluginOpsLock(recovery.ID)
+			ops.Lock()
+			defer ops.Unlock()
 			if resumed.Backend != nil {
 				if err := pm.startPlugin(resumed, resumed.Backend); err != nil {
 					return err
@@ -429,6 +433,8 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	pm.installLogger().Errorw(pm.installBaseContext(), "plugin archive rollback requires recovery",
 		"pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(cause))
 	pm.endArchivePersistence(recovery.ID)
+	// A plugin that requires recovery is not served, although a rollback that resumed its process registered it again.
+	pm.retireFailedBackend(recovery.ID)
 	pm.recordsMu.Lock()
 	record := pm.records[recovery.ID]
 	if record == nil || record.Backend == nil {
@@ -695,7 +701,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
 	var themeEntries themeArchiveEntries
-	themeEntries.strict = themepack.IsThemeBundle(*metadata)
+	themeEntries.strict = metadata.IsThemeBundle()
 	themeEntries.visuals = themeEntries.strict && slices.Contains(metadata.Capabilities, "visuals")
 	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)

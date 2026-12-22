@@ -15,13 +15,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	ep "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	lp "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	mp "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	np "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	sp "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
-	tp "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 	lpv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -55,11 +55,13 @@ func capabilityClients() goplugin.PluginSet {
 		"log":       &lp.Plugin{Plugin: nil, Impl: nil},
 		"metric":    &mp.Plugin{Plugin: nil, Impl: nil},
 		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
-		tp.PluginID: &tp.Plugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
 
 		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.
 		lpv2.PluginID: &lpv2.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
+
+		// Metrics, logs and events as frames. Dispensing the client sends the plugin nothing.
+		signalsplugin.PluginID: &signalsplugin.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
 	}
 }
 

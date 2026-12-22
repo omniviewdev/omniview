@@ -15,7 +15,19 @@ import type { SelectionV1 } from './types';
 // the object it gave afterwards changes nothing here. Nothing a page gives can throw out of `set`: what cannot be read is refused. The store keeps nothing for a tab that is not in the strip: it holds parts only while attached to the window's tabs.
 
 /** What a page says it is focused on and what is selected in it. */
-export type TabParts = { readonly focus?: SubjectV1; readonly selection?: SelectionV1 };
+export type TabParts = {
+  readonly focus?: SubjectV1;
+  readonly selection?: SelectionV1;
+  /**
+   * What the selection was read in, as the window's host says it (the connection and the scope choice of the page, as one text of at most `SELECTION_SCOPE_UNITS` units). It is held beside the selection and with it: the record names a selection only while the page is still
+   * read in what it says, so a page that has not yet told the store of its new scope is not given the old selection. Absent: the writer binds the selection to nothing. Held for nothing when there is no selection, and a selection bound to what is not text,
+   * or to more than `SELECTION_SCOPE_UNITS`, is not held: it could not be matched to a page.
+   */
+  readonly selectionScope?: string;
+};
+
+/** The most a selection's scope may be, in UTF-16 units. */
+const SELECTION_SCOPE_UNITS = 2048;
 
 /** One page of one tab: what `set` is bound to. Opaque: only `instance` makes one, and it stays current for as long as the tab stays at its place. */
 export type PageInstance = { readonly tab: TabId };
@@ -135,9 +147,12 @@ export function createTabContextStore(): TabContextStore {
         return;
       }
 
-      const members = dataOf(parts, ['focus', 'selection']);
+      const members = dataOf(parts, ['focus', 'selection', 'selectionScope']);
       const focus = admitSubjectForRecord(members?.[0]);
-      const selection = admitSelection(members?.[1]);
+      const bound = members?.[2];
+      const matchable = bound === undefined || (typeof bound === 'string' && bound.length <= SELECTION_SCOPE_UNITS);
+      const selection = matchable ? admitSelection(members?.[1]) : undefined;
+      const selectionScope = selection !== undefined && typeof bound === 'string' ? bound : undefined;
       // What was read may have run a page's own code (a Proxy's trap): the tab may have left the page since the check above.
       if (!isCurrent(page)) {
         return;
@@ -152,11 +167,15 @@ export function createTabContextStore(): TabContextStore {
         return;
       }
 
-      if (before !== undefined && sameLabelled(before.parts.focus, focus) && sameSelection(before.parts.selection, selection)) {
+      if (before !== undefined && sameLabelled(before.parts.focus, focus) && sameSelection(before.parts.selection, selection) && before.parts.selectionScope === selectionScope) {
         return;
       }
 
-      held.set(page.tab, { page, parts: Object.freeze({ ...(focus === undefined ? {} : { focus }), ...(selection === undefined ? {} : { selection: freezeSelection(selection) }) }) });
+      held.set(page.tab, { page, parts: Object.freeze({
+        ...(focus === undefined ? {} : { focus }),
+        ...(selection === undefined ? {} : { selection: freezeSelection(selection) }),
+        ...(selectionScope === undefined ? {} : { selectionScope }),
+      }) });
       notify();
     },
 

@@ -97,6 +97,12 @@
     pointer-events: none;
   }
 
+  /* At rest a flow paints with the page. A layer of its own is as large as the drawing, and WebKit paints it a tile at a time, asking every card for each tile: a
+     change of one card then costs several times what the whole picture costs in the page. A gesture takes the layer for as long as it lasts. */
+  .viewport[data-ov-layout='flow']:not([data-ov-preview]) .camera {
+    will-change: auto;
+  }
+
   /* The camera can suppress unreadable ring detail before the settled render removes it.
      Foreground labels live outside the ordinary node group and stay readable. */
   .camera[data-ov-hide-edge-labels='true'] text[data-ov-id],
@@ -191,6 +197,11 @@
   .tools {
     grid-area: 1 / 1;
     justify-content: flex-end;
+  }
+
+  /* The height of one row of tools: their buttons, and the padding and border round them. */
+  .toolRow {
+    height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 2px);
   }
 
   .footer {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -239,7 +240,11 @@ func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, reque
 		return out, err
 	}
 	defer finishResource(ctx, &retErr)
-	read, err := c.readSchemaFields(ctx, pluginID, request.Request, nil, func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
+	names := make([]string, len(request.Path))
+	for i, segment := range request.Path {
+		names[i] = segment.Name
+	}
+	read, err := c.readSchemaFields(ctx, pluginID, request.Request, nil, names, func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error) {
 		return request.Path, nil, nil
 	})
 	return read.result, err
@@ -257,8 +262,9 @@ type schemaFieldsRead struct {
 type schemaPathOf func(*resourcecatalog.Schema) ([]resourcecatalog.PathSegment, *resourcecatalog.FieldInfo, error)
 
 // readSchemaFields reads the fields below a position of the schema of a target, for a call that was admitted. The reader names the position by a path of segments, or by a
-// pointer that is read against the schema once it is resolved (pathOf).
-func (c *controller) readSchemaFields(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, view *schemaViewReader, pathOf schemaPathOf) (schemaFieldsRead, error) {
+// pointer that is read against the schema once it is resolved (pathOf). names are the record member names along that path, one per step ("" for a step that names none),
+// and the path privacy of withholdPrivateHints applies to them.
+func (c *controller) readSchemaFields(ctx context.Context, pluginID string, request resourcev2.SchemaRequest, view *schemaViewReader, names []string, pathOf schemaPathOf) (schemaFieldsRead, error) {
 	var none schemaFieldsRead
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
@@ -286,6 +292,7 @@ func (c *controller) readSchemaFields(ctx context.Context, pluginID string, requ
 	if err != nil {
 		return none, err
 	}
+	withholdPrivateHints(names, out.Fields, field)
 	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaFields", pluginID, provider, generation, request, admitted, resolution.Observation); err != nil {
 		return none, err
 	}
@@ -314,6 +321,64 @@ func schemaFields(ctx context.Context, entry *resourcecatalog.Entry, resolution 
 	}
 	out.Truncated, out.TruncationReason = navigation.Truncated, navigation.TruncationReason
 	return out, nil
+}
+
+// withholdPrivateHints applies the host's path privacy (privateMember: the rules of observedPublicPointer) to the defaults and examples that the catalog keeps from
+// cluster-authored schemas, where a read of schema fields serves them. The catalog withholds what the schema itself marks sensitive; a field whose path has a private name,
+// or that is beneath one, loses its hints here, and a hint that holds an object with a private member anywhere in it is dropped whole: a default of /spec must not carry
+// /spec/password. field is the field that names ends at, when the reader named one; fields are the fields below it.
+func withholdPrivateHints(names []string, fields []resourcecatalog.FieldInfo, field *resourcecatalog.FieldInfo) {
+	private := false
+	for depth, name := range names {
+		private = private || privateMember(name, depth)
+	}
+	if field != nil && (private || hintsHoldPrivateMember(field, len(names))) {
+		withholdHints(field)
+	}
+	for i := range fields {
+		f := &fields[i]
+		if private || privateMember(f.Segment.Name, len(names)) || hintsHoldPrivateMember(f, len(names)+1) {
+			withholdHints(f)
+		}
+	}
+}
+
+func withholdHints(f *resourcecatalog.FieldInfo) {
+	f.Default, f.Examples, f.AnnotationsOmitted = nil, nil, false
+}
+
+// hintsHoldPrivateMember says that the default or an example of a field holds a private member; depth is that of the members of the field's value.
+func hintsHoldPrivateMember(f *resourcecatalog.FieldInfo, depth int) bool {
+	return valueHoldsPrivateMember(f.Default, depth) || slices.ContainsFunc(f.Examples, func(example json.RawMessage) bool {
+		return valueHoldsPrivateMember(example, depth)
+	})
+}
+
+// valueHoldsPrivateMember says that a JSON value holds a member that privateMember forbids, at any depth. An array's items are one step deeper than
+// the array, as in a pointer. A value that does not decode is treated as holding one.
+func valueHoldsPrivateMember(value json.RawMessage, depth int) bool {
+	if len(value) == 0 || value[0] != '{' && value[0] != '[' {
+		return false
+	}
+	var tree any
+	if json.Unmarshal(value, &tree) != nil {
+		return true
+	}
+	return holdsPrivateMember(tree, depth)
+}
+
+func holdsPrivateMember(value any, depth int) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for name, member := range v {
+			if privateMember(name, depth) || holdsPrivateMember(member, depth+1) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, func(item any) bool { return holdsPrivateMember(item, depth+1) })
+	}
+	return false
 }
 
 // ResolveTargetEditorSchema uses the same continuous native admission as the legacy

@@ -90,6 +90,21 @@ describe('action palette projection', () => {
     expect(projectPalette(many, everywhere, firstReceipt)).toEqual([]);
   });
 
+  it('gives an action, and its preview row, its keywords as names of the row, which are never drawn', () => {
+    const closed = { type: 'object', additionalProperties: false } as const;
+    const rows = projectPalette([
+      item('connection', connection, { id: 'resize', label: 'Resize', description: 'Sets how many copies of the widget run.', keywords: ['copies', 'widen'], preview: 'dryRun', paramsSchema: closed, effect: 'write' }),
+    ], everywhere, firstReceipt);
+
+    const named = { context: 'Connection', aliases: 'copies widen', keywords: 'Sets how many copies of the widget run.' };
+    expect(rows).toEqual([expect.objectContaining({ title: 'Resize', ...named }), expect.objectContaining({ title: 'Preview Resize', ...named })]);
+  });
+
+  it('projects the row of an action without keywords as before', () => {
+    const [row] = projectPalette([item('connection', connection)], everywhere, firstReceipt);
+    expect(row).not.toHaveProperty('aliases');
+  });
+
   it('draws the text of a host entry as the same string, never as markup', () => {
     const label = '<img src=x onerror=alert(1)> &amp; Scan';
     const rows = projectPalette([{

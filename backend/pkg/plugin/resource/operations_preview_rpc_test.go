@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
@@ -136,7 +137,7 @@ func TestPreviewValueReplyMeansOutcomeUnknown(t *testing.T) {
 	f := newPreviewRPCFixture(ctx, t, true, true, func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if r, ok := req.(*resourcepb.Request); ok && r.GetAction().GetDryRun() {
 			// An incompatible plugin answers as if it ran the action.
-			return &resourcepb.Response{Version: sdkresource.WireVersion, Result: &resourcepb.Response_Value{Value: value}}, nil
+			return &resourcepb.Response{Version: contract.ResourceWire, Result: &resourcepb.Response_Value{Value: value}}, nil
 		}
 		return handler(ctx, req)
 	})

@@ -11,10 +11,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // A relay with no Notifier is the relay of a harness with no application: it starts, lists its tools and serves a
@@ -22,14 +20,9 @@ import (
 func TestHeadlessRelayServesAToolCall(t *testing.T) {
 	const saved = `{"enabled":true,"port":9590,"token":"headless-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{"alpha_ping":{"enabled":true}}},"userPresets":{},"connections":{}}`
-	fake := &fakeTools{plugins: map[string]tools.PluginTools{
-		"alpha": {
-			Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-			Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-		},
-	}}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"alpha": {pluginAction("ping", sdkaction.ScopePlugin, "")}}, fakeConnections: &fakeConnections{}, reply: fixtureReply}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{data: []byte(saved)}, Tools: fake, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{data: []byte(saved)}, Connections: hub, Version: "test",
 		// The harness supplies its own approver: the relay needs no application to ask one.
 		Broker: actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })), Recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	})
@@ -60,7 +53,7 @@ func TestHeadlessRelayServesAToolCall(t *testing.T) {
 // The headless notifier does nothing and answers no to every question: nothing is copied and no call comes from a
 // window of the person.
 func TestHeadlessNotifierDoesNothingAndRefusesEveryWindow(t *testing.T) {
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test"})
 	require.NotNil(t, relay.notifier)
 	relay.emit(EventStatus, Status{})
 	relay.emit(EventConfigChanged, "")
@@ -77,7 +70,7 @@ func TestHeadlessNotifierDoesNothingAndRefusesEveryWindow(t *testing.T) {
 func TestHeadlessRelayRefusesSettingsAndCredentialCopy(t *testing.T) {
 	asked := make(chan struct{}, 1)
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
 			asked <- struct{}{}
 			return true, nil

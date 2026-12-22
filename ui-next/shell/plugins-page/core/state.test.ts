@@ -22,7 +22,7 @@ const plugin = (patch: Partial<Installed> = {}): Installed => ({
   repository: '',
   website: '',
   tags: [],
-  dependencies: [],
+  requires: [],
   capabilities: ['resource'],
   declarationsKnown: true,
   undeclaredCapabilities: [],

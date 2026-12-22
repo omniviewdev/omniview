@@ -39,12 +39,12 @@ const removalTestFile = "backend/pkg/toolcatalog/removal_test.go"
 func removalGates() []removalGate {
 	return []removalGate{
 		{
-			name: "no pkg/v1/tools import and no CapabilityTools", phase: "TC1",
-			pattern: regexp.MustCompile(`pkg/v1/tools\b|\bCapabilityTools\b`),
-			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"`,
+			name: "no pkg/v1/tools import, no tools capability and no tools controller", phase: "TC1", on: true,
+			pattern: regexp.MustCompile(`pkg/v1/tools\b|\bCapabilityTools\b|\bcapability\.Tools\b|backend/pkg/plugin/tools"`),
+			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"`,
 		},
 		{
-			name: "no BuildCatalog", phase: "TC1",
+			name: "no BuildCatalog", phase: "TC1", on: true,
 			pattern: regexp.MustCompile(`\bBuildCatalog\b`),
 			found:   `catalog := BuildCatalog(r.tools.ListAll())`, clean: `catalog, err := BuildResourceCatalog(ctx, snapshot, routes)`,
 		},
@@ -76,7 +76,7 @@ func removalGates() []removalGate {
 			found:   `EventToolsChanged  = "mcp/tools_changed"`, clean: `EventConfigChanged = "mcp/config_changed"`,
 		},
 		{
-			name: "no HostFamily interface in the actions package", phase: "TC2",
+			name: "no HostFamily interface in the actions package", phase: "TC2", on: true,
 			dirs:    []string{"backend/pkg/actions"},
 			pattern: regexp.MustCompile(`\btype HostFamily interface\b`),
 			found:   `type HostFamily interface {`, clean: `type HostRunner int`,

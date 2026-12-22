@@ -10,8 +10,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // switchableRefusals is what the application says of its refused ids, changed by the test: the ids, and whether it could read them at all.
@@ -45,7 +45,7 @@ func TestClearQuarantineIsAdmittedFromThePersonsWindowAndAskedThere(t *testing.T
 	store := savedGrantsOfAnIDThatOnceOwnedAName(t)
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()
@@ -95,7 +95,7 @@ func TestAnApprovalAskedBeforeTheQuarantineCannotRestoreAQuarantinedGrant(t *tes
 	refusals := &switchableRefusals{}
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = refusals.refused
 	})
 	h.relay.toolsChanged()
@@ -130,7 +130,7 @@ func TestAQuarantineThatIsNotInADurableStoreIsNeverSettled(t *testing.T) {
 	var settled atomic.Int32
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = nil
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 		o.QuarantineSettled = func([]string) { settled.Add(1) }
 	})
@@ -149,7 +149,7 @@ func TestAnUnreadableListOfRefusedIDsHoldsEveryGrantWithoutAnOwner(t *testing.T)
 	var settled atomic.Int32
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = refusals.refused
 		o.QuarantineSettled = func([]string) { settled.Add(1) }
 	})
@@ -179,7 +179,7 @@ func TestResavingAnAllowThatIsNotAppliedIsANewGrantThatIsAsked(t *testing.T) {
 	refusals.unreadable.Store(true)
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = refusals.refused
 	})
 	h.relay.toolsChanged()
@@ -217,10 +217,15 @@ func savedGrantsOfAnIDThatOnceOwnedAName(t *testing.T) *memoryStore {
 	return store
 }
 
-func collisionPlugins() map[string]tools.PluginTools {
-	return map[string]tools.PluginTools{
-		"a":     pluginToolsOf("a", pluginDescriptor("b_list_connections", sdkaction.ScopePlugin)),
-		"alpha": pluginToolsOf("alpha", pluginDescriptor("ping", sdkaction.ScopePlugin)),
+// collisionHub is a host whose plugin a has the action b_list_connections, which plugin a_b's list_connections would take the name of, and whose plugin alpha has ping.
+func collisionHub() *hubFake {
+	return &hubFake{
+		declared: map[string][]sdkaction.Descriptor{
+			"a":     {pluginDescriptor("b_list_connections", sdkaction.ScopePlugin)},
+			"alpha": {pluginDescriptor("ping", sdkaction.ScopePlugin)},
+		},
+		fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{"kubernetes": {{ID: "prod", Name: "Production"}, {ID: "test", Name: "Test cluster"}}}},
+		reply:           fixtureReply,
 	}
 }
 
@@ -230,7 +235,7 @@ func TestSavedGrantsOfARefusedPluginDoNotTransferToAnotherPluginsTool(t *testing
 	store := savedGrantsOfAnIDThatOnceOwnedAName(t)
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()
@@ -325,7 +330,7 @@ func TestClearQuarantineRemovesOnlyTheQuarantinedGrants(t *testing.T) {
 	require.NoError(t, store.SaveMCPRelayConfig(cfg))
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()
@@ -363,7 +368,7 @@ func TestAFailedSaveOfTheQuarantineIsNotSettledUntilItIsSaved(t *testing.T) {
 	var settled atomic.Int32
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) {
 			if ids := refused.Load(); ids != nil {
 				return *ids, nil
@@ -404,7 +409,7 @@ func TestSavedGrantsApplyWhenNoPluginIsRefused(t *testing.T) {
 	store := savedGrantsOfAnIDThatOnceOwnedAName(t)
 	h := newHarnessWith(t, func(o *Options) {
 		o.Store = store
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 	})
 	h.relay.toolsChanged()
 	session := h.connect(t, nil)
@@ -416,7 +421,7 @@ func TestSavedGrantsApplyWhenNoPluginIsRefused(t *testing.T) {
 // A grant that the person saves now for a tool is stamped with the plugin that owns it, and is never quarantined: a name has one owner now, so a refused id cannot reclaim it.
 func TestAGrantSavedNowIsStampedWithItsOwnerAndStaysActive(t *testing.T) {
 	h := newHarnessWith(t, func(o *Options) {
-		o.Tools = &fakeTools{plugins: collisionPlugins()}
+		o.Connections = collisionHub()
 		o.RefusedPluginIDs = func() ([]string, error) { return []string{"a_b"}, nil }
 	})
 	h.relay.toolsChanged()

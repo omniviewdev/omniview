@@ -53,6 +53,51 @@ export interface ResourceType {
   capabilities: readonly ResourceCapability[];
   acquireOnConnect?: boolean;
   nativeAuthorityHint?: NativeAuthorityHint;
+  /** How the type's list and detail read, as data the plugin declared and the host admitted. */
+  presentation?: TypePresentation;
+}
+/** Plain keys from the root of a record's body: no wildcard, filter or index. */
+export type FieldPath = readonly string[];
+export type ColumnCellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
+export interface ColumnHint {
+  id: string;
+  /** Plugin text: render it as text. */
+  title: string;
+  path: FieldPath;
+  cell: ColumnCellKind;
+  /** 0 is always shown; 1 is for wide screens. */
+  priority: 0 | 1;
+  description?: string;
+}
+/** Where the conditions of a record are, and which member of each holds what. */
+export interface ConditionsHint {
+  path: FieldPath;
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  time?: string;
+}
+/**
+ * The presentation of a type, as far as the host may draw it. `columns`, `createdField`, `statusField` and
+ * `conditionsField` name values of a record, so the host serves them only while it can tell that the values are not
+ * secret: from a schema of the type that it read a short time ago. A type with no schema has none. A catalog read before
+ * anything read the schema has none, and a later read may have them. When a hint no longer holds, the window drops it
+ * from the catalog it keeps. A missing member has no default.
+ */
+export interface TypePresentation {
+  columns?: readonly ColumnHint[];
+  createdField?: FieldPath;
+  statusField?: FieldPath;
+  /** A status word's role. A word that is not named has none. */
+  statusRoles?: { readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info' };
+  conditionsField?: ConditionsHint;
+  /** Paths the server owns: a person never writes them. */
+  readOnlyPaths?: readonly FieldPath[];
+  /** The plugin's own grouping word. The host reads nothing from it. */
+  group?: string;
+  /** `'none'`: the type is listed only where its plugin lists it. */
+  list?: 'none';
 }
 export interface CatalogRequest { route: AccessRoute; refresh?: boolean }
 /** Provider metadata never grants authority or permission to share identity. */

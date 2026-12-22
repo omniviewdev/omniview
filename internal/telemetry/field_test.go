@@ -3,6 +3,7 @@ package telemetry
 import (
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,8 +17,11 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	oteltrace "go.opentelemetry.io/otel/trace"
+	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
@@ -177,11 +181,65 @@ func TestFieldFrontendMetrics(t *testing.T) {
 			require.InDelta(t, 2*edges[1], p.GetSum(), 0)
 			require.InDelta(t, edges[1], p.GetMin(), 0)
 			require.InDelta(t, edges[1], p.GetMax(), 0)
-			require.Empty(t, p.GetExemplars())
+			require.Len(t, p.GetExemplars(), 1)
+			ex := p.GetExemplars()[0]
+			tid, _ := oteltrace.TraceIDFromHex(testTraceID)
+			sid, _ := oteltrace.SpanIDFromHex(testSpanID)
+			require.Equal(t, tid[:], ex.GetTraceId())
+			require.Equal(t, sid[:], ex.GetSpanId())
+			require.InDelta(t, edges[1], ex.GetAsDouble(), 0)
+			require.Len(t, ex.GetFilteredAttributes(), 1)
+			require.Equal(t, "traceID", ex.GetFilteredAttributes()[0].GetKey())
+			require.Equal(t, tid.String(), ex.GetFilteredAttributes()[0].GetValue().GetStringValue())
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no frontend metrics reached the gateway")
 	}
+}
+
+func TestFieldStallCorrelation(t *testing.T) {
+	ctx := t.Context()
+	server := fieldReceiver(new(atomic.Int32), make(chan []byte, 8))
+	t.Cleanup(server.Close)
+	t.Cleanup(resetGlobalOTel)
+	cfg := DefaultConfig(false)
+	svc := New(cfg, "1.2.3", "abc", "2026-12-21", false, t.TempDir())
+	svc.SetFieldGateway(server.URL)
+	svc.SetHubDir(t.TempDir())
+	require.NoError(t, svc.Init(ctx))
+	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
+	tracer := otel.Tracer("github.com/omniviewdev/omniview/internal/telemetry/stall")
+	_, before := tracer.Start(ctx, telemetrykeys.SpanAppStall)
+	cfg.UserLevel = privacy.LevelAll
+	require.NoError(t, svc.ApplyConfig(ctx, cfg))
+	before.End(oteltrace.WithTimestamp(time.Now().Add(time.Second)))
+	_, stall := tracer.Start(ctx, telemetrykeys.SpanAppStall, oteltrace.WithAttributes(telemetrykeys.AttrFlightSnapshotRef.String("private-path")))
+	stall.End(oteltrace.WithTimestamp(time.Now().Add(time.Second)))
+	require.NoError(t, svc.Hub().Flush(ctx))
+	require.Eventually(t, func() bool { return svc.field.active.Load().queue.Stats().Sent >= 2 }, 3*time.Second, 10*time.Millisecond)
+	entries, err := sent.Read(svc.SentLedger().Dir(), sent.Query{}, 20)
+	require.NoError(t, err)
+	var logged, traced bool
+	for _, entry := range entries {
+		switch entry.Signal {
+		case sent.SignalLogs:
+			var req collogpb.ExportLogsServiceRequest
+			require.NoError(t, protojson.Unmarshal(entry.Body, &req))
+			records := req.GetResourceLogs()[0].GetScopeLogs()[0].GetLogRecords()
+			require.Len(t, records, 1)
+			rec := records[0]
+			require.Equal(t, telemetrykeys.EventStallDetected, rec.GetEventName())
+			require.Empty(t, rec.GetAttributes())
+			require.Nil(t, rec.GetBody())
+			require.Equal(t, stall.SpanContext().TraceID().String(), hex.EncodeToString(rec.GetTraceId()))
+			require.Equal(t, stall.SpanContext().SpanID().String(), hex.EncodeToString(rec.GetSpanId()))
+			logged = true
+		case sent.SignalTraces:
+			require.Contains(t, string(entry.Body), `"stall"`)
+			traced = true
+		}
+	}
+	require.True(t, logged && traced)
 }
 
 func TestFieldConsentAndDelivery(t *testing.T) {

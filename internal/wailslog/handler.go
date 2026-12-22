@@ -5,7 +5,8 @@
 //
 // Wails logs every error that a bound method returns at Error level. For two of the host's problem types the error is not a failure:
 // the person declined a confirmation, or the call was cancelled. They are answers and are logged below Error, so that app.log keeps
-// Error for what went wrong.
+// Error for what went wrong. A problem can hold words that a plugin wrote, so of a problem only the host's classification, code
+// and correlation ids are logged.
 package wailslog
 
 import (
@@ -22,7 +23,8 @@ import (
 )
 
 // New wraps inner so that a Wails "Binding call failed" record whose bound method returned a user outcome is logged at Info instead
-// of Error. Every other record, and the level that inner is enabled at, are unchanged.
+// of Error, and one that holds a problem holds only the members of it that [loggedProblem] names. Every other record, and the level
+// that inner is enabled at, are unchanged.
 //
 // The wrapper can only lower the level of those records, never raise any level, and it never adds, removes or changes an attribute or
 // a group. The host relies on that to hand Wails' own default logger through it at the unchanged LogLevel without changing what the
@@ -59,6 +61,7 @@ func (h handler) Handle(ctx context.Context, record slog.Record) error {
 			(*fn)(kind)
 		}
 	}
+	record = withoutProviderText(record)
 	if record.Level >= slog.LevelError && isUserOutcome(record.Message) {
 		record.Level = slog.LevelInfo
 		if !h.inner.Enabled(ctx, record.Level) {
@@ -74,6 +77,49 @@ func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h handler) WithGroup(name string) slog.Handler {
 	return handler{inner: h.inner.WithGroup(name)}
+}
+
+// loggedProblem is what of a bound method's problem is logged: the host's classification, code and correlation ids. Every other
+// member of a problem (its title, sentence, suggestions, a denial's reason, a field map) may hold a plugin's words, which the
+// window reads and no log holds.
+type loggedProblem struct {
+	Type          json.RawMessage `json:"type,omitempty"`
+	Code          json.RawMessage `json:"code,omitempty"`
+	Status        json.RawMessage `json:"status,omitempty"`
+	RequestID     json.RawMessage `json:"requestId,omitempty"`
+	NotDispatched json.RawMessage `json:"notDispatched,omitempty"`
+	Recovery      json.RawMessage `json:"recovery,omitempty"`
+}
+
+// withoutProviderText returns record with the problem of a bound method's failure cut to a [loggedProblem]. A problem is the
+// host's envelope (its type is one of the host's) or a provider's error (it has a code and a title); what follows it, a second
+// error joined to it among others, is dropped. Every other record is returned as it is.
+func withoutProviderText(record slog.Record) slog.Record {
+	if !strings.HasPrefix(record.Message, string(errs.BindingCallFailedError)) {
+		return record
+	}
+	start := strings.IndexByte(record.Message, '{')
+	if start < 0 {
+		return record
+	}
+	var members struct {
+		loggedProblem
+
+		Title json.RawMessage `json:"title"`
+	}
+	if err := json.NewDecoder(strings.NewReader(record.Message[start:])).Decode(&members); err != nil {
+		return record
+	}
+	if !strings.HasPrefix(string(members.Type), `"omniview:`) && (members.Code == nil || members.Title == nil) {
+		return record
+	}
+	logged, err := json.Marshal(members.loggedProblem)
+	if err != nil {
+		return record
+	}
+	// A record is a value: only its message changes, and its attributes are shared with the one it came from.
+	record.Message = record.Message[:start] + string(logged)
+	return record
 }
 
 // isUserOutcome reports whether message is Wails' record of a bound method that returned one of the host's user-outcome problems.

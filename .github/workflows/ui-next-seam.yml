@@ -92,17 +92,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Before anything is built: the table against the check, and the tests of the plan, the report and the verdict (one of them holds the text the plan reads from the check to the check's own `SEAM_LIST=1`).
-      - name: Check the units and the tests of the plan
-        run: |
-          node scripts/ci/seam-shards.mjs check
-          node --test scripts/ci/seam-*.test.mjs scripts/ci/main-red.test.mjs
-
       - name: Build the workspace packages (the kit among them)
         run: |
           task packages
           # `task packages` rewrites this tracked shim (docs/ui-next/AGENTS.md, Commands); it is not part of the change under test.
           git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+
+      # Before the host is built: the table against the check, and the tests of the plan, the report and the verdict (one of them holds the text the plan reads from the check to the check's own `SEAM_LIST=1`,
+      # which loads the fixture build and so the built Vite plugin: the packages come first).
+      - name: Check the units and the tests of the plan
+        run: |
+          node scripts/ci/seam-shards.mjs check
+          node --test scripts/ci/seam-*.test.mjs scripts/ci/main-red.test.mjs
 
       # The host as agents build it for the seam: the frontend (`vite build` with OMNIVIEW_UI=next into dist/, embedded), the Wails bindings, then bin/Omniview-server.
       - name: Build the host (OMNIVIEW_UI=next task build:server)

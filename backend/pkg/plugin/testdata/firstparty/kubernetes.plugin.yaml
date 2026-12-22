@@ -1,0 +1,50 @@
+# The Kubernetes plugin's plugin.yaml as published, copied unchanged from
+# github.com/omniviewdev/omniview-plugin-kubernetes at 577ef51d4f66b391246007e2ddfb3007a1cf9c22
+# (branch feature/ui-next), a plugin built on SDK v0.58.0. Replace it with a newer copy; never edit it.
+id: kubernetes
+version: 0.21.2
+name: Kubernetes
+icon: SiKubernetes
+description: Kubernetes is an open-source system for automating deployment, scaling, and management of containerized applications.
+repository: https://github.com/omniviewdev/omniview-plugin-kubernetes
+website: kubernetes.io
+category: cloud
+license: Apache-2.0
+author:
+    name: Omniview
+    email: info@omniview.dev
+    url: https://omniview.dev
+maintainers:
+    - name: Omniview Maintainers
+      email: info@omniview.dev
+tags:
+    - kubernetes
+    - container
+    - orchestration
+    - cloud
+capabilities:
+    - ui
+    - resource
+    - exec
+    - networker
+    - log.v2
+    - metric
+    - visuals
+    - credential
+visuals:
+    packs:
+        - visuals/kubernetes-kinds.json
+        - visuals/observability.json
+        - visuals/platform.json
+exports:
+    connections:
+        operations: [catalog, get, enumerate, update]
+        resource_types:
+            - "k8s:kustomize.toolkit.fluxcd.io/*"
+            - "k8s:helm.toolkit.fluxcd.io/*"
+            - "k8s:source.toolkit.fluxcd.io/*"
+            - "k8s:notification.toolkit.fluxcd.io/*"
+            - "k8s:image.toolkit.fluxcd.io/*"
+accent:
+    colors:
+        primary: '#326CE5'

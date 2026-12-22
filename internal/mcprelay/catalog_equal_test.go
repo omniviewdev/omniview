@@ -104,7 +104,6 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"OutputSchema":         func(t *ToolInfo) { t.OutputSchema = map[string]any{"type": "string"} },
 		"BuiltIn":              func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
 		"Status":               func(t *ToolInfo) { t.Status = StatusConflict },
-		"Generation":           func(t *ToolInfo) { t.Generation++ },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
 		"nativeOperations":     func(t *ToolInfo) { t.nativeOperations = []string{"graphquery.Neighbourhood"} },

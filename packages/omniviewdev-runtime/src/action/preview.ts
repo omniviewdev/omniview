@@ -17,6 +17,8 @@ export interface ActionPreview {
   readonly changes: readonly ActionPreviewChange[];
   readonly warnings: readonly string[];
   readonly blockers: readonly string[];
+  /** Only of the host's apply: where what the server would store differs from the edit. `before` is what was asked for, `after` what it would store. */
+  readonly server?: readonly ActionPreviewChange[];
 }
 
 // The SDK bounds a preview to 32 KiB of compact JSON; the host re-validates it. The cap here is a second fence, not the rule.
@@ -63,11 +65,16 @@ export function decodeActionPreview(encoded: string): ActionPreview {
   }
 
   const value: unknown = JSON.parse(encoded);
-  if (!isObject(value) || Object.keys(value).length !== 3 || !Array.isArray(value.changes)) {
+  if (!isObject(value) || !Array.isArray(value.changes) || Object.keys(value).length !== ('server' in value ? 4 : 3)) {
     return invalid();
   }
 
-  return { changes: value.changes.map(change), warnings: texts(value.warnings), blockers: texts(value.blockers) };
+  const preview = { changes: value.changes.map(change), warnings: texts(value.warnings), blockers: texts(value.blockers) };
+  if (!('server' in value)) {
+    return preview;
+  }
+
+  return Array.isArray(value.server) ? { ...preview, server: value.server.map(change) } : invalid();
 }
 
 /**

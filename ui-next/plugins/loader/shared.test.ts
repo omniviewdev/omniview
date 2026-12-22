@@ -51,7 +51,8 @@ describe('registered in SystemJS', () => {
     expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction' && name !== 'runAction').sort());
     expect(served.callAction).toBeUndefined();
     expect(served.runAction).toBeUndefined();
-    expect(served.useResources).toBe(runtime.useResources);
+    expect(served).not.toHaveProperty('useResources');
+    expect(served.useBinding).toBe(runtime.useBinding);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);
   });

@@ -1,19 +1,23 @@
-import { Button, Field, Notice, SegmentedControl, Select, Text, TextArea, TextInput } from '@omniviewdev/kit';
+import { Button, Checkbox, Field, Notice, SegmentedControl, Select, Text, TextArea, TextInput } from '@omniviewdev/kit';
 import { useState } from 'react';
-import { CATEGORIES, categoryOf, formatBytes } from '../model';
+import type { ImageCodec } from '../images/codec';
+import { byteLength, CATEGORIES, categoryOf, formatBytes, FREQUENCIES, IMPACTS, LIMITS } from '../model';
 import type { useReport } from '../useReport';
+import { Attachments } from './Attachments';
+import { Delivery } from './Delivery';
+import { Review } from './Review';
 import { IncludeList } from './IncludeList';
 import { PreviewSheet } from './PreviewSheet';
 import styles from './Report.module.css';
 
-export type ReportViewProps = { readonly report: ReturnType<typeof useReport> };
+export type ReportViewProps = { readonly report: ReturnType<typeof useReport>; readonly codec: ImageCodec };
 
 const NO_PLUGIN = '';
 const MAX_TITLE = 200;
 
 /** The Report a problem window's content: the form, the include list and the two destinations. Nothing leaves the computer until the person acts. */
-export function ReportView({ report }: ReportViewProps) {
-  const { draft, form, building, busy, error, outcome, preview, problem } = report;
+export function ReportView({ report, codec }: ReportViewProps) {
+  const { draft, form, building, busy, error, outcome, preview, details, locked } = report;
   const [hideText, setHideText] = useState('');
   const category = categoryOf(form.category);
   const plugins = draft?.plugins ?? [];
@@ -28,7 +32,7 @@ export function ReportView({ report }: ReportViewProps) {
     <div className={styles.window} data-report-part="window" data-category={category}>
       <div className={styles.scroll}>
         <Text as="h1" variant="heading">Report a problem</Text>
-        <Text tone="muted">Nothing is sent from here. You choose what goes in, look at every part of it, and then open a GitHub issue or save the bundle.</Text>
+        <Text tone="muted">Nothing leaves this computer until you press Send. You choose what goes in and can look at every part of it. You can also save the bundle to a file instead.</Text>
         {error === undefined ? null : <Notice tone="error" live="alert">{error}</Notice>}
 
         <section className={styles.section} aria-label="The report">
@@ -41,21 +45,38 @@ export function ReportView({ report }: ReportViewProps) {
             }}
           />
           <Field label="Title" layout="stacked">
-            <TextInput autoFocus value={form.title} maxLength={MAX_TITLE} onValueChange={(title) => {
-              report.edit({ title }); 
+            <TextInput autoFocus value={form.title} maxLength={MAX_TITLE} readOnly={locked} onValueChange={(title) => {
+              report.edit({ title });
             }} />
           </Field>
-          <Field label="Description" required layout="stacked" help="What happened, and what you expected. It is redacted like the rest.">
-            <TextArea value={form.description} rows={5} onValueChange={(description) => {
-              report.edit({ description }); 
+          <Field label="What went wrong?" required layout="stacked" help="It is redacted like the rest.">
+            <TextArea value={form.description} rows={5} maxBytes={LIMITS.description} readOnly={locked} onValueChange={(description) => {
+              report.edit({ description });
             }} />
           </Field>
-          <Field label="Steps to reproduce" layout="stacked">
-            <TextArea value={form.steps} rows={3} onValueChange={(steps) => {
-              report.edit({ steps }); 
+          <Field label="What did you expect?" layout="stacked" help="Optional.">
+            <TextArea value={details.expected} rows={2} maxBytes={LIMITS.expected} readOnly={locked} onValueChange={(expected) => {
+              report.detail({ expected });
             }} />
           </Field>
-          <Field label="Plugin" layout="stacked" help="Its log is included, and a plugin problem goes to its own tracker when it has one.">
+          <Field label="Steps to reproduce" layout="stacked" help="Optional.">
+            <TextArea value={form.steps} rows={3} maxBytes={LIMITS.steps} readOnly={locked} onValueChange={(steps) => {
+              report.edit({ steps });
+            }} />
+          </Field>
+          <div className={styles.twoUp}>
+            <Field label="How often" layout="stacked">
+              <Select value={details.frequency} options={FREQUENCIES} readOnly={locked} onValueChange={(frequency) => {
+                report.detail({ frequency });
+              }} />
+            </Field>
+            <Field label="Impact" layout="stacked">
+              <Select value={details.impact} options={IMPACTS} readOnly={locked} onValueChange={(impact) => {
+                report.detail({ impact });
+              }} />
+            </Field>
+          </div>
+          <Field label="Plugin" layout="stacked" help="Its version and, if you include it, its log go in the report.">
             <Select
               value={form.plugin}
               options={pluginOptions}
@@ -65,7 +86,7 @@ export function ReportView({ report }: ReportViewProps) {
             />
           </Field>
           {category === 'crash' && crashes.length > 0 ? (
-            <Field label="Crash report" layout="stacked" help="Its fingerprint and top frames go in the issue.">
+            <Field label="Crash report" layout="stacked" help="Its fingerprint and top frames go in the report.">
               <Select
                 value={report.crashId}
                 options={crashes.map((crash) => ({ value: crash.id, label: `${crash.service} ${crash.kind} ${crash.when}` }))}
@@ -75,12 +96,25 @@ export function ReportView({ report }: ReportViewProps) {
               />
             </Field>
           ) : null}
+          <Field label="Earlier report" layout="stacked" help="Optional. The reference you got when you sent a report before, such as ovr_… . Nothing is loaded from it.">
+            <TextInput value={details.priorReport} mono maxLength={100} readOnly={locked} onValueChange={(priorReport) => {
+              report.detail({ priorReport });
+            }} />
+          </Field>
         </section>
 
-        {category === 'slow' ? <SlownessSection report={report} /> : null}
+        <Attachments attachments={report.attachments} codec={codec} locked={locked} />
 
-        <section className={styles.section} aria-label="What to include">
-          <h2 className={styles.heading}>What to include</h2>
+        {category === 'slow' ? <SlownessSection report={report} codec={codec} /> : null}
+
+        <section className={styles.section} aria-label="Included in this report">
+          <h2 className={styles.heading}>Included in this report</h2>
+          <ul className={styles.consent} aria-label="Always included">
+            <li data-report-part="environment">{`Always: the category and ${draft?.environment === undefined || draft.environment === '' ? 'the app version and build, channel, operating system family and processor type' : draft.environment}.`}</li>
+            <li>{`Your words: ${formatBytes(byteLength(form.title) + byteLength(form.description) + byteLength(form.steps) + byteLength(report.details.expected))}.`}</li>
+            <li>{report.attachments.pictures.length === 0 ? 'No images.' : `${report.attachments.pictures.length} image${report.attachments.pictures.length === 1 ? '' : 's'}: ${formatBytes(report.attachments.pictures.reduce((sum, picture) => sum + picture.bytes, 0))}.`}</li>
+          </ul>
+          <Text tone="muted">Switch on only what helps. Evidence is off unless you asked for it, and you can preview every part. Sending also identifies this installation to the service, which uses it only to limit how many reports one installation can send.</Text>
           {draft === undefined ? (
             <Text tone="muted">{building ? 'Collecting what the bundle can hold…' : 'Nothing was collected.'}</Text>
           ) : (
@@ -100,7 +134,7 @@ export function ReportView({ report }: ReportViewProps) {
 
         <section className={styles.section} aria-label="Hide more text">
           <h2 className={styles.heading}>Hide more text</h2>
-          <Text tone="muted">Type a name, host or word to hide. It becomes {'<redacted>'} everywhere in the bundle and the previews.</Text>
+          <Text tone="muted">Type a name, host or word to hide. It becomes {'<redacted>'} everywhere in the report text and the previews. It does not change screenshots (cover those in the image editor) or your reply e-mail.</Text>
           <div className={styles.hideRow}>
             <div className={styles.hideField}>
               <Field label="Text to hide" layout="stacked">
@@ -133,41 +167,42 @@ export function ReportView({ report }: ReportViewProps) {
             </ul>
           )}
         </section>
+
+        <section className={styles.section} aria-label="Contact and AI tools">
+          <h2 className={styles.heading}>Contact and AI tools</h2>
+          <Checkbox
+            checked={details.contact}
+            label="You may e-mail me about this report"
+            readOnly={locked}
+            onCheckedChange={(contact) => {
+              report.detail({ contact });
+            }}
+          />
+          {details.contact ? (
+            <Field label="Reply e-mail" layout="stacked" help="Used only to contact you about this report. It is not redacted, and it is kept apart from the description.">
+              <TextInput value={details.email} maxLength={254} readOnly={locked} onValueChange={(email) => {
+                report.detail({ email });
+              }} />
+            </Field>
+          ) : null}
+          <Checkbox
+            checked={details.allowAI}
+            label="Let maintainers share my description with approved AI tools"
+            readOnly={locked}
+            onCheckedChange={(allowAI) => {
+              report.detail({ allowAI });
+            }}
+          />
+          <Text tone="muted">Off by default. Screenshots, e-mail and logs are never shared with AI tools.</Text>
+        </section>
       </div>
 
       <footer className={styles.footer}>
-        {outcome?.kind === 'issue' ? (
-          <Notice tone={outcome.link.opened ? 'success' : 'warning'} live="status">
-            {outcome.link.prefilled
-              ? `Opened ${outcome.link.destination}. The text holds no logs${outcome.link.truncated ? ' and was cut to fit' : ''}. Save the bundle and attach it by hand.`
-              : `Opened ${outcome.link.destination}. That tracker does not take prefilled text: copy it from your description. Save the bundle and attach it by hand.`}
-          </Notice>
-        ) : null}
         {outcome?.kind === 'saved' ? <Notice tone="success" live="status">{`Saved ${formatBytes(outcome.result.bytes)} to ${outcome.result.path}.`}</Notice> : null}
-        <div className={styles.actions}>
-          <Button
-            variant="primary"
-            busy={busy === 'issue'}
-            disabledReason={problem ?? (draft === undefined ? 'Wait for the bundle to be collected.' : undefined)}
-            description={draft === undefined ? undefined : `Goes to ${draft.destination}`}
-            onClick={() => {
-              void report.openIssue();
-            }}
-          >
-            Open a GitHub issue
-          </Button>
-          <Button
-            busy={busy === 'save'}
-            disabledReason={problem ?? (draft === undefined ? 'Wait for the bundle to be collected.' : undefined)}
-            onClick={() => {
-              void report.save();
-            }}
-          >
-            Save bundle…
-          </Button>
-          <Text variant="caption" tone="muted">{draft === undefined ? '' : `The issue goes to ${draft.destination}.`}</Text>
-        </div>
+        <Delivery report={report} busy={busy} />
       </footer>
+
+      <Review report={report} />
 
       {preview === undefined ? null : <PreviewSheet state={preview} onClose={report.closePreview} />}
     </div>

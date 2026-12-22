@@ -18,6 +18,7 @@ func findSpec() spec {
 			"Specifying at, key or include_removed=true requires history. " +
 			"Name a type, or at least one of labels, a name or a key. Pass the cursor of an answer to read the next page. " +
 			"It can also return the recorded facts you name on each resource, or count the resources of some types instead of listing them.",
+		keywords:  []string{"find", "search", "lookup", "list"},
 		operation: graphquery.OperationFind,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argConnections: connectionsSchema("The connections to look in, at least one. The first is the one the call is about: a session that may not read it is refused. " +

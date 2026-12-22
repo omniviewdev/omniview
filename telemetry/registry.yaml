@@ -550,7 +550,7 @@ attributes:
     note: contract key (plans/00 section 5)
   omniview.startup.phase:
     type: enum
-    values: [runtime_ready, window_shown, ui_interactive, plugins_ready]
+    values: [runtime_ready, window_shown, ui_interactive, plugins_ready, crash_recovery]
     class: technical
     owner: core
     note: startup phase reached, timed from OS process creation (plans/06 section 2.3)
@@ -589,6 +589,12 @@ attributes:
     class: local
     owner: core
     note: file name of the flight-recorder snapshot a stall took; never leaves the machine (plans/06 section 2.6)
+  pyroscope.profile.id:
+    type: string
+    class: pseudonymous
+    owner: core
+    max_len: 16
+    note: "span id (16 hex) of a sampled host span, stamped by the host tracer while the profiler runs; links the trace to its CPU profile. Only host-sourced spans list it, so no plugin or frontend span declares it"
   report_id:
     type: string
     class: pseudonymous
@@ -1695,971 +1701,971 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [entries, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, refused]
+    attributes: [entries, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, refused]
     note: one read of the host's families into the host catalog (at start and after a family changed); counts the entries listed and the entries left out, and carries no id or name
   app.startup:
     owner: core
     expires: never
     sources: [host]
-    attributes: [omniview.startup.kind]
+    attributes: [omniview.startup.kind, pyroscope.profile.id]
     note: one per launch, from OS process creation to the last startup phase; its children are the phases, and its events the page's marks js.navigation.start, js.main.start and js.first.commit (plans/06 section 2.3, plan 04 section 2.8)
   app.startup.phase:
     owner: core
     expires: never
     sources: [host]
-    attributes: [omniview.startup.kind, omniview.startup.phase]
+    attributes: [omniview.startup.kind, omniview.startup.phase, pyroscope.profile.id]
     note: one startup phase, from the phase before it to its mark (plans/06 section 2.3)
   app.stall:
     owner: core
     expires: never
     sources: [host]
-    attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref]
+    attributes: [omniview.stall.source, omniview.stall.duration_class, omniview.flight.snapshot_ref, pyroscope.profile.id]
     note: one stall over 250 ms, from when it began to the next heartbeat (plans/06 section 2.4)
   report.capture:
     owner: core
     expires: never
     sources: [host]
-    attributes: [omniview.report.mode, session_id]
+    attributes: [omniview.report.mode, pyroscope.profile.id, session_id]
     note: one slowness capture, from the press that started it to the bundle built from it; carries the report.created event (plans/05 section 2.8)
   exec.attach_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.AttachSession; the hub maps the name
   exec.attach_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.AttachTerminal; the hub maps the name
   exec.channel_terminal_busy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ChannelTerminalBusy; the hub maps the name
   exec.channel_terminal_commands:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ChannelTerminalCommands; the hub maps the name
   exec.channel_terminal_cwd:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ChannelTerminalCwd; the hub maps the name
   exec.channel_terminal_resolve_link:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ChannelTerminalResolveLink; the hub maps the name
   exec.channel_terminal_reveal_file:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ChannelTerminalRevealFile; the hub maps the name
   exec.close_channel_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.CloseChannelTerminal; the hub maps the name
   exec.close_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.CloseSession; the hub maps the name
   exec.create_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.CreateSession; the hub maps the name
   exec.create_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.CreateTerminal; the hub maps the name
   exec.detach_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.DetachSession; the hub maps the name
   exec.detach_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.DetachTerminal; the hub maps the name
   exec.dismiss_channel_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.DismissChannelTerminal; the hub maps the name
   exec.get_cwd:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.GetCwd; the hub maps the name
   exec.get_handler:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as exec.GetHandler; the hub maps the name
   exec.get_handlers:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.GetHandlers; the hub maps the name
   exec.get_native_terminal_applications:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.GetNativeTerminalApplications; the hub maps the name
   exec.get_native_terminal_support:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.GetNativeTerminalSupport; the hub maps the name
   exec.get_plugin_handlers:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.GetPluginHandlers; the hub maps the name
   exec.get_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.GetSession; the hub maps the name
   exec.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.HasPlugin; the hub maps the name
   exec.is_busy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.IsBusy; the hub maps the name
   exec.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ListPlugins; the hub maps the name
   exec.list_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ListSessions; the hub maps the name
   exec.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.OnPluginDestroy; the hub maps the name
   exec.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.OnPluginInit; the hub maps the name
   exec.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.OnPluginStart; the hub maps the name
   exec.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as exec.OnPluginStop; the hub maps the name
   exec.open_native_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.OpenNativeSession; the hub maps the name
   exec.resize_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.ResizeSession; the hub maps the name
   exec.resize_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.ResizeTerminal; the hub maps the name
   exec.write_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as exec.WriteSession; the hub maps the name
   exec.write_terminal:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.WriteTerminal; the hub maps the name
   extension.confirm_command:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as extension.ConfirmCommand; the hub maps the name
   graphhistory.clear_history:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.ClearHistory; the hub maps the name
   graphhistory.compact:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.Compact; the hub maps the name
   graphhistory.compaction_cost:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.CompactionCost; the hub maps the name
   graphhistory.keep_older_details:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.KeepOlderDetails; the hub maps the name
   graphhistory.list_clearable:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.ListClearable; the hub maps the name
   graphhistory.list_older_details:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.ListOlderDetails; the hub maps the name
   graphhistory.record_loss:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.RecordLoss; the hub maps the name
   graphhistory.remove_older_details:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.RemoveOlderDetails; the hub maps the name
   graphhistory.retry_clearing:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.RetryClearing; the hub maps the name
   graphhistory.stop_clearing:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphhistory.StopClearing; the hub maps the name
   graphquery.action_runs:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.ActionRuns; the hub maps the name
   graphquery.catalog:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Catalog; the hub maps the name
   graphquery.changes:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Changes; the hub maps the name
   graphquery.coverage:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Coverage; the hub maps the name
   graphquery.dependents:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Dependents; the hub maps the name
   graphquery.diff:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Diff; the hub maps the name
   graphquery.explain:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Explain; the hub maps the name
   graphquery.find:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Find; the hub maps the name
   graphquery.history:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.History; the hub maps the name
   graphquery.info:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Info; the hub maps the name
   graphquery.linked:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Linked; the hub maps the name
   graphquery.neighbourhood:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Neighbourhood; the hub maps the name
   graphquery.path:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Path; the hub maps the name
   graphquery.refresh_links:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.RefreshLinks; the hub maps the name
   graphquery.statement:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Statement; the hub maps the name
   graphquery.unwatch:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Unwatch; the hub maps the name
   graphquery.watch:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.Watch; the hub maps the name
   graphquery.watch_next:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as graphquery.WatchNext; the hub maps the name
   logs.close_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.CloseSession; the hub maps the name
   logs.create_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.CreateSession; the hub maps the name
   logs.get_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.GetSession; the hub maps the name
   logs.get_supported_resources:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.GetSupportedResources; the hub maps the name
   logs.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.HasPlugin; the hub maps the name
   logs.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as logs.ListPlugins; the hub maps the name
   logs.list_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, sessions]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, sessions]
     note: started as logs.ListSessions; the hub maps the name
   logs.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.OnPluginDestroy; the hub maps the name
   logs.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.OnPluginInit; the hub maps the name
   logs.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.OnPluginStart; the hub maps the name
   logs.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.OnPluginStop; the hub maps the name
   logs.read_resource_logs:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.ReadResourceLogs; the hub maps the name
   logs.send_command:
     owner: core
     expires: never
     sources: [host]
-    attributes: [command, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [command, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.SendCommand; the hub maps the name
   logs.stream_open:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.StreamOpen; the hub maps the name
   logs.update_session_options:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.UpdateSessionOptions; the hub maps the name
   logs.v2.close_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.v2.CloseSession; the hub maps the name
   logs.v2.create_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.v2.CreateSession; the hub maps the name
   logs.v2.get_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.v2.GetSession; the hub maps the name
   logs.v2.list_facet_values:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.v2.ListFacetValues; the hub maps the name
   logs.v2.list_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.v2.ListSessions; the hub maps the name
   logs.v2.list_sources:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.v2.ListSources; the hub maps the name
   logs.v2.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.v2.OnPluginDestroy; the hub maps the name
   logs.v2.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.v2.OnPluginInit; the hub maps the name
   logs.v2.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.v2.OnPluginStart; the hub maps the name
   logs.v2.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as logs.v2.OnPluginStop; the hub maps the name
   logs.v2.read_resource_logs:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as logs.v2.ReadResourceLogs; the hub maps the name
   logs.v2.retire_window:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as logs.v2.RetireWindow; the hub maps the name
   logs.v2.update_selection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as logs.v2.UpdateSelection; the hub maps the name
   mcp.relay.completion.complete:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.initialize:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.logging.set_level:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.other:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.ping:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.prompts.get:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.prompts.list:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.resources.list:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.resources.read:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.resources.subscribe:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.resources.templates.list:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.resources.unsubscribe:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.tools.call:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   mcp.relay.tools.list:
     owner: core
     expires: never
     sources: [host]
-    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, tool]
+    attributes: [duration_ms, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, tool]
   metric.attach_metrics_observation:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.AttachMetricsObservation; the hub maps the name
   metric.close_metrics_observation:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.CloseMetricsObservation; the hub maps the name
   metric.delete_metric_binding:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.DeleteMetricBinding; the hub maps the name
   metric.delete_metric_definition:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.DeleteMetricDefinition; the hub maps the name
   metric.delete_provider_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.DeleteProviderConnection; the hub maps the name
   metric.discover_metric_labels:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.DiscoverMetricLabels; the hub maps the name
   metric.get_data_sources:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.GetDataSources; the hub maps the name
   metric.get_metric_bindings:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.GetMetricBindings; the hub maps the name
   metric.get_metric_definitions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.GetMetricDefinitions; the hub maps the name
   metric.get_metric_owner_catalog:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.GetMetricOwnerCatalog; the hub maps the name
   metric.get_metric_source_defaults:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.GetMetricSourceDefaults; the hub maps the name
   metric.get_metric_view_preferences:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as metric.GetMetricViewPreferences; the hub maps the name
   metric.get_metric_view_source_selection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as metric.GetMetricViewSourceSelection; the hub maps the name
   metric.get_provider_connections:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.GetProviderConnections; the hub maps the name
   metric.get_providers:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.GetProviders; the hub maps the name
   metric.get_providers_for_resource:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, resource_type]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, resource_type]
     note: started as metric.GetProvidersForResource; the hub maps the name
   metric.get_resource_metrics_catalog:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.GetResourceMetricsCatalog; the hub maps the name
   metric.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.HasPlugin; the hub maps the name
   metric.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.ListPlugins; the hub maps the name
   metric.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.OnPluginDestroy; the hub maps the name
   metric.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.OnPluginInit; the hub maps the name
   metric.on_plugin_shutdown:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.OnPluginShutdown; the hub maps the name
   metric.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.OnPluginStart; the hub maps the name
   metric.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.OnPluginStop; the hub maps the name
   metric.open_metrics_observation:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.OpenMetricsObservation; the hub maps the name
   metric.preview_metric_definition:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.PreviewMetricDefinition; the hub maps the name
   metric.query:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.Query; the hub maps the name
   metric.query_all:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, pyroscope.profile.id]
     note: started as metric.QueryAll; the hub maps the name
   metric.read_resource_metrics:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as metric.ReadResourceMetrics; the hub maps the name
   metric.refresh_metrics_observation:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.RefreshMetricsObservation; the hub maps the name
   metric.save_metric_binding:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.SaveMetricBinding; the hub maps the name
   metric.save_metric_definition:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.SaveMetricDefinition; the hub maps the name
   metric.save_metric_source_defaults:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.SaveMetricSourceDefaults; the hub maps the name
   metric.save_metric_view_preferences:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as metric.SaveMetricViewPreferences; the hub maps the name
   metric.save_metric_view_source_selection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as metric.SaveMetricViewSourceSelection; the hub maps the name
   metric.save_provider_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.SaveProviderConnection; the hub maps the name
   metric.stream_open:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.StreamOpen; the hub maps the name
   metric.subscribe:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id, subscription_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, omniview.resource.kind_class, outcome, plugin_id, pyroscope.profile.id, subscription_id]
     note: started as metric.Subscribe; the hub maps the name
   metric.test_provider_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.TestProviderConnection; the hub maps the name
   metric.unsubscribe:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, session_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as metric.Unsubscribe; the hub maps the name
   metric.validate_metric_definition:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as metric.ValidateMetricDefinition; the hub maps the name
   networker.close_port_forward_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as networker.ClosePortForwardSession; the hub maps the name
   networker.find_port_forward_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as networker.FindPortForwardSessions; the hub maps the name
   networker.get_port_forward_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, session_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
     note: started as networker.GetPortForwardSession; the hub maps the name
   networker.get_supported_port_forward_targets:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as networker.GetSupportedPortForwardTargets; the hub maps the name
   networker.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as networker.HasPlugin; the hub maps the name
   networker.list_all_port_forward_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, provider_count]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, provider_count, pyroscope.profile.id]
     note: started as networker.ListAllPortForwardSessions; the hub maps the name
   networker.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: started as networker.ListPlugins; the hub maps the name
   networker.list_port_forward_sessions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as networker.ListPortForwardSessions; the hub maps the name
   networker.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as networker.OnPluginDestroy; the hub maps the name
   networker.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as networker.OnPluginInit; the hub maps the name
   networker.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as networker.OnPluginStart; the hub maps the name
   networker.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as networker.OnPluginStop; the hub maps the name
   networker.start_resource_port_forwarding_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [connection_type, error.type, error_class, local_port, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol, remote_port, session_id]
+    attributes: [connection_type, error.type, error_class, local_port, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol, pyroscope.profile.id, remote_port, session_id]
     note: started as networker.StartResourcePortForwardingSession; the hub maps the name
   omniview.activity.v1.activity_binding.bind:
     owner: core
@@ -2677,73 +2683,73 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.action_runs.v1; the hub maps the name
   omniview.graph.catalog.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.catalog.v1; the hub maps the name
   omniview.graph.changes.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.changes.v1; the hub maps the name
   omniview.graph.coverage.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.coverage.v1; the hub maps the name
   omniview.graph.diff.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.diff.v1; the hub maps the name
   omniview.graph.explain.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.explain.v1; the hub maps the name
   omniview.graph.find.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.find.v1; the hub maps the name
   omniview.graph.history.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.history.v1; the hub maps the name
   omniview.graph.linked.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.linked.v1; the hub maps the name
   omniview.graph.neighbourhood.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.neighbourhood.v1; the hub maps the name
   omniview.graph.path.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.path.v1; the hub maps the name
   omniview.graph.statement.v1:
     owner: core
     expires: never
     sources: [host]
-    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, result_bytes]
+    attributes: [cut, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, result_bytes]
     note: started as omniview/graph.statement.v1; the hub maps the name
   omniview.resource.v2.resource_ancillary.call:
     owner: core
@@ -3091,272 +3097,278 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, state_written]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, state_written]
   plugin.archive.recover:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, previous_running, was_managed]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, previous_running, pyroscope.profile.id, was_managed]
   plugin.archive.rollback:
     owner: core
     expires: never
     sources: [host]
-    attributes: [candidate_published, error.type, error_class, failed_step, old_unloaded, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [candidate_published, error.type, error_class, failed_step, old_unloaded, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
   plugin.commit:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, state_published]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, state_published]
     note: started as plugin.Commit; the hub maps the name
   plugin.crash:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, exit_class, in_crash_cycle, omniview.crash.fingerprint, omniview.crash.kind, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, exit_class, in_crash_cycle, omniview.crash.fingerprint, omniview.crash.kind, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Crash; the hub maps the name
   plugin.download:
     owner: core
     expires: never
     sources: [host]
-    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, version]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, version]
     note: started as plugin.Download; the hub maps the name
   plugin.extract:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Extract; the hub maps the name
   plugin.handshake:
     owner: core
     expires: never
     sources: [host]
-    attributes: [dev_mode, error.type, error_class, generation, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol_version]
+    attributes: [dev_mode, error.type, error_class, generation, omniview.error.go_type, omniview.outcome, outcome, plugin_id, protocol_version, pyroscope.profile.id]
     note: started as plugin.Handshake; the hub maps the name
   plugin.health_check:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, reason]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, reason]
     note: started as plugin.HealthCheck; the hub maps the name
   plugin.init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Init; the hub maps the name
   plugin.install:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, source, version]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, source, version]
     note: started as plugin.Install; the hub maps the name
   plugin.load:
     owner: core
     expires: never
     sources: [host]
-    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Load; the hub maps the name
   plugin.recovery_attempt:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, backoff_ms, budget_remaining, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [attempt, backoff_ms, budget_remaining, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.RecoveryAttempt; the hub maps the name
   plugin.reload:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Reload; the hub maps the name
   plugin.retry:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Retry; the hub maps the name
   plugin.set_enabled:
     owner: core
     expires: never
     sources: [host]
-    attributes: [enabled, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [enabled, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.SetEnabled; the hub maps the name
   plugin.shutdown:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Shutdown; the hub maps the name
   plugin.shutdown_all:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, failed_count, omniview.error.go_type, omniview.outcome, outcome, plugin_count]
+    attributes: [error.type, failed_count, omniview.error.go_type, omniview.outcome, outcome, plugin_count, pyroscope.profile.id]
     note: started as plugin.ShutdownAll; the hub maps the name
   plugin.start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [dev_mode, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Start; the hub maps the name
   plugin.start_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [capabilities, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [capabilities, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.StartPlugin; the hub maps the name
   plugin.uninstall:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Uninstall; the hub maps the name
   plugin.unlink_dev:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.UnlinkDev; the hub maps the name
   plugin.unload:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as plugin.Unload; the hub maps the name
   registry.download_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, version]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, version]
     note: started as registry.DownloadPlugin; the hub maps the name
   registry.get_plugin_download_stats:
     owner: core
     expires: never
     sources: [host]
-    attributes: [days, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [days, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as registry.GetPluginDownloadStats; the hub maps the name
   registry.get_plugin_readme:
     owner: core
     expires: never
     sources: [host]
-    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as registry.GetPluginReadme; the hub maps the name
   registry.get_plugin_reviews:
     owner: core
     expires: never
     sources: [host]
-    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, page, plugin_id]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, page, plugin_id, pyroscope.profile.id]
     note: started as registry.GetPluginReviews; the hub maps the name
   registry.get_plugin_versions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as registry.GetPluginVersions; the hub maps the name
   registry.http:
     owner: core
     expires: never
     sources: [host]
-    attributes: [artifact, error.type, error_class, http.request.method, http.response.status_code, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [artifact, error.type, error_class, http.request.method, http.response.status_code, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   registry.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as registry.ListPlugins; the hub maps the name
   registry.search_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [count, error.type, error_class, has_category, has_query, has_sort, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [count, error.type, error_class, has_category, has_query, has_sort, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as registry.SearchPlugins; the hub maps the name
   resource.action:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Action; the hub maps the name
   resource.action.access:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: one provider access question for one menu; no target, action id or provider text
   resource.action.bulk:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Action.Bulk; the hub maps the name
   resource.action.bulk_child:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Action.BulkChild; the hub maps the name
   resource.action.confirm_wait:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.dispatch:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.first_event:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.policy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.prepare:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Action.Prepare; the hub maps the name
   resource.action.preview:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.record:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, graph_bound, omniview.error.go_type, omniview.outcome, outcome, phase]
+    attributes: [error.type, error_class, graph_bound, omniview.error.go_type, omniview.outcome, outcome, phase, pyroscope.profile.id]
   resource.action.resolve:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   resource.action.retry:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.Action.Retry; the hub maps the name
+  resource.apply:
+    owner: core
+    expires: never
+    sources: [host]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
+    note: started as resource.Apply; the hub maps the name
   resource.attach_stream_action:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as resource.AttachStreamAction; the hub maps the name
   resource.cancel_stream_action:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as resource.CancelStreamAction; the hub maps the name
   resource.catalog:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.Catalog; the hub maps the name
   resource.provider.request:
     owner: core
@@ -3409,459 +3421,459 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [omniview.probe.workload, omniview.outcome, error.type]
+    attributes: [omniview.probe.workload, omniview.outcome, error.type, pyroscope.profile.id]
     note: Background connection check, including lifecycle resolution.
   resource.check_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id, omniview.probe.workload]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id, omniview.probe.workload, pyroscope.profile.id]
     note: started as resource.CheckConnection; the hub maps the name
   resource.close_scope_values_watch:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.CloseScopeValuesWatch; the hub maps the name
   resource.complete_predicate:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.CompletePredicate; the hub maps the name
   resource.connection_sync:
     owner: core
     expires: never
     sources: [host]
-    attributes: [connection_count, error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [connection_count, error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ConnectionSync; the hub maps the name
   resource.delete_batch:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.DeleteBatch; the hub maps the name
   resource.delete_batch.current:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.DeleteBatch.Current; the hub maps the name
   resource.delete_batch.withdraw:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.DeleteBatch.Withdraw; the hub maps the name
   resource.enumerate:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Enumerate; the hub maps the name
   resource.features:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.Features; the hub maps the name
   resource.get:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Get; the hub maps the name
   resource.get_actions:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetActions; the hub maps the name
   resource.get_all_connection_states:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, omniview.probe.workload]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, omniview.probe.workload, pyroscope.profile.id]
     note: started as resource.GetAllConnectionStates; the hub maps the name
   resource.get_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.GetConnection; the hub maps the name
   resource.get_connection_metadata:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.GetConnectionMetadata; the hub maps the name
   resource.get_health:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetHealth; the hub maps the name
   resource.get_relationships:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetRelationships; the hub maps the name
   resource.get_resource_definition:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetResourceDefinition; the hub maps the name
   resource.get_resource_events:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetResourceEvents; the hub maps the name
   resource.get_resource_groups:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.GetResourceGroups; the hub maps the name
   resource.get_schema_document:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetSchemaDocument; the hub maps the name
   resource.get_schema_fields:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.GetSchemaFields; the hub maps the name
   resource.get_source_states:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.GetSourceStates; the hub maps the name
   resource.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.HasPlugin; the hub maps the name
   resource.import_connection_profile:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ImportConnectionProfile; the hub maps the name
   resource.list_all_connections:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as resource.ListAllConnections; the hub maps the name
   resource.list_connection_profiles:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ListConnectionProfiles; the hub maps the name
   resource.list_connections:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ListConnections; the hub maps the name
   resource.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as resource.ListPlugins; the hub maps the name
   resource.load_connections:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.LoadConnections; the hub maps the name
   resource.mutate:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.Mutate; the hub maps the name
   resource.native_query:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.NativeQuery; the hub maps the name
   resource.query_once:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as resource.QueryOnce; the hub maps the name
   resource.refresh_connection_metadata:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.RefreshConnectionMetadata; the hub maps the name
   resource.remove_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.RemoveConnection; the hub maps the name
   resource.rename_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.RenameConnection; the hub maps the name
   resource.reset_connection_profile:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ResetConnectionProfile; the hub maps the name
   resource.resolve_editor_schema:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.ResolveEditorSchema; the hub maps the name
   resource.resolve_reference:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.ResolveReference; the hub maps the name
   resource.resolve_schema:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.ResolveSchema; the hub maps the name
   resource.resolve_target:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.ResolveTarget; the hub maps the name
   resource.retry_connection_sources:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.RetryConnectionSources; the hub maps the name
   resource.save_connection_profile:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.SaveConnectionProfile; the hub maps the name
   resource.scope_values:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.ScopeValues; the hub maps the name
   resource.source_open:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, resource_type]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.SourceOpen; the hub maps the name
   resource.source_snapshot:
     owner: core
     expires: never
     sampling: always_keep_errors
     sources: [host]
-    attributes: [attempt, error.type, http.response.status_code, omniview.error.code, omniview.resource.kind, omniview.outcome, plugin_id]
+    attributes: [attempt, error.type, http.response.status_code, omniview.error.code, omniview.resource.kind, omniview.outcome, plugin_id, pyroscope.profile.id, stage]
   resource.start_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.StartConnection; the hub maps the name
   resource.stop_connection:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.StopConnection; the hub maps the name
   resource.stream_action:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.StreamAction; the hub maps the name
   resource.stream_action.admission:
     owner: core
     expires: never
     sources: [host]
-    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, resource_type]
+    attributes: [action, error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, resource_type]
     note: started as resource.StreamAction.Admission; the hub maps the name
   resource.stream_action.open:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.StreamAction.Open; the hub maps the name
   resource.watch_scope_values:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as resource.WatchScopeValues; the hub maps the name
   settings.erase:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as settings.Erase; the hub maps the name
   settings.overrides:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as settings.Overrides; the hub maps the name
   settings.plugin_schema:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as settings.PluginSchema; the hub maps the name
   settings.save:
     owner: core
     expires: never
     sources: [host]
-    attributes: [category, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [category, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as settings.Save; the hub maps the name
   settings.scrub:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as settings.Scrub; the hub maps the name
   signals.catalog:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   signals.query:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, signals.signals, signals.subjects]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, signals.signals, signals.subjects]
   signals.reach:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, signals.plugin]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, signals.plugin]
   signals.read:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
   tools.call_tool:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, tool]
+    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, tool]
     note: started as tools.CallTool; the hub maps the name
   tools.has_plugin:
     owner: core
     expires: never
     sources: [host]
-    attributes: [plugin_id]
+    attributes: [plugin_id, pyroscope.profile.id]
     note: started as tools.HasPlugin; the hub maps the name
   tools.list_all:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: started as tools.ListAll; the hub maps the name
   tools.list_plugins:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: started as tools.ListPlugins; the hub maps the name
   tools.on_plugin_destroy:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as tools.OnPluginDestroy; the hub maps the name
   tools.on_plugin_init:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as tools.OnPluginInit; the hub maps the name
   tools.on_plugin_shutdown:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as tools.OnPluginShutdown; the hub maps the name
   tools.on_plugin_start:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as tools.OnPluginStart; the hub maps the name
   tools.on_plugin_stop:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as tools.OnPluginStop; the hub maps the name
   viewdata.close:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as viewdata.Close; the hub maps the name
   viewdata.open:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, reason, resource_type]
-    note: started as viewdata.Open; reason identifies the host admission limit, not a provider message
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id, resource_type]
+    note: started as viewdata.Open; the hub maps the name
   viewdata.refresh:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id]
     note: started as viewdata.Refresh; the hub maps the name
   viewdata.sync:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id]
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id]
     note: started as viewdata.Sync; the hub maps the name
   viewdata.visible:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as viewdata.Visible; the hub maps the name
   window.restore_session:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, failed, omniview.error.go_type, omniview.outcome, outcome, restored, window_count]
+    attributes: [error.type, error_class, failed, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, restored, window_count]
     note: started as window.RestoreSession; the hub maps the name
   window.save_state:
     owner: core
     expires: never
     sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, window_count]
+    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, window_count]
     note: started as window.SaveState; the hub maps the name
   omniview.sdk.credential.v1.credential_binding.bind:
     owner: core
@@ -4029,43 +4041,43 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [rpc.request.size_bucket, rpc.response.size_bucket]
+    attributes: [pyroscope.profile.id, rpc.request.size_bucket, rpc.response.size_bucket]
     note: inbound headers to decoded payload, including transport and decoding
   plugin.rpc.complete:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: decoded inbound payload to gRPC stats end
   binding.theme.records_wait:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: waiting for the theme catalog records read lock
   binding.theme.catalog_locked:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: catalog snapshot under the records read lock
   binding.theme.clone:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: copying immutable theme sources after releasing the records lock
   binding.theme.receipt_read:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: reading and checking the last selected theme receipt
   binding.response.write:
     owner: core
     expires: never
     sources: [host]
-    attributes: []
+    attributes: [pyroscope.profile.id]
     note: first response body write through last write return, not client delivery
   binding.call:
     owner: core
@@ -4079,7 +4091,7 @@ spans:
     expires: never
     sampling: always_keep_errors
     sources: [host]
-    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type]
+    attributes: [omniview.op.domain, omniview.op.name, omniview.outcome, error.type, pyroscope.profile.id]
     note: the host's dispatch of one traced binding call (POST /wails/runtime), child of the page's binding.call through its traceparent header (internal/telemetry/bindingtrace)
   ui.interaction:
     owner: core
@@ -4088,6 +4100,18 @@ spans:
     attributes: [omniview.ui.interaction.type, omniview.ui.surface, omniview.ui.measure.source, omniview.sampling.reason]
     note: a pointerdown or keydown to next paint; the root of the binding calls it causes within 1 s (ui-next/telemetry/interactionLatency.ts)
 events:
+  stall.detected:
+    level: info
+    class: technical
+    owner: core
+    attributes: []
+    note: A retained host stall, linked by trace and span ID. No snapshot or log text is sent.
+  plugin.crash:
+    level: error
+    class: technical
+    owner: core
+    attributes: [exit_class]
+    note: The host observed a plugin process crash. The plugin's stderr and crash message stay local.
   report.created:
     level: info
     class: technical

@@ -113,10 +113,9 @@ func (pm *pluginManager) failRefused(id string, opts *LoadPluginOptions, metadat
 	if record == nil {
 		named, ok := namedBy(id, metadata, opts)
 		if !ok {
-			// Refused before the manifest was read: name the plugin by what its files say, when they say anything.
-			if read, readErr := pm.installedMetadata(id); readErr == nil && read.ID == id {
-				named = read
-			}
+			// Refused before the manifest was read. The SDK's loader refuses the manifest of an id that the rule refuses, so
+			// the plugin is named by its id alone.
+			named = config.PluginMeta{ID: id}
 		}
 		record = newLoadRecord(id, named, opts)
 	}

@@ -703,7 +703,12 @@ func (pm *pluginManager) installPluginArchive(
 
 // incompatibleManifestError reports a package whose plugin.yaml this host
 // refuses. Only a release built for this host, not a new download, fixes it.
-func incompatibleManifestError(err error) *apperror.AppError {
+// A manifest refused for its id is the host's refusal of that id instead
+// (manifestIDRefusal), with the host's own sentence.
+func incompatibleManifestError(err error) error {
+	if refusal, refused := manifestIDRefusal(err); refused {
+		return refusal
+	}
 	problem := apperror.Wrap(err, apperror.TypeValidation, http.StatusUnprocessableEntity, "Incompatible plugin manifest")
 	problem.Code = "INVALID_PLUGIN_MANIFEST"
 	return problem.WithSuggestions("Install a version of the plugin built for this Omniview release, or ask its publisher for one")

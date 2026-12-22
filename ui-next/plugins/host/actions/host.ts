@@ -2,15 +2,28 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
+import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
+import type { PageContextSource } from '../context';
 import type { PluginSource } from '../contributions';
 import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAuthority';
 import { sameLoad, type PluginEntry } from '../pluginStore';
-import { sidebarScope } from '../sidebarMount';
+import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import { createActionRunner, type ActionRunner } from './run';
 import { createActionStore, type ActionStore } from './store';
 import { HOST_CATALOG_CHANGED, type ActionItemV1, type ActionTargetV1 } from './types';
+
+/**
+ * What the page on screen published as action targets: the one projection of the foreground that a reader outside the action code may take. It carries the tab and the visit it is for, and no lease, runner, callback or target: `type` is a type subject and
+ * `instance` a resource subject, each a bounded, deeply frozen copy made from own data (`evidence.ts`), with the display name of the record as its label and nothing else of it.
+ */
+export type ActionEvidence = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly type?: SubjectV1;
+  readonly instance?: SubjectV1;
+};
 
 export type ActionHost = {
   readonly store: ActionStore;
@@ -20,6 +33,25 @@ export type ActionHost = {
   active(): readonly ActionItemV1[];
   /** Whether this exact foreground projection can still be invoked. */
   current(item: ActionItemV1): boolean;
+  /**
+   * The targets the page on screen published (`type`: the list's kind of resource, `instance`: the focused or pressed row, or the detail page's resource), projected as subjects, while the publication is for the live foreground and the page says its evidence is
+   * current (as `active()` asks), and nothing else of the host. `undefined` for no page, a page that published none, a publication of a tab that is not on screen and a page whose evidence is stale. The same frozen object for as long as the foreground and
+   * the targets are the same.
+   */
+  evidence(): ActionEvidence | undefined;
+  /**
+   * The record the page on screen published as its instance, verified now as an invocation of the page's own action is (the publication is the live foreground's, its evidence is current, and its list
+   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
+   */
+  applyRecord(): AppliedRecord | undefined;
+};
+
+/** The record of `ActionHost.applyRecord`: the tab and visit it is for, the record as a bounded, deeply frozen resource subject, and the check that it is still the one on screen. */
+export type AppliedRecord = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly subject: Extract<SubjectV1, { readonly kind: 'resource' }>;
+  readonly current: () => boolean;
 };
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -63,7 +95,10 @@ export type WindowActionHost = {
 
 type HostDeps = {
   readonly plugins: PluginSource;
-  readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
+  /** Listened to for a change of the page on screen. What the page is, is read from `facts`. */
+  readonly tabs: Pick<TabsStore, 'subscribe'>;
+  /** The window's one answer for the page on screen (`../context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
+  readonly facts: PageContextSource['facts'];
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
@@ -95,6 +130,8 @@ type Publication = {
   readonly foreground: Foreground;
   readonly type: ActionTargetV1 | undefined;
   readonly instance: ActionTargetV1 | undefined;
+  /** The instance as the host admitted it when it was published (`instanceSubjectOf`): a bounded, deeply frozen copy. The page's object is not read again for it. */
+  readonly instanceSubject: SubjectV1 | undefined;
   readonly evidence: ActionPageEvidence;
   readonly wasCurrent: boolean;
 };
@@ -147,7 +184,7 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, facts, connections, contributors, load, loadHost }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint.
     // No page entry is normal for a backend-only contributor.
@@ -173,6 +210,7 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
   let dirty = false;
   let foreground: Foreground | undefined;
   let publication: Publication | undefined;
+  let projectedEvidence: { readonly foreground: Foreground; readonly type: ActionTargetV1 | undefined; readonly instance: ActionTargetV1 | undefined; readonly value: ActionEvidence | undefined } | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
   let bindingRevision = 0;
@@ -263,25 +301,23 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       return undefined;
     }
 
-    const { active, activeVisit, tabs: allTabs } = tabs.getSnapshot();
-    if (active === null) {
+    // The page on screen and the connection it is read in are the window's, worked out once for each state of its stores: the plugin's entry is the one the lease holds (`sameCatalogOwner`: the same load of the same contribution), so the key it proves is
+    // the one the lease's owner would. The leases, and whether they may be used, are this host's.
+    const page = facts();
+    if (page === undefined) {
       return undefined;
     }
 
-    const location = allTabs[active]?.location;
-    if (location === undefined) {
-      return undefined;
-    }
-
+    const { tabId, visit, location } = page.active;
     const plugin = pluginLeases.get(location.route.plugin);
     if (!plugin || !sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
       return undefined;
     }
 
-    const key = waitingForConnections ? undefined : sidebarScope(plugin.owner, location.route, connections?.getSnapshot());
+    const key = waitingForConnections ? undefined : page.connection.verified;
     const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
-    return foreground?.tabId === active && foreground.visit === activeVisit && foreground.location === location &&
-      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId: active, visit: activeVisit, location, plugin, connection };
+    return foreground?.tabId === tabId && foreground.visit === visit && foreground.location === location &&
+      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
   }
 
   function syncForeground() {
@@ -588,6 +624,42 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
+    evidence() {
+      const page = publication;
+      if (page === undefined || foreground === undefined || page.foreground !== foreground || readForeground() !== foreground || (page.type === undefined && page.instance === undefined) || !page.evidence.current()) {
+        return undefined;
+      }
+
+      const held = projectedEvidence;
+      if (held?.foreground === foreground && held.type === page.type && held.instance === page.instance) {
+        return held.value;
+      }
+
+      const type = typeSubjectOf(page.type);
+      const instance = page.instanceSubject;
+      const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
+        tabId: foreground.tabId,
+        visit: foreground.visit,
+        ...(type === undefined ? {} : { type }),
+        ...(instance === undefined ? {} : { instance }),
+      });
+      projectedEvidence = { foreground, type: page.type, instance: page.instance, value };
+      return value;
+    },
+    applyRecord() {
+      const page = publication;
+      const subject = page?.instanceSubject;
+      const live = foreground;
+      if (page === undefined || subject?.kind !== 'resource' || live === undefined || page.foreground !== live || !verifyPage(page, subject.reference)) {
+        return undefined;
+      }
+
+      // The record is the one admitted at publication, and it is the one verified again until the run is answered: a later publication of the same record holds it.
+      return Object.freeze({
+        tabId: live.tabId, visit: live.visit, subject,
+        current: () => publication?.instanceSubject === subject && publication.foreground === live && verifyPage(publication, subject.reference),
+      });
+    },
     binding,
     publish(slot, place, evidence) {
       const visit = livePage(place);
@@ -607,7 +679,9 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         const wasCurrent = evidence.current();
         const type = sameTarget(previous?.type, nextType) ? previous?.type : nextType;
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
-        publication = { slot, foreground: visit, type, instance, evidence, wasCurrent };
+        // The instance is admitted once, here: what the host later shows, runs or applies on is this copy, whatever the page does to its object afterwards.
+        const instanceSubject = instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
+        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
         const changedType = changedReadiness || type !== previous?.type;
         const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;

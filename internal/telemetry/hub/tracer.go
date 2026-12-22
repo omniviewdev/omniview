@@ -8,6 +8,9 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
+// SetProfileLinks labels sampled host work while the hosted CPU profiler runs.
+func (h *Hub) SetProfileLinks(enabled bool) { h.light.profiling.Store(enabled) }
+
 // tracerProvider is the hub's stable tracer provider. Its tracers check one atomic flag per
 // span: at level off they return a noop span (plan 02 §2.4: an explicit noop tracer at off);
 // otherwise they start spans on the hub's light tracer (lightspan.go), which feeds the hub's

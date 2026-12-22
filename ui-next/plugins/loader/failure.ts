@@ -177,6 +177,19 @@ const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|di
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
 
+/** How much of a contribution's problem the page says. */
+const PROBLEM_LIMIT = 240;
+
+/** The first problem that names a page, to say which page was refused and why. It is admission's own sentence, in which the plugin's ids are cut and escaped. */
+function refusedPage(problems: readonly string[]): string {
+  const problem = problems.find((each) => each.startsWith('pages.'));
+  if (problem === undefined) {
+    return '';
+  }
+
+  return ` ${problem.length > PROBLEM_LIMIT ? `${problem.slice(0, PROBLEM_LIMIT)}…` : problem}`;
+}
+
 /** What a page has room for of a dev server's words: a build error can be a paragraph. */
 const DEVELOPMENT_MESSAGE_LIMIT = 600;
 
@@ -191,7 +204,7 @@ export function classify(error: unknown): LoadFailure {
   }
 
   if (error instanceof ContractError) {
-    return { kind: 'contract', message: 'This plugin does not describe its pages in a way this version understands.', detail: error.message };
+    return { kind: 'contract', message: `This plugin does not describe its pages in a way this version understands.${refusedPage(error.problems)}`, detail: error.message };
   }
 
   if (error instanceof DevServerError) {

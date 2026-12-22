@@ -52,11 +52,6 @@ export enum Capability {
     Settings = "settings",
 
     /**
-     * Tools enables tool execution.
-     */
-    Tools = "tools",
-
-    /**
      * Credential enables credential type, issuer, or consumer slot declarations.
      */
     Credential = "credential",
@@ -83,4 +78,21 @@ export enum Capability {
      * It requires neither a backend process nor frontend components.
      */
     Checks = "checks",
+
+    /**
+     * Agent ships guidance for agents (plugin.yaml agent): instructions, prompts
+     * and skills as files in the bundle. It requires neither a backend process
+     * nor frontend components.
+     */
+    Agent = "agent",
+
+    /**
+     * Signals serves metrics, logs and events as signal frames (package
+     * pkg/signals/plugin). A plugin registers it beside "metric", "log" and
+     * "log.v2", or instead of them. A host released before this name existed
+     * refuses a plugin that declares it: v0.58.0 and earlier refuse the manifest
+     * value, and a host refuses a reported capability that it does not know. The
+     * host is upgraded first.
+     */
+    Signals = "signals",
 };

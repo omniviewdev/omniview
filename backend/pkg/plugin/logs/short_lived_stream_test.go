@@ -100,7 +100,7 @@ func shortLivedServe() {
 		}
 	}()
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: shortLivedPluginID}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(shortLivedPluginID),
 		VersionedPlugins: map[int]goplugin.PluginSet{sdk.CurrentProtocolVersion: {
 			"log": &sdklogs.Plugin{Impl: manager},
 			"lifecycle": &lc.Plugin{Impl: &lc.Server{
@@ -245,7 +245,7 @@ func startShortLivedChild(t *testing.T) *shortLivedChild {
 	child.cmd.Env = append(os.Environ(), shortLivedChildEnv+"=1", shortLivedParentEnv+"="+strconv.Itoa(os.Getpid()))
 	clientLog := &shortLivedStderr{} // what go-plugin says, for a start that fails
 	child.client = goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: shortLivedPluginID}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(shortLivedPluginID),
 		VersionedPlugins: map[int]goplugin.PluginSet{
 			sdk.CurrentProtocolVersion: {"log": &sdklogs.Plugin{}, "lifecycle": &lc.Plugin{}},
 		},

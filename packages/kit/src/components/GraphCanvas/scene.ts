@@ -1,5 +1,6 @@
+import { crowded, emptyGrid, put, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect, GraphScene, GraphSceneEdge, GraphSceneIcon, GraphSceneNode, GraphScenePath, GraphSceneRing, GraphSceneSlot } from './engine';
-import { CHAR_WIDTH, DOCKED_LIMIT, EDGE_LABEL_MAX_CHARS, flowDockBoxes, flowLabel, flowPillBox, nodeSublabel, onEllipse, overlaps, truncateMiddle, unite } from './geometry';
+import { CHAR_WIDTH, DOCKED_LIMIT, EDGE_LABEL_MAX_CHARS, flowDockBoxes, flowLabel, flowPillBox, nodeSublabel, onEllipse, truncateMiddle, unite } from './geometry';
 import type { GraphLayout, PlacedRing } from './layout';
 import { sameNodeExceptStatus, sameStatus, type GraphModel } from './model';
 import { pathPoint } from './path';
@@ -29,14 +30,15 @@ function wordBox(label: string, at: GraphPoint): GraphRect {
   return { x0: at.x - half, y0: at.y - RING_LABEL_HEIGHT / 2, x1: at.x + half, y1: at.y + RING_LABEL_HEIGHT / 2 };
 }
 
-/** The place on a ring's ellipse for its word: the one the layout chose when nothing is there, else the nearest round the ellipse (on either side of it) where nothing is, or none. */
-function clearPlace(ring: PlacedRing, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
-  const clear = (at: GraphPoint): boolean => {
-    const box = wordBox(label, at);
-    return taken.every((other) => !overlaps(box, other, RING_WORD_GAP));
-  };
+/** Whether a word centred on `at` keeps clear of every box in `taken`. */
+function clearWord(taken: Grid, label: string, at: GraphPoint): boolean {
+  const { x0, y0, x1, y1 } = wordBox(label, at);
+  return !crowded(taken, x0 - RING_WORD_GAP, y0 - RING_WORD_GAP, x1 + RING_WORD_GAP, y1 + RING_WORD_GAP);
+}
 
-  if (clear(ring.labelAt)) {
+/** The place on a ring's ellipse for its word: the one the layout chose when nothing is there, else the nearest round the ellipse (on either side of it) where nothing is, or none. */
+function clearPlace(ring: PlacedRing, label: string, taken: Grid): GraphPoint | undefined {
+  if (clearWord(taken, label, ring.labelAt)) {
     return ring.labelAt;
   }
 
@@ -47,7 +49,7 @@ function clearPlace(ring: PlacedRing, label: string, taken: readonly GraphRect[]
       const there = onEllipse(ring.rx, ring.ry, start + (side * near * 2 * Math.PI) / RING_WORD_PLACES);
       // Rounded to a hundredth, as the layout rounds its positions.
       const at = { x: Math.round((ring.cx + there.x) * 100) / 100, y: Math.round((ring.cy + there.y) * 100) / 100 };
-      if (clear(at)) {
+      if (clearWord(taken, label, at)) {
         return at;
       }
     }
@@ -61,7 +63,7 @@ function clearPlace(ring: PlacedRing, label: string, taken: readonly GraphRect[]
  * the word keeps that place only when it is clear of the room of every node (body, label and pill), of every slot and of the words of the rings inside it, and otherwise takes the nearest place round its ellipse that is. A ring with no such place is drawn
  * without its word: the rings are decoration, and a word over a name is worse than none.
  */
-function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, taken: GraphRect[]): GraphSceneRing[] {
+function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, taken: Grid): GraphSceneRing[] {
   return layout.rings.map((ring) => {
     const shape = { step: ring.step, cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry };
     const label = ringLabel(ring.step);
@@ -74,7 +76,7 @@ function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, taken
       return { ...shape, label: '', labelAt: ring.labelAt };
     }
 
-    taken.push(wordBox(label, at));
+    put(taken, wordBox(label, at));
     return { ...shape, label, labelAt: at };
   });
 }
@@ -88,13 +90,8 @@ export function bundleLabel(path: GraphScenePath): string | undefined {
 }
 
 /** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words. */
-export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
-  const clear = (at: GraphPoint): boolean => {
-    const box = wordBox(label, at);
-    return taken.every((other) => !overlaps(box, other, RING_WORD_GAP));
-  };
-
-  if (clear(middle)) {
+export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid): GraphPoint | undefined {
+  if (clearWord(taken, label, middle)) {
     return middle;
   }
 
@@ -102,7 +99,7 @@ export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: s
     const at = pathPoint(path, share);
     // Rounded to a hundredth, as the layout rounds its positions.
     const rounded = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
-    if (clear(rounded)) {
+    if (clearWord(taken, label, rounded)) {
       return rounded;
     }
   }
@@ -322,11 +319,15 @@ export function buildScene(
   ringLabel: (step: number) => string, slots: readonly GraphSlot[] = [], shaped?: ShapedGraph, originals?: ReadonlyMap<string, CanvasNode>, paint?: GraphStatus,
 ): GraphScene {
   const nodes: GraphSceneNode[] = [];
-  const taken = layout.nodes.map((node) => node.box);
+  const taken = emptyGrid();
+  for (const { box } of layout.nodes) {
+    put(taken, box);
+  }
+
   let bounds = layout.bounds;
   let content = layout.content;
   function reserve(box: GraphRect) {
-    taken.push(box);
+    put(taken, box);
     const next = unite(bounds, box);
     content = bounds === content ? next : unite(content, box);
     bounds = next;
@@ -434,17 +435,20 @@ export function buildScene(
     const labelAt = at ?? route.labelAt;
     const visible = labelled ? label : count;
     if (visible !== undefined) {
-      taken.push(wordBox(visible, labelAt));
+      put(taken, wordBox(visible, labelAt));
     }
 
     const status = paint?.edges.get(edge.id);
+    const spine = layout.flow === undefined ? undefined : route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id);
+    const role = edge.role ?? 'reference';
     edges.push({
       id: edge.id,
       ...(status === undefined ? undefined : { status }),
       from: edge.from,
       to: edge.to,
       // Spine connections route as elbows, except self-loops, which the ranker marks reversed.
-      ...(layout.flow === undefined ? undefined : { spine: route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id) }),
+      ...(spine === undefined ? undefined : { spine }),
+      ...(spine === false && (role === 'reference' || role === 'placement') ? { quiet: true } : undefined),
       path: route.path,
       arrow: showsArrow(edge) ? route.arrow : undefined,
       label,
@@ -468,4 +472,47 @@ export function buildScene(
 
   const scene: GraphScene = { nodes, edges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
   return layout.groups === undefined ? scene : { ...scene, groups: layout.groups };
+}
+
+/** Equal plain data, whatever its identity. The originals in it are mostly the same objects, so few are read. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) {
+    return false;
+  }
+
+  const [left, right] = [a as Readonly<Record<string, unknown>>, b as Readonly<Record<string, unknown>>];
+  let keys = 0;
+  for (const key in left) {
+    keys += 1;
+    if (!(key in right) || !sameData(left[key], right[key])) {
+      return false;
+    }
+  }
+
+  for (const _ in right) {
+    keys -= 1;
+  }
+
+  return keys === 0;
+}
+
+function keep<T extends { readonly id: string }>(before: readonly T[], next: readonly T[]): readonly T[] {
+  const prior = new Map(before.map((item) => [item.id, item]));
+  let same = before.length === next.length;
+  const items = next.map((item, index) => {
+    const old = prior.get(item.id);
+    const drawn = old !== undefined && sameData(old, item) ? old : item;
+    same &&= drawn === before[index];
+    return drawn;
+  });
+  return same ? before : items;
+}
+
+/** The next scene with the cards and lines of the one before it wherever they are equal, so that an update draws only what changed. */
+export function keepDrawn(before: GraphScene, next: GraphScene): GraphScene {
+  return { ...next, nodes: keep(before.nodes, next.nodes), edges: keep(before.edges, next.edges) };
 }

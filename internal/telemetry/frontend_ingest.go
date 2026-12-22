@@ -686,7 +686,7 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 	out := make([]attribute.KeyValue, 0, len(r.Attrs)+len(r.Local))
 	for key, v := range r.Attrs {
 		decl, ok := in.policy.Attribute(key)
-		if !ok || !in.policy.Allowed(sig, r.Name, key) {
+		if !ok || key == string(telemetrykeys.AttrPyroscopeProfileID) || !in.policy.Allowed(sig, r.Name, key) {
 			in.rejects[rejectAttributeDrop]++
 			continue
 		}

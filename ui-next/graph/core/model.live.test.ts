@@ -4,7 +4,7 @@ import { graphLenses, typeVisualKey, type VisualReader, type VisualStyle } from 
 import { describe, expect, it, vi } from 'vitest';
 import { createGraphDouble, deltaOf, LIVE_STATE, LOADING_STATE, NO_CHANGES } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, STATUS_SINCE, version, versions, world, type World } from '../testing';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, edgeChange, fakeConnections, fakeKinds, fakeMemory, fakeRecorded, fakeTimers, HOST_FACTS, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, STATUS_SINCE, version, versions, world, type World, CHOSE_RINGS } from '../testing';
 import { CHANGES_PAGE, CHANGES_PAGES, createGraphModel, FACTS_GAP_MS, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 import { createWindowMemory } from './windowMemory';
 
@@ -84,7 +84,7 @@ describe('the resolved visuals of a neighbourhood', () => {
     const model = createGraphModel({
       history: host.reads, graphVisuals,
       kinds: fakeKinds().port, connections: fakeConnections().source, recorded: fakeRecorded().source,
-      writeRoute: vi.fn(), memory: fakeMemory(), window: createWindowMemory(),
+      writeRoute: vi.fn(), memory: fakeMemory(CHOSE_RINGS), window: createWindowMemory(),
       clock: { now: () => START, tick: () => 0 }, timers: clock.timers,
     }, params);
     host.bindings.drive(model);

@@ -10,9 +10,9 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
@@ -161,7 +161,7 @@ type sessionKeeper struct {
 
 func (*sessionKeeper) ID() string                    { return "keeper" }
 func (*sessionKeeper) Name() string                  { return "Keeper" }
-func (*sessionKeeper) Tools() []actions.MCPHostTool  { return nil }
+func (*sessionKeeper) Tools() []toolcatalog.HostTool { return nil }
 func (*sessionKeeper) Subscribe(func()) func()       { return func() {} }
 func (k *sessionKeeper) SessionEnded(session string) { k.ended <- session }
 
@@ -170,8 +170,8 @@ func (k *sessionKeeper) SessionEnded(session string) { k.ended <- session }
 func TestTheRelayTellsTheFamiliesThatKeepSomethingForASessionThatItEnded(t *testing.T) {
 	keeper := &sessionKeeper{ended: make(chan string, 1)}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
-		HostTools: []actions.HostFamily{&fakeFamily{}, keeper},
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
+		HostTools: []toolcatalog.HostTools{&fakeFamily{}, keeper},
 	})
 	config := DefaultConfig("shared-secret")
 	config.Enabled = true

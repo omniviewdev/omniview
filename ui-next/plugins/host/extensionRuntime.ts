@@ -1,4 +1,5 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
+import { boundCalls } from '../boundCalls';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's. The
 // shared entry that the owners' pages import is never handed to a contributor. Nothing here is a sandbox: a contributor is trusted code in the host's realm (R10), so this closes what the host links, not what a script can reach on `globalThis`.
@@ -107,69 +108,65 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     return twin as T;
   };
 
-  // Each call builds its options anew with the contributor's ID last: the caller's own object, which may hold a getter, a proxy or another ID, is read once here and never handed on.
+  // Every plugin ID of a call is the contributor's, as a page's is its plugin's (`boundCalls.ts`).
+  const own = boundCalls(contributor, runtime);
   const bound = {
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
-      return fence(runtime.useConnectionReadiness({ ...options, pluginID: contributor }), 'useConnectionReadiness');
+      return fence(own.useConnectionReadiness(options), 'useConnectionReadiness');
     },
     useConnectionMetadata: options => {
       ready('useConnectionMetadata');
-      return fence(runtime.useConnectionMetadata({ ...options, pluginID: contributor }), 'useConnectionMetadata');
+      return fence(own.useConnectionMetadata(options), 'useConnectionMetadata');
     },
     useConnections: options => {
       ready('useConnections');
-      return fence(runtime.useConnections({ ...options, plugin: contributor }), 'useConnections');
+      return fence(own.useConnections(options), 'useConnections');
     },
     useResourceTypes: options => {
       ready('useResourceTypes');
-      return fence(runtime.useResourceTypes({ ...options, pluginID: contributor }), 'useResourceTypes');
+      return fence(own.useResourceTypes(options), 'useResourceTypes');
     },
     useResolvedResourceTarget: options => {
       ready('useResolvedResourceTarget');
-      return fence(runtime.useResolvedResourceTarget({ ...options, pluginID: contributor }), 'useResolvedResourceTarget');
-    },
-    useResources: options => {
-      ready('useResources');
-      return fence(runtime.useResources({ ...options, pluginID: contributor }), 'useResources');
+      return fence(own.useResolvedResourceTarget(options), 'useResolvedResourceTarget');
     },
     // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's.
     useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');
-      const own = binding && { ...binding, plugin: contributor };
+      const copied = binding && { ...binding, plugin: contributor };
       // Like callAction, an action needs a person's press, and a contributor reads no graph: the entry's `useBinding` serves a graph binding to the page of a plugin only (`PluginGraphBinding`), and a contributor is
       // not that page. Check the copy we pass on and refuse serialization hooks that could substitute another source.
-      const source: unknown = own?.source;
-      if (own && (source === 'read' || source === 'graph' || (source !== undefined && typeof source !== 'string') || 'toJSON' in own)) {
+      const source: unknown = copied?.source;
+      if (copied && (source === 'read' || source === 'graph' || (source !== undefined && typeof source !== 'string') || 'toJSON' in copied)) {
         scope.calls.failed++;
         throw new Error(source === 'graph' ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
       }
 
-      return fence(runtime.useBinding(own, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
+      return fence(own.useBinding(copied, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
     },
-    // The measurements of the contributor's own resources: the owner a metric hook names is the plugin whose resources are measured.
     useMetricCatalog: options => {
       ready('useMetricCatalog');
-      return fence(runtime.useMetricCatalog({ ...options, ownerPluginID: contributor }), 'useMetricCatalog');
+      return fence(own.useMetricCatalog(options), 'useMetricCatalog');
     },
     useMetricObservation: options => {
       ready('useMetricObservation');
-      return fence(runtime.useMetricObservation({ ...options, ownerPluginID: contributor }), 'useMetricObservation');
+      return fence(own.useMetricObservation(options), 'useMetricObservation');
     },
     useTableMetricObservation: options => {
       ready('useTableMetricObservation');
-      return fence(runtime.useTableMetricObservation({ ...options, ownerPluginID: contributor }), 'useTableMetricObservation');
+      return fence(own.useTableMetricObservation(options), 'useTableMetricObservation');
     },
     // The imperative twin of `useConnections`, for a command: asked once, as the contributor's plugin, and refused once its load is withdrawn. The copy is fenced per LOAD and not per run of a command, because it cannot tell which run a call comes from: after a command's deadline, its offer turned off
     // or the connection to the host lost its `signal` aborts and `openPage` and `copyText` refuse, but a call that its code goes on to make here is refused only when the contributor's load is withdrawn (`extension-api-v1.md`, "Commands", "Your backend").
     // oxlint-disable-next-line typescript/promise-function-async -- a refused call throws, as every other function of the copy does, and does not reject: async would change what the table of the copy's refusals says
     listConnections: options => {
       ready('listConnections');
-      return runtime.listConnections({ ...options, plugin: contributor });
+      return own.listConnections(options);
     },
     openLogSession: (request, options) => {
       ready('openLogSession');
-      return track(runtime.openLogSession({ ...request, plugin: contributor }, options));
+      return track(own.openLogSession(request, options));
     },
   } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
 

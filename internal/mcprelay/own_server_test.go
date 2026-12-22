@@ -19,7 +19,7 @@ import (
 
 func newOwnRelay(t *testing.T, address string) (*Relay, *ServiceWrapper, context.Context) {
 	t.Helper()
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test", Broker: actions.NewBroker(withSettingsApproval(nil))})
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test", Broker: actions.NewBroker(withSettingsApproval(nil))})
 	relay.listenAddr = address
 	require.NoError(t, relay.loadConfig())
 	t.Cleanup(relay.stopListener)

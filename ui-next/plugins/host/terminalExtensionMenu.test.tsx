@@ -50,7 +50,7 @@ const peerRow: ExtensionSource = { id: peer, generation: 'peer-life', ordinaryRe
     { ...definition, id: 'show', label: 'Open inspection', action: { kind: 'openView', point: detailPoint, offer: 'inspect' }, requests: [] },
     { ...view, id: 'inspect', label: 'Inspection', requests: [] }],
   bindings: [{ target: point, offer: 'describe', when: [{ field: 'mark', equals: 'managed' }] }, { target: point, offer: 'show' }, { target: detailPoint, offer: 'inspect' }] }) };
-const page: DetailPageV1 = { kind: 'detail', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'main', label: 'Overview' }] },
+const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'main', label: 'Overview' }] },
   usePage: () => {
     throw new Error('Terminal menu must not mount the foreground page');
   } };

@@ -152,6 +152,18 @@ describe('the crash notice, per level', () => {
     expect(broken.shown().map((record) => record.title)).toContain(CRASH_NOTICES.failed.title);
   });
 
+  it('a kept or failed crash send offers Report… on the newest report', async () => {
+    const held = rig({ send: { ...NONE, deferred: 1 } });
+    watchCrashNotices(held.host, held.notices.store);
+    held.send({ kind: 'ask', count: 1, ids: ['a'] });
+    held.notices.store.run(held.shown()[0]?.id ?? '', 'send');
+    await flush();
+    const kept = held.shown().find((record) => record.title === CRASH_NOTICES.kept.title);
+    held.notices.store.run(kept?.id ?? '', 'report');
+    await flush();
+    expect(held.calls).toContain('report a');
+  });
+
   it('crash and above, auto-send on: the host sends no notice, and the window shows none', async () => {
     const t = rig({ pending: { kind: '', count: 0, ids: [] } });
     watchCrashNotices(t.host, t.notices.store);

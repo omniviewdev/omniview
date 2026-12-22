@@ -133,6 +133,11 @@ func (c *controller) ObserveCatalog(ctx context.Context, pluginID string, route 
 	if err := json.Unmarshal(encoded, &owned); err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
 	}
+	// A presentation is for the window's own screens. The connection broker hands this catalog to another plugin and
+	// the agent relay reads it: neither is sent one.
+	for i := range retained.Types {
+		retained.Types[i].Presentation = nil
+	}
 	set, err := c.resolveCatalogAuthoritySetWithProof(context.WithValue(ctx, sourceEpochKey{}, admission.epoch), pluginID, route, owned, admission, expected)
 	if err != nil {
 		return resourcev2.Catalog{}, Observation{}, err

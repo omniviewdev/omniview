@@ -39,7 +39,7 @@ export const STRUCTURE_ROOM = 700;
 /** The two pages of a tab have separate choices. A result drawn outside a tab keeps its own. */
 export const StructureContext = createContext<{ readonly model: GraphModel; readonly state: GraphSnapshot } | undefined>(undefined);
 
-const RINGS: Projection = { layout: 'rings', lens: undefined, groupBy: undefined, direction: undefined };
+const STRUCTURE: Projection = { layout: 'flow', lens: undefined, groupBy: undefined, direction: undefined };
 const PRESETS = Object.values(graphLenses);
 const AUTOMATIC = { value: '', label: TOOLBAR.automatic };
 const GROUP_OPTIONS = Object.entries(TOOLBAR.group).map(([value, label]) => ({ value, label }));
@@ -67,7 +67,7 @@ function grouping(value: string): GraphLens['groupBy'] | undefined {
 export function useStructure(surface: 'explore' | 'query'): StructureBinding {
   const tab = useContext(StructureContext);
   const explore = surface === 'explore' ? tab : undefined;
-  const [local, setLocal] = useState(RINGS);
+  const [local, setLocal] = useState(STRUCTURE);
   const [closed, setClosed] = useState<Closed>();
   const query = tab?.state.queryProjection ?? local;
   const chosen = explore?.state.projection ?? query;

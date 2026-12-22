@@ -1,6 +1,6 @@
 import { Chip, Disclosure, Field, FormActions, MissingValue, Status, Text, TextInput, formatTime } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
+import { CHANGES_UNCHECKED, CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, DEPENDENTS_ADVISORY, DependentTypes, dependentsRollup, dependentsSummary, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import type { DependentCounts } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
@@ -44,20 +44,25 @@ function Value({ text }: { readonly text: string | undefined }) {
   return text === undefined ? <MissingValue name="Value withheld" /> : <bdi>{visibleText(text)}</bdi>;
 }
 
-function ChangeItem({ change: { path, op, before, after } }: { readonly change: Change }) {
+// The words of a change the run sends, and of a difference of the server's from it, whose two sides are what was asked for and what would be stored.
+const sentWords = { ...opWord, before: 'Before', after: 'After' } as const;
+const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', before: 'You asked for', after: 'Server would store' } as const;
+const SERVER_CHANGES = 'The server would also change, or would not keep';
+
+function ChangeItem({ change: { path, op, before, after }, words }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords }) {
   return (
     <li className={styles.change}>
       <div className={styles.target}>
-        <Text variant="caption" tone="muted">{opWord[op]}</Text>
+        <Text variant="caption" tone="muted">{words[op]}</Text>
         <code className={styles.path}><bdi>{visibleText(path)}</bdi></code>
       </div>
       <dl className={styles.values}>
         {op !== 'add' && <>
-          <dt>Before</dt>
+          <dt>{words.before}</dt>
           <dd><Value text={before} /></dd>
         </>}
         {op !== 'remove' && <>
-          <dt>After</dt>
+          <dt>{words.after}</dt>
           <dd><Value text={after} /></dd>
         </>}
       </dl>
@@ -69,7 +74,7 @@ function ChangeItem({ change: { path, op, before, after } }: { readonly change: 
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0 } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   return (
@@ -80,16 +85,24 @@ function Why({ context }: { readonly context: RunContext }) {
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
             <span className={styles.preview}>
-              <Status role="info">Previewed</Status>
+              {unchecked === true ? <Status role="attention">Not checked</Status> : <Status role="info">Previewed</Status>}
               <Text variant="caption" tone="muted"><time dateTime={new Date(previewedAt).toISOString()}>{formatTime(previewedAt, 'time')}</time></Text>
             </span>
           )}
         </div>
+        {unchecked === true && <Text as="p" variant="caption">{CHANGES_UNCHECKED}</Text>}
         {changes.length > 0 && <ol className={styles.changeList} aria-label="Changes">
-          {changes.map((change, index) => <ChangeItem key={index} change={change} />)}
+          {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
       </div>
+      {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
+        <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
+        {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
+          {serverChanges.map((change, index) => <ChangeItem key={index} change={change} words={serverWords} />)}
+        </ol>}
+        {omittedServerChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedServerChanges)} more not shown`}</Text>}
+      </div>}
       <dl className={styles.facts}>
         {(hasTitle || hasID) && <>
           <dt>Check</dt>
@@ -224,7 +237,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
     };
   }, []);
 
-  const { subject, origin, context } = request;
+  const { subject, origin, context, pageOf } = request;
+  // The plugin whose page asked, as text: its id is the host's, and still shown escaped and cut.
+  const page = pageOf === undefined ? undefined : cut(pageOf, KIND_LIMIT);
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
@@ -269,7 +284,9 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
               <Cutoff hidden={kind.hidden + meta.hidden} />
             </div>
             <div className={styles.asks}>
-              <Chip tone={isAgent ? 'warning' : 'neutral'} icon={isAgent ? 'plug' : 'user'}>{isAgent ? 'External agent' : 'IDE window'}</Chip>
+              <Chip tone={isAgent || page !== undefined ? 'warning' : 'neutral'} icon={isAgent || page !== undefined ? 'plug' : 'user'}>
+                {isAgent ? 'External agent' : page !== undefined ? 'Plugin page' : 'IDE window'}
+              </Chip>
             </div>
           </div>
         )}
@@ -277,6 +294,12 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           <Text as="p"><bdi>{message}</bdi></Text>
           <Cutoff hidden={messaged.hidden} />
           {isAgent && subject === undefined && <Text as="p" variant="caption" tone="muted">Requested by an external agent.</Text>}
+          {page !== undefined && (
+            <div role="group" aria-label="Asked by">
+              <Text as="p" variant="caption" tone="muted">A page of <bdi>{visibleText(page.text)}</bdi> asks.</Text>
+              <Cutoff hidden={page.hidden} />
+            </div>
+          )}
         </div>
       </header>
       <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>

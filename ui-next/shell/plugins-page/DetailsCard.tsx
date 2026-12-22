@@ -70,7 +70,7 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Size', value: packageSize(release?.artifact_size ?? 0) },
     { label: 'Signature', value: signatureOf(installed) },
     { label: 'Works with', value: worksWith },
-    { label: 'Requires', value: installed?.dependencies.join(', ') ?? '' },
+    { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },

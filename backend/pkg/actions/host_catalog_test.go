@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -22,22 +23,22 @@ import (
 type catalogFamily struct {
 	id   string
 	mu   sync.Mutex
-	tool []MCPHostTool
+	tool []toolcatalog.HostTool
 	subs map[int]func()
 	next int
 }
 
-func newCatalogFamily(id string, tools ...MCPHostTool) *catalogFamily {
+func newCatalogFamily(id string, tools ...toolcatalog.HostTool) *catalogFamily {
 	return &catalogFamily{id: id, mu: sync.Mutex{}, tool: tools, subs: map[int]func(){}, next: 0}
 }
 
 func (f *catalogFamily) ID() string   { return f.id }
 func (f *catalogFamily) Name() string { return "Fixture family" }
 
-func (f *catalogFamily) Tools() []MCPHostTool {
+func (f *catalogFamily) Tools() []toolcatalog.HostTool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]MCPHostTool(nil), f.tool...)
+	return append([]toolcatalog.HostTool(nil), f.tool...)
 }
 
 func (f *catalogFamily) Subscribe(changed func()) func() {
@@ -54,7 +55,7 @@ func (f *catalogFamily) Subscribe(changed func()) func() {
 }
 
 // set replaces the tools and tells the subscribers, as a family does after it changed.
-func (f *catalogFamily) set(tools ...MCPHostTool) {
+func (f *catalogFamily) set(tools ...toolcatalog.HostTool) {
 	f.mu.Lock()
 	f.tool = tools
 	f.mu.Unlock()
@@ -80,20 +81,22 @@ func (f *catalogFamily) subscribers() int {
 	return len(f.subs)
 }
 
-func catalogTool(id string) MCPHostTool {
-	return MCPHostTool{
+func catalogTool(id string) toolcatalog.HostTool {
+	return toolcatalog.HostTool{
 		Descriptor: sdkaction.Descriptor{
 			ID: id, Label: "Fixture", Description: "A fixture tool.", Icon: "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
 			ParamsSchema: sdkaction.Schema{Properties: nil, Required: nil, Description: "", AdditionalProperties: new(false)}.Ptr(), OutputSchema: nil, Hidden: false,
 			Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "", DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: true, OpenWorld: false,
 			Keybinding: "", Presentation: nil, Bulk: false, Preview: "", Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
 		},
-		Handler:          func(context.Context, json.RawMessage) (MCPHostResult, error) { return MCPHostResult{}, nil },
+		Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
+			return toolcatalog.HostResult{}, nil
+		},
 		NativeOperations: nil,
 	}
 }
 
-func catalogPaletteTool(id string) MCPHostTool {
+func catalogPaletteTool(id string) toolcatalog.HostTool {
 	tool := catalogTool(id)
 	tool.Presentation = &sdkaction.Presentation{Primary: false, Palette: new(true), Agent: nil}
 	return tool
@@ -162,7 +165,7 @@ func TestTheDeleteDescriptorIsDeclaredOnceInGo(t *testing.T) {
 	require.NotNil(t, d.Presentation.Agent)
 	require.False(t, *d.Presentation.Agent)
 	require.Nil(t, d.Presentation.Palette)
-	require.False(t, MCPEligible(&d))
+	require.False(t, toolcatalog.Eligible(&d))
 	require.False(t, paletteDeclared(&d))
 }
 
@@ -249,7 +252,7 @@ func TestACatalogDropsADescriptorThatFailsTheChecksAndKeepsTheOthers(t *testing.
 }
 
 func TestAnIdThatIsNotAHostIdIsNotListed(t *testing.T) {
-	var tools []MCPHostTool
+	var tools []toolcatalog.HostTool
 	for _, id := range []string{
 		"fixture_echo", "host/delete", "omniview/Delete.v1", "omniview/fixture.echo", "omniview/fixture.echo.v0", "omniview/fixture.echo.v01",
 		"omniview/fixture.echo.v1/", " omniview/fixture.echo.v1", "omniview/fixture.v1", "omniview/fixture..v1", "",
@@ -473,7 +476,7 @@ type countingFamily struct {
 	first func()
 }
 
-func (f *countingFamily) Tools() []MCPHostTool {
+func (f *countingFamily) Tools() []toolcatalog.HostTool {
 	tools := f.catalogFamily.Tools()
 	if f.reads.Add(1) == 1 && f.first != nil {
 		f.first()
@@ -507,7 +510,7 @@ func TestAChangeDuringTheFirstReadIsNotLost(t *testing.T) {
 // chattyFamily tells a change inside every read of its tools, whatever they answer.
 type chattyFamily struct{ *catalogFamily }
 
-func (f chattyFamily) Tools() []MCPHostTool {
+func (f chattyFamily) Tools() []toolcatalog.HostTool {
 	tools := f.catalogFamily.Tools()
 	f.tell()
 	return tools
@@ -675,7 +678,7 @@ func TestListHostWithNoEntriesIsAnEmptyList(t *testing.T) {
 }
 
 func hostBenchmarkFamily(count int) *catalogFamily {
-	tools := make([]MCPHostTool, count)
+	tools := make([]toolcatalog.HostTool, count)
 	for i := range tools {
 		tools[i] = catalogTool("omniview/fixture.verb" + strconv.Itoa(i) + ".v1")
 	}

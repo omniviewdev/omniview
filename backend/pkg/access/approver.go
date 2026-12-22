@@ -58,6 +58,13 @@ type RunContext struct {
 	Changes        []Change      `json:"changes,omitempty"`
 	OmittedChanges int           `json:"omittedChanges,omitempty"`
 	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
+	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
+	// It is set only with PreviewedAt, and absent from every other question.
+	Unchecked bool `json:"unchecked,omitempty"`
+	// ServerChanges is where what the plugin's dry run would store differs from the edit: Before is what was asked for and After what the server would
+	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
+	ServerChanges        []Change `json:"serverChanges,omitempty"`
+	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
 }
 
 // DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the
@@ -152,9 +159,12 @@ type Confirmation struct {
 	Incarnation      string            `json:"incarnation"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
-	GrantID string      `json:"grantID,omitempty"`
-	Subject *Subject    `json:"subject,omitempty"`
-	Origin  *Origin     `json:"origin,omitempty"`
+	GrantID string   `json:"grantID,omitempty"`
+	Subject *Subject `json:"subject,omitempty"`
+	Origin  *Origin  `json:"origin,omitempty"`
+	// PageOf is the plugin whose page asked the question, when a page started the run (a page's apply). The host sets it from the lane the call came
+	// on, never from the request; empty for every other question.
+	PageOf  string      `json:"pageOf,omitempty"`
 	Context *RunContext `json:"context,omitempty"`
 	// DependentCounts is what the graph counted of what depends on the one target of a destructive action that a window started. The host sets it and no other caller does: a question of an agent, an automation
 	// or a write has none, so that the JSON of those is what it always was. A batch carries its counts for each target with the target, and not here.

@@ -49,6 +49,20 @@ describe('classify', () => {
     });
   });
 
+  it('a contract failure says which page was refused and by what rule, from the first problem that names a page', () => {
+    const failure = classify(new ContractError(['sidebar needs a label and a title', 'pages.widget.resourceType is not the key of a type', 'pages.other.usePage is not a function']));
+
+    expect(failure.message).toBe('This plugin does not describe its pages in a way this version understands. pages.widget.resourceType is not the key of a type');
+  });
+
+  it('a contract failure bounds the problem it says, and says none for a problem that names no page', () => {
+    const long = classify(new ContractError([`pages.widget ${'x'.repeat(5000)}`]));
+
+    expect(long.message.length).toBeLessThan(340);
+    expect(long.message.endsWith('…')).toBe(true);
+    expect(classify(new ContractError(['home "x" is not one of the pages'])).message).toBe('This plugin does not describe its pages in a way this version understands.');
+  });
+
   it('never puts the plugin\'s own words in the sentence a person reads', () => {
     const failure = classify(new Error('SECRET token=abc123 leaked in a stack'));
 

@@ -395,6 +395,74 @@ func TestGetSchemaFieldsNavigatesSameTargetObservation(t *testing.T) {
 	assert.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 }
 
+// privateHintsDocument declares hints on fields that only the host's path privacy treats as sensitive: the
+// catalog keeps every one of them.
+const privateHintsDocument = `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{
+	"data":     {"type": "object", "default": {"k": "v"}, "additionalProperties": {"type": "string", "default": "d", "examples": ["e"]}},
+	"spec":     {"type": "object", "default": {"replicas": 1, "password": "hunter2"}, "properties": {
+		"password":    {"type": "string", "default": "hunter2", "examples": ["e"]},
+		"apiToken":    {"type": "string", "default": "t"},
+		"replicas":    {"type": "integer", "default": 1},
+		"credentials": {"type": "object", "properties": {"user": {"type": "string", "default": "u", "examples": ["e"]}}},
+		"config":      {"type": "object", "additionalProperties": {"type": "string", "default": "x"}},
+		"list":        {"type": "array", "default": [{"name": "a", "client_key": "k"}], "items": {"type": "object"}}
+	}},
+	"settings": {"type": "object", "default": {"mode": "fast", "nested": [{"Private-Key": "k"}]}},
+	"plain":    {"type": "object", "default": {"mode": "fast", "data": {"k": "v"}}}
+}}`
+
+func schemaFieldsByName(fields []resourcecatalog.FieldInfo) map[string]resourcecatalog.FieldInfo {
+	out := map[string]resourcecatalog.FieldInfo{}
+	for _, f := range fields {
+		name := f.Segment.Name
+		if f.Segment.Kind != resourcecatalog.SegmentField {
+			name = "<" + f.Segment.Kind + ">"
+		}
+		out[name] = f
+	}
+	return out
+}
+
+func requireNoSchemaHints(t *testing.T, name string, f resourcecatalog.FieldInfo) {
+	t.Helper()
+	require.Nil(t, f.Default, "%s must carry no default", name)
+	require.Nil(t, f.Examples, "%s must carry no examples", name)
+	require.False(t, f.AnnotationsOmitted, "%s has no hints to omit", name)
+}
+
+func TestGetSchemaFieldsWithholdsHintsThatPathPrivacyForbids(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(privateHintsDocument)})
+	request := targetedSchemaRequest("conn-1", "available")
+	read := func(path ...resourcecatalog.PathSegment) map[string]resourcecatalog.FieldInfo {
+		t.Helper()
+		out, err := ctrl.GetSchemaFields(testInvocationContext(), "p1", SchemaFieldsRequest{Request: request, Path: path})
+		require.NoError(t, err)
+		return schemaFieldsByName(out.Fields)
+	}
+	field := func(name string) resourcecatalog.PathSegment {
+		return resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentField, Name: name}
+	}
+
+	root := read()
+	// A first-level data payload, and object defaults that hold a private member at any depth.
+	for _, name := range []string{"data", "spec", "settings"} {
+		requireNoSchemaHints(t, name, root[name])
+	}
+	// Only a first-level member named data is a payload.
+	assert.JSONEq(t, `{"mode":"fast","data":{"k":"v"}}`, string(root["plain"].Default))
+
+	spec := read(field("spec"))
+	for _, name := range []string{"password", "apiToken", "credentials", "list"} {
+		requireNoSchemaHints(t, "spec."+name, spec[name])
+	}
+	assert.Equal(t, "1", string(spec["replicas"].Default))
+	// Everything beneath a private name or a data payload.
+	requireNoSchemaHints(t, "spec.credentials.user", read(field("spec"), field("credentials"))["user"])
+	requireNoSchemaHints(t, "data.<mapValue>", read(field("data"))["<mapValue>"])
+	assert.Equal(t, `"x"`, string(read(field("spec"), field("config"))["<mapValue>"].Default))
+}
+
 func TestGetSchemaFieldsRequiresCurrentExplicitTarget(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(editorTestDocument)})

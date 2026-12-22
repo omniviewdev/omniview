@@ -1012,9 +1012,9 @@ func TestEveryPathThatRetiresAPluginProcessRetiresItsCredentialBind(t *testing.T
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel() // the manager's own retry gives up at once
 		pm.ctx = ctx
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 		retiredOnce(t, pm, fake)
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 		retiredOnce(t, pm, fake)
 	})
 	t.Run("a fatal source transport, for the process that is the plugin's own", func(t *testing.T) {
@@ -1077,7 +1077,7 @@ func TestACrashRetiresTheCredentialBindBeforeAnythingIsToldOrRecovered(t *testin
 		require.False(t, bound, "the bind has left the holder, and its stop is under way, when the crash is announced")
 	})
 
-	pm.HandlePluginCrash(credentialPluginID)
+	pm.reportCrash(credentialPluginID)
 
 	require.True(t, announced)
 	pm.credentialBinds.stopping.Wait()
@@ -1287,7 +1287,7 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 	}()
 
 	select {
@@ -1337,7 +1337,7 @@ func TestACrashWhoseBindLossIsSeenFirstIsRecoveredOnceAndItsReportWaitsForNothin
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 	}()
 	select {
 	case <-finished:

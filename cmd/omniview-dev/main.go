@@ -92,13 +92,6 @@ func run(args []string, out, diagnostics io.Writer) int {
 	return runWithInput(context.Background(), args, os.Stdin, out, diagnostics)
 }
 
-// A feature command group is linked only in builds that provide it.
-type featureCommandGroup struct {
-	name        string
-	newCommand  func() *cobra.Command
-	renderError func([]string, io.Writer, io.Writer, error) int
-}
-
 func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "omniview-dev",
@@ -163,9 +156,6 @@ subcommand. To get a current binary, ` + controllerBuildHint + `.`
 	addViteFeedbackCommand(root)
 	addDiagnosticsCommands(root)
 	root.AddCommand(newVersionCommand())
-	for _, feature := range featureCommandGroups() {
-		root.AddCommand(feature.newCommand())
-	}
 	configureCommandGroups(root)
 	return root
 }
@@ -270,13 +260,6 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 	}
 	if err == nil {
 		return 0
-	}
-	if len(args) > 0 {
-		for _, feature := range featureCommandGroups() {
-			if args[0] == feature.name {
-				return feature.renderError(args[1:], out, diagnostics, err)
-			}
-		}
 	}
 	var reported *commandExitError
 	if errors.As(err, &reported) {

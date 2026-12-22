@@ -61,7 +61,6 @@ const VALUES = [
   'useMetricObservation',
   'useResolvedResourceTarget',
   'useResourceTypes',
-  'useResources',
   'useTableMetricObservation',
   'useVisual',
   'useWatchedVisual',
@@ -92,6 +91,12 @@ describe('@omniviewdev/runtime/ui/v2', () => {
     expect('projectGraph' in main).toBe(false);
     expectTypeOf({}).not.toMatchTypeOf<curated.ExtensionRootV1>();
     expectTypeOf(curated.extensionRootOf).returns.toEqualTypeOf<curated.ExtensionRootV1 | undefined>();
+  });
+
+  it('leaves `useResources` to the main entry, which the old app reads: a plugin reads through `useBinding`', () => {
+    expect('useResources' in curated).toBe(false);
+    expect('UseResourcesOptions' in curated).toBe(false);
+    expect(typeof main.useResources).toBe('function');
   });
 
   it('serves the main entry\'s own functions, not copies: the host mounts the providers they read once', () => {

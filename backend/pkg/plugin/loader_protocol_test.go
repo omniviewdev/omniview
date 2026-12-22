@@ -220,7 +220,7 @@ func TestTheAcceptedRangeIsDeclaredOnceAndEveryThingElseIsDerivedFromIt(t *testi
 			assert.Empty(t, set, "protocol %d is only named: it carries no client, so nothing can be dispensed from a plugin that negotiates it", protocol)
 		}
 	}
-	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "log.v2", "metric", "settings", "tools", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
+	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "log.v2", "metric", "signals", "settings", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
 }
 
 func mapKeys[V any](m map[string]V) []string {
@@ -273,7 +273,7 @@ func TestACrashWhoseRecoveryMeetsAPluginOfAnotherProtocolIsNotRetried(t *testing
 	recorder.events = nil
 	recorder.mu.Unlock()
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	assert.Equal(t, 1, state.Attempts, "one attempt, and no second one begun: the loop does not come back for another backoff")
 	events := recorder.getEvents()

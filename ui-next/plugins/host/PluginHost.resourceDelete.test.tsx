@@ -224,6 +224,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   };
   const widget: DetailPageV1 = {
     kind: 'detail',
+    resourceType: 'type:acme/widgets',
     definition: { kind: 'Widget', tile: { icon: 'box' }, list: { page: 'widgets', label: 'Widgets' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
     usePage(context) {
       const row = useDetail();

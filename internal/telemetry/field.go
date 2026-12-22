@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"go.uber.org/zap"
@@ -34,12 +38,14 @@ import (
 // The hub feeds only its policy-filtered batches here. The ordinary zap, trace
 // and diagnostics exporters remain exclusively for a user or policy collector.
 type fieldDelivery struct {
-	base   string
-	reader *sdkmetric.PeriodicReader
-	active atomic.Pointer[fieldSession]
+	profiles fieldProfiles // guarded by Service.mu
+	base     string
+	reader   *sdkmetric.PeriodicReader
+	active   atomic.Pointer[fieldSession]
 }
 
 type fieldSession struct {
+	client         *fieldgateway.Client
 	level          privacy.Level
 	since          time.Time
 	resource       *resourcepb.Resource
@@ -74,6 +80,11 @@ func (f *fieldDelivery) stop(purge bool) error {
 }
 
 func (s *Service) stopFieldIfChanged(cfg Config) error {
+	// Revoke the profile transport before the SDK flushes on Stop, even if
+	// preparing a replacement collector or purging the spool later fails.
+	if !cfg.Profiling || fieldLevel(cfg) != privacy.LevelAll || cfg.PyroscopeEndpoint != "" {
+		s.stopFieldProfiles()
+	}
 	if dst := s.field.active.Load(); dst != nil && dst.level != fieldLevel(cfg) {
 		return s.field.stop(true)
 	}
@@ -83,6 +94,17 @@ func (s *Service) stopFieldIfChanged(cfg Config) error {
 // configureField runs under s.mu. Never replay performance batches after a
 // downgrade, including a change made while the application was not running.
 func (s *Service) configureField(ctx context.Context, cfg Config, since time.Time) error {
+	if err := s.configureFieldSession(ctx, cfg, since); err != nil {
+		return err
+	}
+	dst := s.field.active.Load()
+	if dst == nil || dst.level != privacy.LevelAll || !cfg.Profiling || cfg.PyroscopeEndpoint != "" || s.field.profiles.profiler != nil {
+		return nil
+	}
+	return s.startFieldProfiles(dst)
+}
+
+func (s *Service) configureFieldSession(ctx context.Context, cfg Config, since time.Time) error {
 	f := &s.field
 	if f.base == "" || f.active.Load() != nil || s.hubs.dir == "" {
 		return nil
@@ -142,11 +164,11 @@ func (s *Service) configureField(ctx context.Context, cfg Config, since time.Tim
 	}
 	// Rebuild resource metadata from trusted, low-cardinality values only. Do
 	// not forward environment attributes, the local session or deployment tag.
-	attrs := append(Machine().Attributes(), semconv.ServiceName("omniview"),
+	attrs := append(Machine().Attributes(), semconv.ServiceName(fieldServiceName),
 		semconv.ServiceVersion(s.version), telemetrykeys.AttrChannel.String("feature-ui-next"))
 	res := new(resourcepb.Resource)
 	res.Attributes = store.AttributesToOTLP(attrs)
-	dst := &fieldSession{level: level, since: since, queue: q, metrics: nil, resource: res, durations: durations, healthSnapshot: time.Time{}}
+	dst := &fieldSession{client: client, level: level, since: since, queue: q, metrics: nil, resource: res, durations: durations, healthSnapshot: time.Time{}}
 	dst.metrics = privacy.NewPolicyMetricExporter(fieldMetrics{noopMetricExporter: noopMetricExporter{}, dst: dst}, privacy.ExporterOptions{
 		Policy: policy, Level: level, Destination: privacy.DestUpload,
 		Scrubber: nil, SlowThreshold: 0, MaxValueLen: 0, OnDrop: nil,
@@ -174,10 +196,45 @@ func (d *fieldSession) spans(spans []sdktrace.ReadOnlySpan) error {
 		return nil
 	}
 	req := store.SpansToOTLP(spans)
+	var stalls []*logspb.LogRecord
 	for _, batch := range req.GetResourceSpans() {
 		batch.Resource = d.resource
+		for _, scope := range batch.GetScopeSpans() {
+			for _, span := range scope.GetSpans() {
+				// These are the hosted relay's always-retained names. Keep
+				// the registry names locally and for custom collectors.
+				switch span.GetName() {
+				case telemetrykeys.SpanAppStartupPhase:
+					span.Name = "startup.phase"
+				case telemetrykeys.SpanAppStartup:
+					span.Name = "startup"
+				case telemetrykeys.SpanAppStall:
+					switch scope.GetScope().GetName() {
+					case "github.com/omniviewdev/omniview/internal/telemetry/stall", "github.com/omniviewdev/omniview/internal/telemetry/heartbeat":
+					default:
+						continue
+					}
+					span.Name = "stall"
+					if d.level == privacy.LevelAll {
+						// Project only a selected, policy-filtered stall. A
+						// separate log at detection time could outlive a
+						// rejected trace. Never copy attributes or snapshot paths.
+						stalls = append(stalls, &logspb.LogRecord{ //nolint:exhaustruct // Only event metadata and correlation IDs may leave the host.
+							EventName: telemetrykeys.EventStallDetected, SeverityNumber: logspb.SeverityNumber_SEVERITY_NUMBER_INFO,
+							TimeUnixNano: span.GetEndTimeUnixNano(), ObservedTimeUnixNano: span.GetEndTimeUnixNano(),
+							TraceId: span.GetTraceId(), SpanId: span.GetSpanId(),
+						})
+					}
+				}
+			}
+		}
 	}
-	return d.enqueue(sent.SignalTraces, req)
+	if err := d.enqueue(sent.SignalTraces, req); err != nil || len(stalls) == 0 {
+		return err
+	}
+	return d.enqueue(sent.SignalLogs, &collogpb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		Resource: d.resource, ScopeLogs: []*logspb.ScopeLogs{{LogRecords: stalls}},
+	}}})
 }
 
 func (d *fieldSession) logs(records []sdklog.Record) error {
@@ -267,5 +324,33 @@ type fieldMetrics struct {
 func (e fieldMetrics) Export(_ context.Context, rm *metricdata.ResourceMetrics) error {
 	data := bundle.MetricsToProto(rm)
 	data.Resource = e.dst.resource
+	for _, scope := range data.GetScopeMetrics() {
+		for _, m := range scope.GetMetrics() {
+			for _, point := range m.GetHistogram().GetDataPoints() {
+				linkExemplars(point.GetExemplars())
+			}
+			for _, point := range m.GetExponentialHistogram().GetDataPoints() {
+				linkExemplars(point.GetExemplars())
+			}
+			for _, point := range m.GetSum().GetDataPoints() {
+				linkExemplars(point.GetExemplars())
+			}
+			for _, point := range m.GetGauge().GetDataPoints() {
+				linkExemplars(point.GetExemplars())
+			}
+		}
+	}
 	return e.dst.enqueue(sent.SignalMetrics, &colmetricpb.ExportMetricsServiceRequest{ResourceMetrics: []*metricspb.ResourceMetrics{data}})
+}
+
+// Cloud's managed Prometheus datasource links traceID, whereas OTLP
+// translates TraceId to trace_id. Add the alias only to exemplars, never
+// to series labels. The converter already validated both IDs and discarded
+// untrusted filtered attributes.
+func linkExemplars(exemplars []*metricspb.Exemplar) {
+	for _, ex := range exemplars {
+		ex.FilteredAttributes = []*commonpb.KeyValue{{
+			Key: "traceID", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: hex.EncodeToString(ex.GetTraceId())}},
+		}}
+	}
 }

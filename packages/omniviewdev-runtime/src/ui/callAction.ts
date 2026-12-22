@@ -1,11 +1,12 @@
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { HostActionRequest } from '../action/hostTypes';
 import { Action, type ActionLane } from '../action/native';
+import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
 import type { AccessRoute, ActionRequest, Value } from '../resource/v2/domain';
-import { ResourceActionTargetError } from '../resource/v2/requestJSON';
+import { encodeResourceActionRequestJSON, ResourceActionTargetError } from '../resource/v2/requestJSON';
 
 export interface CallActionOptions {
   /** The plugin whose backend runs the action. */
@@ -111,6 +112,32 @@ export function callPageRun(input: CallActionOptions): Promise<Value> {
   return callOnce(input, 'run', true);
 }
 
+/** What the window's loader holds a page's apply to on the run lane (`ui-next/plugins/loader/pageApplyGate.ts`). */
+export type PageApplyHooks = {
+  /** Checked once, immediately before send, after readiness and encoding: `false` refuses the call before anything is sent. */
+  readonly current: () => boolean;
+  /** Told when the request is handed to the host: from then on only the host can say what came of it. */
+  readonly sent: () => void;
+};
+
+/**
+ * A page's apply of the host's `omniview/resource.apply.v1`, as the window's loader sends it: `callPageRun`, with the window's check of the page on screen immediately before send and word of the send.
+ * Not exported from `ui/v2`.
+ */
+export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks): Promise<Value> {
+  return callOnce(input, 'run', true, hooks);
+}
+
+/**
+ * Withdraws the window's page apply of `request`'s resource that the person has not approved yet, on the run lane's withdrawal (`run-withdraw`), and answers whether the host withdrew it. After the person's
+ * yes it withdraws nothing, and the apply answers its own outcome. Not exported from `ui/v2`.
+ */
+export async function withdrawPageApply(pluginID: string, request: HostActionRequest): Promise<boolean> {
+  const { encoded } = encodeResourceActionRequestJSON(request, [pluginID, 'run-withdraw']);
+  const { value } = await runAction(pluginID, 'run-withdraw', encoded);
+  return value.kind === 'bool' && value.value;
+}
+
 /** Run a unary action from the host, including connection and plugin actions. */
 export function callHostAction(options: CallHostActionOptions): Promise<Value> {
   return callOnce(options, 'unary', false);
@@ -144,7 +171,7 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
   signal?.throwIfAborted();
 }
 
-async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean): Promise<Value> {
+async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<Value> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -156,12 +183,15 @@ async function callOnce({ pluginID, request, signal, current, authorize }: CallH
   const sent: HostActionRequest = { ...request, route: { connection } };
   let running: CancellablePromise<Value> | undefined;
   let answered = false;
-  const currentTarget = resourceOnly ? undefined : current;
+  const currentTarget = resourceOnly ? page?.current : current;
   const beforeDispatch = resourceOnly || authorize === undefined ? undefined : async () => {
     signal?.throwIfAborted();
     if (!(await authorize())) throw rejection(forbidden);
   };
-  const beforeSend = signal || currentTarget ? () => requireCurrent(signal, currentTarget) : undefined;
+  const beforeSend = signal || currentTarget ? () => {
+    requireCurrent(signal, currentTarget);
+    page?.sent();
+  } : undefined;
   let ready = false;
   let sending = false;
   const dispatch = async (): Promise<Value> => {

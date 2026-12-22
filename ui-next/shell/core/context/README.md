@@ -11,6 +11,7 @@ A page writes part of it (its focus), and plugin code runs in the same JavaScrip
 | File | What it is |
 | --- | --- |
 | `active.ts` | `activePageOf(state, before?)`: the tab on screen, its visit, its location and the tab. The same object while those are the same objects, so a reader is told nothing by a change of another tab. |
+| `activeIn.ts` | `activePageIn(tabs, state?)` is the same answer for a reader that has the window's tab store: worked out once for a state of the store, however many readers ask (the key is the store's `getSnapshot`, which the window's wrapper of the store shares). `activePlaceIn(tabs)` is the tab, visit and location alone, the same object until one of them changes, for the window's frame. Every reader of the page on screen in the host (the palette, the notices, the warm-up, the window's frame, the filter button, the chrome facts, the right region and the page context's own facts) asks one of these. |
 | `store.ts` | `createTabContextStore()`: `TabParts` (`focus`, `selection`) for each open tab, bound to the page instance (below). Never saved: a restored tab has none. An equal `set` notifies nobody. A tab that leaves the strip, or the place its page was drawn for, loses its parts; a tab that is not open, or a store that is not attached, holds none. Views V8 adds hover, time and variables here. |
 | `derive.ts` | `derivePageContext(input, before)`: bounds the input, chooses what the page's kind may hold, measures the record, and answers `before` for an input that changes no member. |
 | `admit.ts` | Where data enters: own data members read once, no getter, no inherited member, no iterator; lists looked at only up to their bound. Used by the store and the deriver. |
@@ -24,7 +25,30 @@ A tab keeps its id through a navigation, a reload, and a close and reopen, and a
 - `store.set(instance, parts)` writes nothing for an instance the tab has left. The instance is checked against the tabs as they are, before the page's data is read and again after it (reading a hostile object can run its own code).
 - `store.get(tab)` answers the parts of the page the tab is at; a navigation or a reload drops them, a close drops them, and a reopen that brings the id back holds nothing and gives the old page no way to write.
 
-**For PR 3 (`usePageContext`): respect `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page must get its instance from the `Location` it was drawn for (`DrawnPage.location`), once when it is drawn, and write with that; it must not ask for "the tab's current instance" at the time it writes. Then a held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page.
+**`usePageContext` respects `PageHost`'s held and staged pages.** While a tab moves on, `PageHost` keeps the page it left on screen (`held`, drawn for its own `Location`) and draws the next one (`staged`, for the new `Location`). A page gets its instance from the `Location` object it was drawn for (`DrawnPage.location`, taken at render), the first time it writes, and keeps it for as long as it is drawn for that object; it never asks for "the tab's current instance". The window answers only while the tab is at that very object: a tab that went to another page and came back, or was closed and reopened, is at a place with the same `key` and `generation` and another object, so the page drawn for the first is refused. A held page's late write is refused and the staged page's is not. `store.instance` answers `undefined` for the place the held page was drawn for as soon as the tab has moved, which is how a held page learns it is no longer the page. The window is `ui-next/plugins/host/context.ts`.
+
+## Who reads the connection of a page
+
+`ui-next/plugins/host/context/connection.ts` (`pageConnection`) answers `named`, `readIn`, `verified` and `connected` once for the page on screen, in `PageFacts`. Every reader of the connection of the page on screen reads it there:
+
+- the action host's foreground (`plugins/host/actions/host.ts`, `readForeground`): the tab, visit and place, and `connection.verified`, the key the leases are taken for. The leases, `document.hidden`, `attached` and the events link stay the action host's.
+- the search's ranking (`observedRankingContext` in `plugins/host/PluginHost.tsx`): the entry, `connection.readIn` while `connection.connected`, `connection.verified` for an extension view, and the one dimension of `PageFacts.scope`. The same object while the facts are.
+- the window's scope controls and the values they follow (`PluginHost.tsx`): `connection.readIn`, none for an extension view.
+- the window's own reads of the route of the page on screen (`PluginHost.tsx`): the connection the plugin was last used in (`recents.touch`), the name the lane says for the connection, and the key the lane's connection picker names, all `connection.named`. Read in the render that the change of the tab on screen already causes: no subscription and no commit is added.
+
+A page of the host is a page the host has registered (`hostPageOf`), as the window draws it: a route of a plugin whose id is `host` at a page the host has not registered is that plugin's page, with its connection.
+
+These places work a connection out from the helpers (`connectionOf`, `panelConnectionOf`, `sidebarScope`) because the route they read is not the page on screen:
+
+- `plugins/host/PluginHost.tsx`:
+  - `usePanelConnection` for a page drawn for its own tab (`HostPage`, which a tab kept alive in the background and the page a tab left, held on screen while the next loads, draw too: each drawn page holds one subscription to the connections store, as before), for the page a view's tab came from (`MountedLocation`) and for the route the sidebar of the plugin on the rail is called for.
+  - `sidebarScope` of the sidebar's route (`sidebarLocation`: the page on screen's route only while the rail shows the plugin on screen, else the route that plugin was last shown at): the verified tree, the check before a sidebar entry opens a view, and the check before a bar's item opens one (`useSidebarMenuNavigation`). `MountedLocation` checks the scope of its own tab's view, which stays drawn while its tab is kept alive; the binding of a view tab (`makeConnections`) is asked for any tab's route.
+  - the warm-up's reach (`reachable`, `resolve`) for the route a click would open; the list, detail, overview and custom contributions, and `HostPage`'s links, for the route they are drawn for.
+- `plugins/host/palette.ts`: the route a page opens from (the page on screen, or the route its plugin was last shown at) and the name of a route's connection.
+- `plugins/host/detailScope.ts` (a detail route's own), `plugins/host/sidebarMount.ts` and `plugins/host/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel.ts` (the routes of the panel's sessions).
+- `plugins/host/connections/actions.ts`, `connections/reach.ts` and `connections/recents.ts`: they read the routes of the tabs, not the page on screen.
+
+`plugins/host/connectionName.test.ts` lists every file that reads the route's connection parameter.
 
 ## What a page kind may hold
 
@@ -56,6 +80,7 @@ Applied where data enters, so what is held is already within them.
 ## Who writes and who reads
 
 - Pages write the focus through `usePageContext().setFocus` (the page's own tab, never the active one), and the list writes its selection. Both go through `TabContextStore.set`.
+- The host's list page writes the selection (`plugins/host/pageSelection.ts`) from the table's own selection state: the whole count, and the first 20 checked rows, in the list's order, that an action from the same page could target (its displayed record, read in the page's connection, of a type the page lists). A checked row with no such record counts and is not named, and no row is named while the rows may not be acted on (the list is being read again). A row is named from the record of the current delivery of the page, never from one noted before the page was delivered again. The selection is written with what it was read in (`TabParts.selectionScope`: the connection and the scope choice), and the record names it only while the page on screen is read in the same. A list that draws no table, and a page that failed, clear it. A page that is hidden keeps it.
 - The host reads: `derivePageContext` is pulled by `ui-next/plugins/host/context.ts`; nothing here pushes. Every recompute is caused by a change of a store, never by a clock.
 
 ## Cost

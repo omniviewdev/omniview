@@ -3,6 +3,9 @@ import { formatBytes } from '../model';
 import type { ItemView } from '../types';
 import styles from './Report.module.css';
 
+/** The flight recording is a binary that stays on this computer: it goes in a saved bundle, never in a Send. */
+export const SAVE_ONLY = new Set(['flight']);
+
 export type IncludeListProps = {
   readonly items: readonly ItemView[];
   readonly onToggle: (id: string, on: boolean) => void;
@@ -10,6 +13,11 @@ export type IncludeListProps = {
 };
 
 function detail(item: ItemView): string {
+  const only = SAVE_ONLY.has(item.id) ? 'Save bundle only: never sent. ' : '';
+  return only + base(item);
+}
+
+function base(item: ItemView): string {
   if (item.empty) {
     return item.note === '' ? 'Nothing to include.' : item.note;
   }

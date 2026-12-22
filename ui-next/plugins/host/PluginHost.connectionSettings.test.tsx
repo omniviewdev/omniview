@@ -32,6 +32,7 @@ const loading = (): DetailSource => ({ refreshing: false, refresh: async () => u
 const lane = (context: ContextV1): readonly ShellScopeFace[] => [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }];
 const detail = (plugin: string): DetailPageV1 => ({
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: [] }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context) => {
     told.push({ plugin, page: 'detail', context });

@@ -16,7 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -36,6 +35,18 @@ func actionDescriptor(id string, scope sdkaction.Scope, effect sdkaction.Effect,
 	return d
 }
 
+// optedIn is the descriptor with its plugin's opt-in to agents.
+func optedIn(d sdkaction.Descriptor) sdkaction.Descriptor {
+	d.Presentation = &sdkaction.Presentation{Agent: new(true)}
+	return d
+}
+
+// pluginAction is a read action with no parameters that its plugin opted in to agents with, borrowing the connection of owner when it names one.
+func pluginAction(id string, scope sdkaction.Scope, owner string) sdkaction.Descriptor {
+	return sdkaction.Descriptor{ID: id, Description: "does " + id, Scope: scope, Effect: sdkaction.EffectRead, ConnectionOwner: owner,
+		ParamsSchema: closedFixtureSchema(nil), Presentation: &sdkaction.Presentation{Agent: new(true)}}
+}
+
 // hubFake is the hub as the relay reads and calls it: the plugins' declared connection and plugin actions, and a counting run.
 type hubFake struct {
 	*fakeConnections
@@ -46,6 +57,47 @@ type hubFake struct {
 	catalogReads []string
 	catalogHook  func(plugin string, route resourcev2.AccessRoute) error
 	reply        func(request resourcev2.ActionRequest) resourcev2.Value
+	// callErr is what a run answers with instead of a value, and callHook runs in each run before it answers (the run is cancelled by the context it is given).
+	callErr   error
+	callHook  func(context.Context) error
+	listeners []func()
+	// copied runs in each list of the actions of a route, after the descriptors are copied and before they are answered: the relay then holds a snapshot of what was declared at that moment.
+	copied func(plugin string, route resourcev2.AccessRoute)
+}
+
+// OnInventoryChange is how the host tells the relay that a plugin loaded, unloaded or changed what it declares.
+func (f *hubFake) OnInventoryChange(fn func()) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listeners = append(f.listeners, fn)
+	index := len(f.listeners) - 1
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.listeners[index] = func() {}
+	}
+}
+
+// changed is what the host does after the actions of a plugin changed: it tells every subscriber.
+func (f *hubFake) changed() {
+	f.mu.Lock()
+	told := slices.Clone(f.listeners)
+	f.mu.Unlock()
+	for _, fn := range told {
+		fn()
+	}
+}
+
+// declare changes the actions of a plugin (none removes it) and tells the relay.
+func (f *hubFake) declare(plugin string, list []sdkaction.Descriptor) {
+	f.mu.Lock()
+	if list == nil {
+		delete(f.declared, plugin)
+	} else {
+		f.declared[plugin] = list
+	}
+	f.mu.Unlock()
+	f.changed()
 }
 
 type hubFakeCall struct {
@@ -53,7 +105,13 @@ type hubFakeCall struct {
 	request resourcev2.ActionRequest
 }
 
-func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
+// ListPlugins, like the hub's, answers the error of a context that has ended.
+func (f *hubFake) ListPlugins(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	ids := make([]string, 0, len(f.declared))
 	for id := range f.declared {
 		ids = append(ids, id)
@@ -63,15 +121,25 @@ func (f *hubFake) ListPlugins(context.Context) ([]string, error) {
 }
 
 // ObserveAgentActions answers the declared descriptors of the scope of the route and does NOT filter them: the relay holds the opt-in itself, whatever the hub answers.
-func (f *hubFake) ObserveAgentActions(_ context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+func (f *hubFake) ObserveAgentActions(ctx context.Context, plugin string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, actions.ActionObservation{}, err
+	}
 	f.mu.Lock()
 	f.routes = append(f.routes, plugin+"/"+route.Connection)
+	declared := slices.Clone(f.declared[plugin])
 	f.mu.Unlock()
 	var out []sdkaction.Descriptor
-	for _, d := range f.declared[plugin] {
+	for _, d := range declared {
 		if (route.Connection == "") == (d.Scope == sdkaction.ScopePlugin) {
 			out = append(out, d.Clone())
 		}
+	}
+	f.mu.Lock()
+	copied := f.copied
+	f.mu.Unlock()
+	if copied != nil {
+		copied(plugin, route)
 	}
 	return out, actions.ActionObservation{}, nil
 }
@@ -108,12 +176,24 @@ func (f *hubFake) ObserveCatalog(_ context.Context, plugin string, route resourc
 	return resourcev2.Catalog{}, resource.Observation{}, nil
 }
 
-func (f *hubFake) Action(_ context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+func (f *hubFake) Action(ctx context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return resourcev2.Value{}, err
+	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, hubFakeCall{plugin: plugin, request: request})
-	if f.reply != nil {
-		return f.reply(request), nil
+	hook, callErr, reply := f.callHook, f.callErr, f.reply
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
+	if callErr != nil {
+		return resourcev2.Value{}, callErr
+	}
+	if reply != nil {
+		return reply(request), nil
 	}
 	return resourcev2.Value{Kind: "string", String: "done " + request.Action}, nil
 }
@@ -163,7 +243,13 @@ func rediscover(relay *Relay) {
 // newHubHarnessWith is newHubHarnessLending with no decision of the person's for any loan, and configure run on the options.
 func newHubHarnessWith(t *testing.T, declared map[string][]sdkaction.Descriptor, lent map[string][]sdktypes.Connection, configure func(*Options)) (*harness, *hubFake) {
 	t.Helper()
-	hub := &hubFake{declared: declared, fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{
+	// The default harness's own plugins are running here too, unless the test declares them.
+	for id, list := range fixtureActions() {
+		if _, declares := declared[id]; !declares {
+			declared[id] = list
+		}
+	}
+	hub := &hubFake{declared: declared, reply: fixtureReply, fakeConnections: &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"kubernetes": {{ID: "prod", Name: "Production"}},
 		"widgets":    {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}},
 		"sprockets":  {{ID: "c1", Name: "Sprockets one"}},
@@ -252,25 +338,25 @@ func TestASessionListsTheActionsThatOptedInAndNoOther(t *testing.T) {
 	require.NotContains(t, string(tidy), "connection_id", "a plugin action takes no connection")
 }
 
-// A name that two sources claim is a conflict for both, as for the tools of a plugin: a plugin's tool of the lane that TC1
-// removes keeps its name only when no action of the hub has it, and no plugin's action takes a host family's name.
-func TestAnActionToolNeverTakesAnotherSourcesName(t *testing.T) {
-	hubTool := agentActionTools("widgets", "Widgets", []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopeConnection, sdkaction.EffectRead, new(true), "")})
-	laneTool := BuildCatalog(map[string]tools.PluginTools{"widgets": {
-		Meta:  config.PluginMeta{ID: "widgets", Name: "Widgets"},
-		Tools: []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopeConnection, sdkaction.EffectRead, nil, "")},
-	}})
-	catalog := append(append([]ToolInfo{}, hubTool...), laneTool...)
-	finalizeCatalog(catalog)
-	conflicts := 0
-	for _, tool := range catalog {
-		if tool.MCPName == "widgets_inspect" {
-			require.Equal(t, StatusConflict, tool.Status)
-			conflicts++
+// Discovery names each plugin's tools by what a person calls the plugin: the host's name when it has one, else the plugin's id.
+func TestDiscoveryNamesAPluginByTheHostsNameElseItsID(t *testing.T) {
+	h, _ := newHubHarness(t, map[string][]sdkaction.Descriptor{
+		"widgets": {pluginAction("inspect", sdkaction.ScopeConnection, "")},
+	})
+	h.relay.mu.Lock()
+	defer h.relay.mu.Unlock()
+	names := map[string]string{}
+	for _, tool := range h.relay.catalog {
+		if tool.actionPin != nil || tool.BuiltIn {
+			names[tool.PluginID] = tool.PluginName
 		}
 	}
-	require.Equal(t, 2, conflicts)
+	require.Equal(t, "Kubernetes", names["kubernetes"], "a plugin the host names")
+	require.Equal(t, "widgets", names["widgets"], "a plugin the host has no name for")
+}
 
+// A name that two sources claim is a conflict for both: no plugin's action takes a host family's name.
+func TestAnActionToolNeverTakesAnotherSourcesName(t *testing.T) {
 	// The plugin named omniview is the host's own name space.
 	host := agentActionTools(ident.HostPlugin, "Omniview", []sdkaction.Descriptor{actionDescriptor("inspect", sdkaction.ScopePlugin, sdkaction.EffectRead, new(true), "")})
 	hosted := []ToolInfo{{MCPName: "omniview_inspect", PluginID: ident.HostPlugin, Host: true, Status: StatusOK}}
@@ -325,6 +411,32 @@ func TestAnActionThatDidNotOptInAnswersAnAgentAsOneThatDoesNotExist(t *testing.T
 	require.Equal(t, quietA, quietB)
 	require.Equal(t, borrowA, borrowB)
 	require.Contains(t, quietA, "unknown tool")
+}
+
+// A tool of the deleted tools lane that named a connection owner its manifest did not require was refused when the plugin loaded.
+// The rule holds for connection actions without that check: an opted-in action that names an owner the plugin may not borrow
+// from (no manifest grant: the host's BorrowedConnections refuses the pair) is neither listed nor run, and an agent gets the
+// answer of an action that does not exist.
+func TestAnActionOnAnOwnerThePluginDoesNotRequireAnswersAsOneThatDoesNotExist(t *testing.T) {
+	run := func(declared map[string][]sdkaction.Descriptor) (string, string) {
+		h, hub := newHubHarness(t, declared)
+		enableTools(t, h, "gadgets_peek")
+		session := h.connect(t, nil)
+		listed, err := session.ListTools(t.Context(), nil)
+		require.NoError(t, err)
+		encoded, err := json.Marshal(listed)
+		require.NoError(t, err)
+		answer := callWhole(t, session, "gadgets_peek", map[string]any{"connection_id": "c1"})
+		require.Empty(t, hub.received())
+		return string(encoded), answer
+	}
+	absentList, absentAnswer := run(map[string][]sdkaction.Descriptor{"gadgets": nil})
+	unrequiredList, unrequiredAnswer := run(map[string][]sdkaction.Descriptor{
+		"gadgets": {actionDescriptor("peek", sdkaction.ScopeConnection, sdkaction.EffectRead, new(true), "sprockets")},
+	})
+	require.Equal(t, absentList, unrequiredList)
+	require.Equal(t, absentAnswer, unrequiredAnswer)
+	require.Contains(t, absentAnswer, "unknown tool")
 }
 
 func TestACallOfAnOptedInActionReachesTheHubWithItsPinAndRoute(t *testing.T) {

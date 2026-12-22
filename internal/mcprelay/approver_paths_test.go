@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // relayApprover is the person: it is shown each question once, in the order the broker offers them, and answers when the test says so.
@@ -59,12 +60,6 @@ func automationNeverAnswers(t *testing.T) actions.BrokerOption {
 		t.Error("a question of the relay was put to the approver of an automation")
 		return true, nil
 	}))
-}
-
-func (f *fakeTools) callCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.calls)
 }
 
 // relayRig drives one path of the relay that asks a person, through that path's own entry point.
@@ -131,7 +126,7 @@ func goRelayOutcome(run func() string) <-chan string {
 }
 
 // openAgentRig is an agent's call through the relay's own entry once the call is bound to its session: Confirm, then prepareAgentAttempt, which
-// asks, then the dispatch to the plugin's tool.
+// asks, then the dispatch of the plugin's action through the hub.
 func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 	// authorityFixture, with a session named as the relay names one: the recorder of agent runs takes only a UUID.
 	const agentSession = "05095e14-58ed-47ae-8174-d13de64b69f2"
@@ -139,7 +134,10 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 	cfg := DefaultConfig("shared-secret")
 	cfg.Enabled = true
 	cfg.Global.Preset = PresetAll
-	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
+	write := pluginDescriptor("custom", sdkaction.ScopePlugin)
+	write.Effect = sdkaction.EffectWrite
+	write.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{"input": {Type: sdkaction.SchemaString}})
+	tool := agentActionTools("plugin", "plugin", []sdkaction.Descriptor{write})[0]
 	a.UpdatePolicy(cfg)
 	a.UpdateCatalog([]ToolInfo{tool})
 	sessionLife, endSession := context.WithCancel(context.Background())
@@ -147,9 +145,9 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 	t.Cleanup(a.Retire)
 	session := context.WithValue(a.Authenticate(sessionLife), authoritySessionKey{},
 		&authoritySession{id: agentSession, epoch: a.epoch, ctx: sessionLife, cancel: endSession})
-	tools := &fakeTools{}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"plugin": {write}}, fakeConnections: &fakeConnections{}}
 	relay := &Relay{
-		log: logging.NewNop(), authority: a, broker: actions.NewBroker(person, automationNeverAnswers(t)), tools: tools,
+		log: logging.NewNop(), authority: a, broker: actions.NewBroker(person, automationNeverAnswers(t)), connections: hub,
 		recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	}
 	args := []byte(`{"input":"immutable"}`)
@@ -160,7 +158,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 			bound, err := a.Bind(call, tool, "", args)
 			require.NoError(t, err)
 			return goRelayOutcome(func() string {
-				_, runErr := relay.runToolAttempt(bound, tool, nil, args)
+				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
 				return relayOutcome(runErr)
 			})
 		},
@@ -188,20 +186,20 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			return access.Confirmation{
-				MCPName: tool.MCPName, PluginID: tool.PluginID, CredentialID: a.credential, Kind: string(invocation.KindAgent),
+				MCPName: tool.MCPName, PluginID: tool.PluginID, PluginName: tool.PluginName, CredentialID: a.credential, Kind: string(invocation.KindAgent),
 				SessionID: agentSession, PolicyRevision: a.policy, CatalogRevision: a.catalog,
 				Target:        invocation.Target{Provider: tool.PluginID, Connection: "", ResourceType: "", Object: "", Action: tool.Name, Scope: nil},
-				ArgumentsJSON: string(args), Stage: "exact", Title: tool.MCPName, Label: "Run", Effect: "write", ProviderDeclared: true,
+				ArgumentsJSON: string(args), Stage: "exact", Title: tool.MCPName, Label: "Run", Effect: "write", ProviderDeclared: true, DescriptorDigest: tool.descriptorDigest,
 			}
 		},
-		effects: tools.callCount,
+		effects: hub.callCount,
 	}
 }
 
 // settingsRelay is a relay with its settings window, which is how the relay's own questions are asked.
 func settingsRelay(t *testing.T, person *relayApprover) (*Relay, *ServiceWrapper, context.Context, func(), string) {
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(person, automationNeverAnswers(t)), Notifier: new(recordingNotifier),
 	})
 	require.NoError(t, relay.loadConfig())

@@ -22,7 +22,7 @@ func catalogManager(t *testing.T, entries []CatalogEntry) *pluginManager {
 	catalog, err := NewCatalog(entries)
 	require.NoError(t, err)
 	roots := appstate.NewTestService(t)
-	manager, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
+	manager, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, catalog).(*pluginManager)
 	require.True(t, ok, "NewManager returns the plugin manager")
 	return manager
 }
@@ -321,6 +321,8 @@ func TestCatalogAdmitsEveryCapabilityOnTheListAndNothingElse(t *testing.T) {
 				entry.Metadata.Themes = &config.ThemesSpec{Families: []string{"themes/night.theme.json"}}
 			case c == capability.Checks:
 				entry.Metadata.Checks = &config.ChecksSpec{Packs: []string{"checks/rules.json"}}
+			case c == capability.Agent:
+				entry.Metadata.Agent = &config.AgentSpec{Instructions: "agent/instructions.md"}
 			}
 			_, err := NewCatalog([]CatalogEntry{entry})
 			require.NoError(t, err)
@@ -469,7 +471,6 @@ func TestCatalogSnapshotsNestedMetadata(t *testing.T) {
 		ID: "owned", Version: "1.0.0",
 		Author:       &config.PluginAuthor{Name: "Host"},
 		Capabilities: []string{"ui"},
-		Components:   config.PluginComponents{Resource: []config.PluginResourceComponent{{Resources: []string{"original"}}}},
 		Exports: &config.ExportsSpec{Connections: &config.ConnectionExport{
 			Operations: []string{"get"}, ResourceTypes: []string{"apps/*"},
 		}},
@@ -480,7 +481,6 @@ func TestCatalogSnapshotsNestedMetadata(t *testing.T) {
 	pm := catalogManager(t, []CatalogEntry{entry})
 	entry.Metadata.Capabilities[0] = "resource"
 	entry.Metadata.Author.Name = "Untrusted mutation"
-	entry.Metadata.Components.Resource[0].Resources[0] = "changed"
 	entry.Metadata.Exports.Connections.Operations[0] = "update"
 	entry.Metadata.Exports.Connections.ResourceTypes[0] = "secrets/*"
 	entry.Metadata.Requires.Connections[0].Plugin = "other"
@@ -491,7 +491,6 @@ func TestCatalogSnapshotsNestedMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Host", info.Metadata.Author.Name)
 	require.Equal(t, []string{"ui"}, info.Metadata.Capabilities)
-	require.Equal(t, []string{"original"}, info.Metadata.Components.Resource[0].Resources)
 	require.Equal(t, []string{"get"}, info.Metadata.Exports.Connections.Operations)
 	require.Equal(t, []string{"apps/*"}, info.Metadata.Exports.Connections.ResourceTypes)
 	require.Equal(t, "owner", info.Metadata.Requires.Connections[0].Plugin)

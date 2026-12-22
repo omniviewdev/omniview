@@ -467,7 +467,7 @@ func TestProvidersRegistrationPanicsOnWhatCannotBeServed(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			require.PanicsWithValue(t, "mcprelay: providers: "+c.want, func() {
-				New(Options{Log: logging.NewNop(), Tools: &fakeTools{}, Resources: c.resources, Prompts: c.prompts})
+				New(Options{Log: logging.NewNop(), Resources: c.resources, Prompts: c.prompts})
 			})
 		})
 	}

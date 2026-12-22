@@ -356,6 +356,51 @@ it('refuses to open preview mode for an action with no dry run, and calls nothin
   expect(native.startResourceAction).not.toHaveBeenCalled();
 });
 
+it('holds Preview back for an incomplete form, and a later Enter in a field still means Continue, not Preview', async () => {
+  const { runner, item, user } = setup();
+  native.previewAction.mockResolvedValue(answer);
+  const dialog = await open(runner, item);
+  await user.click(button(dialog, 'Preview'));
+  expect(native.previewAction).not.toHaveBeenCalled();
+  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  expect(field).toHaveAccessibleDescription(/Required/);
+  await user.type(field, '3{Enter}');
+  await waitFor(() => {
+    expect(native.startResourceAction).toHaveBeenCalledOnce(); 
+  });
+  expect(native.previewAction).not.toHaveBeenCalled();
+});
+
+it('previews and runs the same input: what the form held when each command was pressed', async () => {
+  const { runner, item, user } = setup();
+  native.previewAction.mockResolvedValue(answer);
+  const dialog = await open(runner, item);
+  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '18446744073709551615');
+  await user.click(button(dialog, 'Preview'));
+  await within(dialog).findByRole('region', { name: 'Preview' });
+  await user.click(button(dialog, 'Continue'));
+  await waitFor(() => {
+    expect(native.startResourceAction).toHaveBeenCalledOnce(); 
+  });
+  const sent = native.startResourceAction.mock.calls[0][0].request.input;
+  expect(sent).toEqual({ kind: 'map', value: { replicas: { kind: 'uint64', value: '18446744073709551615' } } });
+  expect(native.previewAction.mock.calls[0][1].input).toEqual(sent);
+});
+
+it('lists what the server would store instead apart from the changes', async () => {
+  const { runner, item } = setup(restart);
+  native.previewAction.mockResolvedValue({
+    changes: [{ path: '/a', op: 'replace', before: '1', after: '2' }], warnings: [], blockers: [],
+    server: [{ path: '/b', op: 'add', after: '3' }],
+  });
+  const dialog = await open(runner, item, { preview: true });
+  const result = await within(dialog).findByRole('region', { name: 'Preview' });
+  const server = within(result).getByRole('list', { name: 'The server would also change, or would not keep' });
+  expect(within(server).getAllByRole('listitem')).toHaveLength(1);
+  expect(server).toHaveTextContent('/b');
+  expect(server).not.toHaveTextContent('/a');
+});
+
 it('draws plugin text as inert data', async () => {
   const { runner, item } = setup(restart);
   const payload = '<img src=x onerror=alert(1)>';

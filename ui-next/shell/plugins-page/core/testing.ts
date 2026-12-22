@@ -30,7 +30,6 @@ export function inventoryEntry(id: string, patch: Partial<Omit<InventoryEntry, '
       repository: '',
       website: '',
       tags: [],
-      dependencies: [],
       capabilities: ['resource'],
       ...metadata,
     },

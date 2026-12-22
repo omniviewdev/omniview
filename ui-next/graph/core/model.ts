@@ -200,6 +200,11 @@ export type GraphSnapshot = {
   readonly now: string;
   /** The graph shows now and the host tells the page when it changes: the page is live, and follows now. */
   readonly following: boolean;
+  /**
+   * What is drawn is an answer the page has reason to take as the graph now: it is attached, the last read answered, and every change told since is in it. Not while a change that was told waits for the read that holds it (a removal, a change told while that read is out, a page that was away or that the host stopped telling and then told again), and not
+   * after a read that failed again. It is current again with a read that answers and began after the last change, or when the changes told are applied to it.
+   */
+  readonly current: boolean;
   /** The host tells the page of changes of the connection it shows: false while the host has not granted what the page follows with, has let go of it, or the page's events do not reach it. A page with nothing to follow is live. */
   readonly live: boolean;
   /** The graph is being read again, and has been for a while: a read that is quick is not announced, and one that was announced stays for a moment (`UPDATING_AFTER_MS`, `UPDATING_LEAST_MS`). */
@@ -266,6 +271,8 @@ export type GraphModel = {
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
+  /** The person's choice about the details pane of the view that is shown (History keeps its own); until they make one the page decides. */
+  readonly setDetails: (details: 'open' | 'closed') => void;
   /** How the graph is shown: drawn, or as the list that is its text alternative. */
   readonly setDisplay: (display: UiState['display']) => void;
   /**
@@ -349,7 +356,7 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', links: 'strong', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', links: 'strong', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, details: undefined, historyDetails: undefined, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
 
 /** What a statement tab that is not open keeps of its last run: in the page only, never in the memory of the tab. */
 type Parked = {
@@ -377,6 +384,8 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       hiddenKinds: isStrings(memory.hiddenKinds) ? memory.hiddenKinds : [],
       hiddenRelationships: isStrings(memory.hiddenRelationships) ? memory.hiddenRelationships : [],
       showRemoved: memory.showRemoved !== false,
+      details: memory.details === 'open' || memory.details === 'closed' ? memory.details : undefined,
+      historyDetails: memory.historyDetails === 'open' || memory.historyDetails === 'closed' ? memory.historyDetails : undefined,
       axisHidden: memory.axisHidden === true,
       zone: memory.zone === 'utc' ? 'utc' : 'local',
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
@@ -560,6 +569,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let rebindFeed = false;
   /** The graph is to be read again though no signal came: what the host told cannot be applied to it, or the host did not keep the page told for a while. */
   let graphOwed = false;
+  /**
+   * The signals that the graph that is held is known to hold: those that had come when the last read that answered began, or when the feed's changes were last all applied to it. A signal that came after is a change that the graph may not hold, and until a read answers for it (or
+   * the page has applied it) the graph is not the graph now (`current`).
+   */
+  let graphSeen = 0;
   /**
    * How many times what the page holds of the graph was found not to be what a read gives (`invalidations`), and how many of them a read that answered has made good (`made`). The graph that is drawn is read again until they are as many, though the read may fail: what the host told meanwhile is not
    * applied to a graph that is out of date, and a failed read does not make it current.
@@ -1266,6 +1280,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       ui,
       now: nowInstant,
       following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live') && told,
+      current: attached > 0 && graph.kind === 'ready' && graph.stale === undefined && (request.compare === undefined ? invalidations <= made && graphSeen >= signals : compareView.kind === 'ready' && compareAnswered >= signals),
       live: told,
       follows: followed,
       updating,
@@ -1716,6 +1731,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
         recordedStatusRead = recordedStatus;
         graph = { kind: 'ready', data: { read, at, liveStatus, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()), settled }, stale: undefined };
+        graphSeen = Math.max(graphSeen, startedAt);
         projection.receive(read);
         if (projection.attributes.length > 0) {
           hold();
@@ -2886,6 +2902,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     held.firstApplied = true;
     held.applied = feed.deltas.length;
+    // Everything that was told is in the graph or was found to be in the read: nothing is owed for what came.
+    graphSeen = signals;
     // The page is as of the latest instant the host says the changes are complete up to.
     const settled = pages.reduce((latest, page) => ((parseInstant(page.settled ?? '') ?? 0n) > (parseInstant(latest) ?? 0n) ? (page.settled ?? latest) : latest), data.settled);
     if (settled === data.settled) {
@@ -3453,6 +3471,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     },
     setShowRemoved: (show) => {
       press((held) => ({ ...held, showRemoved: show }));
+    },
+    setDetails: (details) => {
+      press((held) => (request.view === 'history' ? { ...held, historyDetails: details } : { ...held, details }));
     },
     setAxisHidden: (hidden) => {
       press((held) => ({ ...held, axisHidden: hidden }));

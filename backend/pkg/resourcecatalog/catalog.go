@@ -32,7 +32,16 @@ type Catalog struct {
 	connections map[connectionSlot]*Snapshot
 	policy      Policy
 	sequence    uint64
+	resolved    Resolved
 }
+
+// Resolved is told of each resolution of a representation's schema that is published: the schema, or nil when the
+// resolution failed or the target has none. It is called under no lock of the catalog, before any waiter of the
+// resolution has its answer.
+type Resolved func(key ConnectionKey, resourceType, representation string, schema *Schema)
+
+// OnResolved sets who is told. It is set before the catalog is used.
+func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
 
 type connectionSlot struct{ pluginID, connection string }
 
@@ -244,6 +253,27 @@ func (c *Catalog) retireEntryLocked(e *Entry) {
 	}
 }
 
+// Held is the schema of one representation of a type that the catalog can still answer with, and makes no call of the
+// provider. It is nil unless a resolution under this catalog revision, this authority and the target contract of
+// descriptor found the schema, and that answer is still fresh. A resolution that failed since answers nil.
+func (c *Catalog) Held(key ConnectionKey, revision, authority string, descriptor *resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.connections[connectionSlot{key.PluginID, key.Connection}]
+	if s == nil || s.key != key || s.revision != revision {
+		return nil
+	}
+	e := s.entries[[2]string{descriptor.Type, representation.ID}]
+	if e == nil || e.authority != authority || e.RepresentationRevision != representation.Revision || !sameTargetContract(e.Descriptor, *descriptor) {
+		return nil
+	}
+	cached := e.outcome
+	if cached == nil || cached.err != nil || cached.version != s.version || time.Since(cached.observed) >= Freshness {
+		return nil
+	}
+	return cached.result.Schema
+}
+
 func (c *Catalog) retireLocked(s *Snapshot) {
 	s.retired = true
 	for _, e := range s.entries {
@@ -290,6 +320,10 @@ func cloneResourceType(t resourcev2.ResourceType) resourcev2.ResourceType {
 		history.WithholdLabelValues = slices.Clone(t.History.WithholdLabelValues)
 		out.History = &history
 	}
+	out.ShortNames = slices.Clone(t.ShortNames)
+	out.Categories = slices.Clone(t.Categories)
+	out.Keywords = slices.Clone(t.Keywords)
+	out.Presentation = t.Presentation.Clone()
 	return out
 }
 
@@ -545,12 +579,14 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	result, err := e.resolve(ctx, resolve, fetch)
 	c := e.snapshot.catalog
 	c.mu.Lock()
+	published := false
 	if !e.active || e.snapshot.retired || e.flight != flight || flight.waiters == 0 || ctx.Err() != nil {
 		if result.Schema != nil {
 			c.store.release(result.Schema.Document)
 		}
 		result, err = Resolution{}, resetRequired()
 	} else {
+		published = true
 		c.sequence++
 		result.Observation = strconv.FormatUint(c.sequence, 10)
 		e.latest = result.Observation
@@ -571,8 +607,15 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	if e.flight == flight {
 		e.flight = nil
 	}
-	close(flight.done)
 	c.mu.Unlock()
+	if published && c.resolved != nil && e.Representation != "" {
+		schema := result.Schema
+		if err != nil {
+			schema = nil
+		}
+		c.resolved(e.snapshot.key, e.Type, e.Representation, schema)
+	}
+	close(flight.done)
 	flight.cancel()
 }
 

@@ -6,14 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
-
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 func TestBorrowedPolicyAndToolViewsUseConsumerScope(t *testing.T) {
@@ -70,7 +69,7 @@ func TestUnavailableBorrowedOwnerDoesNotBreakOtherSettings(t *testing.T) {
 }
 
 type stalledNativeDiscovery struct {
-	*fakeConnections
+	*hubFake
 }
 
 func (s *stalledNativeDiscovery) GetAllConnectionStates(ctx context.Context) (map[string][]resource.ConnectionState, error) {
@@ -78,36 +77,44 @@ func (s *stalledNativeDiscovery) GetAllConnectionStates(ctx context.Context) (ma
 	return nil, ctx.Err()
 }
 
-func TestBorrowedToolRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
+// A connection action that borrows is offered on a loan that is started, and the read of the host's connection states that times out does not take it away: the loan is read of
+// the plugin manager, not of those states, and the hub's lists are read under a bound of their own, which the expired read of the states did not use up.
+func TestBorrowedActionRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
+	require.Contains(t, toolNames(t, borrowedActionSession(t, true)), "flux_reconcile")
+}
+
+// A loan that is configured and not started has no route to run on, so its action is not listed at all, with or without a stalled read of the states.
+func TestBorrowedActionIsNotListedOnAStoppedLoan(t *testing.T) {
+	require.NotContains(t, toolNames(t, borrowedActionSession(t, false)), "flux_reconcile")
+}
+
+// borrowedActionSession is a session of a relay whose read of the connection states stalls until its context ends, in which flux may borrow the connection "lent" of kubernetes
+// for its action reconcile, and the person allowed the loan. started says whether the plugin manager reports the loan as started.
+func borrowedActionSession(t *testing.T, started bool) *mcp.ClientSession {
+	t.Helper()
 	h := newHarness(t)
-	h.tools.mu.Lock()
-	h.tools.plugins["flux"] = tools.PluginTools{
-		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
-		Tools: []sdkaction.Descriptor{{
-			ID: "reconcile", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite,
-			ConnectionOwner: "kubernetes", ParamsSchema: closedFixtureSchema(nil),
-		}},
-	}
-	h.tools.mu.Unlock()
+	reconcile := pluginAction("reconcile", sdkaction.ScopeConnection, "kubernetes")
+	reconcile.Effect = sdkaction.EffectWrite
+	h.hub.mu.Lock()
+	h.hub.declared["flux"] = []sdkaction.Descriptor{reconcile}
+	h.hub.mu.Unlock()
 	h.relay.discoveryTimeout = 10 * time.Millisecond
-	h.relay.connections = &stalledNativeDiscovery{fakeConnections: &fakeConnections{}}
+	h.relay.connections = &stalledNativeDiscovery{hubFake: h.hub}
 	h.relay.borrowedConnections = func(ctx context.Context, _, _ string, startedOnly bool) ([]sdktypes.Connection, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if startedOnly {
+		if startedOnly && !started {
 			return nil, nil
 		}
-		return []sdktypes.Connection{{ID: "stopped", Name: "Stopped"}}, nil
+		return []sdktypes.Connection{{ID: "lent", Name: "Lent"}}, nil
 	}
 	h.relay.mu.Lock()
 	h.relay.cfg.Global.Preset = PresetAll
 	h.relay.mu.Unlock()
-	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "stopped"})
+	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "lent"})
 	rediscover(h.relay)
-
-	session := h.connect(t, nil)
-	require.Contains(t, toolNames(t, session), "flux_reconcile")
+	return h.connect(t, nil)
 }
 
 // allowBorrowedDirectly writes the person's allowance of a borrowed connection into the relay's policy, for a fixture whose loan the

@@ -91,6 +91,7 @@ export * from './components/ResourceGlyph';
 export * from './components/ResourceRef';
 export * from './components/RichSelect';
 export * from './components/RovingGroup';
+export * from './components/SchemaForm';
 export * from './components/ScopePicker';
 export * from './components/SearchField';
 export * from './components/SecretInput';

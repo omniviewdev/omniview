@@ -43,6 +43,8 @@ type Hub struct {
 	pendingConsent   sync.WaitGroup
 	activeBatches    sync.WaitGroup
 	pageDeclines     pageDeclines
+	pageRefusals     pageDeclines
+	pageApplies      pageApplyFlights
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration
@@ -51,6 +53,8 @@ type Hub struct {
 	providerCalls sync.WaitGroup
 	delegator     Delegator
 	grants        liveGrants
+	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
+	changeListConsent bool
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -59,9 +63,9 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
 		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
-		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, until: nil},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
+		delegator: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
 	}
 }
 

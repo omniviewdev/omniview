@@ -7,6 +7,7 @@ import {
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
+import type { Refused } from './refusal';
 import { pluginSays } from './availability';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
@@ -46,6 +47,9 @@ type ActionDialog = DialogBase & (
     readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
+    /** The last run of this form, refused by field. */
+    readonly refused: Refused | undefined;
+    readonly keep: (draft: Refused['draft']) => void;
     readonly submit: (input: Value) => void; readonly dismiss: () => void;
   }
   | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
@@ -547,6 +551,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   const ask = async (
     { id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput, preview?: PreviewDialog,
+    refused?: Refused, keep: (draft: Refused['draft']) => void = () => undefined,
   ): Promise<Value> => {
     return new Promise<Value>((resolve, reject) => {
       const abort = () => {
@@ -555,7 +560,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, validateInput, preview, dismiss: cancel,
+        id, kind: 'parameters', item, validateInput, preview, refused, keep, dismiss: cancel,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters') {
             return;
@@ -634,6 +639,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       owner = pluginID;
       // Native retry admission publishes a successor before consent, retiring the predecessor.
       preflight = undefined;
+      // A form that a run sent back is run again.
+      unwatchReadiness?.();
       unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
         ready = false;
         changed();
@@ -731,50 +738,74 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor) || previewFirst
-        ? await ask(intent, item, value => {
-          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
-        }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst })
-        : emptyParameters(descriptor);
-      check();
-      const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
-      // Close the form; the triggering control shows the wait while the host confirms and dispatches.
-      show(null);
-      setPending(new Set([actionPendingKey(item)]));
-
-      if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
-        const { route } = envelope.request.request;
-        await admitMutation(pluginID, route, signal, envelope, () => {
-          check();
-          sent(pluginID, route);
-          signal.throwIfAborted();
-        }, beforeDispatch);
-        // Admission is not completion. The operation's host-owned activity reports its outcome.
+      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
+      let refused: Refused | undefined;
+      // Once, and again for each run that sends the form back with the fields it refused.
+      for (;;) {
+        let draft: Refused['draft'] = {};
+        const input = asks
+          ? await ask(intent, item, value => {
+            assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
+          }, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+            draft = value;
+          })
+          : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+        check();
+        const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
+        // Close the form; the triggering control shows the wait while the host confirms and dispatches.
         show(null);
-        return;
-      }
+        setPending(new Set([actionPendingKey(item)]));
 
-      check();
-      const { request } = envelope;
-      const value = envelope.lane === 'stream'
-        ? await streamRead(pluginID, request, signal, () => {
-          check();
-          sent(pluginID, request.route);
-          signal.throwIfAborted();
-        }, beforeDispatch)
-        : await callHostAction({ pluginID, request, signal, authorize, current: () => {
-          if (!current()) {
-            return false;
+        if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
+          const { route } = envelope.request.request;
+          await admitMutation(pluginID, route, signal, envelope, () => {
+            check();
+            sent(pluginID, route);
+            signal.throwIfAborted();
+          }, beforeDispatch);
+          // Admission is not completion. The operation's host-owned activity reports its outcome.
+          show(null);
+          return;
+        }
+
+        check();
+        const { request } = envelope;
+        let value: Value | undefined;
+        try {
+          value = envelope.lane === 'stream'
+            ? await streamRead(pluginID, request, signal, () => {
+              check();
+              sent(pluginID, request.route);
+              signal.throwIfAborted();
+            }, beforeDispatch)
+            : await callHostAction({ pluginID, request, signal, authorize, current: () => {
+              if (!current()) {
+                return false;
+              }
+
+              sent(pluginID, request.route);
+              return !signal.aborted;
+            } });
+        } catch (error) {
+          const { code, fields } = parseAppError(error);
+          // Changed actions come first: the catalog is read again, and what was typed is not for the form of the new action.
+          if (!asks || fields === undefined || code === 'RESET_REQUIRED') {
+            throw error;
           }
 
-          sent(pluginID, request.route);
-          return !signal.aborted;
+          check();
+          setPending(undefined);
+          refused = { draft, fields };
+          continue;
+        }
+
+        check();
+        resultCurrent = current;
+        show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => {
+          dismiss(id); 
         } });
-      check();
-      resultCurrent = current;
-      show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => {
-        dismiss(id); 
-      } });
+        return;
+      }
     }, {
       catalogItem: item,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,

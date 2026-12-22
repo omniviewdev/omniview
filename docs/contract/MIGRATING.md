@@ -4,6 +4,8 @@ One entry per breaking change to a surface the host or the plugin SDK owns. A br
 
 Entries are newest first, keyed by surface id. Surfaces with a persisted format also state the data migration step.
 
+A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/plugins/MIGRATING.md#when-a-surface-changes-its-major), not here.
+
 ## Entry template
 
 ```md
@@ -27,6 +29,26 @@ Entries are newest first, keyed by surface id. Surfaces with a persisted format 
 ```
 
 ## Entries
+
+### `sdk/tools@3` → removed (host unreleased / SDK v0.59.0)
+
+**What broke.** The tools lane is gone: the SDK's `pkg/v1/tools`, `proto/v1/tools`, the `omniview.sdk.tools.v3` service and the `tools` capability, and the host's tools controller. A manifest that lists `tools` is refused with `unknown capability "tools"`, and a process that announces it fails its start.
+
+**Why.** An agent reaches a plugin's work through its connection and plugin actions, which the hub admits, asks about and records like a window's run; a second lane with its own catalog, deadlines and delegation had no first-party user.
+
+**Before.**
+
+    tools.RegisterPlugin(plugin, tools.Tool{Descriptor: action.Descriptor{ID: "status", Scope: action.ScopeConnection, ConnectionOwner: "owner"}, Handler: readStatus})
+    capabilities: [resource, tools]
+
+**After.**
+
+    Config.ConnectionActions: action.Descriptor{ID: "status", Scope: action.ScopeConnection, ConnectionOwner: "owner", Description: "…", ParamsSchema: …, Presentation: action.Presentation{Agent: new(true)}}
+    capabilities: [resource]
+
+**Plugin changes.** Move each tool to `ConnectionActions` or `PluginActions` with `Presentation.Agent: true`, a params schema and a description; a tool with `ConnectionOwner` becomes a connection action with the same owner; drop `tools` from `capabilities`.
+
+**First-party plugins.** None used it.
 
 ### `sdk/link@1` → `sdk/link@2` (host unreleased / SDK v0.47.0)
 

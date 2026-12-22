@@ -245,6 +245,9 @@ func actionRecordTitle(input *resourcev2.ActionRequest) string {
 	if input.Action == DeleteActionID {
 		return deleteResourceTitle
 	}
+	if input.Action == ApplyActionID {
+		return applyResourceTitle
+	}
 	if d := input.ExpectedDescriptor; d != nil && validActionRecordTitle(d.Label) {
 		return d.Label
 	}

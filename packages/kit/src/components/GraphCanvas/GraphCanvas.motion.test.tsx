@@ -323,6 +323,17 @@ describe('GraphCanvas motion', () => {
     }
   });
 
+  it('keeps a quiet line quiet in the copy that draws it as it leaves', () => {
+    const nodes = [node('hub'), node('a'), node('b')];
+    const lines = [edge('a'), edge('b')];
+    const uses = { id: 'uses', from: 'a', to: 'b', role: 'reference', state: 'present' } as const;
+    const { rerender } = render(<GraphCanvas {...ready(nodes, [...lines, uses], { centreId: 'hub' })} animate />);
+    expect(drawing().querySelector('g[data-ov-id="uses"]')!.getAttribute('data-ov-quiet')).toBe('true');
+    rerender(<GraphCanvas {...ready(nodes, lines, { centreId: 'hub' })} animate />);
+    const copy = drawing().querySelector('[data-ov-outgoing][data-ov-art="edge"]')!;
+    expect(copy.matches('[data-ov-quiet="true"]') || copy.querySelector('[data-ov-quiet="true"]') !== null).toBe(true);
+  });
+
   it.each(['OS', 'app'] as const)('honors the %s gate when it changes during playback', async (gate) => {
     const { before, after } = liveBatch();
     const { rerender } = render(<GraphCanvas {...before} animate />);
@@ -528,7 +539,15 @@ describe('GraphCanvas motion', () => {
     const nodes = [anchor, ...Array.from({ length: count }, (_, index) => node(`task-${String(index)}`))];
     const input = ready(nodes, [], { viewport: { x: 400, y: 250, k: 0.08 } });
     const { rerender } = render(<GraphCanvas {...input} animate />);
-    expect(drawing().querySelectorAll('[data-ov-form="card"]')).toHaveLength(count + 1);
+    // A first drawing has nothing to animate from: its cards mount in slices, with motion as without.
+    const cards = () => drawing().querySelectorAll('[data-ov-form="card"]').length;
+    expect(cards()).toBeLessThan(count + 1);
+    while (cards() < count + 1) {
+      const before = cards();
+      await advance(50);
+      expect(cards()).toBeGreaterThan(before);
+    }
+
     rerender(<GraphCanvas {...input} animate nodes={[anchor]} />);
     expect(drawing().querySelectorAll('[data-ov-id][data-ov-form="card"]')).toHaveLength(1);
 

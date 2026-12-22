@@ -54,7 +54,7 @@ In the current shell, Settings → AI Tools controls the loopback MCP relay. The
 supports private approval but does not have an AI Tools settings page. Resource tools expose
 provider action labels, descriptions and danger notices. Policy controls which tools an agent
 can use and when Omniview asks for approval. Destructive operations, actions that explicitly require
-confirmation, and custom plugin tools still require approval with confirmation turned off
+confirmation, and the connection and plugin actions that a plugin opted in to agents still require approval with confirmation turned off
 in a tool override.
 The global tool list shows each tool once and edits its global policy.
 Select a plugin connection to see and edit its connection policy.
@@ -253,6 +253,12 @@ provider registration alone must not release resource pages while startup can
 still retire persisted catalog authority. This ordering preserves source-epoch
 fences without replaying stale queries. Source inventory can continue syncing
 after the connection becomes ready; readiness is not a network-health probe.
+
+### Continuous profiling in the UI Next release
+
+In **Privacy & Diagnostics**, choose **Crashes, errors and performance** and turn on **Continuous profiling** in advanced settings. No restart, separate endpoint or Grafana credentials are required. The packaged UI Next host sends CPU, memory and goroutine profiles through the same authenticated Omniview gateway as performance telemetry. A custom collector, a policy that prohibits profiling, or a lower sharing level disables hosted profiling.
+
+Allow a minute for the first upload. Look for `service_name="omniview"` in Pyroscope. CPU samples can link to sampled Go spans; short spans may have no samples. Browser and plugin processes are not part of the host profile. Turn off continuous profiling before taking a local CPU profile.
 
 ### Host profiling
 

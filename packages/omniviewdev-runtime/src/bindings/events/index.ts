@@ -259,6 +259,11 @@ export const ReportLaunch = "report/launch";
 export const ResourceVisuals = "resource-visuals";
 
 /**
+ * Name of the custom event "resource/catalog/presentation".
+ */
+export const ResourceCatalogPresentation = "resource/catalog/presentation";
+
+/**
  * Name of the custom event "resource/connection/metadata".
  */
 export const ResourceConnectionMetadata = "resource/connection/metadata";

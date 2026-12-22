@@ -42,6 +42,7 @@ const view = (): DetailView => ({
 
 const sprocket: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: ['bay'] }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ scope: [{ label: 'Connection', icon: 'server', text: 'north' }], source: { state: { kind: 'ready' }, view: view(), refreshing: false, refresh: async () => undefined } }),
 };
@@ -112,6 +113,18 @@ describe('the window\'s notification centre', () => {
     await user.click(within(row).getByRole('button', { expanded: false }));
     expect(within(row).queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(row.textContent).toContain('Retry is unavailable. Not available after restart.');
+  });
+
+  it('opens a blank report from an expanded error without forwarding persisted plugin content', async () => {
+    const openReportWindow = vi.fn(async () => Promise.resolve());
+    const { user } = await mount(place(savedHistory()), { openReportWindow });
+    await user.click(await bell());
+    const dialog = await screen.findByRole('dialog', { name: 'Notifications' });
+    const row = dialog.querySelector<HTMLElement>('[data-notices-part="row"]')!;
+    await user.click(within(row).getByRole('button', { expanded: false }));
+    await user.click(within(row).getByRole('button', { name: 'Report…' }));
+    expect(openReportWindow).toHaveBeenCalledExactlyOnceWith('bug');
+    expect(dialog).not.toBeInTheDocument();
   });
 
   it('saves what a failed page command leaves in the history, after the quiet time, and nothing before it', async () => {
