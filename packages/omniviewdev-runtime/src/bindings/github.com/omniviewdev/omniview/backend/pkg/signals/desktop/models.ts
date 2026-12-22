@@ -110,6 +110,142 @@ export class Claim {
 }
 
 /**
+ * CredentialSlot is a credential slot that a datasource may use, and the origins that the plugin pins it to.
+ */
+export class CredentialSlot {
+    "name": string;
+    "origins": string[];
+
+    /** Creates a new CredentialSlot instance. */
+    constructor($$source: Partial<CredentialSlot> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("origins" in $$source)) {
+            this["origins"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSlot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSlot {
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("origins" in $$parsedSource) {
+            $$parsedSource["origins"] = $$createField1_0($$parsedSource["origins"]);
+        }
+        return new CredentialSlot($$parsedSource as Partial<CredentialSlot>);
+    }
+}
+
+/**
+ * Datasource is a saved datasource.
+ */
+export class Datasource {
+    "id": string;
+    "name": string;
+    "credentialSlot": string;
+    "settings": Setting[];
+
+    /** Creates a new Datasource instance. */
+    constructor($$source: Partial<Datasource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("credentialSlot" in $$source)) {
+            this["credentialSlot"] = "";
+        }
+        if (!("settings" in $$source)) {
+            this["settings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Datasource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Datasource {
+        const $$createField3_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("settings" in $$parsedSource) {
+            $$parsedSource["settings"] = $$createField3_0($$parsedSource["settings"]);
+        }
+        return new Datasource($$parsedSource as Partial<Datasource>);
+    }
+}
+
+/**
+ * DatasourceListAnswer is the saved datasources of a connection, and how many values were left out for reading as secrets.
+ */
+export class DatasourceListAnswer {
+    "datasources": Datasource[];
+    "droppedValues": number;
+
+    /** Creates a new DatasourceListAnswer instance. */
+    constructor($$source: Partial<DatasourceListAnswer> = {}) {
+        if (!("datasources" in $$source)) {
+            this["datasources"] = [];
+        }
+        if (!("droppedValues" in $$source)) {
+            this["droppedValues"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DatasourceListAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DatasourceListAnswer {
+        const $$createField0_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("datasources" in $$parsedSource) {
+            $$parsedSource["datasources"] = $$createField0_0($$parsedSource["datasources"]);
+        }
+        return new DatasourceListAnswer($$parsedSource as Partial<DatasourceListAnswer>);
+    }
+}
+
+/**
+ * DiscoverAnswer is the label values that a discovery read.
+ */
+export class DiscoverAnswer {
+    "values": string[];
+    "truncated": boolean;
+
+    /** Creates a new DiscoverAnswer instance. */
+    constructor($$source: Partial<DiscoverAnswer> = {}) {
+        if (!("values" in $$source)) {
+            this["values"] = [];
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DiscoverAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DiscoverAnswer {
+        const $$createField0_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("values" in $$parsedSource) {
+            $$parsedSource["values"] = $$createField0_0($$parsedSource["values"]);
+        }
+        return new DiscoverAnswer($$parsedSource as Partial<DiscoverAnswer>);
+    }
+}
+
+/**
  * Facet is the values of one dimension that come with a page of sources.
  */
 export class Facet {
@@ -136,7 +272,7 @@ export class Facet {
      * Creates a new Facet instance from a string or object.
      */
     static createFrom($$source: any = {}): Facet {
-        const $$createField1_0 = $$createType7;
+        const $$createField1_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField1_0($$parsedSource["values"]);
@@ -193,7 +329,7 @@ export class FacetValuesAnswer {
      * Creates a new FacetValuesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): FacetValuesAnswer {
-        const $$createField0_0 = $$createType7;
+        const $$createField0_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField0_0($$parsedSource["values"]);
@@ -235,6 +371,34 @@ export class Failure {
             $$parsedSource["provider"] = $$createField0_0($$parsedSource["provider"]);
         }
         return new Failure($$parsedSource as Partial<Failure>);
+    }
+}
+
+/**
+ * Issue is one thing that a test found wrong.
+ */
+export class Issue {
+    "field": string;
+    "code": string;
+
+    /** Creates a new Issue instance. */
+    constructor($$source: Partial<Issue> = {}) {
+        if (!("field" in $$source)) {
+            this["field"] = "";
+        }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Issue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Issue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Issue($$parsedSource as Partial<Issue>);
     }
 }
 
@@ -293,8 +457,8 @@ export class QueryAnswer {
      * Creates a new QueryAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): QueryAnswer {
-        const $$createField0_0 = $$createType8;
-        const $$createField1_0 = $$createType10;
+        const $$createField0_0 = $$createType13;
+        const $$createField1_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -341,10 +505,10 @@ export class ReadAnswer {
      * Creates a new ReadAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadAnswer {
-        const $$createField0_0 = $$createType8;
-        const $$createField1_0 = $$createType10;
-        const $$createField2_0 = $$createType12;
-        const $$createField4_0 = $$createType13;
+        const $$createField0_0 = $$createType13;
+        const $$createField1_0 = $$createType15;
+        const $$createField2_0 = $$createType17;
+        const $$createField4_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -387,6 +551,34 @@ export class Route {
     static createFrom($$source: any = {}): Route {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Route($$parsedSource as Partial<Route>);
+    }
+}
+
+/**
+ * SaveAnswer is the datasource as it was saved.
+ */
+export class SaveAnswer {
+    "datasource": Datasource;
+
+    /** Creates a new SaveAnswer instance. */
+    constructor($$source: Partial<SaveAnswer> = {}) {
+        if (!("datasource" in $$source)) {
+            this["datasource"] = (new Datasource());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SaveAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SaveAnswer {
+        const $$createField0_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("datasource" in $$parsedSource) {
+            $$parsedSource["datasource"] = $$createField0_0($$parsedSource["datasource"]);
+        }
+        return new SaveAnswer($$parsedSource as Partial<SaveAnswer>);
     }
 }
 
@@ -505,12 +697,124 @@ export class SessionSource {
      * Creates a new SessionSource instance from a string or object.
      */
     static createFrom($$source: any = {}): SessionSource {
-        const $$createField3_0 = $$createType15;
+        const $$createField3_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
         }
         return new SessionSource($$parsedSource as Partial<SessionSource>);
+    }
+}
+
+/**
+ * Setting is the value of one setting.
+ */
+export class Setting {
+    "name": string;
+    "value": string;
+
+    /** Creates a new Setting instance. */
+    constructor($$source: Partial<Setting> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Setting instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Setting {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Setting($$parsedSource as Partial<Setting>);
+    }
+}
+
+/**
+ * SettingField is one setting that a datasource takes.
+ */
+export class SettingField {
+    "name": string;
+    "display": string;
+    "help": string;
+    "type": string;
+    "required": boolean;
+    "choices": string[];
+
+    /** Creates a new SettingField instance. */
+    constructor($$source: Partial<SettingField> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("display" in $$source)) {
+            this["display"] = "";
+        }
+        if (!("help" in $$source)) {
+            this["help"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("required" in $$source)) {
+            this["required"] = false;
+        }
+        if (!("choices" in $$source)) {
+            this["choices"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SettingField instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SettingField {
+        const $$createField5_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("choices" in $$parsedSource) {
+            $$parsedSource["choices"] = $$createField5_0($$parsedSource["choices"]);
+        }
+        return new SettingField($$parsedSource as Partial<SettingField>);
+    }
+}
+
+/**
+ * SettingsAnswer is the form of a connection's datasources.
+ */
+export class SettingsAnswer {
+    "fields": SettingField[];
+    "credentialSlots": CredentialSlot[];
+
+    /** Creates a new SettingsAnswer instance. */
+    constructor($$source: Partial<SettingsAnswer> = {}) {
+        if (!("fields" in $$source)) {
+            this["fields"] = [];
+        }
+        if (!("credentialSlots" in $$source)) {
+            this["credentialSlots"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SettingsAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SettingsAnswer {
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField0_0($$parsedSource["fields"]);
+        }
+        if ("credentialSlots" in $$parsedSource) {
+            $$parsedSource["credentialSlots"] = $$createField1_0($$parsedSource["credentialSlots"]);
+        }
+        return new SettingsAnswer($$parsedSource as Partial<SettingsAnswer>);
     }
 }
 
@@ -575,7 +879,7 @@ export class Signal {
     static createFrom($$source: any = {}): Signal {
         const $$createField6_0 = $$createType4;
         const $$createField7_0 = $$createType5;
-        const $$createField10_0 = $$createType17;
+        const $$createField10_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
@@ -667,8 +971,8 @@ export class SourcesAnswer {
      * Creates a new SourcesAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SourcesAnswer {
-        const $$createField0_0 = $$createType19;
-        const $$createField5_0 = $$createType21;
+        const $$createField0_0 = $$createType27;
+        const $$createField5_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
@@ -740,12 +1044,44 @@ export class Summary {
      * Creates a new Summary instance from a string or object.
      */
     static createFrom($$source: any = {}): Summary {
-        const $$createField3_0 = $$createType15;
+        const $$createField3_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
         }
         return new Summary($$parsedSource as Partial<Summary>);
+    }
+}
+
+/**
+ * TestAnswer is what a test of a datasource found.
+ */
+export class TestAnswer {
+    "ok": boolean;
+    "issues": Issue[];
+
+    /** Creates a new TestAnswer instance. */
+    constructor($$source: Partial<TestAnswer> = {}) {
+        if (!("ok" in $$source)) {
+            this["ok"] = false;
+        }
+        if (!("issues" in $$source)) {
+            this["issues"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TestAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TestAnswer {
+        const $$createField1_0 = $$createType31;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("issues" in $$parsedSource) {
+            $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
+        }
+        return new TestAnswer($$parsedSource as Partial<TestAnswer>);
     }
 }
 
@@ -772,7 +1108,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType14;
+        const $$createField1_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -788,19 +1124,29 @@ const $$createType2 = Failure.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = Source.createFrom;
 const $$createType5 = Route.createFrom;
-const $$createType6 = FacetValue.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = NoData.createFrom;
+const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = Setting.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = Datasource.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Summary.createFrom;
+const $$createType11 = FacetValue.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = Truncation.createFrom;
-const $$createType14 = $Create.Array($Create.Any);
+const $$createType13 = $Create.Array($Create.Any);
+const $$createType14 = NoData.createFrom;
 const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = Claim.createFrom;
+const $$createType16 = Summary.createFrom;
 const $$createType17 = $Create.Array($$createType16);
-const $$createType18 = SessionSource.createFrom;
-const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = Facet.createFrom;
+const $$createType18 = Truncation.createFrom;
+const $$createType19 = $Create.Array($$createType6);
+const $$createType20 = SettingField.createFrom;
 const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = CredentialSlot.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = Claim.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = SessionSource.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = Facet.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = Issue.createFrom;
+const $$createType31 = $Create.Array($$createType30);
