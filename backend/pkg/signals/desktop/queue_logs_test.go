@@ -92,9 +92,12 @@ func TestDroppedLinesAreCountedPerSourceAndTheTableIsKept(t *testing.T) {
 		// Four sources are described by rows that are dropped as more come, and the rows that are kept name one of the first of them.
 		for n := uint32(1); n <= 3; n++ {
 			require.True(t, queue.Frame(f.logs(t, 1, ln{n, "lost"})))
+			recounted(t, queue)
 		}
 		require.True(t, queue.Frame(f.logs(t, 1, ln{4, "lost"}, ln{4, "lost"})))
+		recounted(t, queue)
 		require.True(t, queue.Frame(f.logs(t, 0, ln{1, "kept"})))
+		recounted(t, queue)
 		synctest.Wait()
 		require.Len(t, window.payloads(), 2)
 		assert.Equal(t, 2, queue.HeldItems(), "payloads that lost their lines and follow one another are one")
@@ -126,6 +129,7 @@ func TestEmptiedPayloadsOfManySourcesStayValidFrames(t *testing.T) {
 		const each = 1000
 		for i := range 6 {
 			require.True(t, queue.Frame(f.logs(t, each, ln{uint32(i*each + 1), "row" + strconv.Itoa(i)})))
+			recounted(t, queue)
 		}
 		assert.Equal(t, 2, queue.HeldItems())
 
@@ -211,7 +215,7 @@ func TestLinesThatAReportSealedAreHeldToTheBound(t *testing.T) {
 			require.True(t, queue.Report(summary(i)))
 		}
 
-		assert.Len(t, queue.HeldFrames(), 1, "one payload of lines waits, the newest")
+		assert.Equal(t, 1, queue.HeldRows(), "one payload of lines waits, the newest")
 		queue.Close()
 	})
 }

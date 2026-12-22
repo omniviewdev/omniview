@@ -53,16 +53,20 @@ func (s shown) label() string {
 	return s.Type
 }
 
-// screen is the window: it keeps what it was sent.
+// screen is the window: it keeps what it was sent, and counts what the queue holds again as each payload comes.
 type screen struct {
-	t    *testing.T
-	mu   sync.Mutex
-	raw  []string
-	got  []shown
-	gate chan struct{} // When not nil, an emit waits for it.
+	t     *testing.T
+	queue *desktop.Queue
+	mu    sync.Mutex
+	raw   []string
+	got   []shown
+	gate  chan struct{} // When not nil, an emit waits for it.
 }
 
 func (s *screen) emit(payload string) {
+	if s.queue != nil {
+		assert.Empty(s.t, s.queue.Recount())
+	}
 	s.mu.Lock()
 	gate := s.gate
 	s.mu.Unlock()
@@ -178,6 +182,7 @@ func newQueue(t *testing.T, small func(*desktop.QueueLimits)) (*desktop.Queue, *
 	window, clock := &screen{t: t}, &timers{}
 	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, AfterFunc: clock.AfterFunc})
 	require.NoError(t, err)
+	window.queue = queue
 	if small != nil {
 		small(queue.Limits())
 	}
@@ -647,20 +652,18 @@ func TestAnIdleQueueHoldsNoTimerAndNoGoroutine(t *testing.T) {
 	})
 }
 
-// The frames a queue sends as they came are the caller's columns, which are not copied.
-func TestAFrameThatIsSentAsItCameIsNotCopied(t *testing.T) {
+// Lines are written when they are given, so nothing of their frame is read afterwards.
+func TestALineIsNotReadAfterItWasGiven(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, _, _ := newQueue(t, nil)
-		f := &feed{}
-		first, second := f.line(t, "one"), f.line(t, "two")
+		queue, window, _ := newQueue(t, nil)
+		frame := (&feed{}).line(t, "before")
 
-		require.True(t, queue.Frame(first))
-		require.True(t, queue.Frame(second))
+		require.True(t, queue.Frame(frame))
+		copy(frame.Fields[1].Blob, "AFTER!")
+		time.Sleep(time.Second)
+		drain(queue, window)
 
-		held := queue.HeldFrames()
-		require.Len(t, held, 2)
-		assert.Same(t, &first.Fields[1].Blob[0], &held[0].Fields[1].Blob[0])
-		assert.Same(t, &second.Fields[1].Blob[0], &held[1].Fields[1].Blob[0])
+		assert.Equal(t, []string{"before"}, window.column("body"))
 		queue.Close()
 	})
 }
@@ -674,15 +677,20 @@ func TestPastTheBoundOnTableEntriesTheSessionEnds(t *testing.T) {
 		f := &feed{}
 		require.True(t, queue.Frame(f.logs(t, 1, ln{0, "a"}))) // Sent: it is not held.
 		synctest.Wait()
+		recounted(t, queue)
 		require.True(t, queue.Frame(f.logs(t, 3, ln{1, "b"})))
+		recounted(t, queue)
 		require.True(t, queue.Frame(f.logs(t, 3, ln{4, "c"})))
+		recounted(t, queue)
 		require.Equal(t, 6, queue.HeldEntries())
 
 		assert.False(t, queue.Frame(f.logs(t, 1, ln{7, "d"})), "the caller is told to end the session at the provider")
 		synctest.Wait()
+		recounted(t, queue)
 
 		assert.False(t, queue.Frame(f.line(t, "e")))
 		drain(queue, window)
+		recounted(t, queue)
 		assert.Equal(t, []string{"rows", "rows", "ended"}, window.labels(), "what was taken is delivered before the end")
 		assert.Equal(t, "failed", window.last().Event.Cause)
 		assert.Equal(t, map[string]int{"1": 1, "4": 1}, window.dropped())
@@ -699,6 +707,7 @@ func TestPastTheBoundOnTheBytesOfTableEntriesTheSessionEnds(t *testing.T) {
 		queue.Limits().KeptBytes = frame.Meta.Subjects[0].Size()
 
 		assert.False(t, queue.Frame(frame))
+		recounted(t, queue)
 		synctest.Wait()
 
 		assert.Equal(t, []string{"ended"}, window.labels())
@@ -722,6 +731,7 @@ func TestPastTheBoundOnReportsTheSessionEnds(t *testing.T) {
 				taken := true
 				for i := 0; i < 4 && taken; i++ {
 					taken = queue.Report(sourceState(strings.Repeat("s", 60)+strconv.Itoa(i), signals.StateStreaming))
+					recounted(t, queue)
 					if taken {
 						accepted = append(accepted, "source")
 					}

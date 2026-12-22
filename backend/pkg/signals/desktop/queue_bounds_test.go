@@ -99,6 +99,205 @@ func drain(queue *desktop.Queue, window *screen) {
 	}
 }
 
+// recounted fails when a counter of the queue is not what a count of what it holds gives.
+func recounted(t *testing.T, queue *desktop.Queue) {
+	t.Helper()
+	assert.Empty(t, queue.Recount())
+}
+
+// longFrame is an events frame of count events whose messages take it to the cap of a frame. The SDK's builder would cut it: it takes each event at two bytes more than a
+// frame holds it.
+func (f *feed) longFrame(t *testing.T, count int) signals.Frame {
+	t.Helper()
+	events := make([]ev, count)
+	for i := range events {
+		events[i] = ev{id: strconv.Itoa(10_000 + i), at: int64(count - i)}
+	}
+	frame := f.events(t, events...)
+	message := (signals.MaxResponseBytes - frame.Size()) / count
+	long := []byte(strings.Repeat("m", message*count))
+	offsets := make([]uint32, count+1)
+	for i := range offsets {
+		offsets[i] = uint32(i * message)
+	}
+	frame.Fields[4].Blob, frame.Fields[4].Offsets = long, offsets
+	var tables signals.SessionTables
+	require.NoError(t, frame.Validate(&tables))
+	return frame
+}
+
+// Events that newer versions replace leave no room behind them.
+func TestTheEventsThatStayTakeOnlyTheirOwnRoom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const count = 1000
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedRows = count })
+		f := &feed{}
+		events := make([]ev, count)
+		for i := range events {
+			events[i] = ev{id: strconv.Itoa(i), at: int64(count - i), message: "once"}
+		}
+		require.True(t, queue.Frame(f.events(t, events...)))
+		for round := range 5 {
+			events[count-1-round].id = "new" + strconv.Itoa(round)
+			require.True(t, queue.Frame(f.events(t, events...)))
+			recounted(t, queue)
+		}
+
+		held, room := queue.HeldEventRoom()
+		assert.LessOrEqual(t, room, 2*held, "%d events wait in room for %d", held, room)
+		queue.Close()
+		close(window.gate)
+	})
+}
+
+func TestEveryEventThatIsNotReplacedIsSentOrCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const count = 10_000
+		queue, window := held(t, nil)
+		f := &feed{}
+		require.True(t, queue.Frame(f.longFrame(t, count)))
+		require.True(t, queue.Frame(f.events(t, ev{"10000", count + 1, "twice"})))
+		recounted(t, queue)
+
+		close(window.gate)
+		drain(queue, window)
+
+		sent := map[string]bool{}
+		for _, id := range window.column("id") {
+			sent[id] = true
+		}
+		dropped := 0
+		for _, n := range window.dropped() {
+			dropped += n
+		}
+		assert.Equal(t, count, len(sent)+dropped)
+		queue.Close()
+	})
+}
+
+// A payload is held to its bound as it is on the wire, its envelope and what its frame says of itself included.
+func TestTwoLinesThatOnlyFitWithoutTheirFrameGoApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue, window, _ := newQueue(t, nil)
+		f := &feed{}
+		body := strings.Repeat("x", 524_200)
+
+		require.True(t, queue.Frame(f.line(t, "first")))
+		time.Sleep(time.Second)
+		require.True(t, queue.Frame(f.logs(t, 0, ln{0, body}, ln{0, body})))
+		time.Sleep(time.Second)
+		drain(queue, window)
+
+		assert.Equal(t, []string{"first", body, body}, window.column("body"))
+		assert.LessOrEqual(t, window.longest(), 1<<20)
+		queue.Close()
+	})
+}
+
+// What is in flight is what was emitted, to the byte.
+func TestWhatIsInFlightIsTheLengthOfWhatWasEmitted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue, window := bounded(t, 100, 8)
+		f := &feed{}
+		steps := []func(){
+			func() { require.True(t, queue.Frame(f.line(t, "one"))) },
+			func() { require.True(t, queue.Frame(f.line(t, `two \ "`))) },
+			func() { require.True(t, queue.Report(ready)) },
+			func() { require.True(t, queue.Answer([]signals.Frame{f.events(t, ev{"a", 1, "once"})}, nil)) },
+			func() { queue.End("completed") },
+		}
+
+		emitted := 0
+		for i, step := range steps {
+			step()
+			synctest.Wait()
+			recounted(t, queue)
+			require.Len(t, window.payloads(), i+1)
+			emitted += len(window.raw[i])
+			assert.Equal(t, emitted, queue.InflightBytes(), "after payload %d", i+1)
+		}
+	})
+}
+
+// What is never dropped is within its bound also after rows are dropped and their counts are kept.
+func TestWhatIsKeptNeverPassesItsBound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const bound = 1 << 10
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.BatchRows, l.Payloads, l.ReportPlaces, l.KeptBytes = 1, 2, 1, bound })
+		f := &feed{}
+
+		taken := true
+		for i := 0; taken && i < 100; i++ {
+			taken = queue.Frame(f.line(t, "line"))
+			assert.LessOrEqual(t, queue.HeldKept(), bound, "after frame %d", i)
+			recounted(t, queue)
+		}
+
+		queue.Close()
+		close(window.gate)
+	})
+}
+
+// No frame is encoded while the queue is held: an ack would wait for it.
+func TestNoFrameIsEncodedUnderTheLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) { l.BatchRows, l.BatchBytes = 2, 4<<10 })
+		encoded := 0
+		queue.OnFrameEncoding(func() {
+			encoded++
+			assert.True(t, queue.Unlocked(), "a frame is encoded under the lock")
+		})
+		f := &feed{}
+		for _, frame := range []signals.Frame{f.logs(t, 2, ln{0, "a"}, ln{1, "b"}, ln{0, "c"}), f.described(t, 40, 300)} {
+			require.True(t, queue.Frame(frame))
+			synctest.Wait()
+		}
+
+		assert.Positive(t, encoded)
+		queue.Close()
+		_ = window
+	})
+}
+
+// The entries of two payloads of events that are made one may be more than one frame brings.
+func TestTheEntriesOfEventsMadeOneStayWithinTheCapOfAFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const each = 2100
+		queue, window := held(t, nil)
+		f := &feed{}
+		described := func(id string) signals.Frame {
+			f.seq++
+			builder := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source(hubtest.Alpha), Stream: &signals.Stream{Seq: f.seq, FirstSubject: f.subjects}})
+			var last uint32
+			for range each {
+				subject := hubtest.Subject(hubtest.Alpha, "a", "things", strconv.FormatUint(uint64(f.subjects), 10))
+				n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+				require.NoError(t, err)
+				f.subjects, last = f.subjects+1, n
+			}
+			builder.Event(signals.Event{ID: id, Time: 1, Severity: "warning", Subject: last})
+			frame, err := builder.Frame()
+			require.NoError(t, err)
+			return frame
+		}
+		require.True(t, queue.Frame(described("a")))
+		require.True(t, queue.Frame(described("b")))
+		recounted(t, queue)
+
+		close(window.gate)
+		drain(queue, window)
+
+		entries := 0
+		for _, frame := range window.read() {
+			assert.LessOrEqual(t, len(frame.Meta.Subjects), signals.MaxTableEntries)
+			entries += len(frame.Meta.Subjects)
+		}
+		assert.Equal(t, 2*each, entries)
+		assert.ElementsMatch(t, []string{"a", "b"}, window.column("id"))
+		queue.Close()
+	})
+}
+
 // What is left of a payload of merged events that lost its rows holds the table entries and not the events.
 func TestAnEmptiedPayloadDoesNotReachTheEventsItDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -106,15 +305,15 @@ func TestAnEmptiedPayloadDoesNotReachTheEventsItDropped(t *testing.T) {
 		f := &feed{}
 		require.True(t, queue.Frame(f.events(t, ev{"a", 1, "once"})))
 		require.True(t, queue.Frame(f.events(t, ev{"b", 2, "once"})))
-		merged := queue.HeldMerged()
-		require.Len(t, merged, 1)
+		held, _ := queue.HeldEventRoom()
+		require.Equal(t, 2, held)
 
 		require.True(t, queue.Report(caughtUp("s")))
 		require.True(t, queue.Frame(f.events(t, ev{"c", 3, "once"})))
 
-		emptied := queue.HeldEmptied()
-		require.NotEmpty(t, emptied, "the older payload lost its events")
-		assert.NotSame(t, merged[0], emptied[0], "a pointer into the merged payload keeps all of its events")
+		bare, holding := queue.Emptied()
+		assert.Equal(t, 1, bare, "the older payload lost its events")
+		assert.Zero(t, holding, "what is left of it keeps none of them")
 		queue.Close()
 		close(window.gate)
 	})
@@ -130,7 +329,7 @@ func TestPayloadsWithNoRowAreCompactedAndCharged(t *testing.T) {
 			cut := f.logs(t, 0)
 			cut.Meta.Truncated = signals.Cut(signals.CauseBytes)
 			taken = queue.Frame(cut) && queue.Report(caughtUp("s"+strconv.Itoa(i)))
-			assert.Empty(t, queue.HeldFrames(), "a frame with no line is not kept as it came")
+			recounted(t, queue)
 		}
 
 		assert.False(t, taken, "payloads that say only what was cut are charged too")
@@ -175,6 +374,7 @@ func TestTablesPastAPayloadAreSentInSeveral(t *testing.T) {
 				f := &feed{}
 				for range 3 {
 					require.True(t, queue.Frame(f.described(t, 40, 300)))
+					recounted(t, queue)
 				}
 				require.True(t, queue.Frame(f.logs(t, 1, ln{120, "after"})))
 				if stalled {
@@ -282,7 +482,7 @@ func TestAFrameOfMoreLinesThanAPayloadIsSplit(t *testing.T) {
 		for _, frame := range window.read() {
 			rows = append(rows, frame.Rows)
 		}
-		assert.Equal(t, []int{100, 100, 50}, rows)
+		assert.Equal(t, []int{0, 100, 100, 50}, rows, "the entries of the sources, and then the lines")
 		bodies := window.column("body")
 		require.Len(t, bodies, 250)
 		assert.Equal(t, numberedLine(0), bodies[0])
@@ -307,7 +507,7 @@ func TestAFrameOfMoreBytesThanAPayloadIsSplit(t *testing.T) {
 		for _, frame := range window.read() {
 			rows = append(rows, frame.Rows)
 		}
-		assert.Equal(t, []int{2, 1, 1, 1}, rows)
+		assert.Equal(t, []int{0, 2, 1, 1, 1}, rows)
 		assert.Equal(t, []string{short, short, short, long, short}, window.column("body"))
 		queue.Close()
 	})
@@ -331,9 +531,12 @@ func TestWhatWasAcceptedIsDeliveredBeforeTheSessionFails(t *testing.T) {
 				require.True(t, queue.Frame(f.logs(t, 1, ln{0, "sent"})))
 				synctest.Wait()
 				require.True(t, queue.Frame(f.logs(t, 3, ln{1, "first"})))
+				recounted(t, queue)
 				require.True(t, queue.Frame(f.logs(t, 3, ln{4, "second"})))
+				recounted(t, queue)
 
 				assert.False(t, queue.Frame(f.logs(t, 1, ln{7, "refused"})))
+				recounted(t, queue)
 				close(window.gate)
 				drain(queue, window)
 
@@ -369,10 +572,8 @@ func TestAnAckThatComesWhileAPayloadIsWrittenFreesNothingThatWasNotSent(t *testi
 func TestAPayloadThatCannotBeWrittenTakesNoNumber(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
-		f := &feed{}
-		frame := f.line(t, "broken")
+		frame := (&feed{}).events(t, ev{"a", 1, "broken"})
 		require.True(t, queue.Frame(frame))
-		time.Sleep(time.Second)
 		// No caller may do this: it is how the test makes a frame that was taken fail to be written.
 		frame.Fields[0].Times[0] = math.MaxInt64
 
@@ -438,11 +639,12 @@ func TestEventsPastOnePayloadFollowInFurtherOnes(t *testing.T) {
 				f := &feed{}
 				long := strings.Repeat("m", 1000)
 
-				require.True(t, queue.Frame(f.events(t, ev{"a", 1, long})))
-				require.True(t, queue.Frame(f.about(t, "two")))
-				require.True(t, queue.Frame(f.events(t, ev{"b", 2, long})))
-				require.True(t, queue.Frame(f.events(t, ev{"c", 3, long})))
-				require.True(t, queue.Frame(f.events(t, ev{"a", 4, long})))
+				for _, frame := range []signals.Frame{
+					f.events(t, ev{"a", 1, long}), f.about(t, "two"), f.events(t, ev{"b", 2, long}), f.events(t, ev{"c", 3, long}), f.events(t, ev{"a", 4, long}),
+				} {
+					require.True(t, queue.Frame(frame))
+					recounted(t, queue)
+				}
 				close(window.gate)
 				drain(queue, window)
 
@@ -462,33 +664,7 @@ func TestEventsPastOnePayloadFollowInFurtherOnes(t *testing.T) {
 	}
 }
 
-// Events that bring table entries are made one only while the entries of both leave the frame room for its events.
-func TestEventsWithMoreTableEntriesThanAFrameTakesStayApart(t *testing.T) {
-	for name, test := range map[string]struct{ tableBytes, payloads int }{
-		"within the cap": {tableBytes: 1 << 20, payloads: 1},
-		"past it":        {tableBytes: 1, payloads: 2},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedTableBytes = test.tableBytes })
-				f := &feed{}
-				first := f.events(t, ev{"a", 1, "once"})
-				f.subjects = 0 // The next frame describes a subject again, as a new one.
-				second := f.events(t, ev{"b", 2, "once"})
-				second.Meta.Subjects[0].N = 1
-
-				require.True(t, queue.Frame(first))
-				require.True(t, queue.Frame(second))
-
-				assert.Equal(t, test.payloads, queue.HeldItems())
-				queue.Close()
-				close(window.gate)
-			})
-		})
-	}
-}
-
-// A caller of Report and Answer keeps what it gave: nothing of it is read later.
+// What a caller of Frame, Report and Answer gave is written when it is given, save the rows of events.
 func TestWhatAReportOrAnAnswerHoldsIsNotReadLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)

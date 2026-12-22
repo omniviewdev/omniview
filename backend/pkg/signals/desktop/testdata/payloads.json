@@ -9,6 +9,88 @@
           1,
           0
         ],
+        "r": 0,
+        "f": [
+          {
+            "n": "time",
+            "t": "time",
+            "d": []
+          },
+          {
+            "n": "body",
+            "t": "string",
+            "v": []
+          },
+          {
+            "n": "severity",
+            "t": "enum",
+            "v": []
+          },
+          {
+            "n": "source",
+            "t": "source",
+            "v": []
+          },
+          {
+            "n": "origin",
+            "t": "enum",
+            "v": []
+          },
+          {
+            "n": "replay",
+            "t": "bool",
+            "v": []
+          }
+        ],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "subjects": [
+            {
+              "n": 0,
+              "pluginId": "alpha",
+              "route": {
+                "connection": "a"
+              },
+              "reference": {
+                "address": {
+                  "provider": "alpha",
+                  "authority": "authority-of-a",
+                  "type": "things",
+                  "scope": [],
+                  "id": "one"
+                }
+              },
+              "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"things\",[],\"one\"]"
+            }
+          ],
+          "sources": [
+            {
+              "n": 0,
+              "id": "s0",
+              "subject": 0,
+              "timesAreSource": true
+            },
+            {
+              "n": 1,
+              "id": "s1",
+              "subject": 0,
+              "timesAreSource": true
+            }
+          ],
+          "seq": 1
+        }
+      },
+      {
+        "k": "logs",
+        "v": [
+          1,
+          0
+        ],
         "r": 2,
         "f": [
           {
@@ -67,39 +149,6 @@
             "providerId": "alpha",
             "native": true
           },
-          "subjects": [
-            {
-              "n": 0,
-              "pluginId": "alpha",
-              "route": {
-                "connection": "a"
-              },
-              "reference": {
-                "address": {
-                  "provider": "alpha",
-                  "authority": "authority-of-a",
-                  "type": "things",
-                  "scope": [],
-                  "id": "one"
-                }
-              },
-              "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"things\",[],\"one\"]"
-            }
-          ],
-          "sources": [
-            {
-              "n": 0,
-              "id": "s0",
-              "subject": 0,
-              "timesAreSource": true
-            },
-            {
-              "n": 1,
-              "id": "s1",
-              "subject": 0,
-              "timesAreSource": true
-            }
-          ],
           "seq": 1
         }
       }

@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -16,10 +18,10 @@ import (
 //	{"seq":2,"type":"answer","frames":[<frame>],"noData":[{"frame":0,"subject":0,"signal":0}]}
 //	{"seq":3,"type":"event","event":{"kind":"…",…}}
 //
-// A frame is the window JSON of the SDK's pkg/signals. The frames of rows are those of a live session: each brings the table entries that are new to the session ahead of
-// the rows that name them, and may have no row. A frame past what one payload holds is sent as several, which keep its number. dropped is left out when nothing was: it
-// counts the lines of logs that were dropped by the number of their source, and the events by the number of their subject. An answer holds the whole of a poll, with the
-// members of a QueryAnswer.
+// A frame is the window JSON of the SDK's pkg/signals. The frames of rows are those of a live session. The table entries that are new to the session come in frames of their
+// own, with no row, ahead of the frames whose rows name them. A frame past what one payload holds is sent as several. All of these keep the number of the frame that they
+// were made from. dropped is left out when nothing was: it counts the lines of logs that were dropped by the number of their source, and the events by the number of their
+// subject. An answer holds the whole of a poll, with the members of a QueryAnswer.
 //
 // An event is a report of the session or its end. kind says which member it has:
 //
@@ -122,43 +124,44 @@ func retiredSize(r *signals.Retirement) int {
 	return fixed + numberBytes*(len(r.Subjects)+len(r.Sources))
 }
 
-// jsonLen is the bytes of the window JSON of a frame. It is written into a buffer that is used again.
-func jsonLen(frame *signals.Frame) (int, error) {
-	const keep = 64 << 10
+// appendFrame writes the window JSON of a frame. Every frame that the queue writes is written here, and none while the queue is held.
+func (q *Queue) appendFrame(out []byte, frame *signals.Frame) ([]byte, error) {
+	if q.encodingFrame != nil {
+		q.encodingFrame()
+	}
+	return frame.AppendJSON(out)
+}
+
+// frameJSON is the window JSON of a frame, in storage of its own size.
+func (q *Queue) frameJSON(frame *signals.Frame) ([]byte, error) {
+	var own []byte
+	err := q.scratchFrame(frame, func(written []byte) { own = bytes.Clone(written) })
+	return own, err
+}
+
+// frameLen is the bytes of the window JSON of a frame.
+func (q *Queue) frameLen(frame *signals.Frame) (int, error) {
+	n := 0
+	err := q.scratchFrame(frame, func(written []byte) { n = len(written) })
+	return n, err
+}
+
+// scratchFrame writes a frame into a buffer that is used again, and gives use what was written.
+func (q *Queue) scratchFrame(frame *signals.Frame, use func(written []byte)) error {
+	const keep = 2 << 20
 	buffer, _ := scratch.Get().(*[]byte)
-	out, err := frame.AppendJSON((*buffer)[:0])
-	n := len(out)
+	out, err := q.appendFrame((*buffer)[:0], frame)
+	if err == nil {
+		use(out)
+	}
 	if cap(out) <= keep {
 		*buffer = out
 		scratch.Put(buffer)
 	}
-	return n, err
+	return err
 }
 
 var scratch = sync.Pool{New: func() any { return new([]byte) }} //nolint:gochecknoglobals // buffers that hold nothing between uses
-
-// measure is the bytes of a frame on the wire, and after it those of its table entries among them.
-func measure(frame *signals.Frame) (int, int, error) {
-	size, err := jsonLen(frame)
-	if err != nil {
-		return 0, 0, err
-	}
-	meta := &frame.Meta
-	if len(meta.Subjects) == 0 && len(meta.Sources) == 0 {
-		return size, 0, nil
-	}
-	return size, entryBytes(meta.Kind, meta.Subjects, meta.Sources), nil
-}
-
-// entryBytes is what table entries cost on the wire in a frame of the kind.
-func entryBytes(kind signals.Kind, subjects []signals.SubjectEntry, sources []signals.SourceEntry) int {
-	var frame signals.Frame
-	frame.Meta.Kind = kind
-	without, _ := jsonLen(&frame)
-	frame.Meta.Subjects, frame.Meta.Sources = subjects, sources
-	with, _ := jsonLen(&frame)
-	return max(with-without, 0)
-}
 
 // textLen is the bytes of a text as a string of the window JSON: quoted, with the escapes of the frame's encoder, and with U+FFFD for each byte that is no UTF-8.
 func textLen[S ~string | ~[]byte](text S) int {
@@ -189,25 +192,17 @@ func textLen[S ~string | ~[]byte](text S) int {
 	return n
 }
 
-// appendFrames appends the frames of a list, without what stands around them.
-func appendFrames(out []byte, frames []signals.Frame) ([]byte, error) {
+// answerBody is the members of an answer's payload, written when the answer is given.
+func (q *Queue) answerBody(frames []signals.Frame, noData []NoData) ([]byte, error) {
+	out := []byte(`"frames":[`)
 	var err error
 	for i := range frames {
 		if i > 0 {
 			out = append(out, ',')
 		}
-		if out, err = frames[i].AppendJSON(out); err != nil {
-			return out, err
+		if out, err = q.appendFrame(out, &frames[i]); err != nil {
+			return nil, err
 		}
-	}
-	return out, nil
-}
-
-// answerBody is the members of an answer's payload, written when the answer is given.
-func answerBody(frames []signals.Frame, noData []NoData) ([]byte, error) {
-	out, err := appendFrames([]byte(`"frames":[`), frames)
-	if err != nil {
-		return nil, err
 	}
 	if noData == nil {
 		noData = []NoData{}
@@ -219,64 +214,71 @@ func answerBody(frames []signals.Frame, noData []NoData) ([]byte, error) {
 	return append(append(out, `],"noData":`...), encoded...), nil
 }
 
-// wire is the frames that an item of rows is sent with.
-func (it *item) wire() ([]signals.Frame, error) {
-	switch {
-	case it.emptied != nil:
-		return it.emptied.frames()
-	case it.merged != nil:
-		frame, err := it.merged.frame()
-		return []signals.Frame{frame}, err
-	}
-	return it.frames, nil
-}
-
-// encodePayload writes the payload of an item with its number.
-func encodePayload(seq uint64, it *item) (string, error) {
-	const around = 128
-	out := make([]byte, 0, it.charge()+around)
-	out = append(out, `{"seq":`...)
-	out = strconv.AppendUint(out, seq, decimal)
+// encodePayload writes the payload of an item with its number: what was written when it was given stands in it as it is, and around that what is known only now.
+func (q *Queue) encodePayload(seq uint64, it *item) (string, error) {
+	var out strings.Builder
+	out.Grow(it.charge())
+	out.WriteString(`{"seq":`)
+	out.WriteString(strconv.FormatUint(seq, decimal))
+	var err error
 	switch {
 	case it.kind == itemEnd:
 		report := bareReport(signals.SessionEnded)
 		report.Cause = it.cause
-		return closePayload(append(out, `,"type":"event"`...), "event", report)
+		err = writeMember(&out, `,"type":"event","event":`, report)
 	case it.kind == itemReport && it.body == nil:
 		var retired signals.SessionEvent
 		retired.Kind, retired.Retired = signals.SessionRetired, it.retired
-		return closePayload(append(out, `,"type":"event"`...), "event", reportOf(&retired))
+		err = writeMember(&out, `,"type":"event","event":`, reportOf(&retired))
 	case it.kind == itemReport:
-		out = append(append(out, `,"type":"event","event":`...), it.body...)
+		out.WriteString(`,"type":"event","event":`)
+		out.Write(it.body)
 	case it.kind == itemAnswer:
-		out = append(append(out, `,"type":"answer",`...), it.body...)
+		out.WriteString(`,"type":"answer",`)
+		out.Write(it.body)
 	case it.kind == itemStatus:
-		out = append(append(append(out, `,"type":"rows","frames":[`...), it.body...), ']')
+		out.WriteString(`,"type":"rows","frames":[`)
+		out.Write(it.body)
+		out.WriteByte(']')
 	default:
-		frames, err := it.wire()
-		if err != nil {
-			return "", err
-		}
-		if out, err = appendFrames(append(out, `,"type":"rows","frames":[`...), frames); err != nil {
-			return "", err
-		}
-		out = append(out, ']')
-		if len(it.dropped) > 0 {
-			return closePayload(out, "dropped", it.dropped)
-		}
+		err = q.writeRows(&out, it)
 	}
-	return string(append(out, '}')), nil
+	out.WriteByte('}')
+	return out.String(), err
 }
 
-// closePayload adds the last member of a payload and closes it.
-func closePayload(out []byte, member string, value any) (string, error) {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return "", err
+// writeRows writes the members of a payload of rows: its frames of table entries and lines as they wait, the frame of its events, and what was dropped.
+func (q *Queue) writeRows(out *strings.Builder, it *item) error {
+	out.WriteString(`,"type":"rows","frames":[`)
+	for i := range it.parts {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		out.Write(it.parts[i].json)
 	}
-	out = append(out, ',', '"')
-	out = append(out, member...)
-	out = append(out, '"', ':')
-	out = append(out, encoded...)
-	return string(append(out, '}')), nil
+	if it.events != nil {
+		frame, err := it.events.wire()
+		if err != nil {
+			return err
+		}
+		if len(it.parts) > 0 {
+			out.WriteByte(',')
+		}
+		if err = q.scratchFrame(&frame, func(written []byte) { out.Write(written) }); err != nil {
+			return err
+		}
+	}
+	out.WriteByte(']')
+	if len(it.dropped) > 0 {
+		return writeMember(out, `,"dropped":`, it.dropped)
+	}
+	return nil
+}
+
+// writeMember writes a member of a payload with its name.
+func writeMember(out *strings.Builder, name string, value any) error {
+	encoded, err := json.Marshal(value)
+	out.WriteString(name)
+	out.Write(encoded)
+	return err
 }

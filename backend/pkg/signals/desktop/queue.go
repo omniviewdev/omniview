@@ -10,8 +10,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// The bounds of what a queue holds for a window that does not keep up. They are those of logs v2 where it has one. Every bound on bytes counts the bytes of the JSON that is
-// sent, or more than them.
+// The bounds of what a queue holds for a window that does not keep up. They are those of logs v2 where it has one. Every bound on bytes counts the JSON that is sent, or more.
 const (
 	// batchRows and batchBytes are what a payload of lines may reach before it goes without waiting, and flushAfter is the longest that a line waits for company.
 	batchRows  = 100
@@ -23,18 +22,17 @@ const (
 	reportPlaces    = 32
 	reportBytesKept = 1 << 20
 	// maxWaitingEntries bounds the table entries that wait, which are never dropped: room for both tables of a session once, full. maxWaitingKeptBytes bounds what
-	// their JSON, the counts of what was dropped and the payloads that have no row cost.
+	// stays of the payloads of rows that wait when their rows are dropped: the frames of their table entries, their counts and their envelopes.
 	maxWaitingEntries   = 2 * signals.MaxSessionTableEntries
 	maxWaitingKeptBytes = 2 * signals.MaxSessionTableBytes
 	// maxWaitingReports and maxWaitingReportBytes bound the reports that wait, which are never dropped.
 	maxWaitingReports     = 4096
 	maxWaitingReportBytes = 4 << 20
-	// maxMergedBytes bounds the events made one, and maxMergedTableBytes their table entries: together they stay within the bytes of one frame.
-	maxMergedBytes      = signals.MaxResponseBytes / 2
-	maxMergedTableBytes = signals.MaxResponseBytes / 4
-	// bareBytes is what a payload with no row costs besides its tables and counts, and countBytes what one count of dropped rows costs.
-	bareBytes  = 1 << 10
-	countBytes = 24
+	// maxMergedBytes bounds the events made one, their table entries included: well within the bytes of one frame.
+	maxMergedBytes = signals.MaxResponseBytes / 2
+	// envelopeBytes is what a payload costs around its frames, its answer or its report, or more, and countBytes what one count of dropped rows costs.
+	envelopeBytes = 80
+	countBytes    = 24
 )
 
 // causeFailed is the end of a session that the queue itself ends: a bound that may not be passed would have been, or something could not be written.
@@ -59,7 +57,6 @@ type queueLimits struct {
 	TableEntries, KeptBytes       int
 	Reports, ReportBytes          int
 	MergedRows, MergedBytes       int
-	MergedTableBytes              int
 }
 
 type itemKind uint8
@@ -76,17 +73,19 @@ const (
 // item is one payload that waits.
 type item struct {
 	kind itemKind
-	// rows is the rows of the frames of an item of rows. An item of rows that has none holds table entries, what was cut or counts of what was dropped.
+	// rows is the rows of lines or events of an item of rows. One that has none holds table entries, what was cut or counts of what was dropped.
 	rows int
-	// size is the bytes of the rows, of the answer or of the report, without the table entries of an item of rows.
+	// size is the bytes of the rows of an item of rows, and of the whole of any other without its envelope.
 	size int
-	// entries and tableBytes are the table entries that the item brings, which no bound drops.
+	// entries and tableBytes are the table entries that the item brings, which no bound drops, and the bytes of their frames.
 	entries, tableBytes int
-	// An item of rows holds its data in one of three forms: the frames as they came, the events of several frames made one, or the tables of what has no row.
-	frames  []signals.Frame
-	merged  *mergedEvents
-	emptied *emptiedRows
+	// parts are the frames of an item of rows as they are sent: those of table entries, and those of lines.
+	parts []part
+	// events are the rows of an item of events, which are written when they are sent.
+	events  *heldEvents
 	dropped map[uint32]int
+	// keys is how many counts dropping the rows may add, and envelopes how many payloads the item may come to be.
+	keys, envelopes int
 	// body is a report, a frame of no data or the members of an answer, written when it was given. A retirement has its numbers instead, to be joined with the next.
 	body    []byte
 	retired signals.Retirement
@@ -106,35 +105,29 @@ func (it *item) report() bool {
 // bare says whether the item is one of rows that has none.
 func (it *item) bare() bool { return it.kind == itemRows && it.rows == 0 }
 
-// kept is what the item costs of what is never dropped.
+// kept is what the item may come to cost of what is never dropped. It is all counted from the start, so that dropping rows never adds to it.
 func (it *item) kept() int {
-	switch {
-	case it.kind == itemStatus:
-		return it.tableBytes
-	case it.kind != itemRows:
+	if it.kind != itemRows {
 		return 0
 	}
-	kept := it.tableBytes + countBytes*len(it.dropped)
-	if it.rows == 0 {
-		kept += bareBytes
-	}
-	return kept
+	return it.envelopes*(envelopeBytes+countBytes*it.keys) + it.tableBytes + len(it.parts) + countBytes*len(it.dropped)
 }
 
-// charge is what the item costs against a bound on the bytes of payloads.
+// charge is what the payload of the item costs, or more.
 func (it *item) charge() int {
-	if it.kind == itemRows {
-		return it.size + it.kept()
+	if it.kind != itemRows {
+		return envelopeBytes + it.size
 	}
-	return it.size
+	// A comma for each frame, the one of events included.
+	return envelopeBytes + it.size + it.tableBytes + len(it.parts) + 1 + countBytes*len(it.dropped)
 }
 
 // newItem is an item of the kind that holds nothing yet.
 func newItem(kind itemKind) *item {
 	var none signals.Retirement
 	return &item{
-		kind: kind, rows: 0, size: 0, entries: 0, tableBytes: 0, frames: nil, merged: nil, emptied: nil, dropped: nil, body: nil, retired: none, key: "",
-		cause: "",
+		kind: kind, rows: 0, size: 0, entries: 0, tableBytes: 0, parts: nil, events: nil, dropped: nil, keys: 0, envelopes: 1, body: nil, retired: none,
+		key: "", cause: "",
 	}
 }
 
@@ -152,7 +145,7 @@ type sent struct {
 //
 // Every bound on bytes counts the JSON that is sent. At most 256 payloads and 8 MiB are sent and not acknowledged, of which rows and answers leave 32 places and 1 MiB to
 // reports; a window with nothing to acknowledge is sent the next payload whatever it costs. A frame of more lines or bytes than a payload of lines holds is sent in several, and
-// so are table entries past that; one line, one answer and one events frame are not split.
+// so are table entries past that; one line, one table entry, one answer, one frame of no data and one events frame as it came are not split.
 //
 // At the bound the oldest rows that wait are dropped and counted by source (events by subject), and the newest are kept. Of answers one waits, the newest, and one at most is
 // unacknowledged. Events that wait are one version of each id. A report is not held back by the rows in front of it: they are dropped and counted, as is an answer that the
@@ -161,17 +154,18 @@ type sent struct {
 //
 // # Who owns what
 //
-// A frame given to [Queue.Frame] is the queue's from then on: its caller changes neither it nor anything it holds, which the hub's LiveSink promises. The queue keeps such
-// frames by reference and never writes into one: what it sends otherwise than it came, it makes anew. A report and an answer are written out, or copied, before the call
-// returns, and nothing of them is read afterwards. The payload that Emit is given is the callee's.
+// A frame given to [Queue.Frame] is the queue's from then on: its caller changes neither it nor anything it holds, which the hub's LiveSink promises. Lines, table entries,
+// reports, frames of no data and answers are written out before the call returns, and nothing of them is read afterwards. The rows of an events frame are kept by reference
+// until they are sent, and are never written into: what is sent otherwise than it came is made anew. The payload that Emit is given is the callee's.
 //
 // A queue with nothing to send holds no goroutine and no timer. It is safe for use by many goroutines.
 type Queue struct {
 	config  QueueConfig
 	senders sync.WaitGroup
-
-	mu     sync.Mutex
+	// limits are set by NewQueue and only read afterwards.
 	limits queueLimits
+
+	mu sync.Mutex
 	// batch is the payload of lines being built, and flush the timer that seals it. The counts below leave the batch out.
 	batch    *item
 	flush    Timer
@@ -192,6 +186,8 @@ type Queue struct {
 	sending, ended, closed bool
 	// encoding, which a test sets, is called under no lock before a payload is written.
 	encoding func()
+	// encodingFrame, which a test sets, is called before a frame is encoded.
+	encodingFrame func()
 }
 
 // NewQueue returns a queue over the ports of config.
@@ -207,90 +203,120 @@ func NewQueue(config QueueConfig) (*Queue, error) {
 			ReportPlaces: reportPlaces, ReportBytesKept: reportBytesKept,
 			TableEntries: maxWaitingEntries, KeptBytes: maxWaitingKeptBytes,
 			Reports: maxWaitingReports, ReportBytes: maxWaitingReportBytes,
-			MergedRows: signals.MaxRows, MergedBytes: maxMergedBytes, MergedTableBytes: maxMergedTableBytes,
+			MergedRows: signals.MaxRows, MergedBytes: maxMergedBytes,
 		},
 		senders: sync.WaitGroup{}, mu: sync.Mutex{}, batch: nil, flush: nil, flushGen: 0, items: nil, data: 0, dataBytes: 0, reports: 0, reportBytes: 0,
 		entries: 0, kept: 0, inflight: nil, inflightBytes: 0, writing: sent{seq: 0, bytes: 0, answer: false}, seq: 0, acked: 0, answering: false,
-		sending: false, ended: false, closed: false, encoding: nil,
+		sending: false, ended: false, closed: false, encoding: nil, encodingFrame: nil,
 	}, nil
 }
 
 // Frame takes a frame of a live session. False says that the queue did not take it: it has ended or was closed, or it has just ended the session because of the frame. The
 // caller then closes the session at the hub, and not the queue, which may still owe the window what it had taken and the end.
 func (q *Queue) Frame(frame signals.Frame) bool {
-	// Before the lock: it reads the frame alone.
-	size, tables, err := measure(&frame)
-	known := identified(&frame)
+	// Before the queue is held: it reads the frame alone.
+	items, err := q.prepare(&frame)
 
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.ended || q.closed {
 		return false
 	}
-	if err != nil || !known {
+	if err != nil || !q.roomLocked(items) {
 		q.endLocked(causeFailed)
 		return false
 	}
-	meta := &frame.Meta
-	entries := len(meta.Subjects) + len(meta.Sources)
-	if meta.Status == signals.StatusOK && frame.Rows == 0 && entries == 0 && !meta.Truncated.Truncated {
-		return true // It holds nothing and says nothing.
-	}
-	if !q.roomLocked(&frame, entries, tables) {
-		q.endLocked(causeFailed)
-		return false
-	}
-	// Tables past what one payload holds go ahead of the rows, in payloads of their own.
-	var peel signals.Meta
-	if tables > q.limits.BatchBytes {
-		peel = frame.Meta
-		meta.Subjects, meta.Sources = nil, nil
-		size, entries, tables = size-tables, 0, 0
-	}
-	next := newItem(itemRows)
-	next.frames, next.rows, next.entries, next.tableBytes, next.size = []signals.Frame{frame}, frame.Rows, entries, tables, size-tables
-	if meta.Status != signals.StatusOK {
-		return q.statusLocked(next, &peel)
-	}
-	q.peelLocked(&peel)
 	switch {
-	case frame.Rows == 0 && entries == 0 && !meta.Truncated.Truncated:
-	case meta.Kind == signals.KindEvents:
+	case len(items) == 0:
+		return true // It holds nothing and says nothing.
+	case items[0].kind == itemStatus:
+		return q.statusLocked(items[0])
+	case frame.Meta.Kind == signals.KindEvents:
 		q.sealLocked()
-		q.eventsLocked(next)
+		for _, next := range items {
+			if next.events != nil {
+				q.eventsLocked(next)
+			} else {
+				q.pushLocked(next)
+			}
+		}
 	default:
-		q.linesLocked(next)
+		for _, next := range items {
+			q.batchLocked(next)
+		}
 	}
 	q.evictLocked()
 	q.kickLocked()
 	return true
 }
 
-// roomLocked says whether the table entries of a frame stay within what may wait.
-func (q *Queue) roomLocked(frame *signals.Frame, entries, tables int) bool {
-	kept := q.kept + tables
-	if frame.Rows == 0 {
-		kept += bareBytes
+// prepare writes what a frame brings into the payloads that it asks for, in their order.
+func (q *Queue) prepare(frame *signals.Frame) ([]*item, error) {
+	if !identified(frame) {
+		return nil, errors.New("signals: an event id that is not UTF-8")
 	}
+	meta := &frame.Meta
+	entries := len(meta.Subjects) + len(meta.Sources)
+	switch {
+	case meta.Status != signals.StatusOK:
+		body, err := q.frameJSON(frame)
+		next := newItem(itemStatus)
+		next.body, next.size, next.entries = body, len(body), entries
+		if entries == 0 {
+			next.key = "status"
+		}
+		return []*item{next}, err
+	case frame.Rows == 0 && entries == 0 && !meta.Truncated.Truncated:
+		return nil, nil
+	}
+	tables, err := q.tableParts(frame)
+	if err != nil {
+		return nil, err
+	}
+	events := meta.Kind == signals.KindEvents
+	if !events {
+		if tables, err = q.lineParts(tables, frame); err != nil {
+			return nil, err
+		}
+	}
+	items := make([]*item, 0, len(tables)+1)
+	for _, p := range tables {
+		items = append(items, p.item())
+	}
+	if !events || frame.Rows == 0 {
+		return items, nil
+	}
+	rows, err := q.eventsItem(frame)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 1 {
+		// The entries of the events go in their payload.
+		rows.parts, rows.entries, rows.tableBytes = items[0].parts, items[0].entries, items[0].tableBytes
+		return []*item{rows}, nil
+	}
+	return append(items, rows), nil
+}
+
+// roomLocked says whether what the items bring of what is never dropped stays within what may wait.
+func (q *Queue) roomLocked(items []*item) bool {
+	entries, kept := q.entries, q.kept
 	if q.batch != nil {
 		entries, kept = entries+q.batch.entries, kept+q.batch.kept()
 	}
-	return q.entries+entries <= q.limits.TableEntries && kept <= q.limits.KeptBytes
+	for _, next := range items {
+		entries, kept = entries+next.entries, kept+next.kept()
+	}
+	return entries <= q.limits.TableEntries && kept <= q.limits.KeptBytes
 }
 
 // statusLocked takes a frame of no data, which is kept as a report is.
-func (q *Queue) statusLocked(next *item, peel *signals.Meta) bool {
-	body, err := next.frames[0].AppendJSON(nil)
-	next.kind, next.rows, next.frames, next.body, next.size = itemStatus, 0, nil, body, len(body)
-	if next.entries == 0 {
-		next.key = "status"
-	}
-	if err != nil || !q.reportFitsLocked(next.key, next.size, -1) {
+func (q *Queue) statusLocked(next *item) bool {
+	if !q.reportFitsLocked(next.key, next.size, -1) {
 		q.endLocked(causeFailed)
 		return false
 	}
 	q.sealLocked()
-	q.peelLocked(peel)
 	q.reportLocked(next)
 	q.kickLocked()
 	return true
@@ -395,7 +421,7 @@ func (q *Queue) reportLocked(next *item) {
 
 // Answer takes the answer of a poll, which covers the whole of the window that it was asked for: it replaces the one that still waits. False is as for [Queue.Frame].
 func (q *Queue) Answer(frames []signals.Frame, noData []NoData) bool {
-	body, err := answerBody(frames, noData)
+	body, err := q.answerBody(frames, noData)
 	known := !slices.ContainsFunc(frames, func(frame signals.Frame) bool { return !identified(&frame) })
 
 	q.mu.Lock()
@@ -436,7 +462,7 @@ func (q *Queue) endLocked(cause string) {
 
 func (q *Queue) pushEndLocked(cause string) {
 	end := newItem(itemEnd)
-	end.cause = cause
+	end.cause, end.size = cause, textLen(cause)+envelopeBytes
 	q.pushLocked(end)
 }
 
@@ -496,7 +522,6 @@ func (q *Queue) countLocked(it *item, sign int) {
 }
 
 func (q *Queue) pushLocked(it *item) {
-	it.compact()
 	q.items = append(q.items, it)
 	q.countLocked(it, 1)
 	q.joinLocked(len(q.items) - 1)
@@ -515,7 +540,7 @@ func (q *Queue) joinLocked(i int) {
 		return
 	}
 	before, after := q.items[i-1], q.items[i]
-	if !before.bare() || !after.bare() || before.charge()+after.charge() > q.limits.BatchBytes {
+	if !before.bare() || !after.bare() || before.charge()+after.charge()-envelopeBytes > q.limits.BatchBytes {
 		return
 	}
 	q.countLocked(before, -1)
@@ -646,9 +671,9 @@ func (q *Queue) next() (*item, uint64) {
 	return it, q.writing.seq
 }
 
-// commit gives the payload that was written its number, which it keeps until the window acknowledges it, and says whether it is to be emitted. One that could not be written
-// takes what waits with it, since its table entries are lost, and ends the session.
-func (q *Queue) commit(err error) bool {
+// commit gives the payload of the length that was written its number, which it keeps until the window acknowledges it, and says whether it is to be emitted. One that could not
+// be written takes what waits with it, since its table entries are lost, and ends the session.
+func (q *Queue) commit(length int, err error) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	written := q.writing
@@ -663,13 +688,14 @@ func (q *Queue) commit(err error) bool {
 		q.pushEndLocked(causeFailed)
 		return false
 	}
+	written.bytes = length
 	q.seq = written.seq
 	q.inflight = append(q.inflight, written)
-	q.inflightBytes += written.bytes
+	q.inflightBytes += length
 	return true
 }
 
-// send writes and emits payloads in order until there is none that may go. A frame that waits is written here, so that what is dropped is never written.
+// send writes and emits payloads in order until there is none that may go.
 func (q *Queue) send() {
 	defer q.senders.Done()
 	for {
@@ -680,8 +706,8 @@ func (q *Queue) send() {
 		if q.encoding != nil {
 			q.encoding()
 		}
-		payload, err := encodePayload(seq, it)
-		if q.commit(err) {
+		payload, err := q.encodePayload(seq, it)
+		if q.commit(len(payload), err) {
 			q.config.Emit(payload)
 		}
 	}

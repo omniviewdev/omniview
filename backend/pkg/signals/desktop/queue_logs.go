@@ -6,74 +6,119 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// Lines are batched by frame: a payload holds the frames as they came, so that nothing is copied for a window that keeps up. Only a frame that is past what one payload of
-// lines holds is made into several.
+// A logs frame is written once, when it is given and before the queue is held: its lines and its table entries are kept as the JSON that is sent. The entries go in frames of
+// their own, ahead of the lines that name them, so that lines can be dropped and entries kept without writing either again.
 
-// The place of the column of the bodies of a logs frame, and what a line costs on the wire beyond its body.
 const (
-	logBody   = 1
-	lineBytes = 64
+	// logSource is the place of the column of the sources of a logs frame.
+	logSource = 3
+	// halves is what a part past what one payload holds is made into.
+	halves = 2
 )
 
-// linesLocked takes a logs frame: as it came, or in parts when it is past what one payload of lines holds.
-func (q *Queue) linesLocked(next *item) {
-	if next.rows > q.limits.BatchRows || next.rows > 1 && next.size+next.tableBytes > q.limits.BatchBytes {
-		q.splitLocked(next)
-		return
-	}
-	q.batchLocked(next)
+// part is a frame that waits as its JSON: a frame of table entries, which has no row and is never dropped, or a frame of lines.
+type part struct {
+	json []byte
+	rows int
+	// entries is the table entries of a frame of them, and counts the lines of each source of a frame of lines.
+	entries int
+	counts  []sourceRows
 }
 
-// batchLocked adds a logs frame to the payload being built. A frame that would take it past its bounds starts the next one.
-func (q *Queue) batchLocked(next *item) {
-	if b := q.batch; b != nil && (b.rows+next.rows > q.limits.BatchRows || b.size+b.tableBytes+next.size+next.tableBytes > q.limits.BatchBytes) {
-		q.sealLocked()
-	}
-	if b := q.batch; b == nil {
-		q.batch = next
+type sourceRows struct {
+	source uint32
+	rows   int
+}
+
+// item is a payload that holds the part.
+func (p part) item() *item {
+	it := newItem(itemRows)
+	it.parts, it.rows, it.entries, it.keys = []part{p}, p.rows, p.entries, len(p.counts)
+	if p.rows == 0 {
+		it.tableBytes = len(p.json)
 	} else {
-		b.frames = append(b.frames, next.frames...)
-		b.rows, b.size = b.rows+next.rows, b.size+next.size
-		b.entries, b.tableBytes = b.entries+next.entries, b.tableBytes+next.tableBytes
+		it.size = len(p.json)
 	}
-	switch {
-	case q.batch.rows >= q.limits.BatchRows || q.batch.size+q.batch.tableBytes >= q.limits.BatchBytes:
-		q.sealLocked()
-	case q.flush == nil:
-		q.armLocked()
-	}
+	return it
 }
 
-// splitLocked takes a frame in parts that a payload of lines holds, one line at the least in each. The tables and what was cut go with the first.
-func (q *Queue) splitLocked(next *item) {
-	frame := &next.frames[0]
-	body := &frame.Fields[logBody]
-	start, bytes := 0, next.tableBytes
-	part := func(end int) {
-		rows := newItem(itemRows)
-		piece := slicedFrame(frame, start, end)
-		if start > 0 {
-			piece.Meta.Subjects, piece.Meta.Sources, piece.Meta.Truncated = nil, nil, signals.Cut()
+// tableParts writes what a frame brings besides its rows, its table entries and what was cut, as frames with no row, and nothing when it brings neither. Entries past what one
+// payload holds are written in several.
+func (q *Queue) tableParts(frame *signals.Frame) ([]part, error) {
+	meta := &frame.Meta
+	if frame.Rows > 0 && len(meta.Subjects) == 0 && len(meta.Sources) == 0 && !meta.Truncated.Truncated {
+		return nil, nil
+	}
+	return q.appendTables(nil, slicedFrame(frame, 0, 0), meta.Subjects, meta.Sources)
+}
+
+// appendTables writes bare with the entries, or with each half of them when that is more than one payload holds. Every subject goes before the first source, which names one.
+func (q *Queue) appendTables(parts []part, bare signals.Frame, subjects []signals.SubjectEntry, sources []signals.SourceEntry) ([]part, error) {
+	bare.Meta.Subjects, bare.Meta.Sources = subjects, sources
+	json, err := q.frameJSON(&bare)
+	if err != nil {
+		return nil, err
+	}
+	entries := len(subjects) + len(sources)
+	if len(json)+envelopeBytes <= q.limits.BatchBytes || entries <= 1 {
+		return append(parts, part{json: json, rows: 0, entries: entries, counts: nil}), nil
+	}
+	half := entries / halves
+	first := min(half, len(subjects))
+	if parts, err = q.appendTables(parts, bare, subjects[:first], sources[:half-first]); err != nil {
+		return nil, err
+	}
+	bare.Meta.Truncated = signals.Cut() // It is said once.
+	return q.appendTables(parts, bare, subjects[first:], sources[half-first:])
+}
+
+// lineParts writes the lines of a frame, without what tableParts writes of it, in as many parts as payloads of lines take them.
+func (q *Queue) lineParts(parts []part, frame *signals.Frame) ([]part, error) {
+	lines := *frame
+	lines.Meta.Subjects, lines.Meta.Sources, lines.Meta.Truncated = nil, nil, signals.Cut()
+	var err error
+	for start := 0; start < frame.Rows && err == nil; start += q.limits.BatchRows {
+		parts, err = q.appendLines(parts, &lines, start, min(start+q.limits.BatchRows, frame.Rows))
+	}
+	return parts, err
+}
+
+// appendLines writes the lines from start up to end, or each half of them when that is more than one payload holds, one line at the least.
+func (q *Queue) appendLines(parts []part, lines *signals.Frame, start, end int) ([]part, error) {
+	piece := *lines
+	if start > 0 || end < lines.Rows {
+		piece = slicedFrame(lines, start, end)
+	}
+	json, err := q.frameJSON(&piece)
+	if err != nil {
+		return nil, err
+	}
+	if len(json)+envelopeBytes > q.limits.BatchBytes && end-start > 1 {
+		middle := start + (end-start)/halves
+		if parts, err = q.appendLines(parts, lines, start, middle); err != nil {
+			return nil, err
+		}
+		return q.appendLines(parts, lines, middle, end)
+	}
+	return append(parts, part{json: json, rows: end - start, entries: 0, counts: countSources(piece.Fields[logSource].Refs)}), nil
+}
+
+// countSources is the lines of each source of a column of them.
+func countSources(refs []uint32) []sourceRows {
+	sorted := slices.Clone(refs)
+	slices.Sort(sorted)
+	var counts []sourceRows
+	for _, n := range sorted {
+		if last := len(counts) - 1; last >= 0 && counts[last].source == n {
+			counts[last].rows++
 		} else {
-			rows.entries, rows.tableBytes = next.entries, next.tableBytes
+			counts = append(counts, sourceRows{source: n, rows: 1})
 		}
-		// The frame was written once already, so a part of it can be.
-		size, tables, _ := measure(&piece)
-		rows.frames, rows.rows, rows.size = []signals.Frame{piece}, piece.Rows, size-tables
-		q.batchLocked(rows)
-		start, bytes = end, 0
 	}
-	for i := range frame.Rows {
-		cost := lineBytes + textLen(body.Bytes(i))
-		if i > start && (i-start == q.limits.BatchRows || bytes+cost > q.limits.BatchBytes) {
-			part(i)
-		}
-		bytes += cost
-	}
-	part(frame.Rows)
+	return counts
 }
 
-// slicedFrame is a frame of the rows from start up to end, which owns its columns: a part that waits does not keep the whole.
+// slicedFrame is a frame of the rows from start up to end, with what the whole says of itself. It owns its columns.
 func slicedFrame(frame *signals.Frame, start, end int) signals.Frame {
 	out := *frame
 	out.Rows = end - start
@@ -125,6 +170,24 @@ func slicedBits(bits []byte, start, end int) []byte {
 	return out
 }
 
+// batchLocked adds a part of a logs frame to the payload being built. One that would take it past its bounds starts the next.
+func (q *Queue) batchLocked(next *item) {
+	if b := q.batch; b != nil && (b.rows+next.rows > q.limits.BatchRows || b.charge()+next.charge()-envelopeBytes > q.limits.BatchBytes) {
+		q.sealLocked()
+	}
+	if q.batch == nil {
+		q.batch = next
+	} else {
+		q.batch.join(next)
+	}
+	switch {
+	case q.batch.rows >= q.limits.BatchRows || q.batch.charge() >= q.limits.BatchBytes:
+		q.sealLocked()
+	case q.flush == nil:
+		q.armLocked()
+	}
+}
+
 // armLocked starts the time that a payload waits for company.
 func (q *Queue) armLocked() {
 	q.flushGen++
@@ -158,132 +221,11 @@ func (q *Queue) sealLocked() {
 	q.evictLocked()
 }
 
-// emptiedRows is what is left of a payload that has no row: the table entries that it brings, which every later row may name, and what a frame of them must say.
-type emptiedRows struct {
-	kind     signals.Kind
-	source   signals.Source
-	seq      uint64
-	causes   []signals.Cause
-	subjects []signals.SubjectEntry
-	sources  []signals.SourceEntry
-}
-
-// noRows is what no frame has said anything into.
-func noRows() emptiedRows {
-	return emptiedRows{kind: "", source: signals.Source{}, seq: 0, causes: nil, subjects: nil, sources: nil} //nolint:exhaustruct // The source of no frame.
-}
-
-// atSeq numbers a stream frame that brings no new entry of its own to a builder.
-func atSeq(seq uint64) *signals.Stream {
-	return &signals.Stream{Seq: seq, FirstSubject: 0, FirstSource: 0}
-}
-
-// head takes what a frame says of itself, without its table entries.
-func (e *emptiedRows) head(meta *signals.Meta) {
-	e.kind, e.source = meta.Kind, meta.Source
-	if meta.Seq != nil {
-		e.seq = *meta.Seq
-	}
-	e.causes = signals.Cut(append(e.causes, meta.Truncated.Causes...)...).Causes
-}
-
-// describe adds what a frame says of itself and its table entries. The entries are copied into the slices of e, never into the frame's.
-func (e *emptiedRows) describe(meta *signals.Meta) {
-	e.head(meta)
-	e.subjects = append(e.subjects, meta.Subjects...)
-	e.sources = append(e.sources, meta.Sources...)
-}
-
-// peelLocked queues the table entries of meta in payloads of no row, each with what one payload holds, one entry at the least. Every subject goes before the first source,
-// which names one.
-func (q *Queue) peelLocked(meta *signals.Meta) {
-	subjects, sources := meta.Subjects, meta.Sources
-	if len(subjects) > 0 || len(sources) > 0 {
-		// The lines before name earlier entries, and go first.
-		q.sealLocked()
-	}
-	for len(subjects) > 0 || len(sources) > 0 {
-		bytes, nSubjects, nSources := 0, 0, 0
-		for ; nSubjects < len(subjects); nSubjects++ {
-			cost := entryBytes(meta.Kind, subjects[nSubjects:nSubjects+1], nil)
-			if nSubjects > 0 && bytes+cost > q.limits.BatchBytes {
-				break
-			}
-			bytes += cost
-		}
-		for ; nSubjects == len(subjects) && nSources < len(sources); nSources++ {
-			cost := entryBytes(meta.Kind, nil, sources[nSources:nSources+1])
-			if nSubjects+nSources > 0 && bytes+cost > q.limits.BatchBytes {
-				break
-			}
-			bytes += cost
-		}
-		left := noRows()
-		left.head(meta)
-		left.subjects, left.sources = slices.Clone(subjects[:nSubjects]), slices.Clone(sources[:nSources])
-		subjects, sources = subjects[nSubjects:], sources[nSources:]
-		next := newItem(itemRows)
-		next.emptied, next.entries, next.tableBytes = &left, nSubjects+nSources, bytes
-		q.pushLocked(next)
-	}
-}
-
-// compact makes a payload with no row hold its tables and what was cut, and nothing else of the frames that it came as.
-func (it *item) compact() {
-	if it.bare() && it.emptied == nil {
-		it.emptied, it.frames, it.merged, it.size = it.tables(), nil, nil, 0
-	}
-}
-
-// empty drops the rows of an item of rows, counting each by the source of a line or the subject of an event.
-func (it *item) empty() {
-	if it.dropped == nil {
-		it.dropped = make(map[uint32]int)
-	}
-	left := it.tables()
-	if m := it.merged; m != nil {
-		for i := range m.events {
-			it.dropped[m.events[i].Subject]++
-		}
-	}
-	for i := range it.frames {
-		for j := range it.frames[i].Fields {
-			if field := &it.frames[i].Fields[j]; field.Type == signals.TypeSource || field.Type == signals.TypeSubject {
-				for _, n := range field.Refs {
-					it.dropped[n]++
-				}
-			}
-		}
-	}
-	it.frames, it.merged, it.emptied = nil, nil, left
-	it.rows, it.size = 0, 0
-}
-
-// tables returns the table entries of an item of rows, as an item with no row keeps them. They are a copy: nothing of the rows is reached through it.
-func (it *item) tables() *emptiedRows {
-	switch {
-	case it.emptied != nil:
-		return it.emptied
-	case it.merged != nil:
-		left := it.merged.emptiedRows
-		return &left
-	}
-	none := noRows()
-	left := &none
-	for i := range it.frames {
-		left.describe(&it.frames[i].Meta)
-	}
-	return left
-}
-
-// join takes an item with no row into one with none that stands before it.
+// join takes the payload that follows it into the item.
 func (it *item) join(after *item) {
-	left, more := it.tables(), after.tables()
-	left.seq, left.causes = more.seq, signals.Cut(append(left.causes, more.causes...)...).Causes
-	left.subjects = append(left.subjects, more.subjects...)
-	left.sources = append(left.sources, more.sources...)
-	it.emptied = left
-	it.entries, it.tableBytes = it.entries+after.entries, it.tableBytes+after.tableBytes
+	it.parts = append(it.parts, after.parts...)
+	it.rows, it.size = it.rows+after.rows, it.size+after.size
+	it.entries, it.tableBytes, it.keys = it.entries+after.entries, it.tableBytes+after.tableBytes, it.keys+after.keys
 	for n, count := range after.dropped {
 		if it.dropped == nil {
 			it.dropped = make(map[uint32]int, len(after.dropped))
@@ -292,39 +234,21 @@ func (it *item) join(after *item) {
 	}
 }
 
-// frames makes the frames that bring the table entries and say what was cut: none when there is neither, and as many as the cap of a table asks for otherwise. A source
-// names a subject, so every subject is brought before the first source.
-func (e *emptiedRows) frames() ([]signals.Frame, error) {
-	var out []signals.Frame
-	subjects, sources := e.subjects, e.sources
-	for len(subjects) > 0 || len(sources) > 0 || out == nil && len(e.causes) > 0 {
-		frame, err := e.frame()
-		if err != nil {
-			return nil, err
+// empty drops the rows of an item of rows, counting each by the source of a line or the subject of an event. Its frames of table entries stay.
+func (it *item) empty() {
+	if it.dropped == nil {
+		it.dropped = make(map[uint32]int)
+	}
+	for _, p := range it.parts {
+		for _, count := range p.counts {
+			it.dropped[count.source] += count.rows
 		}
-		nSubjects, nSources := min(len(subjects), signals.MaxTableEntries), 0
-		if nSubjects == len(subjects) {
-			nSources = min(len(sources), signals.MaxTableEntries)
-		}
-		frame.Meta.Subjects, frame.Meta.Sources = subjects[:nSubjects], sources[:nSources]
-		subjects, sources = subjects[nSubjects:], sources[nSources:]
-		out = append(out, frame)
 	}
-	return out, nil
-}
-
-// frame makes a stream frame of the kind with its columns and no row.
-func (e *emptiedRows) frame() (signals.Frame, error) {
-	var frame signals.Frame
-	var err error
-	if e.kind == signals.KindEvents {
-		frame, err = signals.NewEvents(signals.EventsSpec{Source: e.source, Stream: atSeq(e.seq), Rows: 0}).Frame()
-	} else {
-		frame, err = signals.NewLogs(signals.LogsSpec{Source: e.source, Stream: atSeq(e.seq), Rows: 0, Bytes: 0}).Frame()
+	// What stays takes only its own room.
+	it.parts = append([]part(nil), slices.DeleteFunc(it.parts, func(p part) bool { return p.rows > 0 })...)
+	if it.events != nil {
+		it.events.countSubjects(it.dropped)
+		it.events = nil
 	}
-	if err != nil {
-		return frame, err
-	}
-	frame.Meta.Truncated = signals.Cut(e.causes...)
-	return frame, nil
+	it.rows, it.size, it.keys, it.envelopes = 0, 0, 0, 1
 }

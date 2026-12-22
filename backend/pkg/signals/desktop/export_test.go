@@ -1,6 +1,10 @@
 package desktop
 
-import "github.com/omniviewdev/plugin-sdk/pkg/signals"
+import (
+	"fmt"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+)
 
 // QueueLimits are the bounds of one queue, which a test makes small.
 type QueueLimits = queueLimits
@@ -8,29 +12,95 @@ type QueueLimits = queueLimits
 // BeforeEncoding makes the queue call f, under no lock, before it writes each payload. A test sets it before it gives the queue anything.
 func (q *Queue) BeforeEncoding(f func()) { q.encoding = f }
 
-// HeldMerged and HeldEmptied are where the merged events that wait, and the tables of the payloads that lost their rows, stand in memory.
-func (q *Queue) HeldMerged() []*emptiedRows {
+// Emptied is how many payloads that wait have no row, and how many of those still hold events.
+func (q *Queue) Emptied() (int, int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	var out []*emptiedRows
+	bare, holding := 0, 0
 	for _, it := range q.items {
-		if it.merged != nil {
-			out = append(out, &it.merged.emptiedRows)
+		if it.bare() {
+			bare++
+			if it.events != nil {
+				holding++
+			}
 		}
 	}
-	return out
+	return bare, holding
 }
 
-func (q *Queue) HeldEmptied() []*emptiedRows {
+// HeldRows is how many rows wait, those of the payload being built included.
+func (q *Queue) HeldRows() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	var out []*emptiedRows
+	rows := 0
 	for _, it := range q.items {
-		if it.emptied != nil {
-			out = append(out, it.emptied)
+		rows += it.rows
+	}
+	if q.batch != nil {
+		rows += q.batch.rows
+	}
+	return rows
+}
+
+// OnFrameEncoding makes the queue call f before it encodes a frame.
+func (q *Queue) OnFrameEncoding(f func()) { q.encodingFrame = f }
+
+// Unlocked says whether nothing holds the queue.
+func (q *Queue) Unlocked() bool {
+	if !q.mu.TryLock() {
+		return false
+	}
+	q.mu.Unlock()
+	return true
+}
+
+// HeldEventRoom is how many events wait in merged payloads, and how many their storage has room for.
+func (q *Queue) HeldEventRoom() (int, int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	held, room := 0, 0
+	for _, it := range q.items {
+		if it.events != nil && it.events.at != nil {
+			held, room = held+len(it.events.list), room+cap(it.events.list)
 		}
 	}
-	return out
+	return held, room
+}
+
+// InflightBytes is what the queue counts for the payloads that were sent and are not acknowledged.
+func (q *Queue) InflightBytes() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.inflightBytes
+}
+
+// HeldKept is what waits and is never dropped, the payload being built included.
+func (q *Queue) HeldKept() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.batch != nil {
+		return q.kept + q.batch.kept()
+	}
+	return q.kept
+}
+
+// Recount is what the counters of the queue say less than, or more than, what it holds.
+func (q *Queue) Recount() string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var want Queue
+	for _, it := range q.items {
+		want.countLocked(it, 1)
+	}
+	for _, payload := range q.inflight {
+		want.inflightBytes += payload.bytes
+	}
+	got := [...]int{q.data, q.dataBytes, q.reports, q.reportBytes, q.entries, q.kept, q.inflightBytes}
+	counted := [...]int{want.data, want.dataBytes, want.reports, want.reportBytes, want.entries, want.kept, want.inflightBytes}
+	if got != counted {
+		return fmt.Sprintf("counters data, dataBytes, reports, reportBytes, entries, kept, inflightBytes are %v and hold %v", got, counted)
+	}
+	return ""
 }
 
 // Limits are the bounds of the queue. A test changes them before it gives the queue anything.
@@ -50,16 +120,15 @@ func (q *Queue) HeldEntries() int {
 	return q.entries
 }
 
-// HeldFrames are the frames that wait to be sent as they came.
+// HeldFrames are the events frames that wait to be sent as they came.
 func (q *Queue) HeldFrames() []signals.Frame {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	var frames []signals.Frame
 	for _, it := range q.items {
-		frames = append(frames, it.frames...)
-	}
-	if q.batch != nil {
-		frames = append(frames, q.batch.frames...)
+		if it.events != nil && it.events.at == nil {
+			frames = append(frames, it.events.frame)
+		}
 	}
 	return frames
 }
