@@ -35,7 +35,12 @@ export type SchemaTarget =
   | { representation?: never; auxiliary: AuxiliarySchemaTarget };
 export interface SchemaRequest { route: AccessRoute; type: string; target: SchemaTarget }
 export interface SchemaDocumentRequest { request: SchemaRequest; reference: SchemaDocumentReference }
-export interface Dimension { name: string; allowEmpty: boolean }
+export interface Dimension {
+  name: string;
+  allowEmpty: boolean;
+  /** On a query dimension: its values select one object by its ID, so one object of the type can be read without reading its collection. */
+  selectsId?: boolean;
+}
 // "sourceUpdates" describes source sessions; "mutationUpdate" is a native write.
 export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
 export interface ResourceCapability { operation: Operation; scope: QueryScope; guarantee?: string }
@@ -55,6 +60,8 @@ export interface ResourceType {
   nativeAuthorityHint?: NativeAuthorityHint;
   /** How the type's list and detail read, as data the plugin declared and the host admitted. */
   presentation?: TypePresentation;
+  /** What the plugin declared of the type's history. `sensitive`: the values of its objects are not to be recorded or shown where the host draws them on its own. */
+  history?: { readonly sensitive?: boolean };
 }
 /** Plain keys from the root of a record's body: no wildcard, filter or index. */
 export type FieldPath = readonly string[];

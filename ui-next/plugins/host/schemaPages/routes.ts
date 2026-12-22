@@ -1,5 +1,6 @@
 import type { PageLinkTarget } from '@omniviewdev/kit';
 import type { PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { Dimension, ResourceAddress } from '@omniviewdev/runtime/ui/v2';
 import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 
 // The routes of the host's schema pages. They are in the route space of the plugin whose type they show, so its frame, its sidebar and its connection stay, under two page ids of the host's own (admission refuses a plugin page id that begins "omniview.").
@@ -26,6 +27,29 @@ export function namesOneObject(query: URLSearchParams): boolean {
   }
 
   return true;
+}
+
+/**
+ * The object the parameters of a route of an object's page name: its id, and a scope of exactly the dimensions that identify an object of the type, each written after its `=`, with a value unless the dimension may be empty. Nothing for a route that
+ * names no such object.
+ */
+export function schemaObjectOf(params: Readonly<Record<string, string>>, dimensions: readonly Dimension[]): Pick<ResourceAddress, 'id' | 'scope'> | undefined {
+  const { id } = params;
+  if (id === undefined || id === '' || Object.keys(params).filter((name) => name.startsWith('scope.')).length !== dimensions.length) {
+    return undefined;
+  }
+
+  const scope: Array<ResourceAddress['scope'][number]> = [];
+  for (const { name, allowEmpty } of dimensions) {
+    const written = Object.hasOwn(params, `scope.${name}`) ? params[`scope.${name}`] : undefined;
+    if (written?.startsWith('=') !== true || (written === '=' && !allowEmpty)) {
+      return undefined;
+    }
+
+    scope.push({ dimension: name, value: written.slice(1) });
+  }
+
+  return { id, scope };
 }
 
 /**

@@ -1,17 +1,16 @@
-import { CellView, IdentityCell, isStatusRole, MissingValue, type Cell, type DataTableColumn } from '@omniviewdev/kit';
+import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn } from '@omniviewdev/kit';
 import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
-  listSourceStateOf, typeVisualKey, useBinding, useConnectionReadiness, useResolvedResourceTarget, useResourceTypes,
+  listSourceStateOf, typeVisualKey, useBinding,
   type BindingProjection, type ColumnHint, type FieldPath, type HostRecord, type ReadTarget, type ResourceType, type TypePresentation, type TypeActionTarget,
 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
-import { useReportSettled } from '../../../shell';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { SelectionCleared } from '../pageSelection';
-import { PlaceholderPage } from '../PlaceholderPage';
+import { cellAt, readWhole, valueAt } from './cells';
 import { listedByHost } from './claims';
+import { CatalogRead, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
@@ -31,68 +30,6 @@ const POINTER_BYTES = 512;
 const PROJECTION_BYTES = 15 * 1024;
 
 const FIXED_WIDTHS: Readonly<Partial<Record<ColumnHint['cell'], number>>> = { number: 96, bool: 88, age: 80, time: 176 };
-
-/** A member that is the value's own data: `undefined` for a member of a prototype, for an accessor, which is not run, and for a value that holds none. */
-const own = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Object.getOwnPropertyDescriptor(value, name)?.value : undefined);
-
-function valueAt(body: unknown, path: FieldPath): unknown {
-  let at = body;
-  for (const name of path) {
-    if (own(at, 'kind') !== 'map') {
-      return undefined;
-    }
-
-    at = own(own(at, 'value'), name);
-  }
-
-  return at;
-}
-
-/** A scalar of the record as text; nothing for a list, a map, a null, an absent member and an empty text. */
-function scalarText(value: unknown): string | undefined {
-  const scalar = own(value, 'value');
-  switch (own(value, 'kind')) {
-    case 'string': case 'int64': case 'uint64': case 'timestamp': return typeof scalar === 'string' && scalar !== '' ? scalar : undefined;
-    case 'bool': return typeof scalar === 'boolean' ? String(scalar) : undefined;
-    case 'double': return typeof scalar === 'number' && Number.isFinite(scalar) ? String(scalar) : undefined;
-    default: return undefined;
-  }
-}
-
-/** A date and a time of day, as RFC 3339 writes them. `Date.parse` alone reads far more, such as a bare number, as an instant. */
-const INSTANT = /^\d{4}-\d{2}-\d{2}T/;
-
-function cellAt(value: unknown, cell: ColumnHint['cell'], roles: TypePresentation['statusRoles']): Cell | undefined {
-  const text = scalarText(value);
-  if (text === undefined) {
-    return undefined;
-  }
-
-  const kind = own(value, 'kind');
-  switch (cell) {
-    case 'text': return { kind: 'text', text: clipText(text, CELL_LIMITS.text) };
-    case 'number': {
-      if (kind !== 'int64' && kind !== 'uint64' && kind !== 'double') {
-        return undefined;
-      }
-
-      // An integer a number cannot hold exactly is said by its digits.
-      const amount = Number(text);
-      return kind === 'double' || Number.isSafeInteger(amount) ? { kind: 'number', value: amount } : { kind: 'text', text, mono: true };
-    }
-
-    case 'bool': return kind === 'bool' ? { kind: 'bool', value: text === 'true' } : undefined;
-    case 'age': case 'time': {
-      const at = (kind === 'timestamp' || kind === 'string') && INSTANT.test(text) ? Date.parse(text) : Number.NaN;
-      return Number.isFinite(at) ? { kind: cell, at } : undefined;
-    }
-
-    case 'status': {
-      const role = own(roles, text);
-      return { kind: 'status', label: clipText(text, CELL_LIMITS.word), role: typeof role === 'string' && isStatusRole(role) ? role : 'info' };
-    }
-  }
-}
 
 /** The words of a cell, for the search, the sort and the measure of a column. An instant has none of its own. */
 function wordsOf(cell: Cell | undefined): string | undefined {
@@ -119,9 +56,6 @@ function sortKeyOf(cell: Cell | undefined): string | number | undefined {
 
   return cell?.kind === 'time' ? cell.at : wordsOf(cell);
 }
-
-/** Whether the source read the whole of a record; the cut to what the columns draw is beside the point. */
-const readWhole = ({ record }: HostRecord): boolean => (record.coverage.projectedFrom ?? record.coverage.kind) === 'complete';
 
 const nameOf = ({ displayName, record }: HostRecord): string =>
   clipText(displayName === undefined || displayName === '' ? record.reference.address.id : displayName, CELL_LIMITS.text);
@@ -316,34 +250,6 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   return children(page);
 }
 
-/**
- * Holds a visit back until the catalog is not being read: a revisit holds the catalog of the last visit until the new one answers, and the columns of the visit are fixed from what it answers. A read that fails leaves the one held.
- */
-function CatalogRead({ reading, title, children }: { readonly reading: boolean; readonly title: string; readonly children: ReactElement }) {
-  const [read, setRead] = useState(!reading);
-  if (!read && !reading) {
-    setRead(true);
-  }
-
-  return read ? children : <SchemaState title={title} state={{ kind: 'loading' }} />;
-}
-
-/** A schema page with nothing to draw: the state the host says of it. */
-function SchemaState({ title, state }: Parameters<typeof PlaceholderPage>[0]) {
-  useReportSettled(state.kind !== 'loading');
-  return (
-    <>
-      <SelectionCleared />
-      <PlaceholderPage title={clipText(title, CELL_LIMITS.word)} state={state} />
-    </>
-  );
-}
-
-/** The page of one object of a type, which the host does not draw yet. */
-export function SchemaObject({ type }: { readonly type: string }) {
-  return <SchemaState title={type} state={{ kind: 'failed', message: 'A detail page for this type is not available.' }} />;
-}
-
 export type SchemaListProps = {
   /** The plugin whose type is listed: its id, and its contribution, whose pages say what it claims. */
   readonly plugin: string;
@@ -359,43 +265,16 @@ export type SchemaListProps = {
 
 /** The list the host serves for a type of a plugin's catalog, or what the host says where it serves none. */
 export function SchemaList({ plugin, contribution, type: name, connection, connectionName, children }: SchemaListProps) {
-  const route = { connection: connection ?? '' };
-  // A connection that is not there is said, and not waited for: the catalog is read only while it is connected.
-  const { phase, retry } = useConnectionReadiness({ pluginID: plugin, connectionID: route.connection, enabled: connection !== undefined });
-  const { resourceTypes } = useResourceTypes({ pluginID: plugin, route, enabled: connection !== undefined });
-  const type = resourceTypes.data?.find((candidate) => candidate.type === name);
-  // The catalog's types do not say the provider they are of: the target of the type does.
-  const resolved = useResolvedResourceTarget({ pluginID: plugin, route, type: name, enabled: type !== undefined });
-  // Only the target the host answers for this connection as it is now claims or binds anything: none is held over a replaced connection or a resolution that failed.
-  const target = resolved.data?.target;
+  const read = useSchemaType(plugin, connection, name);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
-  if (connection === undefined) {
-    return <SchemaState title={name} state={{ kind: 'failed', message: 'No connection' }} />;
+  if (!read.found) {
+    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
   }
 
-  const failed = resourceTypes.data === undefined && resourceTypes.isError ? resourceTypes : target === undefined && resolved.isError ? resolved : undefined;
-  if (failed !== undefined) {
-    const again = (): void => {
-      failed.refetch().catch(() => undefined);
-    };
-
-    return <SchemaState title={name} state={{ kind: 'failed', message: 'The type could not be read.', retry: again }} />;
-  }
-
-  if (resourceTypes.data !== undefined && type === undefined) {
-    return unavailable;
-  }
-
-  if (type === undefined || target === undefined) {
-    return phase === 'checking' || phase === 'connecting' || phase === 'connected'
-      ? <SchemaState title={name} state={{ kind: 'loading' }} />
-      : <SchemaState title={name} state={{ kind: 'failed', message: 'The connection is not available.', retry: () => {
-        retry().catch(() => undefined);
-      } }} />;
-  }
-
-  return listedByHost(contribution.pages, target.provider, type) ? (
-    <CatalogRead key={`${connection}/${name}`} reading={resourceTypes.isFetching} title={name}>
+  const { type, target, reading } = read;
+  // A route with no connection finds no type.
+  return connection !== undefined && listedByHost(contribution.pages, target.provider, type) ? (
+    <CatalogRead key={`${connection}/${name}`} reading={reading} title={name}>
       <SchemaListPage plugin={plugin} contribution={contribution} connection={connection} connectionName={connectionName} type={type} target={target}>
         {children}
       </SchemaListPage>

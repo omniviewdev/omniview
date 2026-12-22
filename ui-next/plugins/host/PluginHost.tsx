@@ -158,7 +158,8 @@ import { sameLoad, type PluginEntry } from './pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
-import { SchemaList, SchemaObject } from './schemaPages/list';
+import { SchemaObject } from './schemaPages/detail';
+import { SchemaList } from './schemaPages/list';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
@@ -2051,7 +2052,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
             )}
           </SchemaList>
         ) : page === SCHEMA_OBJECT_PAGE ? (
-          <SchemaObject type={textParamsOf(route).type ?? ''} />
+          <SchemaObject plugin={entry.id} contribution={contribution} route={route} connection={panelConnection} connectionName={connectionName} frames={frames} historyHosts={historyHosts} memory={memory} />
         ) : found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         ) : found?.kind === 'overview' ? (

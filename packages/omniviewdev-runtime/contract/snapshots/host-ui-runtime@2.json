@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 16,
+  "revision": 17,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -2230,6 +2230,10 @@
     {
       "key": "member:Dimension.name",
       "since": 0
+    },
+    {
+      "key": "member:Dimension.selectsId",
+      "since": 17
     },
     {
       "key": "member:EditorSchemaDocument.documentId",
@@ -5186,6 +5190,10 @@
     {
       "key": "member:ResourceType.displayName",
       "since": 0
+    },
+    {
+      "key": "member:ResourceType.history",
+      "since": 17
     },
     {
       "key": "member:ResourceType.identityDimensions",

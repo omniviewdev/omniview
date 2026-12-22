@@ -3,14 +3,37 @@ import type { ResourceType, TypePresentation, Value } from '@omniviewdev/runtime
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type * as Kit from '@omniviewdev/kit';
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { neighbourhood, node } from '../../graph/testing';
+import { recordedState } from '../../shell/settings/model/testing';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
-import { PluginHost } from './PluginHost';
+import type { HistorySource } from './historyHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import { createSourceDouble, link } from './relationships/testing';
 import type { HostRoute } from './route';
 
-// The host's schema list, through the window: a type of the plugin's catalog that no page of the plugin claims is listed by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s `Call` and `Events.On`), so the
-// catalog, the binding views and what they are asked for are the runtime's own, and what the host opens is read from the wire.
+// The host's schema pages, through the window: a type of the plugin's catalog that no page of the plugin claims is listed, and one of its objects shown, by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s `Call`
+// and `Events.On`), so the catalog, the binding views and what they are asked for are the runtime's own, and what the host opens is read from the wire. The graph the Relationships section reads is a double, and the editor of the Raw tab is a stand-in that
+// shows what the page gave it: both are tested where they are made.
+
+const hub = vi.hoisted((): { use: undefined | ((binding: unknown) => unknown) } => ({ use: undefined }));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
+  const original = await importOriginal<typeof RuntimeApi>();
+  return {
+    ...original,
+    useGraphBinding: (binding: unknown) => (hub.use !== undefined ? hub.use(binding) : original.useGraphBinding(binding as Parameters<typeof original.useGraphBinding>[0])),
+  };
+});
+
+vi.mock('@omniviewdev/kit', async (importOriginal) => ({
+  ...(await importOriginal<typeof Kit>()),
+  CodeEditor: (props: Kit.CodeEditorProps) => (
+    <textarea aria-label={props.accessibleLabel} value={props.value} readOnly={props.readOnly} data-writes={String(props.onChange !== undefined)} data-language={props.language as string} data-schema={JSON.stringify(props.schema ?? null)} onChange={() => undefined} />
+  ),
+}));
 
 type WireCall = { readonly method: string; readonly args: readonly unknown[] };
 const wire = await vi.hoisted(async () => {
@@ -95,7 +118,14 @@ const typed = (type: string, displayName: string, presentation?: TypePresentatio
   capabilities: [{ operation: 'enumerate', scope: [] }], ...(presentation === undefined ? {} : { presentation }),
 });
 
+/** A type whose plugin reads one object of it by its ID. */
+const addressed = (type: string, displayName: string, patch: Partial<ResourceType> = {}): ResourceType => ({
+  ...typed(type, displayName), queryDimensions: [{ name: 'item', allowEmpty: false, selectsId: true }], ...patch,
+});
+
 const TYPES: readonly ResourceType[] = [
+  addressed('pumps', 'Pump', { presentation: { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' }, conditionsField: { path: ['checks'], type: 'name', status: 'ok', reason: 'why', message: 'note', time: 'at' } } }),
+  addressed('vaults', 'Vault', { history: { sensitive: true } }),
   typed('sprockets', 'Sprocket', hints),
   typed('cogs', 'Cog'),
   typed('stamps', 'Stamp', { createdField: ['made'] }),
@@ -115,15 +145,18 @@ const grouping: DetailPageV1 = {
 /** A list page that names a type of another provider claims nothing of this catalog's. */
 const elsewhere: ListPageV1<(typeof WIDGETS)[number]> = { ...widgetPage('Cogs', answering(WIDGETS)), resourceType: 'type:elsewhere/cogs' };
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: listed, gadgets: elsewhere, grouped: grouping } }) }];
+
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 const noShells: readonly never[] = [];
 
 const at = (type: string, page = 'omniview.schema'): HostRoute => ({ plugin: 'acme', page, connection: 'north', params: { type } });
+/** The route of the host's page of the object `id` of `type`, in the bay `east`. */
+const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): HostRoute => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } })) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), history?: PluginHostProps['history']) {
   const view = render(
     <QueryClientProvider client={client}>
-      <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+      <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(history === undefined ? {} : { history })}
         terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
     </QueryClientProvider>,
   );
@@ -180,6 +213,7 @@ beforeEach(() => {
   wire.calls.length = 0;
   wire.types = [...TYPES];
   wire.unresolved = false;
+  hub.use = undefined;
   window.innerWidth = 1440;
 });
 afterEach(() => {
@@ -309,15 +343,176 @@ describe('the schema list of a type no page claims', () => {
     expect(opens()).toEqual([]);
   });
 
-  it('links a name to the page of the object, which the host shows as not available until it has one', async () => {
+  it('links a name to the host\'s page of the object', async () => {
     const { user } = show(at('cogs'));
     await rows([record('cogs', 'beta', map({}))]);
     await user.click(await screen.findByRole('link', { name: 'beta' }, LONG));
-    expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'beta' }, LONG)).toBeVisible();
+  });
+});
+
+/** Tells the view of a point read its one record. */
+async function object(told: unknown) {
+  await waitFor(() => {
+    expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
+  }, LONG);
+  const viewId = `view-${String(wire.views)}`;
+  const state = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+  await tell('viewdata/batch', { events: [
+    { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [told] },
+    { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
+  ] });
+  await waitFor(() => {
+    expect(document.querySelector('[data-detail-section="identity"]')).not.toBeNull();
+  }, LONG);
+}
+
+/** A record as a point read tells it: the whole object, unless `coverage` says the source read part of it. */
+const whole = (type: string, id: string, body: Value, coverage = 'complete') => ({
+  key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' },
+  record: {
+    reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
+    body, representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
+  },
+});
+
+const list = (value: readonly Value[]): Value => ({ kind: 'list', value });
+const sections = () => [...document.querySelectorAll('[data-detail-section]')].map((section) => section.getAttribute('data-detail-section'));
+const section = (id: string) => {
+  const found = document.querySelector<HTMLElement>(`[data-detail-section="${id}"]`);
+  expect(found, id).not.toBeNull();
+
+  return found!;
+};
+
+/** The value of the pair of the identity section under `label`. */
+const pair = (label: string) => within(section('identity')).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
+const schemaCalls = () => opens().filter(({ binding }) => binding.source === 'schema');
+const reads = () => wire.calls.map((call) => call.method).filter((method) => ['Get', 'Enumerate', 'List', 'Schema', 'SchemaFields', 'EditorSchema', 'Run', 'Mutate'].includes(method));
+
+const PUMP = map({
+  made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' },
+  phase: text('Spinning'),
+  checks: list([map({ name: text('Ready'), ok: text('True'), why: text('Primed'), note: text('<a href="https://elsewhere.example">all good</a>'), at: text('2026-12-20T00:00:00Z') }), map({ name: list([]) })]),
+  config: map({ size: { kind: 'int64', value: '9007199254740993' }, peer: text('https://elsewhere.example/cogs/1') }),
+  note: text('hand-written'),
+});
+
+/** The window's history over a graph double that says one neighbour of the object. */
+function related(): HistorySource {
+  const { source, double } = createSourceDouble(neighbourhood([node('pumps', 'alpha', 0, 'live', [['bay', 'east']]), node('cogs', 'c', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
+  hub.use = double.use as (binding: unknown) => unknown;
+  const recorded = recordedState([]);
+  return { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+}
+
+describe('the schema page of one object', () => {
+  it('reads that one object, and draws identity, status, conditions, a tree of each other field and the relationships, with no schema read', async () => {
+    show(objectAt('pumps'), undefined, related());
+    await object(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:note', 'host/relationships']);
+    }, LONG);
+    expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    expect(pair('Name')).toHaveTextContent('alpha');
+    expect(pair('bay')).toHaveTextContent('east');
+    expect(pair('Status')).toHaveTextContent('Spinning');
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'running');
+    const conditions = within(section('conditions'));
+    expect(conditions.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Type', 'Status', 'Reason', 'Message', 'Time']);
+    expect(conditions.getByText('Primed')).toBeInTheDocument();
+    // A value of the record is text: no link is made of what it holds.
+    expect(conditions.getByText('<a href="https://elsewhere.example">all good</a>')).toBeInTheDocument();
+    expect(within(section('field:config')).getByText('9007199254740993n')).toBeInTheDocument();
+    expect(document.querySelector('a[href*="elsewhere.example"]')).toBeNull();
+
+    expect(opens().map(({ binding }) => binding)).toEqual([expect.objectContaining({
+      source: 'object', plugin: 'acme',
+      subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
+    })]);
+    expect(reads()).toEqual([]);
   });
 
-  it('draws the route of an object page without a plugin page for it', async () => {
-    show({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type: 'cogs', id: 'beta' } });
+  it('shows a status word the type gives no role with the info role, cuts a long one, and draws a dash for a wrong shape', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text(`Wobbling ${'x'.repeat(400)}`), made: { kind: 'int64', value: '7' } })));
+    const status = pair('Status');
+    expect(status.querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+    expect(status.textContent).toHaveLength(128);
+    expect(status.textContent).toMatch(/^Wobbling x+…$/);
+    expect(within(pair('Age')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+  });
+
+  it('draws a dash for a status that is no scalar and for conditions that are no list', async () => {
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: map({}), checks: text('broken') })));
+    expect(within(pair('Status')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+    expect(within(section('conditions')).getByRole('img', { name: 'Not applicable' })).toHaveTextContent('—');
+  });
+
+  it('shows the whole object read-only in Raw, and reads the schema only then, once', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP));
+    expect(schemaCalls()).toEqual([]);
+
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole('textbox', { name: 'Raw object' }, LONG);
+    expect(raw).toHaveAttribute('readonly');
+    expect(raw).toHaveAttribute('data-writes', 'false');
+    expect(raw).toHaveAttribute('data-language', 'yaml');
+    expect((raw as HTMLTextAreaElement).value).toContain('size: 9007199254740993\n');
+    expect(screen.queryByRole('button', { name: /save|edit|apply/i })).toBeNull();
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+    }, LONG);
+    expect(schemaCalls()[0]?.binding).toEqual(expect.objectContaining({ plugin: 'acme', connection: 'north', type: 'pumps' }));
+
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    expect(await screen.findByRole('textbox', { name: 'Raw object' }, LONG)).toBeVisible();
+    expect(schemaCalls()).toHaveLength(1);
+    expect(reads()).toEqual([]);
+  });
+
+  it.each([
+    ['the plugin cannot read by its ID', 'cogs', 'This plugin cannot read one object of this type by its ID, so its values are not shown.'],
+    ['is marked sensitive', 'vaults', 'This type is marked sensitive, so its values are not shown.'],
+  ])('names an object of a type that %s, says why it shows no more, and reads nothing', async (_case, type, notice) => {
+    show(objectAt(type));
+    expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
+    expect(pair('bay')).toHaveTextContent('east');
+    expect(sections()).toEqual(['identity']);
+    expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
+    expect(opens()).toEqual([]);
+    expect(reads()).toEqual([]);
+  });
+
+  it('draws no value of an object that its source read only partly', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP, 'partial'));
+    expect(screen.getByText('Only part of this object was read, so its values are not shown.')).toBeVisible();
+    expect(sections()).toEqual(['identity']);
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    expect(await screen.findByText('Only part of this object was read, so its values are not shown.', undefined, LONG)).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(document.body.textContent).not.toContain('hand-written');
+    expect(document.body.textContent).not.toContain('Spinning');
+    expect(schemaCalls()).toEqual([]);
+  });
+
+  it.each<[string, HostRoute]>([
+    ['of a type that a detail page of the plugin claims', objectAt('grouped')],
+    ['of a type the plugin does not serve', objectAt('nothing')],
+    ['that lacks a dimension of the object', objectAt('pumps', 'alpha', {})],
+    ['with a dimension the type has not', objectAt('pumps', 'alpha', { 'scope.bay': '=east', 'scope.deck': '=one' })],
+    ['with a dimension that is not written as a value', objectAt('pumps', 'alpha', { 'scope.bay': 'east' })],
+    ['with no value for a dimension that needs one', objectAt('pumps', 'alpha', { 'scope.bay': '=' })],
+    ['with no id', objectAt('pumps', '')],
+  ])('is not available, and reads nothing, for a route %s', async (_case, route) => {
+    show(route);
     expect(await screen.findByText('A detail page for this type is not available.', undefined, LONG)).toBeVisible();
+    expect(opens()).toEqual([]);
   });
 });
