@@ -638,6 +638,8 @@ func (r *Registry) publishFlightObservation(key registryEntry, catalog *catalogS
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.flights[key] != flight || r.catalogs[key.registryCatalog] != catalog {
+		// Nothing of this read is recorded, and what it contradicts ends all the same.
+		r.removeContradictedLocked(read.version.key, read.fingerprints)
 		return ActionObservation{}, errRegistryChanged
 	}
 	return r.publishDescriptorReadLocked(read.version, read.fingerprints, now)
@@ -854,9 +856,22 @@ func verifyActionCatalog(ctx context.Context, source Source, route resourcev2.Ac
 	return source.Verify(ctx, Catalog{Resource: header, Authorities: nil, Stamp: value.Stamp, Digest: value.Digest})
 }
 
-// Only a provider reset retires cached evidence. A caller with a conflicting
-// retained observation or catalog pin must not evict another caller's catalog.
-func fetchActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
+// fetchActionDescriptors is an answer of the provider that still holds to the route once it is there.
+func fetchActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, error) {
+	list, _, err := askActionDescriptors(ctx, provider, route, typ, catalog)
+	if err == nil {
+		err = verifyActionCatalog(ctx, source, route, catalog)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// askActionDescriptors asks the provider and holds its answer to what an advertisement may be. It says whether the
+// provider answered with a reset. Only that retires cached evidence: a caller with a conflicting retained observation or
+// catalog pin must not evict another caller's catalog.
+func askActionDescriptors(ctx context.Context, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
 	ctx = catalogContext(ctx, route, catalog.Resource.Revision)
 	list, err := provider.GetActions(ctx, route, typ)
 	if err != nil {
@@ -872,9 +887,6 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 		if err = admitBorrowingDescriptor(&list[i]); err != nil {
 			return nil, false, err
 		}
-	}
-	if err = verifyActionCatalog(ctx, source, route, catalog); err != nil {
-		return nil, false, err
 	}
 	return list, false, nil
 }

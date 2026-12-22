@@ -73,11 +73,7 @@ func (r *Registry) listDescriptors(ctx context.Context, source Source, provider 
 	if err := verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
 		return nil, err
 	}
-	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
-	var fingerprints map[string]actionEvidence
-	if err == nil {
-		fingerprints, err = fingerprintDescriptors(list)
-	}
+	list, fingerprints, reset, err := r.answerDescriptors(ctx, source, provider, key, catalog)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {
@@ -86,8 +82,6 @@ func (r *Registry) listDescriptors(ctx context.Context, source Source, provider 
 		}
 		return nil, err
 	}
-	if slot := r.observations[key]; slot != nil && slot.revision != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
-		delete(r.observations, key)
-	}
+	r.removeContradictedLocked(key, fingerprints)
 	return list, nil
 }

@@ -89,13 +89,40 @@ func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, pr
 		return read, err
 	}
 	read.version = r.beginDescriptorRead(key)
-	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
-	read.list, read.reset = list, reset
-	if err != nil {
-		return read, err
-	}
-	read.fingerprints, err = fingerprintDescriptors(list)
+	var err error
+	read.list, read.fingerprints, read.reset, err = r.answerDescriptors(ctx, source, provider, key, catalog)
 	return read, err
+}
+
+// answerDescriptors asks the provider for the descriptors of key and fingerprints an answer that is a valid advertisement.
+// One that cannot then be held to the route (the source moved, or the caller gave up) is given to no one, and is still
+// compared with the evidence, which rule 4 (publishDescriptorReadLocked) only removes.
+func (r *Registry) answerDescriptors(
+	ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog,
+) ([]sdkaction.Descriptor, map[string]actionEvidence, bool, error) {
+	list, reset, err := askActionDescriptors(ctx, provider, key.route, key.typ, catalog)
+	if err != nil {
+		return nil, nil, reset, err
+	}
+	fingerprints, err := fingerprintDescriptors(list)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if err = verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.removeContradictedLocked(key, fingerprints)
+		return nil, nil, false, err
+	}
+	return list, fingerprints, false, nil
+}
+
+// removeContradictedLocked is rule 4 for an answer that is recorded nowhere: an entry of key that holds another answer is
+// removed. An entry with no answer yet holds nothing to compare with.
+func (r *Registry) removeContradictedLocked(key descriptorEvidenceKey, fingerprints map[string]actionEvidence) {
+	if slot := r.observations[key]; slot != nil && slot.revision != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
+		delete(r.observations, key)
+	}
 }
 
 // observeDescriptors records uncached reads, without letting those views warm
@@ -162,6 +189,9 @@ func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvide
 //
 // A recording read makes its entry when it begins, and an entry with no answer yet is no entry to compare with. A recording
 // read whose entry is gone when it ends records nothing and is refused: what it began with was retired or removed.
+//
+// An answer that may not be recorded (its flight was retired, its route catalog replaced, or it could not be held to the
+// route once it was there) is compared all the same: what it contradicts is removed.
 //
 // Unchanged IDs retain their own epochs even when another action changes.
 func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints map[string]actionEvidence, now time.Time) (ActionObservation, error) {

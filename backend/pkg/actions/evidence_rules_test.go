@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -374,6 +375,88 @@ func TestAResetUnderAnOldStampRetiresNothingNew(t *testing.T) {
 
 			require.True(t, approved.listCurrent())
 			require.True(t, elsewhere.listCurrent())
+		})
+	}
+}
+
+// A window's read whose flight was retired under it, or whose route catalog was replaced, records nothing. What it read is
+// still compared with the evidence there is: an answer that contradicts an observation ends it (rule 4).
+func TestAFlightThatMayNotRecordStillEndsWhatItContradicts(t *testing.T) {
+	ways := map[string]func(*testing.T, *ruleRig, *atomic.Int64){
+		// Another action's plan is rejected, which retires the route's flights with its catalog.
+		"another plan was rejected": func(t *testing.T, rig *ruleRig, _ *atomic.Int64) {
+			t.Helper()
+			request := rig.request
+			request.TypeTarget = new(*request.TypeTarget)
+			request.TypeTarget.Type = rig.other
+			source := rig.fixture.source(rig.ctx)
+			source.Provider = rig.provider
+			plan, err := rig.hub.registry.Resolve(rig.ctx, source, pipelineGuardPlugin, request, nil)
+			require.NoError(t, err)
+			plan.Invalidate()
+		},
+		"the registry dropped the connection": func(_ *testing.T, rig *ruleRig, _ *atomic.Int64) {
+			rig.hub.registry.Invalidate(pipelineGuardPlugin, rig.route.Connection)
+		},
+		// The catalog aged out and another read loaded it again.
+		"the route catalog was loaded again": func(t *testing.T, rig *ruleRig, later *atomic.Int64) {
+			t.Helper()
+			later.Store(int64(2 * registryFreshness))
+			source := rig.fixture.source(rig.ctx)
+			source.Provider = rig.provider
+			_, err := rig.hub.registry.List(rig.ctx, source, pipelineGuardPlugin, rig.route, rig.other)
+			require.NoError(t, err)
+		},
+	}
+	for name, way := range ways {
+		for answer, tc := range map[string]struct {
+			changed []int
+			stands  bool
+		}{
+			"with another answer":  {changed: []int{0}},
+			"with the same answer": {stands: true},
+		} {
+			t.Run(name+", "+answer, func(t *testing.T) {
+				rig := newRuleRig(t)
+				var later atomic.Int64
+				start := time.Now()
+				rig.hub.registry.now = func() time.Time { return start.Add(time.Duration(later.Load())) }
+				end := rig.hold(planning)
+				way(t, rig, &later)
+				approved := rig.observe(t, rig.listed)
+
+				requireReset(t, end(rig.says(tc.changed...)))
+
+				if tc.stands {
+					require.True(t, approved.listCurrent())
+					return
+				}
+				require.False(t, rig.holdsEvidence())
+				rig.requireRefused(t, approved)
+			})
+		}
+	}
+}
+
+// An answer that arrives when the read can no longer be held to the route, its caller having given up, is given to no one.
+// It is compared with the evidence all the same.
+func TestAnAnswerThatComesTooLateForItsCallerStillEndsWhatItContradicts(t *testing.T) {
+	for name, kind := range map[string]readKind{"observe": observing, "listing": listing, "plan": planning} {
+		t.Run(name, func(t *testing.T) {
+			rig := newRuleRig(t)
+			base := rig.ctx
+			caller, giveUp := context.WithCancel(base)
+			defer giveUp()
+			rig.ctx = caller
+			end := rig.hold(kind)
+			rig.ctx = base
+			approved := rig.observe(t, rig.listed)
+			giveUp()
+
+			require.Error(t, end(rig.says(0)))
+
+			require.False(t, rig.holdsEvidence())
+			rig.requireRefused(t, approved)
 		})
 	}
 }
