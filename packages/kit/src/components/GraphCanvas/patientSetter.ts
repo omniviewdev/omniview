@@ -15,17 +15,17 @@ export type PatientSetter<T> = {
   readonly soon: (value: T) => void;
   /** Sets the value outside a transition, over any that waits. */
   readonly now: (value: T) => void;
-  /** Tells what is committed: the newest value no longer waits once it is. */
+  /** Tells what was just committed: the newest value no longer waits, and after an older one the time of the newest starts again. */
   readonly committed: (value: T) => void;
   readonly stop: () => void;
 };
 
 /**
  * Sets a state in transitions, for a bounded time. On a page that is updated faster than it can render, each update would start the transition again for the 5 s until
- * React gives up on it. The time runs from the first value that waits, not from the newest, and then the newest is set.
+ * React gives up on it. The time runs from the first value that waits, or from the last commit, and not from the newest value; then the newest is set.
  */
 export function patientSetter<T>(set: (value: T) => void, patience: Patience): PatientSetter<T> {
-  let waiting: { value: T; readonly timer: ReturnType<typeof setTimeout> } | undefined;
+  let waiting: { value: T; timer: ReturnType<typeof setTimeout> } | undefined;
   const stop = () => {
     clearTimeout(waiting?.timer);
     waiting = undefined;
@@ -35,6 +35,11 @@ export function patientSetter<T>(set: (value: T) => void, patience: Patience): P
     stop();
     set(value);
   };
+
+  const overdue = () => setTimeout(() => {
+    patience.lateUntil = performance.now() + LATE_MS;
+    now(waiting!.value);
+  }, OVERDUE_MS);
 
   return {
     soon: (value) => {
@@ -51,16 +56,20 @@ export function patientSetter<T>(set: (value: T) => void, patience: Patience): P
         return;
       }
 
-      const timer = setTimeout(() => {
-        patience.lateUntil = performance.now() + LATE_MS;
-        now(waiting!.value);
-      }, OVERDUE_MS);
-      waiting = { value, timer };
+      waiting = { value, timer: overdue() };
     },
     now,
     committed: (value) => {
-      if (waiting?.value === value) {
-        stop();
+      if (waiting === undefined) {
+        return;
+      }
+
+      clearTimeout(waiting.timer);
+      if (waiting.value === value) {
+        waiting = undefined;
+      } else {
+        // The page gets through its values, if behind the newest one.
+        waiting.timer = overdue();
       }
     },
     stop,

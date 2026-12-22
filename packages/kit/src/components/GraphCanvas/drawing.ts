@@ -524,6 +524,8 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, pati
   }
 
   const cancel = useRef<(() => void) | undefined>(undefined);
+  // Only the newest request is cancelled on unmount: the answer of an older one can still come.
+  const gone = useRef(false);
   useEffect(() => {
     if (channel === undefined) {
       return;
@@ -537,21 +539,31 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, pati
 
     cancel.current = channel.request(request, {
       done: (result) => {
+        if (gone.current) {
+          return;
+        }
+
         // In the task that received the answer, before the render that draws it: the two are each shorter than both in one.
         prepare?.(request, result);
         answered.soon({ job: request, result });
       },
       fail: (error) => {
-        answered.now({ job: request, error });
+        if (!gone.current) {
+          answered.now({ job: request, error });
+        }
       },
     });
   }, [channel, request, prepare, answered]);
   useLayoutEffect(() => {
     answered.committed(answer);
   }, [answered, answer]);
-  useEffect(() => () => {
-    answered.stop();
-    cancel.current?.();
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      answered.stop();
+      cancel.current?.();
+    };
   }, [answered]);
 
   if (channel === undefined) {

@@ -2631,9 +2631,12 @@ function ReadyGate({ canvas, label, root }: BodyProps) {
     gate.committed(open);
   }, [gate, open]);
   useEffect(() => {
-    gate.soon(true);
+    if (!open) {
+      gate.soon(true);
+    }
+
     return gate.stop;
-  }, [gate]);
+  }, [gate, open]);
   return open ? <ReadyBody canvas={canvas} label={label} root={root} patience={patience} /> : <div className={styles.tools}><div className={styles.toolRow} /></div>;
 }
 

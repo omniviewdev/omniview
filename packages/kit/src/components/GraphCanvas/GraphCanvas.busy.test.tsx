@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
@@ -93,6 +94,23 @@ describe('a value that waits for its transition', () => {
     other.committed('a');
     vi.advanceTimersByTime(OVERDUE_MS);
     expect(other.seen).toEqual([]);
+  });
+
+  it('is not late while the values before it are committed one after the other, and is once they stop', () => {
+    const { seen, soon, committed } = setter();
+    soon('0');
+    for (let i = 1; i <= 8; i += 1) {
+      vi.advanceTimersByTime(50);
+      soon(String(i));
+      vi.advanceTimersByTime(10);
+      committed(String(i - 1));
+    }
+
+    expect(seen).toEqual([]);
+    vi.advanceTimersByTime(OVERDUE_MS - 1);
+    expect(seen).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(seen).toEqual(['8']);
   });
 
   it('takes the others of its canvas out of transitions for a while', () => {
@@ -195,6 +213,29 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
     expect(modelOf(requests.at(-1)?.job)).toEqual(['a', 'c', 'hub']);
     settle();
     expect(drawn(container)).toEqual(['a', 'c', 'hub']);
+  });
+
+  it.each([['no banner', undefined], ['a banner', <p key="banner">Read at 12:01</p>]])('keeps its transitions after a mount that was in time, with %s', (_, overlay) => {
+    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a'])} overlay={overlay} />);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'hub']);
+    pass(OVERDUE_MS + 50);
+    page.never = true;
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b'])} overlay={overlay} />);
+    answer();
+    // The shape waits in its transition: its layout is not asked for yet.
+    expect(requests).toHaveLength(3);
+  });
+
+  it('ignores an older answer that comes after it went, and in StrictMode still draws', () => {
+    const { container, rerender, unmount } = render(<StrictMode><GraphCanvas {...props(['hub', 'a'])} /></StrictMode>);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'hub']);
+    rerender(<StrictMode><GraphCanvas {...props(['hub', 'a', 'b'])} /></StrictMode>);
+    rerender(<StrictMode><GraphCanvas {...props(['hub', 'a', 'c'])} /></StrictMode>);
+    unmount();
+    answer();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('leaves no wait behind when it goes', () => {
