@@ -40,6 +40,19 @@ describe('the names read are the names SystemJS links', () => {
     ['an escaped quote', `System.register(['./it\\'s-Ab1.js'],${F});`],
     ['a name the minifier writes as a template', `System.register([\`react\`,\`./a.js\`],${F});`],
     ['comments inside the list', `System.register([/* "x" ] */"react",// "y"\n"./a.js"],${F});`],
+    ['a named registration in grouping parentheses', `(System.register("widget",["a"],${F})); System.register(["b"],${F});`],
+    ['a named registration in an array', `[System.register("x",["a"],${F})];System.register(["b"],${F});`],
+    ['a named registration in a block', `if(1){System.register("x",["a"],${F})}System.register(["b"],${F});`],
+    ['a named registration in a function that does not run', `var u=function(){System.register("x",["x"],${F})};System.register(["a"],${F});`],
+    ['a registration in a declared function after the real one', `System.register(["a"],${F});function u(){System.register(["x"],${F})}`],
+    ['a registration in an arrow body', `System.register(["a"],${F});var u=()=>{System.register(["x"],${F})};`],
+    ['a registration that is an arrow\'s whole body', `System.register(["a"],${F});var u=()=>System.register(["x"],${F});`],
+    ['a registration in a method', `System.register(["a"],${F});var o={m(){System.register(["x"],${F})}};`],
+    ['a registration in a class', `System.register(["a"],${F});class C extends Object{m=System.register(["x"],${F})}`],
+    ['a named registration after an arrow\'s body ends', `var u=()=>0,v=System.register("x",["a"],${F});System.register(["b"],${F});`],
+    ['a registration after a method named as a keyword', `var p=Promise.resolve();p.catch(function(){}),System.register("x",["a"],${F});System.register(["b"],${F});`],
+    ['a name on continued lines', `System.register(["./a\\\nb.js","./c\\\r\nd.js"],${F});`],
+    ['a template that holds a heading of slashes', 'System.register(["react"],function(){return{execute:function(){return `\n////////\n// File System\n////////\n`}}});'],
   ])('%s', (_, source) => {
     const given = linked(source);
 

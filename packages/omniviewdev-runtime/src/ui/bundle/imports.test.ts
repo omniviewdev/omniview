@@ -95,7 +95,6 @@ describe('a list that is not all plain strings', () => {
 
   it('reads no list from a registration that does not close: it does not parse, so none of it runs', () => {
     expect(readDependencies('System.register(["a"')).toBeUndefined();
-    expect(readDependencies('System.register(['.repeat(20_000))).toBeUndefined();
   });
 
   it('refuses a quote that opens no literal', () => {
@@ -113,6 +112,11 @@ describe('an escaped name', () => {
     ['a code point', '"./\\u{1F600}.js"', './😀.js'],
     ['a surrogate pair', '"./\\uD83D\\uDE00.js"', './😀.js'],
     ['a constant template literal', '`./a\\`b\\${c}.js`', './a`b${c}.js'],
+    ['a line continued with a line feed', '"./a\\\nb.js"', './ab.js'],
+    ['a line continued with a carriage return', '"./a\\\rb.js"', './ab.js'],
+    ['a line continued with both', "'./a\\\r\nb.js'", './ab.js'],
+    ['a line continued with a line separator', '"./a\\\u2028b.js"', './ab.js'],
+    ['a line continued with a paragraph separator', '"./a\\\u2029b.js"', './ab.js'],
   ])('is decoded as the bundle reads it: %s', (_, list, name) => {
     expect(readDependencies(registration(list))).toEqual([name]);
   });
@@ -123,7 +127,6 @@ describe('an escaped name', () => {
     ['a needless escape', '"a\\/b"'],
     ['a short hex escape', '"a\\x4"'],
     ['a code point out of range', '"a\\u{110000}"'],
-    ['a line continuation', '"a\\\nb"'],
     ['an escaped control character', '"a\\x07b"'],
     ['an escaped bidi override', '"a\\u202eb"'],
     ['513 escaped characters', `"${'\\x78'.repeat(513)}"`],
@@ -134,6 +137,60 @@ describe('an escaped name', () => {
 
   it('counts its 512 characters after decoding', () => {
     expect(readDependencies(registration(`"${'\\u0078'.repeat(512)}"`))).toEqual(['x'.repeat(512)]);
+    expect(readDependencies(registration(`"${'x\\\n'.repeat(512)}"`))).toEqual(['x'.repeat(512)]);
+  });
+});
+
+// A plugin's text, so the reader goes over it once: the work is the characters it looks at, which is bounded by a small multiple of the length
+// whatever they are. A reader that rescans does not finish these, or counts far over the bound.
+describe('the work of reading', () => {
+  const registered = registration('"a"');
+  const bar = '/'.repeat(80);
+  const heading = [bar, '// File System', bar].join('\n');
+
+  it.each([
+    ['a heading of slashes in a template, as a minified build keeps it', `System.register([],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`],
+    ['the same heading as comments', `${heading}\n${registered}`],
+    ['5000 slashes', `${'/'.repeat(5000)}\n${registered}`],
+    ['lines that name an address', `${'// see https://example.com//a//b\n'.repeat(2000)}${registered}`],
+    ['System many times in one comment', `/* ${'System '.repeat(20_000)}*/${registered}`],
+    ['System many times before an unclosed comment', 'System/*'.repeat(8192)],
+    ['regular expressions that do not close', `${'/['.repeat(32_768)}\n${registered}`],
+    ['one regular expression full of openings', `var r=/${'/['.repeat(32_768)}]/;${registered}`],
+    ['quotes that do not close', `${"'\\".repeat(20_000)}\n${registered}`],
+    ['mentions whose name does not close', 'System.register("'.repeat(5000)],
+    ['mentions in one comment', `/* ${'System.register("x" '.repeat(5000)}*/`],
+    ['a word that only looks like the end', `${registered}${'x.register;'.repeat(5000)}`],
+  ])('is linear for %s', (_, source) => {
+    const work = { visited: 0 };
+    try {
+      readDependencies(source, work);
+    } catch (refused) {
+      expect(refused).toEqual(new Error('The bundle\'s dependency list cannot be read.'));
+    }
+
+    expect(work.visited).toBeGreaterThan(0);
+    expect(work.visited).toBeLessThanOrEqual(8 * source.length);
+  });
+
+  it('reads the list of a bundle whose template holds a heading of slashes', () => {
+    expect(readDependencies(`System.register(["react"],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`)).toEqual(['react']);
+  });
+
+  // A large bundle registers once, at its head, and may call other `register`s far into it: none of that is read.
+  it('does not read past the last thing that could be a registration', () => {
+    expect(readDependencies(`${registered}\nvar a=${'['.repeat(10_001)};x.registerPoints();x.register();'BlinkMacSystemFont';'System settings'`)).toEqual(['a']);
+  });
+});
+
+describe('the nesting a text may hold', () => {
+  const nested = (depth: number) => `var a=${'['.repeat(depth)}${']'.repeat(depth)};\n${registration('"a"')}`;
+
+  it('is read to 10000 brackets and refused past them', () => {
+    expect(readDependencies(nested(10_000))).toEqual(['a']);
+    expect(() => readDependencies(nested(10_001))).toThrow(REFUSED);
+    expect(() => readDependencies('System.register(['.repeat(20_000))).toThrow(REFUSED);
+    expect(() => readDependencies(registration(`${'['.repeat(10_001)}${']'.repeat(10_001)}`))).toThrow(REFUSED);
   });
 });
 

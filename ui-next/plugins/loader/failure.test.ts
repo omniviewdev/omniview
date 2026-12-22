@@ -31,6 +31,9 @@ describe('classify', () => {
   it.each([
     ['an oversized name', 'x'.repeat(100_000), `${'x'.repeat(128)}…`],
     ['a bidi override and a newline', 'a\u202e\nb', 'a\\u{202e}\\u{a}b'],
+    ['a name that begins with an apostrophe', '\'a\u202e', '\'a\\u{202e}'],
+    ['a name that holds the words after it', 'a\' from b\n', 'a\' from b\\u{a}'],
+    ['an empty name', '', ''],
   ])('what SystemJS says of %s is cut and escaped', (_, name, shown) => {
     const failure = classify(new Error(`(SystemJS Error#8 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#8) Unable to resolve bare specifier '${name}' from http://localhost/_/plugins/x/assets/entry.js`));
 

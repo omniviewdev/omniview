@@ -190,8 +190,8 @@ export class DevServerError extends Error {
   }
 }
 
-/** SystemJS quotes the name whole, however long: one character more than is shown is taken, to know that it was cut. */
-const UNRESOLVED = /Unable to resolve bare specifier '([^']{1,129})/;
+/** SystemJS's words for a name it cannot resolve, which it then quotes whole, however long and whatever it holds, before `' from <the file that asked>` (system.js `throwUnresolved`). */
+const UNRESOLVED = 'Unable to resolve bare specifier \'';
 const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate)\b|, loading https?:/i;
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
@@ -232,9 +232,13 @@ export function classify(error: unknown): LoadFailure {
   }
 
   const text = error instanceof Error ? error.message : String(error);
-  const unresolved = UNRESOLVED.exec(text);
-  if (unresolved !== null) {
-    return { kind: 'incompatible', message: 'This plugin was built for another version of the app. Update it.', detail: `It imports ${shownName(unresolved[1] ?? '')}, which this version does not serve` };
+  const unresolved = text.indexOf(UNRESOLVED);
+  if (unresolved >= 0) {
+    const start = unresolved + UNRESOLVED.length;
+    const end = text.lastIndexOf('\' from ');
+    // One character more than is shown is taken, to know that it was cut.
+    const name = text.slice(start, Math.min(end < start ? text.length : end, start + SHOWN_NAME_LENGTH + 1));
+    return { kind: 'incompatible', message: 'This plugin was built for another version of the app. Update it.', detail: `It imports ${shownName(name)}, which this version does not serve` };
   }
 
   if (NOT_READ.test(text)) {

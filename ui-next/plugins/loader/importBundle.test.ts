@@ -526,6 +526,14 @@ describe('importBundle', () => {
     expect(classify(failure)).toMatchObject({ kind: 'incompatible', detail: `It imports a\\u{202e}${'x'.repeat(126)}…, which this version does not serve` });
   });
 
+  it('cuts and escapes a computed name that begins with an apostrophe', async () => {
+    files[entryUrl('quoted-name')] = { body: 'var name="\'a"+"\\u202e";System.register([name],function(){return{}});' };
+
+    const failure = await importBundle('quoted-name').catch((error: unknown) => error);
+
+    expect(classify(failure)).toMatchObject({ kind: 'incompatible', detail: 'It imports \'a\\u{202e}, which this version does not serve' });
+  });
+
   it('reports a file the host could not read as the status it answered', async () => {
     const failure = await importBundle('absent').catch((error: unknown) => error);
 
