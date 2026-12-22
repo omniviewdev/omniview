@@ -151,7 +151,7 @@ func manifestIDRefusal(err error) (pluginIDError, bool) {
 	if rule := idRuleError(err); rule != nil {
 		return pluginIDError{cause: rule}, true
 	}
-	return pluginIDError{}, false
+	return pluginIDError{cause: nil}, false
 }
 
 // idRuleError finds, in the chain of err, the error of the loader that joins config.ErrInvalidPluginID with the id rule's own

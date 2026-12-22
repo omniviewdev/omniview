@@ -47,7 +47,7 @@ func (pm *pluginManager) configureConnectionSharing(resources resource.Controlle
 	if resources == nil || boundary == nil {
 		return
 	}
-	pm.sharing = &sharingState{resources: resources, boundary: boundary, processes: make(map[string]*sharingProcess)}
+	pm.sharing = &sharingState{mu: sync.Mutex{}, resources: resources, boundary: boundary, processes: make(map[string]*sharingProcess)}
 	if hub, delegates := resources.(delegating); delegates {
 		hub.SetDelegator(pm.beginPinnedDelegation)
 	}

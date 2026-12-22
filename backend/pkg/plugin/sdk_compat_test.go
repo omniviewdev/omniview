@@ -23,9 +23,6 @@ import (
 // plugins, the manifest keys the SDK retired, the capability of the tools lane that the SDK deleted, and the capabilities
 // the host knows and serves nothing for yet.
 
-// firstPartyManifests are the published manifests in testdata/firstparty, each copied unchanged with the commit it came from.
-var firstPartyManifests = []string{"kubernetes.plugin.yaml", "aws.plugin.yaml"}
-
 // firstPartyArchive is the archive of a published plugin: its real manifest, with addition appended, a binary, a UI entry
 // and a stand-in for each file the manifest names (a visual pack of one rule, an icon). Only the manifest is the published one.
 func firstPartyArchive(t *testing.T, manifestFile, addition string) (string, config.PluginMeta) {
@@ -84,7 +81,8 @@ func reporting(pm *pluginManager, reported []capability.Capability) {
 // capability their manifest declares and their process reports. A manifest that an SDK up to v0.58.0 wrote back carries
 // the retired keys empty (`dependencies: []`, `components: {resource: []}`): it loads all the same.
 func TestPublishedPluginsInstallAndRunOnThisHost(t *testing.T) {
-	for _, file := range firstPartyManifests {
+	// The published manifests in testdata/firstparty, each copied unchanged with the commit it came from.
+	for _, file := range []string{"kubernetes.plugin.yaml", "aws.plugin.yaml"} {
 		for name, addition := range map[string]string{
 			"as published":                  "",
 			"as an older SDK wrote it back": "dependencies: []\ncomponents:\n    resource: []\n",
@@ -114,8 +112,8 @@ func TestEveryEndToEndFixtureManifestLoads(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, manifests)
 	for _, manifest := range manifests {
-		body, err := os.ReadFile(manifest)
-		require.NoError(t, err)
+		body, readErr := os.ReadFile(manifest)
+		require.NoError(t, readErr)
 		var meta config.PluginMeta
 		require.NoError(t, meta.Load(bytes.NewReader(body)), manifest)
 	}

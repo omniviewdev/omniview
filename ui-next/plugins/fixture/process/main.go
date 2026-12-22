@@ -39,8 +39,12 @@ func main() {
 	case "protocol-2":
 		goplugin.Serve(&goplugin.ServeConfig{
 			HandshakeConfig:  sdk.HandshakeConfig(pluginID),
+			Plugins:          nil,
 			VersionedPlugins: map[int]goplugin.PluginSet{otherProtocol: {}},
 			GRPCServer:       goplugin.DefaultGRPCServer,
+			TLSProvider:      nil,
+			Logger:           nil,
+			Test:             nil,
 		})
 		return
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -55,7 +56,7 @@ func (p *foreignLifecycle) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) er
 }
 
 func (*foreignLifecycle) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
-	return nil, fmt.Errorf("foreignLifecycle serves the plugin side only")
+	return nil, errors.New("foreignLifecycle serves the plugin side only")
 }
 
 // The plugin of S4's tests (docs/ui-next/status/S4.md): a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a

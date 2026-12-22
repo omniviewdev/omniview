@@ -37,7 +37,7 @@ import (
 // make real callback RPCs; they never synthesize reporter results or host state.
 const activityBrokerChildEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD"
 
-var activityBrokerHandshake = sdk.HandshakeConfig("activity-broker-test")
+var activityBrokerHandshake = sdk.HandshakeConfig("activity-broker-test") //nolint:gochecknoglobals // The handshake every broker child and its host share, read-only.
 
 type activityBrokerControl interface {
 	Call(context.Context, *structpb.Struct) (*structpb.Struct, error)
