@@ -46,21 +46,37 @@ func TestACredentialKeyThatAHiddenCharacterSplitsStillHidesItsValue(t *testing.T
 	}
 }
 
-// Only the start of an overlong text is read.
-func TestOverlongTextIsCutBeforeItIsRead(t *testing.T) {
-	require.True(t, strings.HasPrefix(titleText(strings.Repeat("x ", 4*descriptionBytes)), "x x x"))
-	require.Empty(t, titleText(strings.Repeat("\u200b", 4*descriptionBytes)+"beyond the reach"))
+// An overlong text is read whole and cut last: what hides the start of a text does not hide what follows it.
+func TestOverlongTextIsCutAfterItIsRead(t *testing.T) {
+	long := strings.Repeat("x", 100*descriptionBytes)
+	require.Equal(t, long[:128], titleText(long))
+	require.Equal(t, "beyond the padding", titleText(strings.Repeat("\u200b", 4*descriptionBytes)+"beyond the padding"))
 }
 
-// The cut leaves out the token that it would split: a URL without its "@" no longer says that it holds a password.
-func TestTheCutDoesNotSplitACredentialFromWhatNamesIt(t *testing.T) {
-	const kept = "https://user:hunter"
-	// The control characters are read and not shown, so the URL that the cut splits would stand right after "see".
-	text := "see " + strings.Repeat("\x00", 4*descriptionBytes-len("see ")-1-len(kept)) + " " + kept + "2secret@example.test/path"
-	require.Equal(t, kept, text[4*descriptionBytes-len(kept):4*descriptionBytes])
-	require.Equal(t, "see", titleText(text))
-	require.Equal(t, "see", summaryText(text))
-	require.Empty(t, titleText(strings.Repeat("x", 4*descriptionBytes+1)), "one token that does not end in what is read")
+// Nothing is cut before the whole text is redacted, so no cut parts a credential from what names it, whatever stands
+// between them: what cleaning leaves out, what it rewrites and what it keeps.
+func TestNoCutPartsACredentialFromWhatNamesIt(t *testing.T) {
+	for name, separator := range map[string]string{
+		"vertical tab":         "\v",
+		"form feed":            "\f",
+		"next line":            "\u0085",
+		"line separator":       "\u2028",
+		"no-break space":       "\u00a0",
+		"ideographic space":    "\u3000",
+		"a space in an escape": "\x1b[1 q",
+		"a space in a title":   "\x1b]0; t\x07",
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The URL stands at the start of a text that is far longer than what is shown, with no space after it.
+			text := "see https://user:hunter2secret" + separator + "@example.test/" + strings.Repeat("p", 8*descriptionBytes)
+			require.NotContains(t, titleText(text), "hunter2")
+			require.NotContains(t, summaryText(text), "hunter2")
+			// And where a cut at a fixed length would fall right after the separator.
+			padded := "see " + strings.Repeat("\x00", 4*descriptionBytes-64) + " https://user:hunter2secret" + separator +
+				"@example.test/" + strings.Repeat("p", descriptionBytes)
+			require.NotContains(t, titleText(padded), "hunter2")
+		})
+	}
 }
 
 // A key of a document is shown as its text is, so a credential in one is removed as in any text.

@@ -1,6 +1,7 @@
 package toolcatalog
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -9,15 +10,16 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// The words of an entry come from a plugin or a cluster, and are cleaned, redacted and cut before they are kept.
+// The words of an entry come from a plugin or a cluster, and are cleaned, redacted and then cut before they are kept. What
+// is read is bounded by the caps on a descriptor's document, which [Admit] holds every one to.
 const (
-	// descriptionBytes is the most of a text that is kept before an entry's own cut, and descriptionReach how much of it is
-	// read at all, to find the credentials in the part that is kept.
+	// descriptionBytes is the most of a text that is kept before an entry's own cut.
 	descriptionBytes = agentout.DescriptionBytes
-	descriptionReach = 4 * descriptionBytes
 	maxTitleRunes    = 128
 	maxKeywords      = 8
 	maxKeywordRunes  = 64
+	// readWhole is a limit of [agentout.Clean] that no text reaches, so that it cuts nothing before it redacts.
+	readWhole = math.MaxInt / 16
 )
 
 func titleText(s string) string { return cutRunes(cleanText(s), maxTitleRunes) }
@@ -43,39 +45,13 @@ func keywordList(words []string) []string {
 	return out
 }
 
-// cleanText is s as one line that hides nothing and holds no credential that the host can find. The line is read once more
-// as flat text, for a credential that a line break split.
+// cleanText is s as one line that hides nothing and holds no credential that the host can find. It is cleaned as
+// agentout.Clean cleans a plugin's description, then read once more as the flat line it is kept as, so that a credential in
+// a key of a document, or one that a line break split, goes too. The cut is last: no cut parts a credential from what names
+// it, whatever stands between them.
 func cleanText(s string) string {
-	return agentout.Redact(strings.Join(strings.Fields(describe(s)), " "))
-}
-
-// describe is agentout.Clean, the cleaning of a plugin's description, with two stricter rules for the index: an overlong
-// text is read up to a space, so that no credential loses the part that names it, and what is kept is read once more as
-// flat text, before it is cut, so that a credential in a key of a document goes too.
-func describe(text string) string {
-	text = strings.TrimSpace(text)
-	if len(text) > descriptionReach {
-		// A document that is cut could not hide its values by its keys: none of it is shown.
-		if opensDocument(text) {
-			return ""
-		}
-		text = wholeTokens(text, descriptionReach)
-	}
-	shown := agentout.Redact(agentout.Clean(text, descriptionReach))
-	return strings.TrimSpace(cutBytes(shown, descriptionBytes))
-}
-
-// wholeTokens is the start of text within n bytes up to its last space: the token that the cut would split is left out, so
-// that no credential loses the part that names it.
-func wholeTokens(text string, n int) string {
-	head := cutBytes(text, n)
-	return head[:max(strings.LastIndexFunc(head, unicode.IsSpace), 0)]
-}
-
-// opensDocument says whether text begins as a JSON object or array does.
-func opensDocument(text string) bool {
-	text = strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
-	return text != "" && (text[0] == '{' || text[0] == '[')
+	line := strings.Join(strings.Fields(agentout.Clean(s, readWhole)), " ")
+	return strings.TrimSpace(cutBytes(agentout.Redact(line), descriptionBytes))
 }
 
 // cutBytes is the first n bytes of text, fewer when n is inside a character.

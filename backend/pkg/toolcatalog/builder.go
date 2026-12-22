@@ -73,7 +73,9 @@ type Builder struct {
 	limits   limits
 	ctx      context.Context //nolint:containedctx // The base of the builder's own reads; Close ends it.
 	cancel   context.CancelFunc
-	wg       sync.WaitGroup // the loop of Request
+	// wg counts what may be inside a family, the source or a subscriber: the loop of Request, each [Builder.Build] and each
+	// change of a family. Each is counted under mu, before its first call out, and only while the builder is open.
+	wg sync.WaitGroup
 
 	// build keeps one pass over the source at a time, and guards the readiness of the last one.
 	build     sync.Mutex
@@ -87,8 +89,6 @@ type Builder struct {
 	names       map[string]string
 	host        part
 	hostApplied uint64 // the read of the families that host is made of
-
-	deliveries sync.WaitGroup // the delivery that runs
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -174,14 +174,30 @@ func (b *Builder) next(hostRead uint64, tools []familyTool) bool {
 
 // Build makes a synchronous build, reading as the principal of ctx, and publishes it: a pass that a newer signal overtook is
 // dropped and read again. It publishes nothing when ctx ends or the builder closes. The subscribers have been told when it
-// returns, unless a delivery was running already: then that one tells them next.
+// returns, unless a delivery was running already: then that one tells them next. On a closed builder it calls nothing and
+// says false.
 //
 // A subscriber may call it. While subscribers are being told, it does not wait for a pass that is under way, which would
 // hold back every later generation: it asks for a build as [Builder.Request] does, and says false.
 func (b *Builder) Build(ctx context.Context) bool {
+	if !b.enter() {
+		return false
+	}
+	defer b.wg.Done()
 	built := b.buildNow(ctx)
 	b.deliver()
 	return built
+}
+
+// enter counts a call that may call out, unless the builder is closed.
+func (b *Builder) enter() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	b.wg.Add(1)
+	return true
 }
 
 func (b *Builder) buildNow(ctx context.Context) bool {
@@ -510,6 +526,10 @@ func (b *Builder) hostAs(read uint64, tools []familyTool, number uint64) (part, 
 // hostChanged publishes a generation with the families' tools as they are now before it returns, so that a removed tool is
 // not left while a slow read runs, and asks for a whole build.
 func (b *Builder) hostChanged() {
+	if !b.enter() {
+		return
+	}
+	defer b.wg.Done()
 	b.Request()
 	b.publishHost()
 	b.deliver()
@@ -544,8 +564,6 @@ func (b *Builder) deliver() {
 		return
 	}
 	b.delivering = true
-	b.deliveries.Add(1)
-	defer b.deliveries.Done()
 	for len(b.undelivered) > 0 && !b.closed {
 		next := b.undelivered[0]
 		b.undelivered = slices.Delete(b.undelivered, 0, 1)
@@ -621,8 +639,9 @@ func (b *Builder) Snapshot() Snapshot {
 	return b.snapshot
 }
 
-// Close ends the builder: no generation is published after it, and it returns once the pass and the callbacks that were
-// running ended. A subscriber must not call it.
+// Close ends the builder: no generation is published after it, no family, source or subscriber is called by what begins
+// after it, and it returns once every call that was in one of them ended. It holds no lock while it waits. A subscriber or a
+// family must not call it from inside a call of the builder's: it would wait for itself.
 func (b *Builder) Close() {
 	b.mu.Lock()
 	b.closed = true
@@ -634,15 +653,4 @@ func (b *Builder) Close() {
 	}
 	b.cancel()
 	b.wg.Wait()
-	// A pass or a change that began before holds one of these until it ends. Each is let go before the wait for the
-	// callbacks, which may build. No delivery begins once the builder is closed.
-	passed(&b.build)
-	passed(&b.publish)
-	b.deliveries.Wait()
-}
-
-// passed waits for who holds the lock now.
-func passed(lock *sync.Mutex) {
-	lock.Lock()
-	defer lock.Unlock()
 }

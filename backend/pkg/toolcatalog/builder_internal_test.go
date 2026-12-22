@@ -124,6 +124,9 @@ type fakeFamily struct {
 	changed func()
 	// signalsFirstRead says that the family signals a change from inside the first read of its tools.
 	signalsFirstRead bool
+	// hold, when set, keeps every read of the tools until it is closed. reads counts them.
+	hold  chan struct{}
+	reads int
 }
 
 func (*fakeFamily) ID() string   { return "omniview" }
@@ -137,7 +140,12 @@ func (f *fakeFamily) Tools() []HostTool {
 		f.signalsFirstRead = false
 	}
 	tools := slices.Clone(f.tools)
+	hold := f.hold
+	f.reads++
 	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if signal {
 		changed()
 	}
@@ -486,6 +494,48 @@ func TestCloseWaitsForACallbackThatBuilds(t *testing.T) {
 		<-closed
 		require.True(t, ended)
 	})
+}
+
+// Close returns only when no call is in a family: not a synchronous build's, not the loop's and not a change's.
+func TestCloseWaitsForEveryReadOfAFamily(t *testing.T) {
+	for name, start := range map[string]func(*Builder, *fakeFamily){
+		"a synchronous build": func(b *Builder, _ *fakeFamily) { b.Build(context.Background()) },
+		"the loop":            func(b *Builder, _ *fakeFamily) { b.Request() },
+		"a change of a family": func(b *Builder, f *fakeFamily) {
+			// A loop is taken to run, so that the read is the change's own.
+			b.mu.Lock()
+			b.active = true
+			b.mu.Unlock()
+			f.set()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				family := &fakeFamily{hold: make(chan struct{})}
+				b := New(Options{Source: newFakeSource(), Families: []HostTools{family}})
+				go start(b, family)
+				synctest.Wait() // the read is held
+				closed := make(chan struct{})
+				go func() { defer close(closed); b.Close() }()
+				synctest.Wait()
+				select {
+				case <-closed:
+					assert.Fail(t, "Close returned while a family was being read")
+				default:
+				}
+				close(family.hold)
+				<-closed
+			})
+		})
+	}
+}
+
+func TestABuildAfterCloseRefuses(t *testing.T) {
+	family := &fakeFamily{}
+	b := New(Options{Source: newFakeSource(), Families: []HostTools{family}})
+	b.Close()
+	require.False(t, b.Build(t.Context()))
+	require.Zero(t, family.reads, "a closed builder calls no family")
 }
 
 // A subscriber is called with no lock of the builder held: it may build, and it may change a family.
