@@ -126,6 +126,22 @@ describe('runAction', () => {
       expect(outcome).toEqual({ status: 'error', code: 'CONFLICT', message: 'The operation conflicts with current state.' });
     });
 
+    it('holds the field map of a problem that has one, and nothing of the request', async () => {
+      const fields = { '/proof': 'Too short.' };
+
+      const outcome = await outcomeOf(problem('INVALID_REQUEST', 'The request is invalid.', { fields }));
+
+      expect(outcome).toEqual({ status: 'error', code: 'INVALID_REQUEST', message: 'The request is invalid.', fields });
+      expect(JSON.stringify(outcome)).not.toContain(SENT);
+    });
+
+    it('has no field map on a run that was denied or cancelled', async () => {
+      const fields = { '/proof': 'Too short.' };
+
+      expect(await outcomeOf(problem('DECLINED', 'The request was not approved.', { fields }))).toEqual({ status: 'denied' });
+      expect(await outcomeOf(problem('CANCELLED', 'The operation was cancelled.', { fields }))).toEqual({ status: 'cancelled' });
+    });
+
     it.each(['error', 'details'] as const)('says only the fixed sentence of a connection that is not ready, never the provider\'s %s', async (member) => {
       const PRIVATE = 'provider-private-diagnostic-71c2';
       transport.check.mockResolvedValue({ status: 'ERROR', [member]: PRIVATE });

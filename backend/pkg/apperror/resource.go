@@ -273,6 +273,7 @@ func ForResource(err error, requestID string) *AppError {
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
 	if !classTextOnly(code) { //nolint:nestif // the nesting is the block's own, as it was before its condition grew.
+		out.Fields = carriedFields(err)
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}

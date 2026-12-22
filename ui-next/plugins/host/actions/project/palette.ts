@@ -75,9 +75,11 @@ export function projectPalette(
     }
 
     const id = qualifiedId(item);
-    const { label, scope: level, description, icon, effect, order } = item.descriptor;
+    const { label, scope: level, description, keywords, icon, effect, order } = item.descriptor;
+    // A keyword is one word (the host admits no other), so a space keeps each apart: the matcher ranks a whole one as a name of the row, and draws none.
+    const named = keywords === undefined ? undefined : { aliases: keywords.join(' ') };
     rows.push({
-      id, kind: 'command', noun: 'Action', title: label, context: contexts[level], keywords: description,
+      id, kind: 'command', noun: 'Action', title: label, context: contexts[level], keywords: description, ...named,
       icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, order, shortcut: shortcuts?.get(item),
       suggestion: suggestions?.has(item) === true ? { chord: suggestions.get(item) ?? '', accept: { id: ACCEPT_PALETTE_ACTION, arg: [id, receipt] } } : undefined,
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
@@ -85,7 +87,7 @@ export function projectPalette(
     // With no parameters the action runs without a dialog, so a second row opens one to preview in.
     if (canPreview(item) && !needsParameters(item.descriptor)) {
       rows.push({
-        id: `${id}:preview`, kind: 'command', noun: 'Action', title: `Preview ${label}`, context: contexts[level], keywords: description,
+        id: `${id}:preview`, kind: 'command', noun: 'Action', title: `Preview ${label}`, context: contexts[level], keywords: description, ...named,
         icon, unavailable: item.disabledReason, order,
         command: { id: PREVIEW_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
       });

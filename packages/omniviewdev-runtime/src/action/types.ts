@@ -73,6 +73,8 @@ export interface ActionDescriptor {
   id: string;
   label: string;
   description: string;
+  /** Words a search matches besides the label and the description: at most 8, each one lowercase word of 1 to 32 characters. */
+  keywords?: readonly string[];
   icon: string;
   scope: ActionScope;
   streaming: boolean;
@@ -94,7 +96,7 @@ export interface ActionDescriptor {
   bulk?: boolean;
   /** Declared by a plugin that answers a dry run. The host asks; it never runs the action to find out. */
   preview?: ActionPreviewMode;
-  /** Tools-only connection owner. */
+  /** The plugin that owns the connection a connection action borrows. Connection actions only. */
   connectionOwner?: string;
 }
 

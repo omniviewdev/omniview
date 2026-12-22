@@ -42,6 +42,11 @@ export interface AppError {
    * name, never as the host's prose. `denied` and `targets` are the host's counts: a run is 1 of 1, a batch N of M.
    */
   providerAccess?: AppErrorProviderAccess;
+  /**
+   * What a plugin said is wrong with the input of an action or a mutation: a JSON Pointer into it (`/spec/replicas`), and one sentence the plugin wrote,
+   * cleaned and at most 200 characters. At most 32 places. It is plugin text: show it at its place in a form, attributed to the plugin, as text.
+   */
+  fields?: Readonly<Record<string, string>>;
 }
 
 export interface AppErrorProviderAccess {

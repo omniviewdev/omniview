@@ -59,6 +59,7 @@ func (h handler) Handle(ctx context.Context, record slog.Record) error {
 			(*fn)(kind)
 		}
 	}
+	record = withoutFieldMap(record)
 	if record.Level >= slog.LevelError && isUserOutcome(record.Message) {
 		record.Level = slog.LevelInfo
 		if !h.inner.Enabled(ctx, record.Level) {
@@ -74,6 +75,31 @@ func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h handler) WithGroup(name string) slog.Handler {
 	return handler{inner: h.inner.WithGroup(name)}
+}
+
+// withoutFieldMap returns record with the field map taken out of the problem of a bound method's failure: its sentences are a
+// plugin's words about what a person typed, which the window reads and no log holds. Every other record is returned as it is.
+func withoutFieldMap(record slog.Record) slog.Record {
+	if !strings.HasPrefix(record.Message, string(errs.BindingCallFailedError)) || !strings.Contains(record.Message, `"fields":`) {
+		return record
+	}
+	start := strings.IndexByte(record.Message, '{')
+	if start < 0 {
+		return record
+	}
+	var problem map[string]json.RawMessage
+	decoder := json.NewDecoder(strings.NewReader(record.Message[start:]))
+	if err := decoder.Decode(&problem); err != nil || problem["fields"] == nil {
+		return record
+	}
+	delete(problem, "fields")
+	cleaned, err := json.Marshal(problem)
+	if err != nil {
+		return record
+	}
+	// A record is a value: only its message changes, and its attributes are shared with the one it came from.
+	record.Message = record.Message[:start] + string(cleaned) + record.Message[start+int(decoder.InputOffset()):]
+	return record
 }
 
 // isUserOutcome reports whether message is Wails' record of a bound method that returned one of the host's user-outcome problems.

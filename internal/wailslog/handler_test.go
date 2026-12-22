@@ -70,6 +70,22 @@ func TestDowngradedRecordRespectsTheWrappedLevel(t *testing.T) {
 	}
 }
 
+// Wails logs the whole problem that a bound method returned. The field map of a problem is a plugin's sentences about what a
+// person typed, and is never logged; the rest of the record is unchanged.
+func TestAFieldMapIsNotLogged(t *testing.T) {
+	problem := apperror.New(apperror.TypeValidation, 400, "Invalid request", "The request is invalid.")
+	problem.Fields = map[string]string{"/passphrase": "SENTINEL-4c1f is too short."}
+
+	got := levelOf(t, slog.LevelInfo, bindingFailure(problem))
+
+	if strings.Contains(got, "SENTINEL-4c1f") || strings.Contains(got, "passphrase") {
+		t.Fatalf("the field map was logged: %q", got)
+	}
+	if !strings.Contains(got, "level=ERROR") || !strings.Contains(got, "Bound method returned an error") || !strings.Contains(got, "The request is invalid.") {
+		t.Fatalf("more than the field map was lost: %q", got)
+	}
+}
+
 func TestAttributesAndGroupsReachTheWrappedHandler(t *testing.T) {
 	var out bytes.Buffer
 	logger := slog.New(New(slog.NewTextHandler(&out, nil))).With("component", "wails").WithGroup("call")

@@ -107,6 +107,7 @@ export interface ActionDescriptor {
     idempotent?: boolean;
     // (undocumented)
     keybinding?: string;
+    keywords?: readonly string[];
     // (undocumented)
     label: string;
     // (undocumented)
@@ -155,6 +156,7 @@ export type ActionOutcome = {
     readonly status: 'error';
     readonly code: string;
     readonly message: string;
+    readonly fields?: Readonly<Record<string, string>>;
 } | {
     readonly status: 'cancelled';
 } | {
@@ -228,6 +230,7 @@ export interface AppError {
     code?: string;
     // (undocumented)
     detail: string;
+    fields?: Readonly<Record<string, string>>;
     // (undocumented)
     instance?: string;
     // (undocumented)

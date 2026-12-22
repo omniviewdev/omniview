@@ -20,6 +20,8 @@ export function ActionDialogs({ runner, pluginName }: { readonly runner: ActionR
         validateInput={dialog.validateInput}
         preview={dialog.preview?.ask}
         autoPreview={dialog.preview?.auto}
+        refused={dialog.refused}
+        keep={dialog.keep}
         onSubmit={dialog.submit}
         onCancel={dialog.dismiss}
       />
