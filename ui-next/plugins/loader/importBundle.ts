@@ -174,7 +174,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
   const handle = pageTelemetry(pluginID, declared, signal);
   const telemetry: typeof Runtime.telemetry = () => handle;
-  // The plugin of a graph binding is the one this bundle was loaded for, wherever in the window its code runs. Every other source reads as the shared hook reads it.
+  // The plugin of a binding is the one this bundle was loaded for, wherever in the window its code runs, whatever the binding names.
   const useBinding: typeof Runtime.useBinding = (binding, projection) => useBindingAs(pluginID, binding, projection);
   // A catalog holds how every type of a plugin reads, so a page reads its own plugin's, whichever it names.
   const useResourceTypes: typeof Runtime.useResourceTypes = ({ route, enabled }) => useResourceTypesAs(pluginID, { route, enabled });
