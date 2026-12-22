@@ -111,6 +111,12 @@ func TestTheLinksOfAnAnswerAreWatchedWhereTheyReachAndTheWeakOnesThroughTheWhole
 	off := readOf(t, "neighbourhood", `{"target":`+hubWidget+`,"links":"off"}`).follow(far)
 	assert.Empty(t, off.Changes.Connections, "a read that crosses no link names no connection but the root's")
 
+	// The watch of a read that crosses the weak links says so, and no other does: the hub matches a change of the live index against the weak rules for it alone.
+	for _, read := range []string{"neighbourhood", "changes"} {
+		assert.Equal(t, graphquery.LinksAll, readOf(t, read, `{"target":`+hubWidget+`,"links":"all"}`).follow(nil).Changes.Links, read)
+		assert.NotEqual(t, graphquery.LinksAll, readOf(t, read, `{"target":`+hubWidget+`,"links":"strong"}`).follow(nil).Changes.Links, read)
+	}
+
 	feed := readOf(t, "changes", `{"target":`+hubWidget+`}`).follow(far)
 	require.NotNil(t, feed.Changes.Root)
 	assert.Equal(t, far, feed.Changes.Connections, "the changes around a root follow the connections its links reach, as a neighbourhood does")

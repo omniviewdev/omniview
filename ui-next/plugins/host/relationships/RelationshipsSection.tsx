@@ -31,7 +31,7 @@ type Props = {
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
-  const { state, live, refresh, relisting, probable } = useRelationships(port, request, refreshes);
+  const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
     case 'missing':
@@ -47,19 +47,18 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} probable={probable} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({ relationships, live: current, relisting, probable }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting; readonly probable: boolean }) {
+function Marks({ relationships, live: current, relisting }: { readonly relationships: Relationships; readonly live: boolean; readonly relisting: Relisting }) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
       <IndexMarks relationships={relationships} relisting={relisting} />
       {gone === undefined ? null : <Badge {...ROW_MARKS[gone]} tone="warning" />}
-      {/* The hub's watch does not tell a change that only probable links make: with them on, what is drawn is as of the last read, and no mark says that it is live. */}
-      {probable ? <Badge {...INDEX.probableRead} /> : live ? <Badge {...MARKS.live} /> : null}
+      {live ? <Badge {...MARKS.live} /> : null}
       {cut.length === 0 ? null : <Badge {...MARKS.cut(cut)} tone="warning" count={count} atLeast />}
       {partial ? <Badge {...MARKS.partial} tone="warning" /> : null}
       {skipped.map(({ reason, connections }) => (
@@ -162,10 +161,9 @@ type SaidProps = Pick<Props, 'openInGraph'> & {
   readonly graph: RelationshipGraphData | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
-  readonly probable: boolean;
 };
 
-function Said({ relationships, live, graph, relisting, probable, openInGraph }: SaidProps) {
+function Said({ relationships, live, graph, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
   const [view, setView] = useState<GraphView | 'expanded'>('list');
@@ -179,7 +177,7 @@ function Said({ relationships, live, graph, relisting, probable, openInGraph }: 
 
   const controls = (
     <div className={styles.actions} ref={actions}>
-      <Marks relationships={relationships} live={live} relisting={relisting} probable={probable} />
+      <Marks relationships={relationships} live={live} relisting={relisting} />
       {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );

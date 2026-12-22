@@ -160,15 +160,13 @@ export const STUBS = {
  */
 export type IndexState = 'building' | 'failed' | 'as-of';
 
-/** What the section says of the index of keys, and of the person's ask to list again. `Links incomplete` and `Probable as read` are the Graph page's words for the same two facts of a read. */
+/** What the section says of the index of keys, and of the person's ask to list again. `Links incomplete` is the Graph page's word for the same fact of a read. */
 export const INDEX = {
   states: {
     building: { icon: 'loader-circle', ...STATUS_LINE.marks.linksIndexing } satisfies MarkWords,
     failed: { icon: 'triangle-alert', label: STATUS_LINE.marks.linksIndexing.label, description: 'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.' } satisfies MarkWords,
     'as-of': { icon: 'history', label: 'Links as of', description: 'The keys of some connections are listed when they connect and when asked, so their links are as of this time.' } satisfies MarkWords,
   } satisfies Readonly<Record<IndexState, MarkWords>>,
-  /** The probable links are read once: the hub's watch does not tell a change that only they make, and a Refresh reads them again. */
-  probableRead: { icon: 'link', label: STATUS_LINE.marks.probableRead.label, description: 'Probable links are as of the last read: a change that only they make is not told. Refresh reads them again.' } satisfies MarkWords,
   unmatched: {
     icon: 'unplug',
     label: 'Points elsewhere',

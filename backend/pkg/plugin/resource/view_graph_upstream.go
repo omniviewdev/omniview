@@ -504,13 +504,30 @@ func (u *graphUpstream) step() {
 // readAnswer reads the answer, or the first page of a feed, and tells the readers what is new.
 func (u *graphUpstream) readAnswer(first bool) {
 	encoded, err := u.readHub()
-	u.record(encoded, err, first)
-	if err == nil {
-		if changes, ok := u.read.(changesRead); ok {
-			u.followChanges(changes)
-		} else {
-			u.followLinks(encoded.answer.linked)
+	changes, isChanges := u.read.(changesRead)
+	// A changes answer that crosses the weak links holds no link of the live index, so the walk is read before the answer is compared.
+	unfed := isChanges && !changes.feed()
+	var linked []graphquery.WatchConnection
+	var walkErr error
+	if err == nil && unfed {
+		var walk graphquery.Neighbourhood
+		var walked bool
+		if walk, walked, walkErr = u.walkOf(changes); walked && walkErr == nil {
+			linked = linkedConnections(walk, changes.request.Target)
+			encoded.identity, walkErr = identityWithLinks(encoded.identity, walk)
 		}
+	}
+	u.record(encoded, err, first)
+	switch {
+	case err != nil:
+	case walkErr != nil:
+		u.fail(walkErr)
+	case unfed:
+		u.followLinks(linked)
+	case isChanges:
+		u.followChanges(changes)
+	default:
+		u.followLinks(encoded.answer.linked)
 	}
 }
 
@@ -599,29 +616,41 @@ func (u *graphUpstream) release(w graphWatch) {
 	}
 }
 
-// A changes page says nothing of a link that predates its window. Ask for the current walk as the same window, in its own read slot, only when there is a watch to extend.
-func (u *graphUpstream) followChanges(read changesRead) {
+// A changes page says nothing of a link that predates its window. Ask for the current walk as the same window, in its own read slot, only when there is a watch to extend: it says false
+// when there is none to ask for.
+func (u *graphUpstream) walkOf(read changesRead) (graphquery.Neighbourhood, bool, error) {
+	var walk graphquery.Neighbourhood
 	if !followsLinks(read.request.Links) || read.request.Up == 0 && read.request.Down == 0 {
-		return
+		return walk, false, nil
 	}
 	u.mu.Lock()
 	followed := !u.closed && u.watch.token != ""
 	u.mu.Unlock()
 	if !followed {
-		return
+		return walk, false, nil
 	}
 	q := u.arm.queries
-	var linked []graphquery.WatchConnection
 	err := q.serve(u.ctx, graphquery.OperationNeighbourhood, read.request.Target, nil, q.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
+		// What the window's own page draws has the stubs of what it may not read, as the neighbourhood it reads has.
+		var options []graphquery.Option
+		if u.detail == graphquery.DetailFull && q.ownWindow(ctx) {
+			options = append(options, graphquery.WithPerson(), graphquery.WithStubs())
+		}
 		var err error
-		linked, err = read.currentLinks(ctx, q)
+		walk, err = read.currentWalk(ctx, q, options...)
 		return err
 	})
-	if err != nil {
+	return walk, true, err
+}
+
+func (u *graphUpstream) followChanges(read changesRead) {
+	walk, walked, err := u.walkOf(read)
+	switch {
+	case err != nil:
 		u.fail(err)
-		return
+	case walked:
+		u.followLinks(linkedConnections(walk, read.request.Target))
 	}
-	u.followLinks(linked)
 }
 
 // followLinks names, in the watch, the connections that the links of the last answer reach: a link opens or closes when keys change at either end, and the hub tells a watch only of the

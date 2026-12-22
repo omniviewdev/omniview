@@ -653,6 +653,97 @@ func TestWatchAWatchThatNamesAConnectionTheWindowMayNotReadIsRefusedAsAWholeAndO
 	require.NoError(t, err, "a watch that names as many as the host takes, with the state of the first, is taken")
 }
 
+// weakGroupRule is the rule of the Ingress fixture as a weak one: a shared value that is evidence and no proof.
+func weakGroupRule() graphhistory.KeyLinkRule {
+	rule := usesGroupRule()
+	rule.Strength = graphhistory.KeyWeak
+	return rule
+}
+
+// bothInMode is the watch of the two connections of the Ingress, as the view-data arm takes it for a read in a link mode.
+func bothInMode(mode LinkMode) *WatchChanges {
+	return &WatchChanges{Connections: []WatchConnection{{PluginID: "kubernetes", Connection: "k1"}, {PluginID: "aws", Connection: "a1"}}, Links: mode}
+}
+
+func TestWatchAKeyOfAWeakRuleResetsTheWatchThatFollowsEveryLinkAndNotTheStrongOne(t *testing.T) {
+	rig := newLinkedRig(t, weakGroupRule())
+	window, ctx := rig.window()
+	strong := rig.watchRoot(window, ctx, bothInMode(""))
+	all := rig.watchRoot(window, ctx, bothInMode(LinksAll))
+	require.NoError(t, rig.hub.watches.invariants())
+
+	rig.hub.LinksChanged("aws", "a1", []string{graphhistorytest.KeyVPCID}, false)
+	rig.step()
+	require.Equal(t, []Nudge{{Token: all.Token, Data: true}}, rig.log.all(), "only the watch that follows weak links is told, and the two share no entry")
+	delta := rig.next(window, ctx, all, all.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetLinks, delta.Reset.Cause)
+	assert.Nil(t, rig.next(window, ctx, strong, strong.Cursor).Reset)
+
+	// A list that lands moves what is known of the links of a weak rule too.
+	rig.hub.LinksChanged("aws", "a1", nil, true)
+	rig.advance(time.Second)
+	assert.Len(t, rig.log.of(all.Token), 2)
+	assert.Empty(t, rig.log.of(strong.Token))
+}
+
+func TestWatchWithNoRuleInForceAChangeOfTheLiveIndexResetsNoWatchThatFollowsEveryLink(t *testing.T) {
+	rig := newLinkedRig(t)
+	window, ctx := rig.window()
+	watched := rig.watchRoot(window, ctx, bothInMode(LinksAll))
+
+	rig.hub.LinksChanged("aws", "a1", []string{graphhistorytest.KeyVPCID}, true)
+	rig.advance(WatchInterval)
+	assert.Empty(t, rig.log.of(watched.Token))
+	assert.Zero(t, rig.resetsOf(watched.Token))
+}
+
+func TestWatchAWeakKeyOfAConnectionTheWatchCannotReadMarksNothingAndMovesNoNudgeOrWake(t *testing.T) {
+	rig := newLinkedRig(t, weakGroupRule())
+	window, ctx := rig.window()
+	watched := rig.watchRoot(window, ctx, bothInMode(LinksAll))
+	armed := rig.clock.armed()
+
+	for _, key := range []access.Key{{Plugin: "aws", Connection: "a2"}, {Plugin: "kubernetes", Connection: "k2"}, {Plugin: "other", Connection: "a1"}} {
+		rig.hub.LinksChanged(key.Plugin, key.Connection, []string{graphhistorytest.KeyVPCID}, true)
+	}
+	held, _ := rig.deferred(watched.Token)
+	assert.Zero(t, held, "no change is held for a connection the watch cannot read")
+	rig.step()
+	assert.Equal(t, armed, rig.clock.armed(), "not even a time moves")
+	rig.advance(WatchInterval)
+	assert.Empty(t, rig.log.of(watched.Token))
+	assert.Zero(t, rig.resetsOf(watched.Token))
+}
+
+// The signal ends with the subscription: letting go of the watch ends the call that waits on it, stops its timer and leaves nothing that a later change of the index could reach.
+func TestWatchLettingGoOfAWatchThatFollowsEveryLinkEndsTheCallThatWaitsAndItsSignal(t *testing.T) {
+	rig := newLinkedRig(t, weakGroupRule())
+	window, ctx := rig.window()
+	watched := rig.watchRoot(window, ctx, bothInMode(LinksAll))
+	rig.hub.LinksChanged("aws", "a1", []string{graphhistorytest.KeyVPCID}, false)
+	rig.step()
+	delta := rig.next(window, ctx, watched, watched.Cursor)
+	require.NotNil(t, delta.Reset)
+	rig.advance(WatchInterval)
+	armed := rig.clock.armed()
+
+	ended := make(chan error, 1)
+	go func() {
+		_, err := rig.hub.Next(ctx, window, watched.Token, delta.Cursor, MaxWatchWait, DetailFull)
+		ended <- err
+	}()
+	rig.clock.waitArmed(armed + 1)
+	require.NoError(t, rig.hub.Unwatch(ctx, window, watched.Token))
+	require.Error(t, <-ended, "the call that waits ends with its watch")
+	assert.Equal(t, armed, rig.clock.armed())
+	assert.Zero(t, rig.hub.watches.linkers.Load())
+	told := len(rig.log.all())
+	rig.hub.LinksChanged("aws", "a1", []string{graphhistorytest.KeyVPCID}, true)
+	rig.advance(WatchInterval)
+	assert.Len(t, rig.log.all(), told)
+}
+
 func TestWatchTheEntriesThatFollowLinksAreHeldWhileAWatchOfThemIs(t *testing.T) {
 	rig := newLinkedRig(t, usesGroupRule())
 	window, ctx := rig.window()

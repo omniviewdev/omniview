@@ -227,10 +227,6 @@ export function compareMarksOf(state: GraphSnapshot, say: Say): readonly BadgePr
     marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
   }
 
-  if (state.ui.links === 'all' && state.request.compare === 'live') {
-    marks.push({ icon: 'link', ...STATUS_LINE.marks.probableRead });
-  }
-
   const start = historyStartOf(state);
   if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
     marks.push({ icon: 'history', label: STATUS_LINE.marks.beforeStart(say.moment(start)).label, description: COMPARE.beforeStart });
@@ -358,11 +354,6 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
   // The hub's live index of keys does not know every type the caller may read: a link that such a type would make is missing from what is drawn, which is not that there is none. One mark, naming no connection and no type.
   if (linksIncomplete(read.coverage)) {
     marks.push({ icon: 'link', ...STATUS_LINE.marks.linksIndexing });
-  }
-
-  // The probable links that the live index makes are told by no change the hub delivers, and an answer that says what the last said is not delivered at all: while they are chosen, they are as of the last read.
-  if (state.ui.links === 'all' && request.at === undefined) {
-    marks.push({ icon: 'link', ...STATUS_LINE.marks.probableRead });
   }
 
   if (truncated) {

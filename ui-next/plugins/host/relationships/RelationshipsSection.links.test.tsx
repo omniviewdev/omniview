@@ -11,7 +11,7 @@ import { RelationshipsSection } from './RelationshipsSection';
 import { createBindingDouble, createPortDouble, link, REQUEST, type PortOptions, type Relist, type RelistAnswer } from './testing';
 
 // The Relationships section over the links that keys make, as a person meets it: how a row matched and why, the links that only evidence makes, what the caller may not read, and what the host's index of keys says of the connections the links come from. Invented
-// resources and an invented kind of key (`acme.serial`); `useGraphBinding` is a double that says what each test says. The words are the Graph page's: `Sure`, `Probable`, `Not readable`, `Links incomplete`, `Probable as read`.
+// resources and an invented kind of key (`acme.serial`); `useGraphBinding` is a double that says what each test says. The words are the Graph page's: `Sure`, `Probable`, `Not readable`, `Links incomplete`.
 
 const hub = vi.hoisted(() => ({ use: undefined as unknown as (binding: unknown) => unknown }));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
@@ -391,18 +391,16 @@ describe('the links that only evidence makes', () => {
     expect(double.linksBound).toEqual(['strong', 'all', 'strong']);
   });
 
-  it('say that they are as of the last read while they are on, and never that the section is live', async () => {
+  it('leave the section live while they are on: the hub tells a change that only they make', async () => {
     const live = neighbourhood([alpha, gadget], [keyed(1, { origin: 'live' })]);
     const double = await open(live);
-    expect(screen.getByRole('img', { name: 'Live' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Probable as read' })).toBeNull();
 
     await act(async () => {
       double.turnWeak(true);
     });
 
-    expect(screen.getByRole('img', { name: 'Probable as read' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Live' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'Live' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Probable as read' })).toBeNull();
   });
 
   it('are gone at once when the person turns them off: the answer that held them is not drawn while the strong links are read', async () => {

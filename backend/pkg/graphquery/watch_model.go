@@ -50,6 +50,9 @@ type WatchChanges struct {
 	Connections []WatchConnection `json:"connections"`
 	// Root follows the neighbourhood of one resource instead of the whole of the connections.
 	Root *WatchRoot `json:"root,omitempty"`
+	// Links is which links the read that the watch serves crosses, a host-only choice and no wire option: with [LinksAll] a change of the live key index is matched against the weak rules
+	// as well as the strong ones. Any other value follows the strong rules.
+	Links LinkMode `json:"-"`
 }
 
 // WatchConnection names a connection of a plugin, and may narrow it to some of its resource types, and to some of their scopes. Each type counts as a connection against MaxWatchTargets.
@@ -479,6 +482,11 @@ func (c *WatchChanges) key(rk reachKey, detail Detail, findings bool) string {
 	write(rk.facts()...)
 	count(int(detail))
 	if findings {
+		count(1)
+	} else {
+		count(0)
+	}
+	if c.Links == LinksAll {
 		count(1)
 	} else {
 		count(0)

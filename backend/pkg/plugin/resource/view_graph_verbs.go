@@ -3,6 +3,8 @@ package resource
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -344,6 +346,12 @@ func followsLinks(mode graphquery.LinkMode) bool { return mode != graphquery.Lin
 // followsWeakLinks says that a read crosses the weak links as well, which no watch of a root follows: the connections that make them are watched whole.
 func followsWeakLinks(mode graphquery.LinkMode) bool { return mode == graphquery.LinksAll }
 
+// weakly says in the watch of a read that crosses the weak links that it does, so that the hub tells it of a change of the live index that only a weak rule joins.
+func weakly(request graphquery.WatchRequest) graphquery.WatchRequest {
+	request.Changes.Links = graphquery.LinksAll
+	return request
+}
+
 type neighbourhoodRead struct {
 	request   graphquery.NeighbourhoodRequest
 	unwatched bool
@@ -362,7 +370,7 @@ func (r neighbourhoodRead) follow(extra []graphquery.WatchConnection) graphquery
 		return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, false, nil, true)
 	}
 	if followsWeakLinks(r.request.Links) {
-		return watchConnections(target.PluginID, target.Route.Connection, nil, extra, true)
+		return weakly(watchConnections(target.PluginID, target.Route.Connection, nil, extra, true))
 	}
 	return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, true, extra, true)
 }
@@ -589,6 +597,7 @@ type changesRead struct{ request graphquery.ChangesRequest }
 func (r changesRead) targets() []graphquery.Target { return []graphquery.Target{r.request.Target} }
 
 // feed says that the changes are told as deltas, which the watch of the hub makes of the strong links: one that crosses the weak links as well is told as an answer that is read again.
+// No delta says reset to such an answer, so it is compared with the links of the walk around its resource as they are now (identityWithLinks).
 func (r changesRead) feed() bool  { return !followsWeakLinks(r.request.Links) }
 func (r changesRead) fixed() bool { return r.request.To != "" }
 
@@ -604,7 +613,7 @@ func (r changesRead) follow(extra []graphquery.WatchConnection) graphquery.Watch
 		return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, false, nil, false)
 	}
 	if followsWeakLinks(r.request.Links) {
-		return watchConnections(target.PluginID, target.Route.Connection, nil, extra, true)
+		return weakly(watchConnections(target.PluginID, target.Route.Connection, nil, extra, true))
 	}
 	return watchRoot(target, r.request.Up, r.request.Down, r.request.Relationships, true, extra, false)
 }
@@ -639,16 +648,53 @@ func (r changesRead) read(ctx context.Context, q *GraphQueryService, principal i
 	return answer, nil
 }
 
-// currentLinks follows the same directions, relationships and link mode as the feed, independently of its time window and page size.
-func (r changesRead) currentLinks(ctx context.Context, q *GraphQueryService) ([]graphquery.WatchConnection, error) {
+// currentWalk follows the same directions, relationships and link mode as the feed, independently of its time window and page size.
+func (r changesRead) currentWalk(ctx context.Context, q *GraphQueryService, options ...graphquery.Option) (graphquery.Neighbourhood, error) {
 	request := graphquery.NeighbourhoodRequest{
 		Target: r.request.Target, At: "", Up: r.request.Up, Down: r.request.Down, Relationships: r.request.Relationships, MaxNodes: graphquery.MaxNeighbourhoodNodes, Links: r.request.Links,
 	}
-	result, err := q.hub.Neighbourhood(ctx, principalOf(ctx), request)
-	if err != nil {
-		return nil, err
+	return q.hub.Neighbourhood(ctx, principalOf(ctx), request, options...)
+}
+
+// identityWithLinks is what a changes answer that crosses the weak links is compared by: what it says, the links that keys make in the walk around its resource as it is now, and how far
+// the index knows the types of the connections. No instant of the walk is part of it, so that a walk that is read again and is the same tells nobody.
+func identityWithLinks(answer [sha256.Size]byte, walk graphquery.Neighbourhood) ([sha256.Size]byte, error) {
+	type end struct {
+		Resource graphquery.Resource `json:"resource"`
+		Stub     *graphquery.Stub    `json:"stub"`
 	}
-	return linkedConnections(result, request.Target), nil
+	type keyed struct {
+		Source   end             `json:"source"`
+		Target   end             `json:"target"`
+		Type     string          `json:"type"`
+		Label    string          `json:"label"`
+		Via      *graphquery.Via `json:"via"`
+		Conflict bool            `json:"conflict"`
+	}
+	held := struct {
+		Answer   [sha256.Size]byte     `json:"answer"`
+		Links    []keyed               `json:"links"`
+		Indexing []graphquery.Indexing `json:"indexing"`
+	}{Answer: answer, Links: nil, Indexing: slices.Clone(walk.Coverage.Indexing)}
+	for i := range held.Indexing {
+		held.Indexing[i].ListedAt = ""
+	}
+	for i := range walk.Edges {
+		edge := &walk.Edges[i]
+		if edge.Origin != graphquery.OriginKeys {
+			continue
+		}
+		source, target := &walk.Nodes[edge.Source], &walk.Nodes[edge.Target]
+		held.Links = append(held.Links, keyed{
+			Source: end{Resource: source.Resource, Stub: source.Stub}, Target: end{Resource: target.Resource, Stub: target.Stub},
+			Type: edge.Type, Label: edge.Label, Via: edge.Via, Conflict: edge.Conflict,
+		})
+	}
+	text, err := json.Marshal(held)
+	if err != nil {
+		return answer, resourcev2.NewError(graphInternalCode, "The answer of the hub could not be written.")
+	}
+	return sha256.Sum256(text), nil
 }
 
 type historyRead struct{ request graphquery.HistoryRequest }

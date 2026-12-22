@@ -229,19 +229,15 @@ describe('the status line of a read with links', () => {
     expect(marksOf(made).filter((label) => label === STATUS_LINE.marks.linksIndexing.label)).toHaveLength(1);
   });
 
-  it('says, while the probable links are chosen, that they are read when the page reads: the hub does not tell a change that only a link of the live index makes', async () => {
+  it('says nothing of the probable links being old while they are chosen: the hub tells a change that only they make, as it does of the sure ones', async () => {
     const made = await opened({ memory: { links: 'all' } });
     made.host.calls.neighbourhood[0]?.resolve(READ);
     await settle();
-    expect(marksOf(made)).toContain(STATUS_LINE.marks.probableRead.label);
 
-    made.model.setLinks('strong');
-    made.host.calls.neighbourhood[1]?.resolve(READ);
-    await settle();
-    expect(marksOf(made)).not.toContain(STATUS_LINE.marks.probableRead.label);
+    expect(marksOf(made)).not.toContain('Probable as read');
   });
 
-  it('says it of a comparison too', async () => {
+  it('says nothing of it of a comparison that ends now either', async () => {
     const made = await opened({ params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' }, memory: { links: 'all' } });
     made.host.calls.neighbourhood[0]?.resolve(READ);
     made.host.calls.neighbourhood[1]?.resolve(READ);
@@ -249,7 +245,7 @@ describe('the status line of a read with links', () => {
     await settle();
 
     const state = made.model.getSnapshot();
-    expect(compareMarksOf(state, sayOf('utc', 'UTC', state.now)).map((mark) => mark.label)).toContain(STATUS_LINE.marks.probableRead.label);
+    expect(compareMarksOf(state, sayOf('utc', 'UTC', state.now)).map((mark) => mark.label)).not.toContain('Probable as read');
   });
 
   it('says nothing of it when the hub says every type is listed', async () => {
