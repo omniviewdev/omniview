@@ -2,6 +2,7 @@ package mcprelay
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 
@@ -23,6 +24,37 @@ func (p *typedListingProvider) GetActions(ctx context.Context, route resourcev2.
 		p.typed.Add(1)
 	}
 	return p.lazyCatalogProvider.GetActions(ctx, route, typ)
+}
+
+// The plugin changes an action's declaration while a person is asked about it. The agent's next catalog call says what the
+// plugin says now, at the first attempt, and the run that was asked about is not the one that would be made: it is refused.
+func TestTheFirstCatalogCallAfterAPluginChangeAnswersAndEndsTheApproval(t *testing.T) {
+	source := &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}
+	h, provider, _ := newNativeRelayHarness(t, source, nil)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, groupChangeCall())
+	exact := h.presenter.next(t)
+
+	changed := groupChangeDescriptor()
+	changed.Label = "Scrub"
+	provider.catalogMu.Lock()
+	provider.actionDescriptors = []sdkaction.Descriptor{changed}
+	provider.catalogMu.Unlock()
+	catalog, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "alpha_resource_discover", Arguments: groupCall("catalog", "opaque/items", map[string]any{}),
+	})
+	require.NoError(t, err)
+	answer, err := json.Marshal(catalog)
+	require.NoError(t, err)
+	require.False(t, catalog.IsError, "%s", answer)
+	require.Contains(t, string(answer), "Scrub")
+
+	exact.decide <- true
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.True(t, reply.result.IsError)
+	require.Zero(t, provider.completedActions())
 }
 
 // The registry holds evidence of 512 types. A person is asked about an action of the first type of a larger catalog, and the

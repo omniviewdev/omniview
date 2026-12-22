@@ -11,7 +11,7 @@ import (
 // such as a catalog that an agent reads. It admits the caller as ObserveActions does, for the same operation and target,
 // and answers what ObserveActions answers a retained discovery, but no observation: the answer can admit no run. It writes
 // no evidence, so no number of listings evicts what a pending run was observed with, and it moves none. Evidence that
-// disagrees with what it saw is removed and the listing refused (see Registry.publishDescriptorReadLocked).
+// disagrees with what it saw is removed (see Registry.publishDescriptorReadLocked).
 func (h *Hub) ListTypeActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	// The type is not on the span: nothing has admitted its text.
 	ctx, end, err := h.admitListing(ctx, pluginID, route, typ)
@@ -68,7 +68,7 @@ func (r *Registry) listUnrecorded(ctx context.Context, source Source, plugin str
 }
 
 // listDescriptors is the read that records nothing, held to the rules at publishDescriptorReadLocked: it can retire or
-// remove evidence and never writes it.
+// remove evidence and never writes it. What it read is answered even when it removed an entry, because no run rests on it.
 func (r *Registry) listDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) ([]sdkaction.Descriptor, error) {
 	if err := verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
 		return nil, err
@@ -88,7 +88,6 @@ func (r *Registry) listDescriptors(ctx context.Context, source Source, provider 
 	}
 	if slot := r.observations[key]; slot != nil && slot.revision != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
 		delete(r.observations, key)
-		return nil, errRegistryChanged
 	}
 	return list, nil
 }

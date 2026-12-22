@@ -156,7 +156,7 @@ func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvide
 //  3. Its result differs from the entry, and it is a recording read that saw this revision of the entry when it began: it
 //     advances the entry, and the approvals of the actions that did not change stand.
 //  4. Its result differs from the entry in any other case (another revision, or an entry made after the read began): the
-//     entry is removed and the read is refused.
+//     entry is removed. A recording read is refused. A listing records nothing, so its answer is safe and is given.
 //  5. It met a provider reset: the evidence of the whole route under the read's source stamp is retired, always. A reset
 //     under an old stamp retires nothing that is current.
 //

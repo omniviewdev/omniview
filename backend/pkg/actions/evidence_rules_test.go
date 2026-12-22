@@ -236,16 +236,30 @@ func TestARecordingReadAdvancesTheEntryItBeganWith(t *testing.T) {
 	}
 }
 
-// Rule 4. Any other difference removes the entry and refuses the read: nothing says which of the two is the newer.
+// Rule 4. Any other difference removes the entry: nothing says which of the two is the newer. A recording read is refused
+// with it. A listing records nothing, so what it read is safe to answer.
 func TestAnyOtherDifferenceRemovesTheEntry(t *testing.T) {
 	// An entry that was made after the read began, which may have been cold or have seen nothing yet.
-	for name, kind := range map[string]readKind{"observe": observing, "listing": listing, "plan": planning} {
+	for name, tc := range map[string]struct {
+		kind    readKind
+		refused bool
+	}{
+		"observe": {kind: observing, refused: true},
+		"listing": {kind: listing},
+		"plan":    {kind: planning, refused: true},
+	} {
 		t.Run(name+", an entry made after it began", func(t *testing.T) {
 			rig := newRuleRig(t)
-			end := rig.hold(kind)
+			end := rig.hold(tc.kind)
 			approved := rig.observe(t, rig.listed)
 
-			requireReset(t, end(rig.says(0)))
+			err := end(rig.says(0))
+
+			if tc.refused {
+				requireReset(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 
 			require.False(t, rig.holdsEvidence())
 			rig.requireRefused(t, approved)
@@ -270,7 +284,7 @@ func TestAnyOtherDifferenceRemovesTheEntry(t *testing.T) {
 		rig := newRuleRig(t)
 		approved := rig.observe(t, rig.listed)
 
-		requireReset(t, rig.hold(listing)(rig.says(1)))
+		require.NoError(t, rig.hold(listing)(rig.says(1)))
 
 		require.False(t, rig.holdsEvidence())
 		rig.requireRefused(t, approved)
@@ -316,7 +330,7 @@ func TestARejectedPlanRetiresTheRoute(t *testing.T) {
 		},
 		"after a listing removed its evidence": func(t *testing.T, rig *ruleRig) {
 			t.Helper()
-			requireReset(t, rig.hold(listing)(rig.says(0)))
+			require.NoError(t, rig.hold(listing)(rig.says(0)))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -377,7 +391,7 @@ func TestAListingHidesNoLaterContradiction(t *testing.T) {
 			approved := rig.observe(t, rig.listed)
 			endObservation := rig.hold(observing)
 
-			requireReset(t, endListing(rig.says(1)))
+			require.NoError(t, endListing(rig.says(1)))
 			requireReset(t, endObservation(later(rig)))
 
 			rig.requireRefused(t, approved)
