@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isHostChord, parseChord } from '../chords';
 import { DEFAULT_ROWS } from './defaults';
 import { chordGlyphs, chordKeys, chordName } from '@omniviewdev/kit';
-import { CONTEXTS, createKeymap, defaultKeymap, overlaps, ROUTES, type Context, type DefaultRow } from './keymap';
+import { CONTEXTS, createKeymap, defaultKeymap, isPageSearchKey, overlaps, ROUTES, type Context, type DefaultRow } from './keymap';
 
 describe('the overlap of contexts', () => {
   // Rows and columns are in the order of CONTEXTS: global list detail panel terminal editor palette tabs settings. The chord is one that no one reserves.
@@ -237,5 +237,17 @@ describe('the contexts the router asks in', () => {
     expect(keymap.blocks(ctrl('KeyJ'))).toBe(true);
     expect(keymap.blocks(ctrl('KeyK'))).toBe(false);
     expect(keymap.blocks(ctrl('Comma'))).toBe(false);
+  });
+});
+
+describe('the page search key', () => {
+  const slash = { code: 'Slash', key: '/', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
+
+  it('is the `/` character however the layout types it, with no Ctrl, Alt or Meta and outside a composition', () => {
+    expect(isPageSearchKey(slash)).toBe(true);
+    expect(isPageSearchKey({ ...slash, code: 'Digit7', shiftKey: true })).toBe(true);
+    for (const flag of ['ctrlKey', 'altKey', 'metaKey', 'isComposing'] as const) {
+      expect(isPageSearchKey({ ...slash, [flag]: true }), flag).toBe(false);
+    }
   });
 });

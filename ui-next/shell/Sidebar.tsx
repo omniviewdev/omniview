@@ -1,5 +1,5 @@
-import { IconButton, RailItem, RovingGroup, Text, menuTrigger, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { IconButton, RailItem, RovingGroup, Text, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useCommandChord } from './chords/useKeymap';
 import type { Platform } from './core/chords';
 import { SIDEBAR_COLLAPSED, sidebarLimits, type PanelStore, type SidebarLayout } from './core/panel';
@@ -8,8 +8,9 @@ import type { TreeMemory } from '@omniviewdev/kit/tree';
 import { useMaybePanel } from './panel/context';
 import type { ShellSidebar } from './registration';
 import styles from './Sidebar.module.css';
-import { flyoutItems, holdsCurrent } from './sidebarMenus';
-import { Tree, type TreeIntent } from './Tree';
+import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import { flyoutGroups, flyoutItems, holdsCurrent } from './sidebarMenus';
+import { Tree, useToldIntent, type TreeIntent } from './Tree';
 import { sidebarWidth, useSidebarSplitter } from './useSidebarSplitter';
 
 type SidebarProps = {
@@ -19,7 +20,7 @@ type SidebarProps = {
   readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
   /** The rail entry whose sidebar this is. The tree is another tree when it changes: what was opened in one entry's sidebar stays with that entry, even if another's is called the same and has the same ids. */
   readonly owner: string | undefined;
-  /** The groups of the tree that are open on screen, and the rail entry whose tree they are: told when the tree mounts, on each change, and as none when it goes away. */
+  /** The groups whose entries are on screen, and the rail entry whose sidebar they are of: the tree's open groups (told when it mounts, on each change, and as none when it goes away), or, collapsed, those of the open flyout. */
   readonly onOpen: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
   /** What the window remembers of its sidebars' trees: the tree of this entry recalls its groups there when it mounts, so a plugin that stopped and was loaded again shows them as they were left. Absent: the tree forgets with its screen. */
   readonly memory?: TreeMemory | undefined;
@@ -59,7 +60,8 @@ function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly s
   }, [store, viewport]);
   const element = useRef<HTMLElement>(null);
   const splitter = useSidebarSplitter(element, store, layout);
-  // The focus was inside the sidebar when it collapsed or expanded (by its toggle, its chord or the palette): the control that held it is gone with the form it was in, so the toggle of the new form takes it.
+  // The focus was inside the sidebar when it collapsed or expanded (by its toggle or its chord): the control that held it is gone with the form it was in, so the toggle of the new form takes it. The palette
+  // took the focus before its command ran and gives it back itself (`palette/focus.ts`): to the page when the toggle removed what had it.
   const inside = useRef(false);
   const collapsed = layout.collapsed;
   useLayoutEffect(() => {
@@ -153,7 +155,7 @@ function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id,
       }}
     >
       {collapsed ? (
-        <Column sidebar={sidebar} onChoose={onChoose} toggle={toggle} />
+        <Column sidebar={sidebar} revision={treeKey} onChoose={onChoose} onOpen={onOpen === undefined ? undefined : report} onIntent={onIntent} toggle={toggle} />
       ) : (
         <>
           <div className={styles.header} data-shell-part="sidebarHeader">
@@ -167,27 +169,109 @@ function SidebarRegion({ sidebar, owner, onChoose, onOpen, memory, onIntent, id,
   );
 }
 
+type ColumnProps = Pick<SidebarProps, 'sidebar' | 'onChoose' | 'onIntent'> & {
+  /** Which sidebar this is: an open flyout closes when it becomes another's. */
+  readonly revision: string;
+  readonly onOpen: ((open: readonly string[]) => void) | undefined;
+  readonly toggle: ReactNode;
+};
+
+/** The flyout on screen: its group, and how it is given the group's entries again. */
+type OpenFlyout = { readonly id: string; readonly update: (items: readonly MenuItem[] | null) => void };
+
 /**
  * The collapsed sidebar: the toggle, then one item for each top-level node, drawn with the node's own visual. A group is a flyout (`menuTrigger(…, 'flyout')`): the pointer resting on it, a click, Enter,
  * Space or the right arrow open its entries beside it, and choosing one tells `onChoose` as the tree does. An entry navigates on a click and is named by its tip. The node that holds the page on screen
- * carries the accent bar, and is where F6 lands (else the first).
+ * carries the accent bar, and is where F6 lands (else the first). The groups of the open flyout are told as open, so the plugin loads their counts, and the flyout takes them as they arrive.
  */
-function Column({ sidebar, onChoose, toggle }: Pick<SidebarProps, 'sidebar' | 'onChoose'> & { readonly toggle: ReactNode }) {
+function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: ColumnProps) {
   const nodes = sidebar?.nodes;
   const current = sidebar?.current;
-  const flyout = useMenu((key) => {
-    const group = key === undefined ? undefined : nodes?.find((node) => node.id === key);
-    // The group's name heads its flyout (a labelled group of the kit's menu), so the menu says which group it is; it also names the menu (`data-ov-menu-label`).
-    return group?.children === undefined ? null : [{ kind: 'group', id: 'heading', label: group.label, items: flyoutItems(group.children, current, (chosen) => {
-      onChoose?.(chosen, undefined);
-    }) }];
+  const excluded = sidebar?.auxiliary?.group;
+  const told = useToldIntent(onIntent);
+  const shown = useRef<OpenFlyout | undefined>(undefined);
+  // An open flyout's items outlive the render that made them: they call what the last render was given.
+  const latest = useRef({ onChoose, onIntent });
+  useLayoutEffect(() => {
+    latest.current = { onChoose, onIntent };
   });
+  const choose = useCallback((chosen: string) => {
+    latest.current.onChoose?.(chosen, undefined);
+  }, []);
+  const intent = useCallback<TreeIntent>((entry, phase, how) => {
+    latest.current.onIntent?.(entry, phase, how);
+  }, []);
+  // The group's name heads its flyout (a labelled group of the kit's menu), so the menu says which group it is; it also names the menu (`data-ov-menu-label`).
+  const itemsOf = (group: ShellTreeNode): readonly MenuItem[] => [{ kind: 'group', id: 'heading', label: group.label, items: flyoutItems(group.children ?? [], current, choose, intent) }];
+  const groupAt = (key: string | undefined) => nodes?.find((node) => node.id === key && node.children !== undefined);
+  const flyout = useMenu((key) => {
+    const group = groupAt(key);
+    if (group === undefined) {
+      return null;
+    }
+
+    return {
+      items: itemsOf(group),
+      subscribe: (update) => {
+        const opened = { id: group.id, update };
+        shown.current = opened;
+        onOpen?.(flyoutGroups(group, excluded));
+        return () => {
+          if (shown.current === opened) {
+            shown.current = undefined;
+            onOpen?.([]);
+          }
+        };
+      },
+    };
+  }, revision);
+
+  const refresh = useEffectEvent(() => {
+    const opened = shown.current;
+    if (opened === undefined) {
+      return;
+    }
+
+    const group = groupAt(opened.id);
+    opened.update(group === undefined ? null : itemsOf(group));
+    if (group !== undefined) {
+      onOpen?.(flyoutGroups(group, excluded));
+    }
+  });
+  useLayoutEffect(() => {
+    refresh();
+  }, [nodes, current]);
+  // The column that goes away (the sidebar expands) says none are open before the tree says which of its own are: the menu closes later, and says nothing then.
+  useLayoutEffect(
+    () => () => {
+      if (shown.current !== undefined) {
+        shown.current = undefined;
+        onOpen?.([]);
+      }
+    },
+    [onOpen],
+  );
+
   const landing = nodes?.find((node) => holdsCurrent(node, current))?.id ?? nodes?.[0]?.id;
   return (
     <>
       <div className={styles.columnHeader} data-shell-part="sidebarHeader">{toggle}</div>
       {sidebar === undefined || nodes === undefined ? null : (
-        <div className={styles.column}>
+        <div
+          className={styles.column}
+          onFocus={(event) => {
+            const entry = event.target.getAttribute('data-sidebar-entry');
+            if (entry !== null) {
+              told?.(entry, 'on', 'focus');
+            }
+          }}
+          onBlur={(event) => {
+            const entry = event.target.getAttribute('data-sidebar-entry');
+            if (entry !== null) {
+              told?.(entry, 'off', 'focus');
+            }
+          }}
+        >
           <RovingGroup label={sidebar.label} kind="column" data-ov-tip-side="right">
             {nodes.map((node) => (
               <RailItem
@@ -199,11 +283,22 @@ function Column({ sidebar, onChoose, toggle }: Pick<SidebarProps, 'sidebar' | 'o
                 data-shell-focus={node.id === landing ? '' : undefined}
                 data-shell-part="sidebarNode"
                 {...(node.children === undefined
-                  ? {}
+                  ? {
+                    'data-sidebar-entry': node.id,
+                    onClick: (event) => {
+                      onChoose?.(node.id, event);
+                    },
+                    onPointerOver: (event) => {
+                      // Over fires again as the pointer crosses the item's own parts.
+                      if (event.pointerType !== 'touch' && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+                        told?.(node.id, 'on', 'pointer');
+                      }
+                    },
+                    onPointerLeave: () => {
+                      told?.(node.id, 'off', 'pointer');
+                    },
+                  }
                   : { ...menuTrigger(flyout, node.id, 'flyout'), 'data-ov-menu-label': node.label })}
-                onClick={node.children === undefined ? (event) => {
-                  onChoose?.(node.id, event);
-                } : undefined}
               />
             ))}
           </RovingGroup>

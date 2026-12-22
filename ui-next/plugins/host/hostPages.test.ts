@@ -437,4 +437,38 @@ describe('the commands the top row draws a button for', () => {
     expect(tabs.getSnapshot().active).toBe(home);
     expect(tabs.getSnapshot().order).toHaveLength(2);
   });
+
+  it('opens Home and Plugins from a palette row as their buttons do: neither replaces the other\'s tab', () => {
+    registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
+    registerHostPage(page('plugins', 'Plugins', 'puzzle'));
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+    const choose = (command: string) => {
+      commandsOf(palette);
+      const row = palette.store.getSnapshot().rows.find((candidate) => candidate.action.type === 'run' && candidate.action.command.id === command);
+      expect(palette.store.activate(row?.id ?? '')).toMatchObject({ status: 'ran', outcome: 'done' });
+    };
+
+    choose('host.home');
+    const home = tabs.getSnapshot().active;
+    choose('host.plugins');
+
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+    expect(tabs.getSnapshot().order[0]).toBe(home);
+    expect(tabs.getSnapshot().tabs[home ?? '']?.location.route).toMatchObject({ contribution: 'home' });
+
+    choose('host.home');
+    expect(tabs.getSnapshot().active).toBe(home);
+    expect(tabs.getSnapshot().order).toHaveLength(2);
+  });
+
+  it('lists Search this page in the palette, and not among the commands Keyboard settings can bind: its key is fixed', () => {
+    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty><input data-ov-search></div></div>';
+    const { plugins, contributions, tabs } = world();
+    const palette = paletteOver(tabs, contributions, plugins);
+
+    expect(commandsOf(palette).map((command) => command.command)).toContain('host.page.search');
+    expect(palette.commands().map((command) => command.id)).not.toContain('host.page.search');
+    document.body.innerHTML = '';
+  });
 });

@@ -3243,6 +3243,7 @@ export type MenuEntry = {
     readonly count?: number | undefined;
     readonly disabled?: boolean | string | undefined;
     readonly destructive?: boolean | undefined;
+    readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
     readonly hints?: readonly MenuKeyHint[] | undefined;
 };
 

@@ -167,6 +167,77 @@ describe('a flyout and the pointer', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByRole('menu', { name: 'Workloads' })).toBeTruthy();
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+  });
+
+  it('gives the focus back where it was when a menu the pointer opened closes or switches under a focused row', () => {
+    vi.useFakeTimers();
+    const { workloads, network } = setup();
+    const outside = document.body.appendChild(document.createElement('input'));
+    const rest = () => {
+      over(workloads);
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), { pointerType: 'mouse', clientX: 60, clientY: 20 });
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Items/ }));
+    };
+
+    outside.focus();
+    rest();
+    fireEvent.pointerLeave(screen.getByRole('menu'), { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(outside);
+
+    leave(workloads);
+    rest();
+    over(network, 20, 60);
+    expect(screen.getByRole('menu', { name: 'Network' })).toBeTruthy();
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('keeps a menu the pointer opened once a key is used in it', () => {
+    vi.useFakeTimers();
+    const { workloads } = setup();
+    over(workloads);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), { pointerType: 'mouse', clientX: 60, clientY: 20 });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
+    fireEvent.pointerLeave(screen.getByRole('menu'), { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByRole('menu', { name: 'Workloads' })).toBeTruthy();
+  });
+
+  it('closes a menu the pointer opened on Escape wherever the focus is, and takes the key from the page', () => {
+    vi.useFakeTimers();
+    const taken = vi.fn();
+    const route = (event: KeyboardEvent) => {
+      taken(event.defaultPrevented);
+    };
+
+    // A page's route that listens on the document before the menu host does.
+    document.addEventListener('keydown', route);
+    const { workloads } = setup();
+    const outside = document.body.appendChild(document.createElement('input'));
+    outside.focus();
+    over(workloads);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(taken).toHaveBeenLastCalledWith(true);
+    expect(document.activeElement).toBe(outside);
+    document.removeEventListener('keydown', route);
+    outside.remove();
   });
 
   it('does not open again under a pointer that has not left the trigger whose menu just closed', () => {

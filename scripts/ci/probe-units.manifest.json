@@ -516,7 +516,8 @@
     "probe": true,
     "controls": [
       "slot-width",
-      "slot-undeclared"
+      "slot-undeclared",
+      "lane-content"
     ]
   },
   "ui-next/shell/probes/terminal-accessible-probe.mjs": {

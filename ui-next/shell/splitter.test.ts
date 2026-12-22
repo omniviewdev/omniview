@@ -96,6 +96,9 @@ function sidebarSetup() {
   return { h, shell, element, writes, splitter, commits };
 }
 
+/** The separator the presses are on. */
+const separator = document.createElement('div');
+
 type Press = PointerLike & { readonly cancelled: () => boolean; readonly focused: () => unknown[] };
 const press = (clientX: number, clientY: number, extra: Partial<PointerLike> = {}): Press => {
   let cancelled = false;
@@ -107,7 +110,7 @@ const press = (clientX: number, clientY: number, extra: Partial<PointerLike> = {
     clientX,
     clientY,
     preventDefault: () => (cancelled = true),
-    currentTarget: { focus: (options) => focused.push(options) },
+    currentTarget: { focus: (options) => focused.push(options), toggleAttribute: (name, force) => separator.toggleAttribute(name, force) },
     ...extra,
     cancelled: () => cancelled,
     focused: () => focused,
@@ -178,12 +181,14 @@ describe('a drag', () => {
     const before = root.getAttribute('style');
     splitter.pointerDown(down(500));
     expect(shell.dataset.resizing).toBe('y');
+    expect(separator.hasAttribute('data-dragging')).toBe(true);
     splitter.pointerMove(toY(450));
     frame();
     expect(root.hasAttribute('data-resizing')).toBe(false);
     expect(root.getAttribute('style')).toBe(before);
     splitter.pointerUp(toY(450));
     expect(shell.hasAttribute('data-resizing')).toBe(false);
+    expect(separator.hasAttribute('data-dragging')).toBe(false);
     expect(root.getAttribute('style')).toBe(before);
   });
 

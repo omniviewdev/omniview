@@ -96,16 +96,16 @@
     background-color: var(--ov-focus-ring);
   }
 
-  /* A drag in progress: the window carries the attribute (written once at the start and once at the end, never on <html>), so the cursor stays and the line shows whatever the pointer is over. */
+  /* A drag in progress. The window carries `data-resizing` (never <html>), so the cursor stays whatever the pointer is over; a pane's sash writes the same attribute, so the line is keyed on the handle's own. */
   :global([data-shell-part='window'][data-resizing='x']) {
     cursor: col-resize;
   }
 
-  :global([data-shell-part='window'][data-resizing='x']) .handle {
+  .handle[data-dragging] {
     background-color: var(--ov-hover-toolbar);
   }
 
-  :global([data-shell-part='window'][data-resizing='x']) .handle::after {
+  .handle[data-dragging]::after {
     background-color: var(--ov-accent);
   }
 }

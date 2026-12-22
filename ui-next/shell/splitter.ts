@@ -1,7 +1,9 @@
 // The shell's one resize primitive (ch16 S99 to S102): the drag and keys of a separator that sizes one region along one axis. The bottom panel's top edge (`panel/useSplitter.ts`, axis `y`) and the
 // sidebar's inline end (`Sidebar.tsx`, axis `x`) are two uses of it. What it costs is the point (docs/ui-next/optimisations.md HLT-34, HLT-35, MNR-K3, MNR-X4, the old app's `ResizableSplitPane`):
-//   - a pointer move writes no state and renders nothing: the position is recorded, and ONE animation-frame callback writes ONE style, the region element's own size along the axis (`block-size`
-//     or `inline-size`). Never a custom property (it would restyle every descendant) and never the document root's (it restyles the whole page: the old drawer's cost was about 20 ms a toggle).
+//   - the splitter writes no state and causes no React render of its own on a pointer move: the position is recorded, and ONE animation-frame callback writes ONE style, the region element's own size
+//     along the axis (`block-size` or `inline-size`). Never a custom property (it would restyle every descendant) and never the document root's (it restyles the whole page: the old drawer's cost was
+//     about 20 ms a toggle). What the new size costs is the layout's and its observers': the sidebar's drag narrows the page, and a kit `DataTable` there measures its width with a ResizeObserver and
+//     renders itself (not its rows) to plan its columns again, once a frame.
 //   - nothing is measured per frame: the size and the limits are read once, when the pointer goes down, and the size is arithmetic on the pointer.
 //   - the model is committed once, on release; the inline size is given back to the stylesheet once React has drawn the committed size (`release`, from a layout effect).
 //   - Escape and a cancelled pointer put the size back as it was.
@@ -52,7 +54,11 @@ export type PointerLike = {
   readonly pointerId: number;
   readonly clientX: number;
   readonly clientY: number;
-  readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined; readonly focus: (options?: FocusOptions) => void };
+  readonly currentTarget: {
+    setPointerCapture?: ((id: number) => void) | undefined;
+    readonly focus: (options?: FocusOptions) => void;
+    readonly toggleAttribute: (name: string, force: boolean) => void;
+  };
 };
 
 export type PointerMoveLike = Pick<PointerLike, 'pointerId' | 'clientX' | 'clientY'>;
@@ -85,6 +91,8 @@ export type Splitter = {
 
 type Drag = {
   readonly pointerId: number;
+  /** The separator that was pressed: it carries `data-dragging`, so that its own line shows and no other drag's does. */
+  readonly handle: PointerLike['currentTarget'];
   readonly start: number;
   readonly size: number;
   readonly min: number;
@@ -103,6 +111,7 @@ const windowOf = (element: HTMLElement): HTMLElement | null => element.closest<H
 
 /** The attribute a region carries while a drag holds it below the collapse line it started above: its stylesheet may hide what the collapsed size cannot show. */
 const COLLAPSING = 'data-collapsing';
+const DRAGGING = 'data-dragging';
 
 export function createSplitter({ axis, grow, target, model, onCollapse }: SplitterOptions): Splitter {
   let drag: Drag | null = null;
@@ -153,6 +162,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
 
     drag = null;
     cancelAnimationFrame(session.frame);
+    session.handle.toggleAttribute(DRAGGING, false);
     window.removeEventListener('keydown', onEscape, true);
     const element = target();
     if (element !== null) {
@@ -194,7 +204,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
       }
 
       const { size, min, max } = model.measure();
-      drag = { pointerId: event.pointerId, start: at(event), size, min, max, startCollapsed: collapses(size), raw: size, applied: size, collapsing: false, dirty: false, frame: 0 };
+      drag = { pointerId: event.pointerId, handle: event.currentTarget, start: at(event), size, min, max, startCollapsed: collapses(size), raw: size, applied: size, collapsing: false, dirty: false, frame: 0 };
       // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -204,6 +214,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
         // A synthetic pointer cannot be captured: the drag still follows the events it gets.
       }
 
+      event.currentTarget.toggleAttribute(DRAGGING, true);
       windowOf(element)?.setAttribute('data-resizing', axis);
       window.addEventListener('keydown', onEscape, true);
     },

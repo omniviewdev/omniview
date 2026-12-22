@@ -2,7 +2,7 @@
 
 Goal: the sidebar gets a separator in its gutter (drag, keys, double-click reset, Escape cancel, persisted width) and a collapsed mode (a 40 px column of top-level nodes with hover/keyboard flyouts), on one axis-agnostic splitter shared with the bottom panel.
 
-State: code and tests written, nothing run (edit-only task). The orchestrator runs every gate.
+State: independent-review findings fixed (2026-12-21, section below). Ran: the kit's Menu tests (91), the Sidebar, splitter and Tree tests (73), the kit build, both tsc projects (no error in these files), eslint on the touched files, oxlint. Not run: the full suites, API report, probes, any real surface.
 
 ## Root cause
 
@@ -36,7 +36,7 @@ What we took:
 ## Design
 
 1. One splitter, `ui-next/shell/splitter.ts` (moved from `panel/splitter.ts`, which is deleted). It takes `axis: 'x' | 'y'`, `grow: 1 | -1`, `target()` and a `SplitterModel { measure, collapses?, collapsedSize?, commit, key, reset }`. It knows no store.
-   - Per frame: one write of the target's own `inlineSize` or `blockSize`, from one rAF, with no reads.
+   - Per frame the splitter does: one write of the target's own `inlineSize` or `blockSize`, from one rAF, with no reads.
    - Limits are read at pointer-down; the release re-measures.
    - `data-resizing="x|y"` goes on the shell window only.
    - One commit on release. Escape and pointer-cancel restore.
@@ -62,7 +62,7 @@ What we took:
    - The flyout is placed `beside` its trigger (a new `placeMenu` kind: the branch logic with a gap instead of an overlap).
    - `RailItem` gains `visual?: VisualRef` (drawn by `ResourceGlyph` at 20 px), so the collapsed column reuses the rail's item.
    - Items (`sidebarMenus.ts`): each run of entries is a radio group whose value is `current` (checked marks the current page), with exact counts. Nested groups become submenus.
-7. Focus: the toggle, chord or palette collapses or expands while focus is inside; the removed control's focus moves to the new form's toggle. F6 reaches the collapsed sidebar on the node holding the page (`data-shell-focus`), else the first node.
+7. Focus: the toggle or the chord collapses or expands while focus is inside; the removed control's focus moves to the new form's toggle. From the palette, the palette restores focus itself: to the page when the toggle removed the opener (as VS Code does). F6 reaches the collapsed sidebar on the node holding the page (`data-shell-focus`), else the first node.
 
 ## Files changed
 
@@ -98,9 +98,27 @@ What we took:
 ## Measurement plan (fluidity)
 
 - Per frame the splitter writes one `inline-size` on the `<nav>`. The page island then relayouts every frame; that cost is the risk.
-- A DataTable's region width comes from `useMeasure` (`packages/kit/src/components/DataTable/useMeasure.ts`): one ResizeObserver that calls `setValue(clientWidth)`. RO callbacks are delivered once per frame after layout, so expect at most one React render of the table (`useTableFit` plan) per frame, not one per pointer move. That render re-plans the columns. Rows memoised on their data should not render [INFERENCE: verify with Profiler].
+- What runs per frame during a sidebar drag, from the code (not profiled):
+  - Splitter: one `inline-size` write. No state, no React render.
+  - Layout of the page island. Then one ResizeObserver callback per table (`DataTable/useMeasure.ts`), which sets the width.
+  - One React commit of the `DataTable` component when its width changed. `planFit` runs once (samples and inputs are memoised). The commit writes `--_table-width`, `--_pin-0..4`, `data-ov-fits` and each `<col>`'s `--_width`.
+  - No row or header component renders: the `body` and `header` elements are memoised on nothing that depends on the width. They do render in a frame where the set of pinned columns changes, and the body when the mounted row window changes.
+  - So no kit change is made: the re-plan is already at most once a frame. If the measurement is over budget, the kit change is in `DataTable.tsx`/`useMeasure.ts`: while an ancestor `[data-shell-part="window"]` has `data-resizing`, keep the last width and read it once when the attribute goes.
 - Measure: open the Pods list with 1000+ rows (seam fixture or kind cluster), record a 2 s horizontal sidebar drag (sweep 180 to 480) in Chromium (Performance panel) and in WebKit (Web Inspector Timelines, native WKWebView build). Report p50/p95 frame time, style/layout time per frame, React commits per frame (Profiler), and ResizeObserver callbacks per frame. Budget: p95 below 16.7 ms on the reference Mac. Record `uptime` (rule 27).
-- If it is over budget: add `contain: layout paint` to the island and stop the table re-plan during `[data-resizing='x']` (plan once on release). Neither is done here, because both need the measurement first.
+- If it is over budget: add `contain: layout paint` to the island, or defer the re-plan as above. Neither is done, because both need the measurement first.
+
+## Review findings (2026-12-21)
+
+1. A flyout the pointer opened gives focus back to where it was (`Session.origin`) when it closes or switches with focus in the panel.
+2. A click on its trigger claims it and moves focus into the panel.
+3. A handled menu key claims it.
+4. Escape closes it from anywhere: a window capture listener, held only while a flyout menu is open (the shell's region route listens on the document before the menu host does).
+5. Collapsed, the open flyout's group and the groups inside it (its submenus) are reported open; closed, none. Expanding, the tree reports its own set again. The flyout is a kit `MenuSource`, so counts arrive while it is open. Intent: `MenuEntry.onIntent` (new kit API, needs `api:update`) for flyout rows, `useToldIntent` (from `Tree.tsx`) for the column's leaves.
+6. The pressed separator carries `data-dragging`; the window's `data-resizing` draws only the cursor (`Sidebar.css.test.ts`).
+7. The comment no longer claims the palette keeps focus.
+8. `splitter.ts` header corrected; per-frame cost under "Measurement plan".
+
+The kit tests for 1 to 4 were seen failing before the fix. The new Sidebar and CSS tests (5, 6) were not run before the fix.
 
 ## Vertical room (expanded mode)
 
@@ -115,5 +133,4 @@ The header is 41 px and the tree rows are the kit Tree's. Both follow ch16 R6 an
 - OPEN: the requested key binding for the sidebar toggle is not delivered. The plugin SDK's host-reserved chord list (`plugin-sdk@v0.58.0/pkg/action/chord.go:88`) has no free suitable chord: Mod+1..9 and Control+Alt+1..9 are the tab jumps, Mod+0 is zoom reset, Mod+Shift+E is `host.extensions.slots`, and the rest are system or editing keys (redo, Hide Others, window cycling). The keymap model cannot hold a titled command without a chord (`internal/keymap/schemes.go:225` `checkCommands`, `internal/keymap/keymap.go:77`), so the command is not on the Keyboard page and cannot be bound there. Options: (1) add Mod+B to the SDK reserved list (an SDK release, then one scheme row); (2) allow unbound titled root commands in the keymap model.
 - If Mod+B becomes a host chord (option 1), Control+B (tmux prefix) on Linux and Windows no longer reaches the integrated terminal, as in VS Code. Confirm that trade.
 - Collapsed column: node `status` badges and the plugin `accent` tint are not drawn (RailItem with `visual` draws the glyph only). Flyout entries cannot carry modifier-click dispositions (they navigate the plain way, like a tree keyboard choice) and show no approximate counts. Confirm, or ask for kit additions.
-- An open flyout is a snapshot: counts that update while it is open show on the next opening.
 - The pane sash (`panel/panes/sash.ts`) is a ratio splitter with its own gesture code; it was not merged into `splitter.ts` (different model: shares, not a size). Candidate follow-up if one primitive is wanted there too.

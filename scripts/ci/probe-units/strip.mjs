@@ -11,13 +11,13 @@ export const units = [
 
   // The negative controls of the strip probe's `arrival` section (Q2a): a tree that does not hold the count slot (`slot-width`) and a skeleton that declares none (`slot-undeclared`) each make a label give way when its
   // count arrives. The probe must see it, and passes only when it does: the label's rectangle is the assertion (the layout-shift observer reads 0 for both, so a probe that only watched it would pass). What they perturb is
-  // the sidebar's tree and its count slot.
+  // the sidebar's tree and its count slot. `lane-content` sizes the top row's scope track to its content, and the tabs then differ between a page with scope and one without.
   {
     id: 'strip-controls',
-    name: 'Probe that the strip probe sees a label that gives way to a count',
+    name: 'Probe that the strip probe sees a label that gives way to a count and a scope track sized to its content',
     script: 'ui-next/shell/probes/strip-probe.mjs',
-    controls: ['slot-width', 'slot-undeclared'],
+    controls: ['slot-width', 'slot-undeclared', 'lane-content'],
     plants: 'page',
-    seconds: 5,
+    seconds: 10,
   },
 ];

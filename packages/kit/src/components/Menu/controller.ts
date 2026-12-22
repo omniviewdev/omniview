@@ -83,6 +83,8 @@ type Session = {
   dismiss?: (selected?: MenuRow) => void;
   /** A flyout the pointer opened and nothing else has claimed: it closes when the pointer leaves its trigger and its menu. A click on the trigger or a key keeps it. */
   hovered?: boolean;
+  /** What had the focus when the menu opened, or null for none: where a flyout the pointer opened gives the focus back, for the pointer put it on a row. */
+  readonly origin: HTMLElement | null;
 };
 
 type Panel = {
@@ -229,6 +231,12 @@ export function createMenuController(rootId: string): MenuController {
     flyoutPending = undefined;
   }
 
+  /** A click or a key on a flyout the pointer opened makes it the person's: the pointer no longer closes it. */
+  function claim(open: Session) {
+    open.hovered = false;
+    clearFlyout();
+  }
+
   function inMenu(open: Session, target: Node): boolean {
     return open.view.levels.some((level) => panels.get(level)?.element.contains(target) === true);
   }
@@ -271,8 +279,13 @@ export function createMenuController(rootId: string): MenuController {
       element.removeAttribute('aria-controls');
     }
 
+    // Read before the menu goes: removing it moves the focus to the body.
+    const active = element.ownerDocument.activeElement;
+    const borrowed = !restore && open.hovered === true && active !== null && inMenu(open, active);
     open.view.mount.remove();
-    if (restore) {
+    if (borrowed) {
+      tryFocus(open.origin);
+    } else if (restore) {
       restoreFocus(open);
     }
 
@@ -350,6 +363,14 @@ export function createMenuController(rootId: string): MenuController {
       close();
     };
 
+    // A flyout the pointer opened covers what is below it and the focus is usually elsewhere, so Escape dismisses it from anywhere (WCAG 1.4.13), ahead of the page's own routes.
+    const dismissHovered = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && open.hovered === true && !event.defaultPrevented && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        close(false);
+      }
+    };
+
     const dismissForLayout = () => {
       if (open.trigger.key === null || win === null) {
         close();
@@ -421,6 +442,10 @@ export function createMenuController(rootId: string): MenuController {
     win?.addEventListener('pointerdown', press, true);
     win?.addEventListener('scroll', scroll, true);
     win?.addEventListener('resize', resize);
+    if (open.trigger.mode === 'flyout') {
+      win?.addEventListener('keydown', dismissHovered, true);
+    }
+
     doc.addEventListener('focusin', focus);
     open.overlay?.addEventListener('toggle', ownerToggle);
     open.overlay?.addEventListener('close', ownerClose);
@@ -429,6 +454,7 @@ export function createMenuController(rootId: string): MenuController {
       win?.removeEventListener('pointerdown', press, true);
       win?.removeEventListener('scroll', scroll, true);
       win?.removeEventListener('resize', resize);
+      win?.removeEventListener('keydown', dismissHovered, true);
       doc.removeEventListener('focusin', focus);
       open.overlay?.removeEventListener('toggle', ownerToggle);
       open.overlay?.removeEventListener('close', ownerClose);
@@ -440,10 +466,9 @@ export function createMenuController(rootId: string): MenuController {
     if (trigger.mode !== 'context' && shown !== undefined && sameTrigger(shown.trigger, trigger)) {
       // A click or a key on a flyout the pointer opened keeps it open: the person chose it. Any other second press closes the menu.
       if (shown.hovered === true) {
-        shown.hovered = false;
-        clearFlyout();
+        claim(shown);
         const root = shown.view.levels[0];
-        if (root !== undefined && focus !== 'panel' && focus !== 'none') {
+        if (root !== undefined) {
           focusInitial(shown, root, focus);
         }
 
@@ -514,6 +539,7 @@ export function createMenuController(rootId: string): MenuController {
       overlay,
       view: { mount: portal, ownerId: trigger.id, rtl: dir === 'rtl', mode: trigger.mode, levels: [level] },
       contextKeyTime: undefined,
+      origin: active instanceof HTMLElement && active !== doc.body ? active : null,
       disconnect: () => undefined,
       anchored: undefined,
       pendingSource: source,
@@ -890,6 +916,15 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function keyDown(level: MenuLevel, event: KeyboardEvent): boolean {
+    const handled = menuKey(level, event);
+    if (handled && session?.hovered === true) {
+      claim(session);
+    }
+
+    return handled;
+  }
+
+  function menuKey(level: MenuLevel, event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) {
       return false;
     }

@@ -8,8 +8,8 @@
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
 //
 // What it checks, per engine and viewport:
-//   parity     without scope, for 1, 2, 5, 6, 8, 12 and 30 tabs, every rectangle of the top row against the mock within 1 px, where the mock's tabs end before what the shell reserves (the scope track and the two tools added to the window actions: the mock's
-//              drag lane, less what is reserved, still at its 48 px; elsewhere the rules and not the mock judge the strip, and the notes say which readings need a new reference); with long scope values and 30 tabs, the scope track at the window's size, the space left for the tabs, the selected tab in view, and the drag lane;
+//   parity     without scope, for 1, 2, 5, 6, 8, 12 and 30 tabs, every rectangle of the top row against the mock within 1 px, where the mock's tabs end before what the shell reserves (the scope track and the wider window actions: the mock's
+//              drag lane, less what is reserved, still at its 48 px; elsewhere the rules and not the mock judge the strip, every tab's width included, and the notes say which readings need a new reference); with long scope values and 30 tabs, the scope track at the window's size, the space left for the tabs, the selected tab in view, and the drag lane;
 //   lane       the tabs, the strip, the new-tab control, the drag lane, the scope track and the actions are the same rectangles on a page with scope faces and on one without, for 1, 5, 12 and 30 tabs
 //              the scroll state of the strip, and the paint (fill, edge,
 //              outline, colour, radius) of the tab on screen, a tab at rest, the close control, the new-tab control and Back, at rest, hovered and focused
@@ -68,6 +68,12 @@ const hostUrl = (origin, query = '') => `${origin}/shell/probes/host-fixture.htm
 const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
+// What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
+const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const ACTIONS = 144;
+const LANE_MIN = 48;
+const NEW_TAB = 4 + 28;
+const TAB_GAP = 4;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The shell's side of the reference's reading: the same names, from the shell's own markup.
@@ -117,7 +123,7 @@ const READ = () => {
 
 /**
  * The differences between the mock's reading and the shell's, in px: the largest, and a line for each beyond the tolerance.
- * The shell reserves a scope track and two more tools in the window actions (the mock has neither), so what the strip and the drag lane share is smaller than the mock's by `taken`. A reading the mock made with room to spare
+ * The shell reserves a scope track and wider window actions (the mock has no track and narrower actions), so what the strip and the drag lane share is smaller than the mock's by `taken`. A reading the mock made with room to spare
  * (its drag lane, less `taken`, still at its 48 px floor) is compared whole, with the lane shortened by `taken`; a reading where the mock's tabs would reach into what the shell reserves is not the mock's to judge: it is held to the
  * rules instead (no overlap, the floor of the lane, the new-tab control in view), and listed in the notes so that the reference is re-measured with the track.
  */
@@ -145,6 +151,14 @@ function compareReading(mock, shell, where, { tolerance = 1 } = {}) {
     if (shell.lane[2] < 48 - tolerance) problems.push(`lane: ${shell.lane[2]} px, under its 48 px floor`);
     if (right(shell.lane) > shell.scopeTrack[0] + tolerance) problems.push(`lane: reaches into the scope track (${right(shell.lane)} > ${shell.scopeTrack[0]})`);
     if (!shell.plusInView || right(shell.plus) > shell.lane[0] + tolerance) problems.push(`plus: ${JSON.stringify(shell.plus)} overlaps the lane ${JSON.stringify(shell.lane)}`);
+    // Every tab has the width the rule gives it: an equal share of what the row leaves the strip, 208 px at most and 96 px at least. `mock.strip[0]` is the safe area and Back and Forward, held to the mock above.
+    const count = mock.tabs.length;
+    const room = shell.topRow[2] - mock.strip[0] - scopeTrack(shell.topRow[2]) - ACTIONS - LANE_MIN - NEW_TAB - TAB_GAP * (count - 1);
+    const expected = Math.min(208, Math.max(96, room / count));
+    if (shell.tabs.length !== count) problems.push(`tabs: mock ${count} shell ${shell.tabs.length}`);
+    shell.tabs.forEach((tab, index) => {
+      if (Math.abs(tab[2] - expected) > tolerance) problems.push(`tab ${index + 1}[w]: ${tab[2]}, wanted ${Math.round(expected * 100) / 100}`);
+    });
     for (const problem of problems) fail(`parity ${where}`, problem);
     return { worst, problems: problems.length };
   }
@@ -198,9 +212,9 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   const active = got.tabs[got.activeIndex];
   const [left, , width] = got.scroller ?? [0, 0, 0];
   const right = (box) => box[0] + box[2];
-  // The scope track is the window's: a fraction of its width, 280 px at least and 420 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
+  // The scope track is the window's: a fraction of its width, 240 px at least and 400 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
   const track = got.scopeTrack;
-  if (!track || Math.abs(track[2] - Math.min(420, Math.max(280, viewport.width * 0.26))) > 1 || Math.abs(right(track) - got.actions[0]) > 1) fail(where, `the scope track is not the window's size: ${JSON.stringify(track)}`);
+  if (!track || Math.abs(track[2] - scopeTrack(viewport.width)) > 1 || Math.abs(right(track) - got.actions[0]) > 1) fail(where, `the scope track is not the window's size: ${JSON.stringify(track)}`);
   if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
   if (got.scopeDrag !== 'no-drag') fail(where, 'the scope controls would drag the native window');
   if (!scope || got.lane[2] < 48 || right(got.lane) > scope[0] + 1 || !got.plusInView || right(got.plus) > got.lane[0] + 1) fail(where, `overlap between tabs, drag lane and scope: ${JSON.stringify([got.plus, got.lane, scope])}`);

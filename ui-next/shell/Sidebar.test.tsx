@@ -25,12 +25,12 @@ const registration: ShellRegistration = {
   },
 };
 
-function renderSidebar(store: PanelStore = createPanelStore()) {
+function renderSidebar(store: PanelStore = createPanelStore(), extra: Partial<Parameters<typeof Shell>[0]> = {}) {
   const onChoose = vi.fn();
   const tabs = staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]);
   const view = render(
     <MenuHost>
-      <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} onChoose={onChoose} panel={staticPanel({ store })} />
+      <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} onChoose={onChoose} panel={staticPanel({ store })} {...extra} />
     </MenuHost>,
   );
   const nav = () => screen.getByRole('navigation', { name: 'Acme items' });
@@ -119,6 +119,40 @@ describe('collapsing the sidebar', () => {
 
     await user.keyboard('{ArrowRight}{ArrowDown}{Enter}');
     expect(onChoose).toHaveBeenCalledWith('gadgets', undefined);
+  });
+
+  it('reports the group of the open flyout as open, shows counts that arrive while it is open, and tells the intent of its entries', async () => {
+    const user = userEvent.setup();
+    const store = createPanelStore();
+    store.toggleSidebar();
+    const opened = vi.fn();
+    const intent = vi.fn();
+    const bare: ShellRegistration = {
+      ...registration,
+      sidebar: { ...registration.sidebar!, nodes: [{ id: 'home', label: 'Home', icon: 'house' }, { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }] }] },
+    };
+    const props = { onSidebarOpen: opened, onSidebarIntent: intent, registration: bare };
+    const { nav, rerender, onChoose } = renderSidebar(store, props);
+    await user.hover(within(nav()).getByRole('button', { name: 'Home' }));
+    expect(intent).toHaveBeenLastCalledWith('home', 'on', 'pointer');
+    await user.unhover(within(nav()).getByRole('button', { name: 'Home' }));
+    expect(intent).toHaveBeenLastCalledWith('home', 'off', 'pointer');
+
+    within(nav()).getByRole('button', { name: 'Group' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(opened.mock.lastCall?.[1]).toEqual(['group']);
+    expect(intent).toHaveBeenLastCalledWith('widgets', 'on', 'focus');
+
+    rerender(
+      <MenuHost>
+        <Shell registration={registration} tabs={staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }])} renderPage={() => null} empty={null} onChoose={onChoose} panel={staticPanel({ store })} onSidebarOpen={opened} onSidebarIntent={intent} />
+      </MenuHost>,
+    );
+    expect(screen.getByRole('menuitemradio', { name: /Widgets/ }).textContent).toContain('89');
+
+    await user.keyboard('{Escape}');
+    expect(opened.mock.lastCall?.[1]).toEqual([]);
+    expect(intent).toHaveBeenCalledWith('widgets', 'off', 'focus');
   });
 
   it('comes back collapsed at the width it had from the saved panel', () => {

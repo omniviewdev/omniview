@@ -49,11 +49,11 @@
     min-inline-size: 48px;
   }
 
-  /* The scope track: room for the page's scope faces, reserved on every page, and empty on a page that has none. A fraction of the window, between 280 px and 420 px (332.8 px at 1280, 374.4 at 1440), so that what the
+  /* The scope track: room for the page's scope faces, reserved on every page, and empty on a page that has none. A fraction of the window, between 240 px and 400 px (256 px at 1280, 288 at 1440), so that what the
      page declares never changes what is left for the tabs. The faces sit at its end, against the window actions, and give their text up inside it. The empty part of the track is the window's drag area, as the row is. */
   .scope {
     display: flex;
-    flex: 0 0 clamp(280px, 26%, 420px);
+    flex: 0 0 clamp(240px, 20%, 400px);
     align-items: center;
     align-self: stretch;
     justify-content: flex-end;
@@ -61,17 +61,17 @@
     min-inline-size: 0;
   }
 
-  /* The window actions (S4): 206 px, kept so the strip has the room the mock gives it less the two tools added. Home, Plugins, Search and Settings, 30 px each and 4 px apart, end 12 px from the row's end: Search's right edge
-     stays 46 px from it, where the mock's is. The free room before Home is the drag area. With no tool nothing is drawn in it. */
+  /* The window actions (S4): 144 px, the size of their content: Home, Plugins, Search and Settings, 30 px each and 4 px apart, ending 12 px from the row's end, so Search's right edge is 46 px from it, where the mock's is.
+     With no tool nothing is drawn in it. */
   .actions {
     display: flex;
-    flex: 0 0 206px;
+    flex: 0 0 144px;
     align-items: center;
     align-self: stretch;
     justify-content: flex-end;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
-    inline-size: 206px;
+    inline-size: 144px;
     padding-inline-end: var(--ov-spacing-12);
   }
 }

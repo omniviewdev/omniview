@@ -53,6 +53,22 @@ describe('the page search key', () => {
     expect(screen.getByRole('searchbox', { name: 'Search things' })).toHaveFocus();
   });
 
+  it('takes a slash typed with Shift, as German, Spanish, Italian and Nordic layouts type it (Shift+7)', () => {
+    mount(true);
+
+    expect(fireEvent.keyDown(document.body, { code: 'Digit7', key: '/', shiftKey: true })).toBe(false);
+    expect(screen.getByRole('searchbox', { name: 'Search things' })).toHaveFocus();
+  });
+
+  it('leaves a slash of an input method\'s composition to the input method', () => {
+    mount(true);
+    const button = screen.getByRole('button', { name: 'Act' });
+    button.focus();
+
+    expect(fireEvent.keyDown(button, { code: 'Slash', key: '/', isComposing: true })).toBe(true);
+    expect(button).toHaveFocus();
+  });
+
   it('types the character into a text field instead of moving the focus', async () => {
     mount(true);
     const user = userEvent.setup();

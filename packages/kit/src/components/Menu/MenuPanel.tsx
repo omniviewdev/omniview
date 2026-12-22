@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import { fallbackOf } from '../../shared/visualRef';
 import { BrandMark } from '../BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
@@ -19,6 +19,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
   const metadata = typeof entry.metadata === 'string' ? entry.metadata : entry.metadata?.text;
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
+  const intent = useIntent(entry.onIntent);
   const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
@@ -32,6 +33,10 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       tabIndex={-1}
       className={styles.item}
       data-ov-menu-item={row.index}
+      onPointerEnter={intent?.onPointerEnter}
+      onPointerLeave={intent?.onPointerLeave}
+      onFocus={intent?.onFocus}
+      onBlur={intent?.onBlur}
       data-ov-destructive={entry.destructive === true ? '' : undefined}
       data-ov-tip={reason}
       aria-label={entry.label}
@@ -72,6 +77,54 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       {submenu === undefined ? null : <span className={styles.arrow}><Icon name="chevron-right" /></span>}
     </button>
   );
+}
+
+type Intent = NonNullable<MenuRow['entry']['onIntent']>;
+
+/** The handlers that tell an item's intent, and `off` for whatever is still on when the item goes away: a menu that closes gives no leave and may give no blur. */
+function useIntent(onIntent: Intent | undefined) {
+  const told = useRef(new Map<'pointer' | 'focus', Intent>());
+  useEffect(() => {
+    const held = told.current;
+    return () => {
+      for (const [how, to] of held) {
+        to('off', how);
+      }
+
+      held.clear();
+    };
+  }, []);
+  if (onIntent === undefined) {
+    return undefined;
+  }
+
+  const on = (how: 'pointer' | 'focus') => {
+    told.current.set(how, onIntent);
+    onIntent('on', how);
+  };
+
+  const off = (how: 'pointer' | 'focus') => {
+    const to = told.current.get(how);
+    told.current.delete(how);
+    to?.('off', how);
+  };
+
+  return {
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') {
+        on('pointer');
+      }
+    },
+    onPointerLeave: () => {
+      off('pointer');
+    },
+    onFocus: () => {
+      on('focus');
+    },
+    onBlur: () => {
+      off('focus');
+    },
+  };
 }
 
 type RowsProps = { readonly nodes: MenuModel['nodes']; readonly expanded: Expanded | undefined };
