@@ -474,9 +474,10 @@ export function buildScene(
     const icon = iconOf(node, kind, icons);
     const scope = form === undefined ? undefined : layout.groupPaths?.get(node.id)?.at(-1);
     const drawn = drawnNodes?.get(node.id);
-    if (drawn !== undefined && members === undefined && docked === undefined && drawn.members === undefined && drawn.docked === undefined
+    // A stack or a summary has a rollup and members, and is made anew.
+    if (drawn !== undefined && members === undefined && docked === undefined && drawn.docked === undefined
       && before!.layout.byId.get(node.id) === placed && before!.model.byId.get(node.id) === node
-      && drawn.scope === scope && drawn.rollup === rollup && drawn.failures === failures
+      && drawn.scope === scope && drawn.failures === failures
       && drawn.icon.glyph === icon.glyph && drawn.icon.src === icon.src && drawn.icon.mode === icon.mode && drawn.icon.tone === icon.tone) {
       nodes.push(drawn);
       continue;
@@ -535,8 +536,9 @@ export function buildScene(
     const status = paint?.edges.get(edge.id);
     const spine = layout.flow === undefined ? undefined : route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id);
     const drawn = drawnEdges?.get(edge.id);
+    // The arrowhead is made from the path.
     if (drawn !== undefined && flow && priorEdges!.has(edge) && drawn.path === route.path && drawn.spine === spine && drawn.status === status
-      && drawn.arrow === (showsArrow(edge) ? route.arrow : undefined) && drawn.labelAt.x === (clear ? x : route.labelAt.x) && drawn.labelAt.y === (clear ? y : route.labelAt.y)) {
+      && drawn.labelAt.x === (clear ? x : route.labelAt.x) && drawn.labelAt.y === (clear ? y : route.labelAt.y)) {
       edges.push(drawn);
       continue;
     }

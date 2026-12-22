@@ -63,6 +63,18 @@ function answers() {
   return { done, failed, answer: { done: (layout: GraphLayout) => done.push(layout), fail: (error: Error) => failed.push(error) } };
 }
 
+describe('the layout worker', () => {
+  it('forgets the parts of a shaping that is dropped', () => {
+    const posted: FromWorker[] = [];
+    const serve = serveLayouts((message) => posted.push(message));
+    serve({ type: 'part', id: 7, part: { nodes: JSON.stringify([node('a')]), exact: [] } });
+    serve({ type: 'drop', tokens: [7] });
+    serve({ type: 'run', id: 7, job: { op: 'shape', rest: {} } });
+    expect(posted).toMatchObject([{ type: 'shaped', shaped: { nodes: { made: [] } } }]);
+    expect(posted[0]!.type === 'shaped' && posted[0]!.shaped.nodes.from).toHaveLength(0);
+  });
+});
+
 describe('the layout client', () => {
   it('answers with the layout the page would make, and sends a seed it made only as its token', () => {
     const fake = fakeWorker();
@@ -400,5 +412,6 @@ describe('the layout client', () => {
     expect(words!.some(Number.isFinite)).toBe(true);
     expect(wordsFound(layout!, worded, undefined, undefined)).toBeUndefined();
     expect(wordsFound(layout!, first, undefined, slots)).toBeUndefined();
+    expect(wordsFound(layout!, worded, new Map([['a', ['leaf']]]), slots)).toBeUndefined();
   });
 });

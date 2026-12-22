@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { FIRST_SLICE, MIN_SLICE, MountSchedulerContext, UPDATE_SLICE, useMounted, type MountCard, type MountScheduler } from './mountQueue';
+import type { CanvasEdge, CanvasNode } from './types';
 
 /** Slices run only when the test says so; the clock moves `cost` per reading. A slice reads it twice for its commit and twice for the browser's layout, so it costs twice that. */
 function scheduler(cost = 1) {
@@ -301,5 +302,34 @@ describe('a large flow drawn over several tasks', () => {
     expect(all.length).toBeGreaterThan(drawn.length);
     expect(lines(container)).toBeGreaterThan(firstLines);
     expect(announced(container)).toEqual(said);
+  });
+
+  it('shows the count of a merged line with the line, and the commands of the frames with the last frame', () => {
+    const { tasks, next, wrapper: Wrapper } = scheduler();
+    const ends = Array.from({ length: 40 }, (_, i) => `end-${String(i)}`);
+    const card = (id: string, groupId: string): CanvasNode => ({ id, label: id, kind: `kind-${id}`, step: 1, state: 'present', form: 'card', groupId, fold: { stackAt: 100 } });
+    const input = {
+      nodes: [card('hub', 'g0'), ...ends.map((id, i) => card(id, `g${String(i % 4)}`))],
+      edges: ends.flatMap((to) => ['1', '2'].map((n): CanvasEdge => ({ id: `${to}/${n}`, from: 'hub', to, role: 'flow', state: 'present' }))),
+      groups: ['g0', 'g1', 'g2', 'g3'].map((id) => ({ id, label: id })),
+    };
+    const { container } = render(
+      <Wrapper>
+        <GraphCanvas state="ready" layout="flow" label="Merged" {...input} viewport={{ x: 0, y: 0, k: 1 }} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} onSelect={() => undefined} onCollapse={() => undefined} />
+      </Wrapper>,
+    );
+    const words = () => Array.from(container.querySelectorAll('[data-ov-layer="edge-label"] > [data-ov-id]'), (word) => word.getAttribute('data-ov-id'));
+    const commands = () => container.querySelectorAll('[data-ov-part="frame-toggle"]').length;
+    expect(words().length).toBeGreaterThan(0);
+    const early = words().length;
+    while (tasks.size > 0) {
+      expect(words()).toEqual(lineIds(container));
+      expect(commands()).toBe(frames(container) < 4 ? 0 : 4);
+      next();
+    }
+
+    expect(words().length).toBeGreaterThan(early);
+    expect(words()).toEqual(lineIds(container));
+    expect(commands()).toBe(4);
   });
 });
