@@ -391,8 +391,20 @@ describe('Tree at scale', () => {
   });
 
   it('draws every row of a small tree whatever the height asks, and of a tall one when it is told not to window', () => {
-    render(<Harness nodes={nodes} start={[...every]} virtual={false} />);
-    expect(screen.getAllByRole('treeitem')).toHaveLength(10_100);
+    // A tree windows above 200 rows. The rows either side of that are enough, and thousands of unwindowed rows cost jsdom seconds under load.
+    const flat = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${String(index)}`, label: `Row ${String(index)}` }));
+    const drawn = () => screen.getByRole('tree').querySelectorAll('[role="treeitem"]').length;
+    for (const height of ['fill', 'content'] as const) {
+      const small = render(<Harness nodes={flat(200)} height={height} />);
+      expect(drawn()).toBe(200);
+      small.unmount();
+    }
+
+    const windowed = render(<Harness nodes={flat(201)} />);
+    expect(drawn()).toBeLessThanOrEqual(60);
+    windowed.unmount();
+    render(<Harness nodes={flat(201)} virtual={false} />);
+    expect(drawn()).toBe(201);
   });
 
   it('draws again only the two rows that gain and lose the Tab stop on an arrow key', () => {
