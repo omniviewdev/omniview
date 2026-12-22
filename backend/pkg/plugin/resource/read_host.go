@@ -190,6 +190,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	}
 	record := recordFollow{key: key, mark: sourceReadWatermark{epoch: "", revision: 0}, touched: false}
 	if err = record.baseline(admitted, interest); err != nil {
+		interest.refuseDenied(err)
 		c.sources.releaseInterest(interest)
 		return nil, err
 	}
@@ -198,6 +199,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	go func() {
 		defer close(done)
 		if ended := followRecordChanges(loop, interest, &record, func() { changed(nil) }); loop.Err() == nil {
+			interest.refuseDenied(ended)
 			changed(ended)
 		}
 	}()
@@ -259,6 +261,10 @@ type recordFollow struct {
 func (f *recordFollow) baseline(ctx context.Context, interest *sourceInterest) error {
 	changes := interest.changes()
 	for {
+		// The wait for the source can be long: the follower is asked again before every read, this one included.
+		if err := interest.readmit(); err != nil {
+			return err
+		}
 		if err := interest.view(ctx, f.consume); err != nil {
 			return err
 		}

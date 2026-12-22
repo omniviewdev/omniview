@@ -446,16 +446,13 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		return
 	}
-	if !s.admitOpen(attempt, request.Generation, request.Target) {
-		return
-	}
-	// The last check before the plugin is asked: a catalog committed since the session read its own may have changed how its object reads.
-	if !s.objectReadCurrent() {
-		s.retireObjectRead(request.Generation)
-		return
-	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
-	openCtx, openSpan := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
+	// The last check before the plugin is asked, of who reads the session and of how its object is read.
+	admitted, ok := s.admitOpen(ctx, request.Generation)
+	if !ok {
+		return
+	}
+	openCtx, openSpan := startSourceSpan(admitted, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
 	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	stream, err := opener.OpenSourceStream(openCtx, request)
 	if err != nil {

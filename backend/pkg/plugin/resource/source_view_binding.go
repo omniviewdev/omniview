@@ -149,7 +149,11 @@ func (s *sourceSession) retireObjectReadLocked() {
 	s.rebindFailedLocked(errObjectReadChanged)
 	s.readBindingRetired = true
 	s.objectRetired = true
-	sc := s.coordinator
+	s.coordinator.leaveKeyLocked(s)
+}
+
+// leaveKeyLocked keeps the session for the readers it has and takes it out of the reach of new ones: a binding opened from now on reads a session of its own.
+func (sc *sourceCoordinator) leaveKeyLocked(s *sourceSession) {
 	if sc.sessions[s.key] == s {
 		delete(sc.sessions, s.key)
 		s.key += "\x00retired:" + uuid.NewString()

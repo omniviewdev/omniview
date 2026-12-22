@@ -37,6 +37,7 @@ func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {
 	require.NoError(t, err)
 	s := &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: provider, ctx: ctx, cancel: cancel, mode: resourcev2.SourceModeSnapshotAndUpdates, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	defer s.close()
+	sourceHold(t, s)
 	s.run()
 	first := sourceNextOpen(t, provider)
 	initialCalls := calls.Load()

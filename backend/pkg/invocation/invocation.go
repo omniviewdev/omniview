@@ -191,6 +191,17 @@ func FromContext(ctx context.Context) (Request, bool) {
 	return request, ok
 }
 
+// Carry gives ctx the principal and the admitted request of from, and keeps everything else of ctx, its lifetime included. It is for work that several admitted
+// callers share and that passes from the call of one to the call of another. It admits nothing, and says false, with ctx as it was, when from holds no request of
+// its own principal.
+func Carry(ctx, from context.Context) (context.Context, bool) {
+	request, ok := FromContext(from)
+	if !ok || !request.OwnedBy(from) {
+		return ctx, false
+	}
+	return context.WithValue(context.WithValue(ctx, principalKey{}, request.principal), requestKey{}, request), true
+}
+
 type Authorizer interface {
 	Authorize(Principal, string, Target) error
 }
