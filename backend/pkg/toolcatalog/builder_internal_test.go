@@ -103,7 +103,8 @@ func (s *fakeSource) BorrowAllowed(consumer, owner, connection string) bool {
 	return s.allowed[consumer+"/"+owner+"/"+connection]
 }
 
-func (s *fakeSource) holdReads() (release func()) {
+// holdReads keeps the inventory reads from here on until the returned function is called.
+func (s *fakeSource) holdReads() func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hold := make(chan struct{})

@@ -166,23 +166,16 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 		variants := candidates[first].entry.Digest != candidates[end-1].entry.Digest
 		for first < end {
 			content := candidates[first].entry
-			connections := candidates[first].connections
-			joined := false
-			for first++; first < end && candidates[first].entry.Digest == content.Digest; first++ {
-				if !joined {
-					connections, joined = slices.Clone(connections), true
-				}
-				connections = append(connections, candidates[first].connections...)
-			}
-			if joined {
-				slices.Sort(connections)
-				connections = slices.Compact(connections)
+			next := first + 1
+			for next < end && candidates[next].entry.Digest == content.Digest {
+				next++
 			}
 			name := id
 			if variants {
 				name = variantID(id, content.Digest)
 			}
-			entries = append(entries, settle(content, name, connections, previous, maxConnections, generation))
+			entries = append(entries, settle(content, name, joinedConnections(candidates[first:next]), previous, maxConnections, generation))
+			first = next
 		}
 	}
 	slices.SortFunc(entries, func(a, b *Entry) int { return cmp.Compare(a.ID, b.ID) })
@@ -190,6 +183,19 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 		return previous
 	}
 	return entries
+}
+
+// joinedConnections are the connections of all the candidates of one entry, sorted, each once. One candidate's are shared.
+func joinedConnections(run []candidate) []string {
+	if len(run) == 1 {
+		return run[0].connections
+	}
+	var all []string
+	for i := range run {
+		all = append(all, run[i].connections...)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // settle is the entry of content under id on connections: the published one if it says the same, else an object of this

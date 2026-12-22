@@ -102,7 +102,7 @@ func New(o Options) *Builder {
 	if base == nil {
 		base = context.Background()
 	}
-	b := &Builder{
+	b := &Builder{ //nolint:exhaustruct // The locks and the state start at their zero values.
 		source: o.Source, families: o.Families, timeout: o.Timeout,
 		limits: limits{connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries},
 	}
@@ -233,8 +233,7 @@ func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory In
 	if route, ok := b.listingConnection(plugin, inventory, connected); ok {
 		routes = append(routes, route)
 	}
-	var own []string
-	lent := map[string][]string{}
+	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, byOwner: map[string][]string{}}
 	var out []declared
 	for _, route := range routes {
 		list, err := b.source.Actions(ctx, plugin, route)
@@ -243,32 +242,49 @@ func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory In
 		}
 		out = slices.Grow(out, len(list))
 		for i := range list {
-			d := &list[i]
-			if !Eligible(d) || !OptedIn(d) {
-				continue
+			if next, ok := runs.declare(&list[i]); ok {
+				out = append(out, next)
 			}
-			next := declared{descriptor: d, lane: LanePluginAction, connections: nil}
-			switch {
-			case d.Scope == sdkaction.ScopePlugin:
-			case d.Scope != sdkaction.ScopeConnection:
-				continue
-			case d.ConnectionOwner == "":
-				if own == nil {
-					own = sortedIDs(connected[plugin])
-				}
-				next.lane, next.connections = LaneConnectionAction, own
-			default:
-				ids, known := lent[d.ConnectionOwner]
-				if !known {
-					ids = lentIDs(inventory.Lent, plugin, d.ConnectionOwner)
-					lent[d.ConnectionOwner] = ids
-				}
-				next.lane, next.connections = LaneConnectionAction, ids
-			}
-			out = append(out, next)
 		}
 	}
 	return out
+}
+
+// runsOn is where the actions of one plugin run. The entries of one owner share their connections.
+type runsOn struct {
+	plugin    string
+	connected []string
+	loans     []Loan
+	byOwner   map[string][]string // "" for the plugin's own
+}
+
+// declare gives an action its lane and connections, unless it is not one that an agent is offered.
+func (r *runsOn) declare(d *sdkaction.Descriptor) (declared, bool) {
+	next := declared{descriptor: d, lane: LanePluginAction, connections: nil}
+	if !Eligible(d) || !OptedIn(d) {
+		return next, false
+	}
+	switch d.Scope {
+	case sdkaction.ScopePlugin:
+		return next, true
+	case sdkaction.ScopeConnection:
+		next.lane = LaneConnectionAction
+	case sdkaction.ScopeInstance, sdkaction.ScopeType:
+		return next, false
+	default:
+		return next, false
+	}
+	ids, known := r.byOwner[d.ConnectionOwner]
+	if !known {
+		if d.ConnectionOwner == "" {
+			ids = sortedIDs(r.connected)
+		} else {
+			ids = lentIDs(r.loans, r.plugin, d.ConnectionOwner)
+		}
+		r.byOwner[d.ConnectionOwner] = ids
+	}
+	next.connections = ids
+	return next, true
 }
 
 // listingConnection names a connection to read the connection actions of plugin under. The descriptors do not depend on the
@@ -292,9 +308,9 @@ func (b *Builder) listingConnection(plugin string, inventory Inventory, connecte
 	return slices.Min(usable), true
 }
 
-// sortedIDs is a sorted copy of ids, each once. It is never nil, so that a caller can keep it.
+// sortedIDs is a sorted copy of ids, each once.
 func sortedIDs(ids []string) []string {
-	out := append(make([]string, 0, len(ids)), ids...)
+	out := slices.Clone(ids)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -425,7 +441,7 @@ func (b *Builder) emit(generation uint64) {
 // Subscribe calls changed after every generation, also one with nothing new, one generation at a time and in order, with no
 // lock that [Builder.Snapshot] or [Builder.Request] takes. The function it returns ends the calls; one that runs goes on.
 func (b *Builder) Subscribe(changed func(Snapshot)) func() {
-	s := &subscriber{changed: changed}
+	s := &subscriber{changed: changed, stopped: atomic.Bool{}}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.subscribers = append(b.subscribers, s)

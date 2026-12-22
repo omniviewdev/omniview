@@ -13,7 +13,7 @@ import (
 // The index says what the policy says of a read: a tool is a trusted read only where the host classifies it, as
 // actions.AgentToolPolicy.TrustedReadOnly does of the class that each lane is dispatched as.
 func TestTrustedReadIsThePolicysTrustedReadOnly(t *testing.T) {
-	classes := map[toolcatalog.Lane]actions.AgentToolClass{
+	classes := map[toolcatalog.Lane]actions.AgentToolClass{ //nolint:exhaustive // An operation is checked below, by its name.
 		toolcatalog.LaneAction:           actions.AgentResourceAction,
 		toolcatalog.LaneConnectionAction: actions.AgentCustomTool,
 		toolcatalog.LanePluginAction:     actions.AgentCustomTool,
