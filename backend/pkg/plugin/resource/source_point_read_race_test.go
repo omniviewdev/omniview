@@ -19,7 +19,7 @@ func commitObjectReads(ctrl *controller, selects bool) {
 	defer ctrl.pluginsMu.Unlock()
 	generation := ctrl.plugins["p1"]
 	state := generation.catalogBindings["conn-1"]
-	state.observeObjectReads(map[string]bool{pointWidgetType: selects})
+	state.observeObjectReads(map[string]objectRead{pointWidgetType: {selectsID: selects}})
 	generation.catalogBindings["conn-1"] = state
 }
 
@@ -156,9 +156,9 @@ func TestAnObjectReadPreparedBeforeACatalogChangeRegistersNothing(t *testing.T) 
 func TestObjectReadsKeepOnlyTheCatalogsTypes(t *testing.T) {
 	var state catalogBindingState
 	for i := range 1000 {
-		state.observeObjectReads(map[string]bool{fmt.Sprintf("acme::Widget%d", i): i%2 == 0, pointWidgetType: i%3 == 0})
+		state.observeObjectReads(map[string]objectRead{fmt.Sprintf("acme::Widget%d", i): {selectsID: i%2 == 0}, pointWidgetType: {selectsID: i%3 == 0}})
 	}
 	require.LessOrEqual(t, len(state.objectChangedAt), 2)
 	require.Len(t, state.objectTypes, 2)
-	require.False(t, state.objectReadCurrent("acme::Widget0", state.objectChanges), "a type that left the catalog is fenced")
+	require.False(t, state.objectReadCurrent("acme::Widget0", state.objectChanges, false), "a type that left the catalog is fenced")
 }

@@ -36,6 +36,11 @@ export interface ObjectBinding {
   readonly plugin: string;
   readonly subject: { readonly route: AccessRoute; readonly reference: ResourceReference };
   readonly representation?: string;
+  /**
+   * What the type must be for the host to read, as the host's own catalog says at every open. `'pointNotSensitive'`: the object is read by its ID alone, and the type declares no sensitive history. The host refuses a type that reads through its
+   * collection and a sensitive one (`UNSUPPORTED`), and ends a view whose type stops being either.
+   */
+  readonly require?: 'pointNotSensitive';
 }
 
 /** What a read action runs on: a route and a reference for an instance action, a route and a type target for a type action, a route for a connection action and nothing for a plugin action. */

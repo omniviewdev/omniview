@@ -441,7 +441,8 @@ Added, in the new UI (`ui-next`):
 
 - `omniview.schema-object` draws a read-only page: identity (name, scope, age), the status word with its role, the conditions, one object tree for each other top-level field of the body (in the order the record holds them), a Raw tab (YAML) and the host's Relationships section. It serves no route of a type that a `detail` page claims, and no route whose scope is not exactly the identity dimensions of the type.
 - The page reads the object with an `object` binding. It reads the schema of the type only for the Raw tab, so the trees show values without field help.
-- A type with no `selectsId` query dimension would be read as its whole collection. The page reads no record of it, shows the identity of the route and says why. It does the same for a type with `history.sensitive`. Of a record that its source read only partly it draws no value.
+- A type with no `selectsId` query dimension would be read as its whole collection. The page reads no record of it, shows the identity of the route and says why. It does the same for a type with `history.sensitive`. Of a record that its source read only partly it draws no value and no relationships.
+- `ObjectBinding.require: 'pointNotSensitive'` (`viewdata.ObjectBinding.Require` in Go): the host reads only if its own catalog says, at every open, that the type selects by ID and is not sensitive. It refuses otherwise (`UNSUPPORTED`) and ends an open view when a later catalog says otherwise. A binding without it reads as before. The page sends it.
 - `Dimension.selectsId` and `ResourceType.history.sensitive` (`@omniviewdev/runtime/ui/v2`): members the host already sends, now declared.
 
 What a plugin changes: nothing. A type gets the values on this page when it declares `Dimension.SelectsID` and its plugin serves point reads.

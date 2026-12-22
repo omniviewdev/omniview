@@ -1,12 +1,14 @@
 import type { DetailPageV1, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceType, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MenuHost } from '@omniviewdev/kit';
 import type * as Kit from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../graph/testing';
+import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
 import type { HistorySource } from './historyHost';
@@ -154,11 +156,14 @@ const at = (type: string, page = 'omniview.schema'): HostRoute => ({ plugin: 'ac
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): HostRoute => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
 function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), history?: PluginHostProps['history']) {
+  // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const view = render(
-    <QueryClientProvider client={client}>
-      <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(history === undefined ? {} : { history })}
-        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
-    </QueryClientProvider>,
+    <MenuHost>
+      <QueryClientProvider client={client}>
+        <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...(history === undefined ? {} : { history })}
+          terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+      </QueryClientProvider>
+    </MenuHost>,
   );
   return { view, client, user: userEvent.setup() };
 }
@@ -208,6 +213,9 @@ const headers = (within_: HTMLElement) => within(within_).getAllByRole('columnhe
 const cellsOf = (region: HTMLElement, name: string) => within(within(region).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
 
 const width = window.innerWidth;
+beforeAll(() => {
+  installPopover();
+});
 beforeEach(() => {
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
@@ -398,17 +406,35 @@ const PUMP = map({
   note: text('hand-written'),
 });
 
-/** The window's history over a graph double that says one neighbour of the object. */
-function related(): HistorySource {
-  const { source, double } = createSourceDouble(neighbourhood([node('pumps', 'alpha', 0, 'live', [['bay', 'east']]), node('cogs', 'c', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
+/** The window's history over a graph double that says one neighbour of the object, and keeps what it was asked. */
+function related() {
+  const { source, asked, double } = createSourceDouble(neighbourhood([node('pumps', 'alpha', 0, 'live', [['bay', 'east']]), node('cogs', 'c', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
   hub.use = double.use as (binding: unknown) => unknown;
   const recorded = recordedState([]);
-  return { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+  const history: HistorySource = { ...source, recorded: { getSnapshot: () => recorded, subscribe: () => () => undefined, markNoticed: async () => undefined }, offered: () => true };
+  return { history, asked };
+}
+
+/** Tells the open schema view an event: its state, and the answer when the event carries one. */
+async function schemaEvent(sequence: string, state: Readonly<Record<string, string>>, answered?: string) {
+  const schema = answered === undefined ? {} : {
+    schema: {
+      type: 'pumps', target: { representation: { id: 'raw', revision: '1' } }, observation: answered, status: 'available',
+      root: '#/definitions/n1', document: { documentId: answered, schema: { definitions: { n1: { description: answered } } } },
+    },
+  };
+  await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence, kind: 'schema', ...schema, state: { asOf: '2026-12-21T01:00:00Z', source: { owner: 'catalog', key: 'k' }, ...state } }] });
+}
+
+/** Opens the menu of the row of a tree that is named, and copies its path. */
+async function copyPath(user: ReturnType<typeof userEvent.setup>, field: string, row: RegExp) {
+  fireEvent.contextMenu(within(section(`field:${field}`)).getByRole('treeitem', { name: row }), { button: 2 });
+  await user.click(await screen.findByRole('menuitem', { name: 'Copy path' }, LONG));
 }
 
 describe('the schema page of one object', () => {
   it('reads that one object, and draws identity, status, conditions, a tree of each other field and the relationships, with no schema read', async () => {
-    show(objectAt('pumps'), undefined, related());
+    show(objectAt('pumps'), undefined, related().history);
     await object(whole('pumps', 'alpha', PUMP));
 
     await waitFor(() => {
@@ -427,8 +453,9 @@ describe('the schema page of one object', () => {
     expect(within(section('field:config')).getByText('9007199254740993n')).toBeInTheDocument();
     expect(document.querySelector('a[href*="elsewhere.example"]')).toBeNull();
 
+    // The host checks what the page checked, against its own catalog, at every open.
     expect(opens().map(({ binding }) => binding)).toEqual([expect.objectContaining({
-      source: 'object', plugin: 'acme',
+      source: 'object', plugin: 'acme', require: 'pointNotSensitive',
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
@@ -479,7 +506,8 @@ describe('the schema page of one object', () => {
     ['the plugin cannot read by its ID', 'cogs', 'This plugin cannot read one object of this type by its ID, so its values are not shown.'],
     ['is marked sensitive', 'vaults', 'This type is marked sensitive, so its values are not shown.'],
   ])('names an object of a type that %s, says why it shows no more, and reads nothing', async (_case, type, notice) => {
-    show(objectAt(type));
+    const graph = related();
+    show(objectAt(type), undefined, graph.history);
     expect(await screen.findByText(notice, undefined, LONG)).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeVisible();
     expect(pair('bay')).toHaveTextContent('east');
@@ -487,10 +515,20 @@ describe('the schema page of one object', () => {
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(opens()).toEqual([]);
     expect(reads()).toEqual([]);
+    // A live neighbourhood is read from the plugin's collections.
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        resolve();
+      }));
+      await promise;
+    });
+    expect(graph.asked).toEqual([]);
   });
 
   it('draws no value of an object that its source read only partly', async () => {
-    const { user } = show(objectAt('pumps'));
+    const graph = related();
+    const { user } = show(objectAt('pumps'), undefined, graph.history);
     await object(whole('pumps', 'alpha', PUMP, 'partial'));
     expect(screen.getByText('Only part of this object was read, so its values are not shown.')).toBeVisible();
     expect(sections()).toEqual(['identity']);
@@ -500,6 +538,46 @@ describe('the schema page of one object', () => {
     expect(document.body.textContent).not.toContain('hand-written');
     expect(document.body.textContent).not.toContain('Spinning');
     expect(schemaCalls()).toEqual([]);
+    expect(graph.asked).toEqual([]);
+  });
+
+  it('copies the path of a row from the root of the object, not from its field', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ 'a/b~c': map({ replicas: text('two') }), note: text('hand-written') })));
+
+    await copyPath(user, 'a/b~c', /^replicas/);
+    expect(await navigator.clipboard.readText()).toBe('/a~1b~0c/replicas');
+    await copyPath(user, 'note', /^note/);
+    expect(await navigator.clipboard.readText()).toBe('/note');
+  });
+
+  it('gives the editor hover help only from a schema the binding vouches for now', async () => {
+    const { user } = show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP));
+    const synced = wire.calls.filter((call) => call.method === 'Sync').length;
+    await user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole('textbox', { name: 'Raw object' }, LONG);
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Sync')).toHaveLength(synced + 1);
+    }, LONG);
+    const help = () => raw.getAttribute('data-schema');
+    const ready = { phase: 'ready', freshness: 'live', coverage: 'complete' };
+
+    await schemaEvent('1', ready, 'first');
+    await waitFor(() => {
+      expect(help()).toContain('first');
+    }, LONG);
+    await schemaEvent('2', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await waitFor(() => {
+      expect(help()).toBe('null');
+    }, LONG);
+    // Ready again with no answer: what is held is still the answer from before the failure.
+    await schemaEvent('3', ready);
+    expect(help()).toBe('null');
+    await schemaEvent('4', ready, 'second');
+    await waitFor(() => {
+      expect(help()).toContain('second');
+    }, LONG);
   });
 
   it.each<[string, HostRoute]>([

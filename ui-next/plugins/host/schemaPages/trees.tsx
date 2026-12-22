@@ -38,8 +38,9 @@ export function ObjectSections({ body, presentation }: { readonly body: Value; r
     const shown = all.slice(0, SECTION_LIMITS.sections).map(([name, value]) => ({ name, value: valueToJSON(value) }));
     return { fields: shown, hidden: all.length - shown.length };
   }, [body, presentation]);
-  const copy = ({ text }: ObjectCopy): void => {
-    void copyToClipboard(text).then((copied) => {
+  // A tree knows its field alone: the path a person copies is that of the object.
+  const copy = (field: string, { kind, text }: ObjectCopy): void => {
+    void copyToClipboard(kind === 'path' ? `/${field.replaceAll('~', '~0').replaceAll('/', '~1')}${text}` : text).then((copied) => {
       say?.(copied ? 'Copied to the clipboard.' : 'Couldn\'t copy. The clipboard isn\'t available here.');
     });
   };
@@ -53,7 +54,9 @@ export function ObjectSections({ body, presentation }: { readonly body: Value; r
         return (
           <SectionCard key={name} title={title} data-detail-section={`field:${title}`}>
             <div className={tall ? styles.tall : undefined}>
-              <ObjectTree label={title} value={value} onCopy={copy} search={rows > SEARCH_ROWS} height={tall ? 'fill' : 'content'} />
+              <ObjectTree label={title} value={value} onCopy={(copied) => {
+                copy(name, copied);
+              }} search={rows > SEARCH_ROWS} height={tall ? 'fill' : 'content'} />
             </div>
           </SectionCard>
         );

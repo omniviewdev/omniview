@@ -223,28 +223,38 @@ type catalogBindingState struct {
 	actionInput      catalogActionInput
 	publicInput      catalogActionInput // Latest public observation when different from actionInput.
 
-	// How the objects of each type read, as the committed catalogs say: objectTypes holds every type of the committed catalog and whether it declares the dimension
-	// that selects its id (its objects are point reads), and is nil until a catalog is committed. objectChanges counts the commits that changed how any type reads,
+	// How the objects of each type read, as the committed catalogs say: objectTypes holds every type of the committed catalog with whether it declares the dimension
+	// that selects its id (its objects are point reads) and whether its history is sensitive, and is nil until a catalog is committed. objectChanges counts the commits that changed how any type reads,
 	// and objectChangedAt holds, for a type of the committed catalog that such a commit changed (or added), the count that commit took. Both maps hold the
 	// committed catalog's types and no other. An object session takes objectChanges before it reads its catalog (sourceBinding.ObjectReads): it is fenced when its
 	// type has changed since (objectChangedAt) or has left the catalog, even when a later commit changes the type back (objectReadCurrent).
-	objectTypes     map[string]bool
+	objectTypes     map[string]objectRead
 	objectChanges   uint64
 	objectChangedAt map[string]uint64
 }
 
-// objectReadTypes is every type of the catalog and whether it declares the dimension that selects its id.
-func objectReadTypes(catalog resourcev2.Catalog) map[string]bool {
-	types := make(map[string]bool, len(catalog.Types))
+// objectRead is how the objects of one type read.
+type objectRead struct{ selectsID, sensitive bool }
+
+func objectReadOf(descriptor resourcev2.ResourceType) objectRead {
+	return objectRead{selectsID: selectsID(descriptor), sensitive: descriptor.History != nil && descriptor.History.Sensitive}
+}
+
+// plainPoint says that an object of the type is read by a point read, of values that are not sensitive (viewdata.RequirePointNotSensitive).
+func (r objectRead) plainPoint() bool { return r.selectsID && !r.sensitive }
+
+// objectReadTypes is how every type of the catalog reads.
+func objectReadTypes(catalog resourcev2.Catalog) map[string]objectRead {
+	types := make(map[string]objectRead, len(catalog.Types))
 	for i := range catalog.Types {
-		types[catalog.Types[i].Type] = selectsID(catalog.Types[i])
+		types[catalog.Types[i].Type] = objectReadOf(catalog.Types[i])
 	}
 	return types
 }
 
 // observeObjectReads records how the committed catalog's types read (objectReadTypes). A commit that adds a type or changes whether one selects its id takes the
 // next objectChanges for it; a type that left the catalog is forgotten, and its sessions are fenced by its absence. The first catalog committed changes nothing.
-func (state *catalogBindingState) observeObjectReads(types map[string]bool) {
+func (state *catalogBindingState) observeObjectReads(types map[string]objectRead) {
 	previous := state.objectTypes
 	state.objectTypes = types
 	if previous == nil {
@@ -252,7 +262,7 @@ func (state *catalogBindingState) observeObjectReads(types map[string]bool) {
 	}
 	var changed []string
 	for typ, selects := range types {
-		if was, known := previous[typ]; !known || was != selects {
+		if was, known := previous[typ]; !known || was.selectsID != selects.selectsID {
 			changed = append(changed, typ)
 		}
 	}
@@ -282,12 +292,14 @@ func (state *catalogBindingState) observeObjectReads(types map[string]bool) {
 }
 
 // objectReadCurrent says that an object session of the type that took captured (objectChanges) before it read its catalog still reads as the committed catalog says:
-// no commit since changed the type, and the type is still in the catalog. Before any catalog is committed nothing has changed.
-func (state catalogBindingState) objectReadCurrent(typ string, captured uint64) bool {
+// no commit since changed the type, and the type is still in the catalog. A guarded session (viewdata.RequirePointNotSensitive) is current only while the committed
+// catalog allows it. Before any catalog is committed nothing has changed.
+func (state catalogBindingState) objectReadCurrent(typ string, captured uint64, guarded bool) bool {
 	if state.objectTypes == nil {
 		return true
 	}
-	if _, present := state.objectTypes[typ]; !present {
+	read, present := state.objectTypes[typ]
+	if !present || guarded && !read.plainPoint() {
 		return false
 	}
 	return state.objectChangedAt[typ] <= captured
@@ -391,7 +403,7 @@ func (c *controller) observePublicCatalog(ctx context.Context, plugin string, ro
 	return nil
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool, objectTypes map[string]bool) (catalogBindingState, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool, objectTypes map[string]objectRead) (catalogBindingState, error) {
 	background := expected.background()
 	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
 		return catalogBindingState{}, err

@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 17,
+  "revision": 18,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1802,6 +1802,10 @@
     {
       "key": "member:Binding.representation",
       "since": 0
+    },
+    {
+      "key": "member:Binding.require",
+      "since": 18
     },
     {
       "key": "member:Binding.scope",
@@ -4534,6 +4538,10 @@
     {
       "key": "member:ObjectBinding.representation",
       "since": 0
+    },
+    {
+      "key": "member:ObjectBinding.require",
+      "since": 18
     },
     {
       "key": "member:ObjectBinding.source",

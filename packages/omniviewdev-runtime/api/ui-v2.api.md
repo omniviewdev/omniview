@@ -2729,6 +2729,7 @@ export interface ObjectBinding {
     readonly plugin: string;
     // (undocumented)
     readonly representation?: string;
+    readonly require?: 'pointNotSensitive';
     // (undocumented)
     readonly source: 'object';
     // (undocumented)

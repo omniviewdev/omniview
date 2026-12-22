@@ -274,6 +274,7 @@ func (r *reader) object() Binding {
 	readText(r, "plugin", &b.Plugin)
 	r.value("subject", &b.Subject)
 	readText(r, "representation", &b.Representation)
+	readText(r, "require", &b.Require)
 	return b
 }
 
@@ -342,7 +343,13 @@ func (b ObjectBinding) validate() error {
 	if err := checkSubject("subject", b.Subject); err != nil {
 		return err
 	}
-	return checkText("representation", b.Representation, false)
+	if err := checkText("representation", b.Representation, false); err != nil {
+		return err
+	}
+	if b.Require != "" && b.Require != RequirePointNotSensitive {
+		return refuse("require", "must be "+strconv.Quote(string(RequirePointNotSensitive)))
+	}
+	return nil
 }
 
 func (b GraphBinding) validate() error {

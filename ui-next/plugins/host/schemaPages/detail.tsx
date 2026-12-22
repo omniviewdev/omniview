@@ -49,7 +49,8 @@ type ObjectPageProps = {
 function ObjectPage({ plugin, contribution, route, connection, connectionName, type, target, object, frames, historyHosts, memory }: ObjectPageProps) {
   const address: ResourceAddress = { provider: target.provider, authority: target.authority, type: type.type, ...object };
   const withheld = type.history?.sensitive === true ? SENSITIVE : type.queryDimensions.some(({ selectsId }) => selectsId === true) ? undefined : NOT_BY_ID;
-  const { data: record, state, refresh } = useBinding(withheld === undefined ? { source: 'object', plugin, subject: { route: { connection }, reference: { address } } } : undefined);
+  // The catalog held here may be older than the host's: the host is told what it has to find in its own, at every open.
+  const { data: record, state, refresh } = useBinding(withheld === undefined ? { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, require: 'pointNotSensitive' } : undefined);
   const notice = withheld ?? (record !== undefined && !readWhole(record) ? PARTIAL : undefined);
   const body = notice === undefined ? record?.record.body : undefined;
   const shown = withheld !== undefined || record !== undefined;
@@ -103,10 +104,11 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
     },
   };
 
+  // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const history = useHistory(historyHosts, plugin, connection);
   const graph = historyHosts?.relationships;
-  const relationships = graph === undefined || !shown ? undefined : (
-    <RelationshipsSlot source={graph} request={{ plugin, connection, reference: record?.record.reference ?? { address } }} refreshes={refreshes} history={state.phase === 'ready' ? history : undefined} />
+  const relationships = graph === undefined || record === undefined || body === undefined ? undefined : (
+    <RelationshipsSlot source={graph} request={{ plugin, connection, reference: record.record.reference }} refreshes={refreshes} history={state.phase === 'ready' ? history : undefined} />
   );
 
   const pluginName = contribution.plugin.name;

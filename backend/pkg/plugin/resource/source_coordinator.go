@@ -531,7 +531,7 @@ retry:
 		return sourceAdmissionError{"connection_sessions", resourcev2.NewError(scopeCodeResourceLimit, "Source session limit reached.")}
 	}
 	// An object read prepared before a catalog that changed how its type reads registers nothing: neither a session of its own nor a join.
-	if object != nil && !sc.ctrl.objectReadCurrent(generation, target, binding.ObjectReads) {
+	if object != nil && !sc.ctrl.objectReadCurrent(generation, target, binding.ObjectReads, object.guarded) {
 		sc.mu.Unlock()
 		cancel()
 		return errObjectReadChanged
@@ -1169,7 +1169,7 @@ func sourceSelection(audience access.Audience, binding viewdata.Binding, point b
 		return viewdata.Key{}, nil, err
 	}
 	return key, &sourceObject{
-		window: "", covered: false, point: point, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
+		window: "", covered: false, point: point, guarded: object.Require == viewdata.RequirePointNotSensitive, key: address, grant: referenceTarget(object.Plugin, object.Subject.Route, *ref),
 		reference: copySourceReference(*ref), replacement: nil, phase: viewdata.PhaseLoading,
 	}, nil
 }

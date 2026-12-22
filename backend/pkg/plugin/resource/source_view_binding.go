@@ -80,6 +80,10 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
+	// The catalog that decides is the host's own, not the one the reader saw. Every later open of the session asks again (sourceObject.readsAsCatalog).
+	if b.Require == viewdata.RequirePointNotSensitive && !objectReadTypes(catalog)[address.Type].plainPoint() {
+		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "This type is not read one object at a time, or its values are sensitive.")
+	}
 	resolved, err := a.c.ResolveTarget(ctx, b.Plugin, ResolveTargetRequest{Route: b.Subject.Route, Type: address.Type, Representation: b.Representation, Scope: scope})
 	if err != nil {
 		return viewdata.Opened{}, err
@@ -111,14 +115,15 @@ func selectsID(descriptor resourcev2.ResourceType) bool {
 var errObjectReadChanged = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed how this object is read. Open the binding again.")
 
 // readsAsCatalog says that the object session reads its object as the catalog says it is read: a point read exactly when the type declares the dimension that selects
-// its id. A session of no object, and a catalog without the type, are not its to say.
+// its id, and, for a guarded session, of a type that is not sensitive. A session of no object, and a catalog without the type, are not its to say.
 func (o *sourceObject) readsAsCatalog(catalog resourcev2.Catalog, typ string) bool {
 	if o == nil {
 		return true
 	}
 	for i := range catalog.Types {
 		if catalog.Types[i].Type == typ {
-			return selectsID(catalog.Types[i]) == o.point
+			read := objectReadOf(catalog.Types[i])
+			return read.selectsID == o.point && (!o.guarded || read.plainPoint())
 		}
 	}
 	return true
@@ -169,14 +174,14 @@ func (s *sourceSession) objectReadFencedLocked() bool {
 		return true
 	}
 	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectReadCurrent(s.target.Type, binding.ObjectReads)
+	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectReadCurrent(s.target.Type, binding.ObjectReads, s.object.guarded)
 }
 
 // objectReadCurrent is catalogBindingState.objectReadCurrent for an object read of target that took captured, under pluginsMu.
-func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, captured uint64) bool {
+func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, captured uint64, guarded bool) bool {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, captured)
+	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, captured, guarded)
 }
 
 // objectReadCurrentLocked is objectReadFencedLocked for a caller that holds the session's lock and not pluginsMu.
@@ -257,6 +262,7 @@ type sourceObject struct {
 	window      string
 	covered     bool
 	point       bool
+	guarded     bool // the binding requires a point read of a type that is not sensitive
 	key         string
 	grant       invocation.Target
 	reference   resourcev2.ResourceReference

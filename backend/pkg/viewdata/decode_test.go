@@ -119,6 +119,20 @@ func TestEveryArmDecodesWithItsMembers(t *testing.T) {
 	}
 }
 
+func TestAnObjectBindingCanRequireAPointReadOfATypeThatIsNotSensitive(t *testing.T) {
+	guarded := strings.Replace(objectJSON, `"source":"object"`, `"source":"object","require":"pointNotSensitive"`, 1)
+	b, err := Decode([]byte(guarded))
+	require.NoError(t, err)
+	written, err := b.MarshalJSON()
+	require.NoError(t, err)
+	require.Contains(t, string(written), `"require":"pointNotSensitive"`, "the requirement is part of the binding, and so of its key")
+
+	_, err = Decode([]byte(strings.Replace(objectJSON, `"source":"object"`, `"source":"object","require":"anything"`, 1)))
+	code, message := refusal(t, err)
+	require.Equal(t, codeInvalid, code)
+	require.Equal(t, `Binding field "require" must be "pointNotSensitive".`, message)
+}
+
 func TestAnArmThatIsLeftToItsDefaultsReadsThem(t *testing.T) {
 	minimal := `{"binding":"omniview.binding/v1","source":"resources","plugin":"acme","connection":"prod","type":"widgets"}`
 	require.Equal(t,
