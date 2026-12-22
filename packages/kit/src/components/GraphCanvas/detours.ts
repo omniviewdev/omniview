@@ -1,12 +1,20 @@
 import type { GraphPoint, GraphRect, GraphScenePath } from './engine';
 import { unite } from './geometry';
 import type { PlacedNode } from './layout';
+import { cubicRange } from './path';
 import type { Ports } from './ports';
 import type { RoutingInput } from './route';
 import { CLEARANCE, onCurve, onLeg, type RouteIndex } from './routeIndex';
 import type { CanvasEdge } from './types';
 
 type Line = readonly GraphPoint[];
+
+/** How far a painted detour may pass the cards it goes round and its own ends, about two rows of cards. A line that needs more passes behind a card
+ * instead: far outside the frames it says nothing, and Fit shrinks the whole drawing to hold it. */
+const DETOUR_LIMIT = 120;
+/** Where a steep detour has its controls, as a share of the way from each end. */
+const STEEP = 1 / 12;
+
 /** Only a detour needs a record of the other paths it tested. */
 export type Probes = readonly Line[];
 
@@ -46,7 +54,7 @@ function point(down: boolean, main: number, cross: number): GraphPoint {
 }
 
 /** Drop a redundant stop or a retraced part of a straight leg. */
-function append(points: GraphPoint[], next: GraphPoint): void {
+export function append(points: GraphPoint[], next: GraphPoint): void {
   const last = points[points.length - 1]!;
   if (last.x === next.x && last.y === next.y) {
     return;
@@ -215,8 +223,34 @@ function trackAt(t: number, face: number, u: number, v: number): number {
   return (face - s * s * s * u - t * t * t * v) / (3 * s * t);
 }
 
+/** The curve parameter at which a steep detour has gone `share` of the way along the main axis. Its controls are not at thirds, so the two differ. */
+function steepAt(share: number): number {
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 20; i += 1) {
+    const t = (low + high) / 2;
+    const s = 1 - t;
+    if (3 * s * t * (s * STEEP + t * (1 - STEEP)) + t * t * t < share) {
+      low = t;
+    } else {
+      high = t;
+    }
+  }
+
+  return (low + high) / 2;
+}
+
+/** Whether the painted curve, not its controls, stays within the limit of `low` and `high`. */
+function contained(points: Line, axis: 'x' | 'y', low: number, high: number): boolean {
+  const [least, most] = cubicRange(points[0]![axis], points[1]![axis], points[2]![axis], points[3]![axis]);
+  return least >= low - DETOUR_LIMIT && most <= high + DETOUR_LIMIT;
+}
+
 /** Face opposite ports with a cubic, or bow out of two trailing ports. Try a
- * single clear track past the first obstruction, nearer side before farther. */
+ * single clear track past the first obstruction, nearer side before farther. A
+ * card close to one end of a long line puts that track many times further out
+ * than the card. Then leave both ends more steeply, which goes round the same
+ * card from a nearer track. */
 export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index: RouteIndex, probes: Map<string, Probes>): Line {
   const down = input.options.direction === 'down';
   const main = down ? 'y' : 'x';
@@ -259,7 +293,7 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
   let grown = span;
   const blocked = (attempt: Line): boolean => {
     trials.push(attempt);
-    const blocker = onCurve(index, attempt, edge.from, edge.to, 'any');
+    const blocker = onCurve(index, attempt, edge.from, edge.to);
     if (blocker !== undefined) {
       grown = unite(grown, blocker.box);
     }
@@ -275,7 +309,7 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
         const track = i === 0 ? near - CLEARANCE : Math.max(control + CLEARANCE, outer + 2 * (far + CLEARANCE - outer));
         if (track > outer) {
           const attempt = [pins.from, point(down, track, u), point(down, track, v), pins.to];
-          if (!blocked(attempt)) {
+          if (contained(attempt, main, near, Math.max(far, outer)) && !blocked(attempt)) {
             return attempt;
           }
         }
@@ -306,14 +340,21 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
       const low = (down ? span.x0 : span.y0) - CLEARANCE;
       const high = (down ? span.x1 : span.y1) + CLEARANCE;
       const nearLow = u + v <= low + high;
-      for (let i = 0; i < 2; i += 1) {
-        const useLow = nearLow === (i === 0);
+      for (let i = 0; i < (wrapped === undefined ? 4 : 2); i += 1) {
+        if (i === 2) {
+          first = a + (b - a) * STEEP;
+          second = b - (b - a) * STEEP;
+          enter = steepAt(enter);
+          exit = steepAt(exit);
+        }
+
+        const useLow = nearLow === (i % 2 === 0);
         const face = useLow ? low : high;
         const atEntry = trackAt(enter, face, u, v);
         const atExit = exit === enter ? atEntry : trackAt(exit, face, u, v);
         const track = useLow ? Math.min(face, atEntry, atExit) : Math.max(face, atEntry, atExit);
         const attempt = [pins.from, point(down, first, track), point(down, second, track), pins.to];
-        if (!blocked(attempt)) {
+        if (contained(attempt, cross, Math.min(u, v, low), Math.max(u, v, high)) && !blocked(attempt)) {
           return attempt;
         }
       }
@@ -326,5 +367,5 @@ export function curve(input: RoutingInput, edge: CanvasEdge, pins: Ports, index:
     span = grown;
   }
 
-  return wrapped === undefined ? points : trials[1]!;
+  return wrapped === undefined ? points : trials[1] ?? points;
 }

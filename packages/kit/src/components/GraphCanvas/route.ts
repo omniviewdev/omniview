@@ -1,4 +1,4 @@
-import { curve, elbow, obstructionChanged, type Probes } from './detours';
+import { append, curve, elbow, obstructionChanged, type Probes } from './detours';
 import type { GraphPoint, GraphScenePath } from './engine';
 import type { FlowMetadata } from './flow';
 import { lineRadius, type Route } from './geometry';
@@ -8,6 +8,7 @@ import { pathArrow, pathPoint } from './path';
 import { ports } from './ports';
 import { rails, type Rails } from './rails';
 import { routeIndex, type RouteIndex } from './routeIndex';
+import { separateTracks, type Wire } from './tracks';
 import type { CanvasEdge } from './types';
 
 export type RoutingInput = {
@@ -19,8 +20,9 @@ export type RoutingInput = {
 
 /** Keep the previous assignment and the failed alternatives of detoured edges.
  * Removing an obstacle can open a shorter route even if neither port moved. */
-export type RoutingResult = {
-  readonly routes: ReadonlyMap<string, Route>;
+type RoutedLines = {
+  /** Each line as it goes round the cards by itself, before lines that would share a track are set apart. */
+  readonly paths: ReadonlyMap<string, GraphScenePath>;
   readonly gaps: ReadonlyMap<number, number>;
   readonly assignment: Rails;
   readonly byId: RoutingInput['byId'];
@@ -28,6 +30,11 @@ export type RoutingResult = {
   /** Each self-loop's node and its place among that node's loops. */
   readonly loops: ReadonlyMap<string, string>;
   readonly probes: ReadonlyMap<string, Probes>;
+};
+
+export type RoutingResult = RoutedLines & {
+  /** The lines as drawn. */
+  readonly routes: ReadonlyMap<string, Route>;
 };
 
 const LOOP_STEP = 12;
@@ -103,21 +110,19 @@ function ordered(input: RoutingInput): RoutingInput {
 
 /** Route in the original direction. A ranker's reversed edge needs the same gap
  * assignment as its peers, but its arrow still belongs at the original target. */
-export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed?: ReadonlySet<string>): RoutingResult {
-  const drawing = ordered(input);
-  const { byId, options } = drawing;
+function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?: RoutedLines, changed?: ReadonlySet<string>): RoutedLines {
+  const { byId, options } = input;
   const down = options.direction === 'down';
   const prior = previous?.down === down ? previous : undefined;
   const moved = prior === undefined ? undefined : changed ?? movedNodes(prior.byId, byId);
   const changes = prior !== undefined && moved !== undefined && moved.size > 0 ? routeIndex(footprints(moved, prior.byId, byId)) : undefined;
-  const ends = ports(drawing);
-  const assignment = rails(drawing, ends, prior?.assignment, moved);
-  const routes = new Map<string, Route>();
+  const ends = ports(input);
+  const assignment = rails(input, ends, prior?.assignment, moved);
+  const paths = new Map<string, GraphScenePath>();
   const loops = new Map<string, string>();
   const probes = new Map<string, Probes>();
   const slots = new Map<string, number>();
-  let obstacles: RouteIndex | undefined;
-  for (const edge of drawing.edges) {
+  for (const edge of input.edges) {
     const { id, from, to } = edge;
     const self = from === to;
     let slot = 0;
@@ -129,12 +134,12 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
 
     const size = options.bundles?.get(id)?.length ?? 1;
     const count = size > 1 ? size : undefined;
-    const old = prior?.routes.get(id);
-    if (old !== undefined && old.path.count === count && !moved?.has(from) && !moved?.has(to)) {
+    const old = prior?.paths.get(id);
+    if (old !== undefined && old.count === count && !moved?.has(from) && !moved?.has(to)) {
       const trials = prior?.probes.get(id);
-      const stable = self ? prior?.loops.get(id) === loops.get(id) : !assignment.dirty.has(id) && (changes === undefined || !obstructionChanged(changes, edge, old.path, trials));
+      const stable = self ? prior?.loops.get(id) === loops.get(id) : !assignment.dirty.has(id) && (changes === undefined || !obstructionChanged(changes, edge, old, trials));
       if (stable) {
-        routes.set(id, old);
+        paths.set(id, old);
         if (trials !== undefined) {
           probes.set(id, trials);
         }
@@ -143,22 +148,80 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
       }
     }
 
-    let path: GraphScenePath;
     if (self) {
-      path = { kind: 'curve', points: loop(byId.get(from)!, down, slot), count };
+      paths.set(id, { kind: 'curve', points: loop(byId.get(from)!, down, slot), count });
+      continue;
+    }
+
+    const pins = ends.get(id)!;
+    if (pins.spine) {
+      const points = elbow(input, edge, pins, assignment.byEdge.get(id)!, obstacles(), probes);
+      paths.set(id, { kind: 'elbow', points, radius: 8, trunk: pins.trunk, count });
     } else {
-      obstacles ??= routeIndex(byId.values())!;
-      const pins = ends.get(id)!;
-      if (pins.spine) {
-        const points = elbow(drawing, edge, pins, assignment.byEdge.get(id)!, obstacles, probes);
-        path = { kind: 'elbow', points, radius: 8, trunk: pins.trunk, count };
-      } else {
-        path = { kind: 'curve', points: curve(drawing, edge, pins, obstacles, probes), count };
+      paths.set(id, { kind: 'curve', points: curve(input, edge, pins, obstacles(), probes), count });
+    }
+  }
+
+  return { paths, gaps: assignment.gaps, assignment, byId, down, loops, probes };
+}
+
+/** Set the lines apart and draw them. One that ends where it was keeps its drawn route. */
+function drawLines({ edges, byId }: RoutingInput, lines: RoutedLines, obstacles: () => RouteIndex, previous: RoutingResult | undefined): RoutingResult {
+  const wires: Wire[] = [];
+  for (const { id, from, to } of edges) {
+    const { kind, points, trunk } = lines.paths.get(id)!;
+    if (kind === 'elbow') {
+      wires.push({ from: byId.get(from)!, to: byId.get(to)!, trunk, points });
+    }
+  }
+
+  separateTracks(wires, obstacles);
+  const routes = new Map<string, Route>();
+  let next = 0;
+  for (const { id } of edges) {
+    let path = lines.paths.get(id)!;
+    let old = previous?.paths.get(id) === path ? previous.routes.get(id) : undefined;
+    if (path.kind === 'elbow') {
+      const { points } = wires[next]!;
+      next += 1;
+      if (points !== path.points) {
+        // A leg that gave way can come level with the one after it.
+        const line = [points[0]!];
+        for (let i = 1; i < points.length; i += 1) {
+          append(line, points[i]!);
+        }
+
+        path = { ...path, points: line };
+      }
+
+      const drawn = old?.path.points;
+      if (drawn?.length !== path.points.length || drawn.some(({ x, y }, i) => x !== path.points[i]!.x || y !== path.points[i]!.y)) {
+        old = undefined;
       }
     }
 
-    routes.set(id, { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) });
+    routes.set(id, old ?? { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) });
   }
 
-  return { routes, gaps: assignment.gaps, assignment, byId, down, loops, probes };
+  return { ...lines, routes };
+}
+
+function indexOf(byId: RoutingInput['byId']): () => RouteIndex {
+  let index: RouteIndex | undefined;
+  return () => index ??= routeIndex(byId.values())!;
+}
+
+/** `widen` may answer the gaps that the rails need with the same graph placed further apart. The lines are then routed once more, and drawn once. */
+export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed?: ReadonlySet<string>, widen?: (gaps: RoutingResult['gaps']) => (Pick<RoutingInput, 'byId' | 'flow'> & { readonly changed: ReadonlySet<string> }) | undefined): RoutingResult {
+  let drawing = ordered(input);
+  let obstacles = indexOf(drawing.byId);
+  let lines = routeLines(drawing, obstacles, previous, changed);
+  const wider = widen?.(lines.gaps);
+  if (wider !== undefined) {
+    drawing = { ...drawing, byId: wider.byId, flow: wider.flow };
+    obstacles = indexOf(drawing.byId);
+    lines = routeLines(drawing, obstacles, lines, wider.changed);
+  }
+
+  return drawLines(drawing, lines, obstacles, previous);
 }
