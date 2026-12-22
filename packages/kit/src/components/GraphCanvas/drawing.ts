@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { sceneGroup } from './flowFrames';
 import { DOCKED_LIMIT, flowBox } from './geometry';
 import { hiddenOf, layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { layoutEngine, type LayoutChannel } from './layoutClient';
-import { runJob, sameJob, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
+import { runJob, sameJob, wordsFound, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
+import { patientSetter, type Patience } from './patientSetter';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
 import { isOverloaded, openedIds, orderedGroups, shapeOpened, type OpenedInput, type OpenedShape, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
@@ -486,7 +487,19 @@ const BLANK: Drawing = {
 
 type Answer<J extends EngineJob> = { readonly job: J; readonly result: JobResult<J> } | { readonly job: J; readonly error: Error };
 
-type LiveJob = LayoutJob & { readonly interim: (layout: GraphLayout) => Drawing };
+/** What a render draws a layout with, as plain data. */
+type Inputs = Pick<Drawing, 'graph' | 'observation' | 'paint' | 'projection' | 'docked' | 'iconSource' | 'fitKey' | 'fit' | 'steps' | 'flow' | 'kinds' | 'icons' | 'ringLabels' | 'slots'> & {
+  readonly laid: Drawing | undefined;
+  readonly shaped: ShapedGraph | undefined;
+  readonly originals: ReadonlyMap<string, CanvasNode> | undefined;
+  readonly animate: boolean;
+};
+
+/**
+ * A job with what its render would draw its answer with. Data, never a function of that render: such a function keeps all that the render's functions read, the answer
+ * before it too, whose job keeps the one before that, so every layout of a live feed would stay alive.
+ */
+type LiveJob = LayoutJob & { readonly inputs: Inputs };
 
 /** The scene of a layout and what it was made from. A render that draws the layout with the same inputs takes the scene; any other input makes a new one. */
 const madeScenes = new WeakMap<GraphLayout, {
@@ -500,9 +513,50 @@ const madeScenes = new WeakMap<GraphLayout, {
   readonly scene: GraphScene;
 }>();
 
+function drawLayout(inputs: Inputs, next: GraphLayout, arranged: FlowOptions = inputs.flow, command?: MotionIntent): Drawing {
+  const { laid, graph, observation, paint, projection, shaped, originals, docked, iconSource, fitKey, fit, steps, kinds, icons, ringLabels, slots, animate } = inputs;
+  const { model, pick } = graph;
+  const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
+  if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged && laid.paint === paint) {
+    return laid;
+  }
+
+  let scene: GraphScene;
+  let hitEdges: GraphScene['edges'];
+  if (same && sameSequence(laid.graph.model.edges, model.edges, (a, b) => a.label === b.label)) {
+    // A status never moves a card or a route: it repaints the cards and lines it names and reuses every other.
+    const repainted = laid.paint !== paint;
+    scene = laid.graph.model === model && laid.projection === projection && !repainted ? laid.scene : repaintNodes(laid.scene, model, shaped, originals, paint);
+    if (laid.graph.edges !== graph.edges || repainted) {
+      scene = repaintEdges(scene, model, next, paint);
+    }
+
+    hitEdges = laid.hitEdges;
+  } else {
+    const made = madeScenes.get(next);
+    if (made?.model === model && made.kinds === kinds && made.icons === icons && made.ringLabels === ringLabels && made.slots === slots && made.projection === projection && made.paint === paint) {
+      scene = made.scene;
+    } else {
+      const before = laid?.graph.pick === pick ? laid : undefined;
+      scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint, wordsFound(next, model, docked, slots),
+        before === undefined || before.kinds !== kinds ? undefined : { model: before.graph.model, layout: before.layout, scene: before.scene });
+      if (before !== undefined) {
+        scene = keepDrawn(before.scene, scene);
+      }
+
+      madeScenes.set(next, { model, kinds, icons, ringLabels, slots, projection, paint, scene });
+    }
+
+    hitEdges = scene.edges;
+  }
+
+  const intent = command ?? (animate && laid?.layout !== next ? foldIntent(laid?.projection?.input, projection?.input) : 'live');
+  return { intent, graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
+}
+
 /** Makes the answer's scene as the render that asked would, in the task that received it. */
 const prepareScene = (job: LiveJob, layout: GraphLayout) => {
-  job.interim(layout);
+  drawLayout(job.inputs, layout);
 };
 
 type Answered<J extends EngineJob> = { readonly job: J; readonly result: JobResult<J> };
@@ -512,16 +566,19 @@ type Answered<J extends EngineJob> = { readonly job: J; readonly result: JobResu
  * worker: under a feed that changes faster than a round trip every answer is for inputs the canvas no longer has, and the newest of them is still drawn in
  * the meantime. A request is cancelled when the canvas needs none, and on unmount. Without a channel the job runs here, during render.
  */
-function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job: J | undefined, prepare?: (job: J, result: JobResult<J>) => void): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
+function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, patience: Patience, job: J | undefined, prepare?: (job: J, result: JobResult<J>) => void): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
   // The first render already knows its request: asking for it is not another render.
   const [request, setRequest] = useState(channel === undefined ? undefined : job);
   const [answer, setAnswer] = useState<Answer<J>>();
+  const [answered] = useState(() => patientSetter(setAnswer, patience));
   const matched = job !== undefined && answer !== undefined && sameJob(answer.job, job) ? answer : undefined;
   if (channel !== undefined && (job === undefined ? request !== undefined : matched === undefined && (request === undefined || !sameJob(request, job)))) {
     setRequest(job);
   }
 
   const cancel = useRef<(() => void) | undefined>(undefined);
+  // Only the newest request is cancelled on unmount: the answer of an older one can still come.
+  const gone = useRef(false);
   useEffect(() => {
     if (channel === undefined) {
       return;
@@ -535,18 +592,32 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 
     cancel.current = channel.request(request, {
       done: (result) => {
+        if (gone.current) {
+          return;
+        }
+
         // In the task that received the answer, before the render that draws it: the two are each shorter than both in one.
         prepare?.(request, result);
-        setAnswer({ job: request, result });
+        answered.soon({ job: request, result });
       },
       fail: (error) => {
-        setAnswer({ job: request, error });
+        if (!gone.current) {
+          answered.now({ job: request, error });
+        }
       },
     });
-  }, [channel, request, prepare]);
-  useEffect(() => () => {
-    cancel.current?.();
-  }, []);
+  }, [channel, request, prepare, answered]);
+  useLayoutEffect(() => {
+    answered.committed(answer);
+  }, [answered, answer]);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      answered.stop();
+      cancel.current?.();
+    };
+  }, [answered]);
 
   if (channel === undefined) {
     const ran = job === undefined ? undefined : { job, result: runJob(job) };
@@ -563,7 +634,7 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
  * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw.
  * `input` is what `shaped` was made from: the caller's newest nodes, lines and frames may lack an id that `shaped` and the drawing still name. */
-export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: OpenedInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
+export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: OpenedInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined, patience: Patience) {
   const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit, ringLabels } = canvas;
   const rings = layout === 'rings';
   const expanded = useMemo(() => openings === undefined ? undefined : openedIds(openings), [openings]);
@@ -582,7 +653,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
     [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups, shaping]);
   const shapeJob = projectedOrJob !== undefined && 'op' in projectedOrJob ? projectedOrJob : undefined;
   // While the next shaping is in flight, the newest answer stands in, with the input it was made from.
-  const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, shapeJob);
+  const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, patience, shapeJob);
   const shapedAnswer = shapeJob === undefined ? undefined : shapedMatch ?? (shapedLatest?.result === laid?.projection?.shaped ? undefined : shapedLatest);
   const priorProjection = laid?.projection;
   const answeredProjection = useMemo(() => shapedAnswer === undefined ? undefined : projected(shapedAnswer.job.input, shapedAnswer.result, priorProjection),
@@ -632,52 +703,18 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
   // Kept from the render that asked for a layout to the one that draws it: other icons would make its scene again.
   const iconSource = useMemo(() => overloaded ? basis : visibleIcons(laid, basis, docked, originals), [overloaded, laid, basis, docked, originals]);
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
-  const draw = (next: GraphLayout, arranged: FlowOptions = flow, command?: MotionIntent): Drawing => {
-    const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
-    if (same && laid.graph === graph && laid.projection === projection && laid.flow === arranged && laid.paint === paint) {
-      return laid;
-    }
-
-    let scene: GraphScene;
-    let hitEdges: GraphScene['edges'];
-    if (same && sameSequence(laid.graph.model.edges, model.edges, (a, b) => a.label === b.label)) {
-      // A status never moves a card or a route: it repaints the cards and lines it names and reuses every other.
-      const repainted = laid.paint !== paint;
-      scene = laid.graph.model === model && laid.projection === projection && !repainted ? laid.scene : repaintNodes(laid.scene, model, shaped, originals, paint);
-      if (laid.graph.edges !== graph.edges || repainted) {
-        scene = repaintEdges(scene, model, next, paint);
-      }
-
-      hitEdges = laid.hitEdges;
-    } else {
-      const made = madeScenes.get(next);
-      if (made?.model === model && made.kinds === kinds && made.icons === icons && made.ringLabels === ringLabels && made.slots === slots && made.projection === projection && made.paint === paint) {
-        scene = made.scene;
-      } else {
-        scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
-        if (laid?.graph.pick === rings) {
-          scene = keepDrawn(laid.scene, scene);
-        }
-
-        madeScenes.set(next, { model, kinds, icons, ringLabels, slots, projection, paint, scene });
-      }
-
-      hitEdges = scene.edges;
-    }
-
-    const intent = command ?? (canvas.animate === true && laid?.layout !== next ? foldIntent(laid?.projection?.input, projection?.input) : 'live');
-    return { intent, graph, observation, paint, projection, docked, iconSource, fitKey, fit, steps, layout: next, flow: arranged, kinds, icons, ringLabels, slots, scene, hitEdges };
-  };
+  const inputs: Inputs = { laid, graph, observation, paint, projection, shaped, originals, docked, iconSource, fitKey, fit, steps, flow, kinds, icons, ringLabels, slots, animate: canvas.animate === true };
+  const draw = (next: GraphLayout, arranged?: FlowOptions, command?: MotionIntent): Drawing => drawLayout(inputs, next, arranged, command);
 
   // An unmeasured flow is drawn again once it has a size, from no seed: there is nothing to send for it yet. A job carries the drawing of its own render, so that
   // a late answer, for inputs the canvas no longer has, is drawn in the meantime as that render would have drawn it; it then seeds the request for the current inputs.
-  const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, interim: (next) => draw(next) };
-  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, liveJob, prepareScene);
+  const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, slots, inputs };
+  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, patience, liveJob, prepareScene);
   const placed = job === undefined ? placement as GraphLayout | undefined : liveMatch?.result;
   const pending = shapePending || (job !== undefined && placed === undefined);
   const stale = liveMatch === undefined ? liveLatest : undefined;
   const laidLayout = laid?.layout;
-  const interim = useMemo(() => stale === undefined || stale.result === laidLayout ? undefined : stale.job.interim(stale.result), [stale, laidLayout]);
+  const interim = useMemo(() => stale === undefined || stale.result === laidLayout ? undefined : drawLayout(stale.job.inputs, stale.result), [stale, laidLayout]);
 
   // A new arrangement packs for the pane as it is now, as a new drawing would. The drawing keeps that aspect for the updates after it.
   const current = measured ? size.width / size.height : undefined;
@@ -686,9 +723,9 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
   // A command given while a layout is on its way waits for that layout and is made from it.
   const [command, setCommand] = useState<{ readonly kind: 'tidy' | 'rearrange'; readonly job: LayoutJob | undefined; readonly base: Drawing | undefined }>();
   const commandJob = (kind: 'tidy' | 'rearrange', from: GraphLayout): LayoutJob => kind === 'tidy'
-    ? { op: 'tidy', model, flow, previous: from }
-    : { op: 'layout', model, steps, flow: arranged, seed: undefined };
-  const commanded = useAnswer(commands, command?.job).matched?.result;
+    ? { op: 'tidy', model, flow, previous: from, slots }
+    : { op: 'layout', model, steps, flow: arranged, seed: undefined, slots };
+  const commanded = useAnswer(commands, patience, command?.job).matched?.result;
   if (command !== undefined) {
     if (commanded !== undefined && laid?.layout === commanded) {
       setCommand(undefined);
@@ -721,7 +758,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
     return { drawing: kept ?? BLANK, graph: (kept ?? BLANK).graph, input: kept?.projection?.input ?? canvas, shaped: kept?.projection?.shaped, overloaded: false, blank: kept === undefined, fitKey: kept?.fitKey ?? fitKey, arrange, onImageError };
   }
 
+  // An answer to a command for an older graph can come with the layout of a newer one: that one is drawn, and the command is made again from it.
   const drawing = placed === undefined ? undefined
-    : commanded !== undefined && command?.job !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
+    : commanded !== undefined && command?.job !== undefined && command.base === laid && command.job.model === model ? draw(commanded, command.job.flow, command.kind) : draw(placed);
   return { drawing, graph, input: projection?.input ?? canvas, shaped: reduction, overloaded, blank: false, fitKey, arrange, onImageError };
 }

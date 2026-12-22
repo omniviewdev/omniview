@@ -301,6 +301,58 @@ The pass that sets unrelated lines apart, and the limit on detours ([the decisio
 - About half of an update of 1,000 nodes is this pass. It looks at every line each time, also at those that did not change; keeping groups of them was measured and rejected (the decision).
 - Row 712: 35,465 bytes for the four entries against 32,518 at `535b0100a` (main) by the same command, so **25,745 added, under the 26 kB** that the owner set on 2026-12-22.
 
+#### The page's thread slowed, short tasks (perf8)
+
+Measured on 2026-12-22 on `wip/smart-graph-perf8` against `8ce7882be` (main; its canvas is the one of the later base `372805ab6`), in Playwright's Chromium with the page's thread slowed (`Emulation.setCPUThrottlingRate`) on the M5 Max. **The figure at 4 times is the verdict**; the others only compare builds. The page and the measure are those of perf7. The builds took turns sample by sample, a fresh page each, 21 rounds. The fixed loop took 367 and 366 ms on the two builds at 4x and 87 at 1x, so both were slowed alike. **The host was busy with other work**, so each run has its loads. Longest task on the page's thread at 4x, median / p95, ms:
+
+| Row (limit) | Main | perf8, loads 10 to 57 | Verdict at loads of 10 to 57 |
+| --- | --- | --- | --- |
+| 702: first drawing, 250 cards (8 ms) | 34.0 / 49.0 | 11.3 / 16.5 | **Misses** |
+| 703: update of 20 changes on 250 (4 ms) | 8.6 / 15.7 | 7.7 / 13.3 | **Misses** |
+| 704: update of 20 changes on 1,000 inputs (12 ms) | 9.9 / 18.6 | 8.3 / 13.0 | **Misses by p95**, median under |
+| 705: first drawing, 4,096 inputs (16 ms) | 40.8 / 69.3 | 12.7 / 20.6 | **Misses by p95**, median under |
+
+The p95 of 704 and 705 follows the load of the host. The other runs, main → perf8:
+
+| Run | 702 | 703 | 704 | 705 |
+| --- | --- | --- | --- | --- |
+| Before the review's fixes, loads 4 to 44 | 32.3 / 44.7 → 9.1 / 13.0 | 7.6 / 10.7 → 6.5 / 8.7 | 8.8 / 11.6 → 7.0 / 9.6, holds at loads of 4 to 44 | 37.3 / 49.5 → 11.1 / 15.4, holds at loads of 4 to 44 |
+| With them, loads 18 to 91 | 34.9 / 42.7 → 11.6 / 16.6 | 8.5 / 14.1 → 7.6 / 9.2 | 9.8 / 12.3 → 8.3 / 15.2 | 43.3 / 62.0 → 13.8 / 22.8 |
+
+In a run of three builds at loads of 42 to 99, the builds before and after the review's fixes were alike: medians 18.7 and 20.5, 11.0 and 10.9, 13.2 and 13.2, 20.9 and 21.9, where main had 62.7, 16.5, 17.9 and 68.8. The table's build differs from the final one in what a request holds (below); 5 rounds of both in turns at loads of 19 to 32 gave medians within 1 ms of each other. At 1x, loads 18 to 91, main → perf8: 8.1 / 10.3 → 4.6 / 5.5, 3.0 / 6.6 → 2.9 / 9.2, 4.1 / 7.2 → 2.9 / 7.9 and 9.4 / 12.0 → 5.0 / 9.4.
+
+Time to the first card and to the last, medians, ms, main → perf8:
+
+| First drawing | First card, 4x | Last card, 4x | First card, 1x | Last card, 1x |
+| --- | --- | --- | --- | --- |
+| 250 cards | 118 → 107 | 367 → 294 | 48 → 47 | 118 → 130 |
+| 4,096 inputs | 171 → 146 | 377 → 359 | 68 → 65 | 132 → 157 |
+
+**On a very busy host the last card comes later**, because the slices shrink with the time they get: at 4x and loads of 42 to 99, 447 → 673 ms at 250 cards and 521 → 794 at 4,096 inputs, for tasks a third as long.
+
+WebKit, not slowed (it has no such setting), in turns at loads of 40 to 52, longest task, median (highest), main → perf8: 250 cards 10 (15) → 5 (7), its update 3 (4) → 3 (5), the update on 1,000 inputs 3 (4) → 3 (5), 15 rounds; 4,096 inputs 16 (19) → 6 (13), 30 rounds. An earlier run at loads of 87 to 106 has one sample of 892 ms at 4,096 inputs; 51 later samples of this case, 21 of them at loads of 78 to 94, have none over 24.
+
+**A live feed on a very slow page.** 250 cards, the host changes a node every 50 or 250 ms, with and without statuses, for 4 s; 7 rounds in turns. The first card comes as on main at 12x and 20x (medians 316 to 948 ms against 369 to 855). Before the bound of the transitions a drawing could wait 4 to 6 s. **The longest time between two drawings is still up to about 0.2 s longer than main's** (medians at 50 ms: 12x 762 against 636 with statuses and 665 against 473 without, 20x 1,181 against 1,042 and 1,029 against 865): that is the 250 ms the first late answer waits. In that time the page takes 1.5 to 2 times as many updates from the host and draws as many answers as main or more.
+
+**Memory along a live feed.** 300 structure changes on 250 cards in Chromium, heap after a forced collection and layouts the worker holds, after 50 and after 300: main 14.8 and 55.4 MB, 50 and 300 layouts; perf8 7.6 and 8.4 MB, 4 and 4. Main has kept every layout since perf5. Either of the two chains alone (a function in the request, or the request beside the places of the words, which perf8 first had) keeps them all.
+
+**Where the time went, before** (one trace with a CPU profile at 4x, which itself adds about half to each task). At 250 cards: the mount 29 ms, of which 13 the first run of `ReadyBody`; the tools 20; reading the answer and making its scene 37 (the copy 8, the scene 22, and of that 14 for the places of the words); the render that draws it 57, of which 18 a style and layout that the fit forced in the commit; each later slice 7 to 18 for 16 cards, because every slice rendered and compared every card and line again. At 4,096 inputs also 23 to write the originals as one string, and 7 for the names of the frames.
+
+**What each step gave** (medians of 5 rounds at 4x, 250 cards / 4,096 inputs; the runs are not paired, so read them as sizes; [what changed](DECISIONS.md#a-flow-keeps-its-tasks-short-on-a-slow-page-proposed-perf8)): transitions, the answer in more tasks, no forced layout and the same elements between slices, 35.6 → 16.3 / 41.1 → 27.7; the words in the worker, the scene from the one before and the originals in parts, 16.9 / 20.6, and the update 10.3 → 7.5; the canvas's code after the mount and the frames after the first cards, 12.4 / 13.4; the frames in slices, 10.9 / 13.9; the commit and the layout of a slice in two tasks, 9.6 / 11.5.
+
+**What is left, and why it is the floor of this design:**
+
+- *702.* The first run of `ReadyBody`, 9 ms at 4x: one function, about half of it the engine parsing and compiling it, which React cannot divide. It is paid once for each page load. Behind it the first SVG text of the page, 6 to 8 ms of layout whether one frame is drawn or six. A minified page did not measure faster (9.3 against 9.1 in the run at loads of 4 to 44). Only a smaller `ReadyBody` would lower it.
+- *703.* React's scheduler works for 5 ms before it yields, and the browser's own frame for the 20 changes (style, layout, paint) is 6 to 7 ms at 4x. Each is over 4 ms by itself.
+
+**What did not help.** The box of a card in properties that do not inherit: style and layout of 64 cards 1.9 ms against 1.8. One frame in the first slice of frames instead of two: the first text costs the same. Slices limited by time alone: WebKit lays out 200 cards within the time and then paints them in one task (10 → 13 ms at 250 cards), hence at most 64 cards a frame.
+
+**Checked in both engines** against main, light and dark, at 250 cards and 4,096 inputs, at the first fit and zoomed in, plain and with the props of the Graph page: the same DOM in all 32 pictures, the same pixels in WebKit, within 5 of 255 for each channel in Chromium. Arrows, the ring through an update, Tidy, an update that moves no card, with the worker and with its file refused.
+
+**Not measured:** the native WKWebView, WebKitGTK and WebView2. Row 712 is 35,455 bytes for the four entries, 25,735 added, under the 26 kB: no module of the engine changed. The worker's file is 91,376 bytes, 33,924 gzip (32,956 before): the words' places.
+
+The scripts and raw results are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf8` (`pair.mjs`, `pairfin2.json` for the first table, `pair.json`, `pairfin.json`, `pairc.json`, `starvefin.txt`, `leak.txt`, `rev/leak.mjs`, `tasks.mjs`, `pictures.mjs`).
+
 #### First calls after the cold-start work (perf4)
 
 `wip/smart-graph-perf4` (PR #1444), 2026-12-20. Cards are 64 high. The first calls of rows 702 to 705 are over their budgets in a new Worker, and the warm ones are not, so the work cuts what the first call runs for the first time and what a live update redraws. Three changes, and one that was tried and not kept:

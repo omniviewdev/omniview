@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphEngineFrame } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
@@ -103,6 +104,45 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(requests.some(({ cancelled }) => cancelled)).toBe(false);
     settle();
     expect(drawn(container)).toEqual(ids(8).sort());
+  });
+
+  it('asks with data that reaches the layout before and none before that, so that a live feed keeps only what it can still draw from', () => {
+    const ids = (n: number) => ['hub', ...Array.from({ length: n }, (_, i) => `n${i}`)];
+    const { rerender } = render(<GraphCanvas {...props(ids(1))} />);
+    const made: unknown[] = [];
+    for (let n = 2; n <= 6; n += 1) {
+      rerender(<GraphCanvas {...props(ids(n))} />);
+      for (let entry = requests.find((item) => !item.answered); entry !== undefined; entry = requests.find((item) => !item.answered)) {
+        const { job, answer: asked } = entry;
+        entry.answered = true;
+        const result = runJob(job);
+        if (job.op === 'layout') {
+          made.push(result);
+        }
+
+        act(() => {
+          asked.done(result);
+        });
+      }
+    }
+
+    const reached = new Set<unknown>();
+    const visit = (value: unknown) => {
+      if ((typeof value !== 'object' && typeof value !== 'function') || value === null || reached.has(value)) {
+        return;
+      }
+
+      reached.add(value);
+      for (const item of value instanceof Map ? [...value.entries()].flat() : value instanceof Set ? value : Object.values(value)) {
+        visit(item);
+      }
+    };
+
+    visit(requests.findLast(({ job }) => job.op === 'layout')!.job);
+    expect(made.length).toBeGreaterThan(3);
+    expect(made.map((layout) => reached.has(layout))).toEqual(made.map((_, i) => i === made.length - 2));
+    // A function would keep what it reads out of sight of this test.
+    expect([...reached].filter((value) => typeof value === 'function')).toEqual([]);
   });
 
   it('cancels a sent request when the canvas no longer needs one', () => {
@@ -376,10 +416,17 @@ describe('GraphCanvas: the mount of a flow that waits for its worker', () => {
 });
 
 describe('GraphCanvas: the first draw from a worker', () => {
-  it('is fitted to the box that is left once the footer has arrived', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['', 500, 440, 'compact'],
+    [' when that is another level of detail', 545, 460, 'compact'],
+  ])('is fitted to the box that is left once the footer has arrived%s', (_, whole, left, detail) => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
       const footer = this.getAttribute('aria-roledescription') === 'graph' && this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
-      return footer ? 440 : 500;
+      return footer ? left : whole;
     });
     const observers: Array<() => void> = [];
     vi.stubGlobal('ResizeObserver', class {
@@ -405,6 +452,14 @@ describe('GraphCanvas: the first draw from a worker', () => {
     const stacked = Array.from({ length: 7 }, (_, i) => node(`s${i}`, { kind: 'host', form: undefined }));
     const all = [...props(ids).nodes, ...leaves, ...stacked];
     const edges = [...props(ids).edges, ...[...leaves, ...stacked].map(({ id }) => link('hub', id))];
+    const frames = new Set<() => void>();
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frames.add(frame);
+      return frame;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (frame: () => void) => {
+      frames.delete(frame);
+    });
     const { container } = render(<GraphCanvas {...props(ids)} nodes={all} edges={edges} />);
     const observe = () => {
       act(() => {
@@ -416,12 +471,92 @@ describe('GraphCanvas: the first draw from a worker', () => {
 
     observe();
     settle();
-    observe();
     expect(container.querySelector('[data-ov-part="reductions"]')).not.toBeNull();
-    const first = camera(container)!.style.transform;
+    // The browser runs the callbacks of the frame that shows the drawing before it paints: what they leave on the camera is what is seen first.
+    expect(camera(container)!.dataset.ovZoom).toBe(whole === 500 ? 'compact' : 'full');
+    let shown: string | undefined;
+    let level: string | undefined;
+    act(() => {
+      for (const frame of [...frames]) {
+        frame();
+      }
+
+      shown = camera(container)!.style.transform;
+      level = camera(container)!.dataset.ovZoom;
+    });
+    expect(level).toBe(detail);
+    observe();
     fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
-    expect(camera(container)!.style.transform).toBe(first);
-    vi.unstubAllGlobals();
+    expect(shown).toBe(camera(container)!.style.transform);
+  });
+});
+
+describe('GraphCanvas: a Tidy and a newer graph answered together', () => {
+  it('draws the newer graph, and tidies that one', () => {
+    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} />);
+    settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    const tidy = last();
+    expect(tidy.job.op).toBe('tidy');
+    const newer = props(['hub', 'a', 'b', 'd']);
+    rerender(<GraphCanvas {...newer} />);
+    answer(last());
+    const layout = last();
+    expect(layout.job.op).toBe('layout');
+    act(() => {
+      for (const entry of [tidy, layout]) {
+        entry.answered = true;
+        entry.answer.done(runJob(entry.job));
+      }
+    });
+    expect(drawn(container)).toEqual(['a', 'b', 'd', 'hub']);
+    settle();
+    const tidied = requests.flatMap(({ job }) => job.op === 'tidy' ? [job.model.byId.has('d')] : []);
+    expect(tidied).toEqual([false, true]);
+    rerender(<GraphCanvas {...newer} nodes={newer.nodes.map((item) => ({ ...item, sublabel: 'relabelled' }))} />);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'b', 'd', 'hub']);
+  });
+});
+
+describe('GraphCanvas: what a drawing is made again from', () => {
+  it('gives a card that kept its place the hue of its kind when the kinds change with the graph', () => {
+    const input = props(['hub', 'a']);
+    const { container, rerender } = render(<GraphCanvas {...input} />);
+    settle();
+    const hue = () => camera(container)!.querySelector('[data-ov-id="a"][data-ov-form]')?.getAttribute('data-ov-hue');
+    const other = hue() === 'red' ? 'green' : 'red';
+    const added = props(['hub', 'a', 'b']);
+    rerender(<GraphCanvas {...input} nodes={[...input.nodes, added.nodes[2]!]} edges={[...input.edges, added.edges[1]!]} kinds={{ ...SAMPLE_KINDS, application: { ...SAMPLE_KINDS.application!, hue: other } }} />);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'b', 'hub']);
+    expect(hue()).toBe(other);
+  });
+});
+
+describe('GraphCanvas: the banner of a flow that waits for its worker', () => {
+  it.each(['top', 'bottom'] as const)('mounts once at the %s, with the canvas, and keeps its state and the focus', (at) => {
+    const mounted = vi.fn();
+    function Banner() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return <input aria-label="Filter" defaultValue="" />;
+    }
+
+    const { container } = render(<GraphCanvas {...props(['hub', 'a'])} overlay={<Banner />} overlayAt={at} />);
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Filter' });
+    expect(field.closest('[data-ov-at]')?.getAttribute('data-ov-at')).toBe(at);
+    act(() => {
+      field.focus();
+    });
+    fireEvent.change(field, { target: { value: 'orders' } });
+    settle();
+    expect(drawn(container)).toEqual(['a', 'hub']);
+    expect(screen.getByRole('textbox', { name: 'Filter' })).toBe(field);
+    expect(field.value).toBe('orders');
+    expect(document.activeElement).toBe(field);
+    expect(mounted).toHaveBeenCalledTimes(1);
   });
 });
 
