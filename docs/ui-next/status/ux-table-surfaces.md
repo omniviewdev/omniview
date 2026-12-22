@@ -197,3 +197,11 @@ None.
 ## Dev tools
 
 `theme-surface-probe.mjs` (extended, above).
+
+## Probe runs (2026-12-21)
+
+`FONT_DELAY_MS=40`, both engines, default viewports. `uptime` load averages 19 to 28 on a shared machine.
+
+- `theme-surface-probe.mjs`: passes (5.2 s; load 20.41 25.19 24.71 before, 19.12 24.77 24.57 after). The control is `detected` (exit 0, 3.1 s); with `ASSERTION_OFF=one-surface` it is `NOT DETECTED` (exit 1). Worst glass delta per theme: 76 to 90, 0 in the high contrast themes.
+  - It crashed before its first assertion, on `main` too: the opaque check passed a theme without `border-control`, and did not select the renderer's runtime path.
+- `table-probe.mjs`: exit 1 (231 s; load 9.12 20.64 23.13 before, 27.53 26.80 25.25 after). The result is the same as on `main`, value for value: 37360 measurements, 1724 deviations (1148 not explained), 20 page failures (15 times 404 `/missing/plugin-icon.svg`, 5 times `ResizeObserver loop completed with undelivered notifications`). This branch adds and removes none.
