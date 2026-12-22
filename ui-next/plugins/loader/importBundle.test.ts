@@ -10,7 +10,7 @@ import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGa
 const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn() }));
 vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run }));
 vi.mock('../../../packages/omniviewdev-runtime/src/ui/callAction', async (original) => ({ ...await original<Record<string, unknown>>(), withdrawPageApply: pageApply.withdraw }));
-import { pluginOfScript } from './attribution';
+import { pluginOfScript, sourceTelemetryKind } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
 import { FakeTime, RecordingRecorder, seqRandom } from '../../telemetry/test/fakes';

@@ -3843,8 +3843,8 @@ spans:
     owner: core
     expires: never
     sources: [host]
-    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id, resource_type]
-    note: started as viewdata.Open; the hub maps the name
+    attributes: [attempt, error.type, error_class, http.response.status_code, omniview.connection.present, omniview.error.code, omniview.error.go_type, omniview.outcome, omniview.resource.kind, outcome, plugin_id, pyroscope.profile.id, reason, resource_type]
+    note: started as viewdata.Open; reason identifies the host admission limit, not a provider message
   viewdata.refresh:
     owner: core
     expires: never

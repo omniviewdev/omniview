@@ -74,9 +74,7 @@ export function sourceSpan(pluginID: string, resourceType: string, mode: SyncMod
       if (!finish) return;
       try {
         const code = failure && safeCode(failure.code);
-        const separator = resourceType?.lastIndexOf('::') ?? -1;
-        const kind = resourceType?.slice(separator < 0 ? 0 : separator + 2).toLowerCase();
-         const outcome = code === 'CANCELED' && !failure?.terminal ? 'canceled' : failure ? 'error' : 'success';
+        const outcome = code === 'CANCELED' && !failure?.terminal ? 'canceled' : failure ? 'error' : 'success';
         finish(name, sanitizeFrontendAttributes(name, {
           mode: this.mode, reason: this.reason, attempt: this.attempt, records,
           plugin_id: scope?.resourceKind ? pluginID : undefined,

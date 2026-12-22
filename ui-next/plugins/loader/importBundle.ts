@@ -1,7 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { boundCalls } from '../boundCalls';
-import { registerPluginScripts, unregisterPluginScripts } from './attribution';
+import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
@@ -138,7 +138,7 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
  * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced.
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined, development: boolean): Promise<typeof Runtime> {
-  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, declaredTelemetry(manifestTelemetry)]);
+  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, manifestTelemetry]);
   signal.throwIfAborted();
   const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
     signal.throwIfAborted();
