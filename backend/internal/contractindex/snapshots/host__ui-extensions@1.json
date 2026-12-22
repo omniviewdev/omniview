@@ -7,7 +7,7 @@
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:e359facfaa37d129163591ccbd1317028aeb49bde2380d3753fc6cc37f16e584",
+  "digest": "sha256:7e43af438f3b948c1e0a0fe7f10fabc4603e3b60ccbbf7ee0e745f297f1a8e0a",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -186,7 +186,19 @@
       "since": 0
     },
     {
-      "key": "member:CheckItem.when.length",
+      "key": "member:CheckItem.when.connection",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.resourceType",
       "since": 0
     },
     {
@@ -254,11 +266,39 @@
       "since": 0
     },
     {
+      "key": "member:CheckedPoint.fields",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.fields.resourceType",
+      "since": 0
+    },
+    {
       "key": "member:CheckedPoint.id",
       "since": 0
     },
     {
+      "key": "member:CheckedPoint.kind",
+      "since": 0
+    },
+    {
       "key": "member:CheckedPoint.label",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.optional",
       "since": 0
     },
     {
@@ -274,6 +314,18 @@
       "since": 0
     },
     {
+      "key": "member:CheckedPoint.published",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.read",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedPoint.schema",
+      "since": 0
+    },
+    {
       "key": "member:CheckedTarget.point",
       "since": 0
     },
@@ -282,7 +334,43 @@
       "since": 0
     },
     {
+      "key": "member:CheckedTargets.connection",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.id",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.label",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.owner",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.placement",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.plugin",
+      "since": 0
+    },
+    {
       "key": "member:CheckedTargets.point",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.protocol",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.resourceType",
       "since": 0
     },
     {
@@ -342,7 +430,67 @@
       "since": 0
     },
     {
+      "key": "member:ConcretePoint.protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.read",
+      "since": 0
+    },
+    {
+      "key": "member:ConcretePoint.protocol.schema",
+      "since": 0
+    },
+    {
       "key": "member:ConcreteProtocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ConcreteProtocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ConcreteProtocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ConcreteProtocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ConcreteProtocol.fields.resourceType",
       "since": 0
     },
     {
@@ -362,7 +510,19 @@
       "since": 0
     },
     {
-      "key": "member:Condition.includes",
+      "key": "member:Context.connection",
+      "since": 0
+    },
+    {
+      "key": "member:Context.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:Context.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:Context.resourceType",
       "since": 0
     },
     {
@@ -534,15 +694,47 @@
       "since": 0
     },
     {
+      "key": "member:HostPoint.protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:HostPoint.protocol.published",
+      "since": 0
+    },
+    {
       "key": "member:ItemAction.confirm",
       "since": 0
     },
     {
       "key": "member:ItemAction.kind",
-      "since": 0
-    },
-    {
-      "key": "member:ItemAction.kind.protocol",
       "since": 0
     },
     {
@@ -555,6 +747,42 @@
     },
     {
       "key": "member:ItemOffer.protocol",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOffer.protocol.published",
       "since": 0
     },
     {
@@ -586,7 +814,39 @@
       "since": 0
     },
     {
+      "key": "member:ItemOptions.requests.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.requests.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.requests.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.requests.resourceType",
+      "since": 0
+    },
+    {
       "key": "member:ItemOptions.when",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.when.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.when.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.when.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ItemOptions.when.resourceType",
       "since": 0
     },
     {
@@ -610,6 +870,42 @@
       "since": 0
     },
     {
+      "key": "member:ItemWatchV1.(1).(0).fields",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).id",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).kind",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).optional",
+      "since": 0
+    },
+    {
+      "key": "member:ItemWatchV1.(1).(0).published",
+      "since": 0
+    },
+    {
       "key": "member:Match.equals",
       "since": 0
     },
@@ -619,10 +915,6 @@
     },
     {
       "key": "member:Match.includes",
-      "since": 0
-    },
-    {
-      "key": "member:MatchFields.field",
       "since": 0
     },
     {
@@ -678,11 +970,39 @@
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.().label",
+      "since": 0
+    },
+    {
       "key": "member:OfferBuilder.().protocol",
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.().requests",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.().targets",
+      "since": 0
+    },
+    {
       "key": "member:OfferBuilder.(0).fields",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).fields.resourceType",
       "since": 0
     },
     {
@@ -702,7 +1022,55 @@
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.(0).read",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).schema",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).fields",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).id",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).kind",
+      "since": 0
+    },
+    {
       "key": "member:OfferBuilder.(1).label",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).optional",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).published",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).read",
       "since": 0
     },
     {
@@ -710,23 +1078,71 @@
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.(1).schema",
+      "since": 0
+    },
+    {
       "key": "member:OfferBuilder.(1).targets",
       "since": 0
     },
     {
-      "key": "member:OfferResult.action",
+      "key": "member:OfferBuilder.fields",
       "since": 0
     },
     {
-      "key": "member:OfferResult.action.kind",
+      "key": "member:OfferBuilder.fields.connection",
       "since": 0
     },
     {
-      "key": "member:OfferResult.protocol",
+      "key": "member:OfferBuilder.fields.plugin",
       "since": 0
     },
     {
-      "key": "member:OfferResult.protocol.kind",
+      "key": "member:OfferBuilder.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.id",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.optional",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.published",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.read",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.schema",
+      "since": 0
+    },
+    {
+      "key": "member:OfferInput.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OfferInput.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OfferInput.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OfferInput.resourceType",
       "since": 0
     },
     {
@@ -754,10 +1170,6 @@
       "since": 0
     },
     {
-      "key": "member:OptionalKeys.optional",
-      "since": 0
-    },
-    {
       "key": "member:Options.action",
       "since": 0
     },
@@ -774,15 +1186,43 @@
       "since": 0
     },
     {
-      "key": "member:Options.requestRead.read",
-      "since": 0
-    },
-    {
       "key": "member:Options.requests",
       "since": 0
     },
     {
+      "key": "member:Options.requests.connection",
+      "since": 0
+    },
+    {
+      "key": "member:Options.requests.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:Options.requests.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:Options.requests.resourceType",
+      "since": 0
+    },
+    {
       "key": "member:Options.targets",
+      "since": 0
+    },
+    {
+      "key": "member:Options.targets.connection",
+      "since": 0
+    },
+    {
+      "key": "member:Options.targets.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:Options.targets.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:Options.targets.resourceType",
       "since": 0
     },
     {
@@ -811,6 +1251,178 @@
     },
     {
       "key": "member:OutletBuilder.(0).protocol",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.read",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol.schema",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).label",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).owner",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).placement",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.read",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(1).protocol.schema",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.label",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.owner",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.placement",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.read",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.protocol.schema",
       "since": 0
     },
     {
@@ -1570,90 +2182,6 @@
       "since": 0
     },
     {
-      "key": "member:PlacementKind.actions",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.caps",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.facts",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.hideable",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.hostPoint",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.kind",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.load",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.optional",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.orderable",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.placement",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.read",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.result",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementKind.scoped",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.context-menu",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.detail-tab",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.overview-section",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.settings-editor",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.settings-page",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.sidebar",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.status-bar",
-      "since": 0
-    },
-    {
-      "key": "member:PlacementOf.top-bar",
-      "since": 0
-    },
-    {
       "key": "member:Placements.item",
       "since": 0
     },
@@ -1678,11 +2206,35 @@
       "since": 0
     },
     {
-      "key": "member:PluginOffers.action.kind",
+      "key": "member:PluginOffers.action.offer",
       "since": 0
     },
     {
-      "key": "member:PluginOffers.action.offer",
+      "key": "member:PluginOffers.fields",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.id",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.kind",
       "since": 0
     },
     {
@@ -1690,11 +2242,27 @@
       "since": 0
     },
     {
+      "key": "member:PluginOffers.optional",
+      "since": 0
+    },
+    {
       "key": "member:PluginOffers.protocol",
       "since": 0
     },
     {
+      "key": "member:PluginOffers.published",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.read",
+      "since": 0
+    },
+    {
       "key": "member:PluginOffers.requests",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.schema",
       "since": 0
     },
     {
@@ -1722,6 +2290,50 @@
       "since": 0
     },
     {
+      "key": "member:PluginPoints.protocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.id",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.optional",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.read",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol.schema",
+      "since": 0
+    },
+    {
       "key": "member:Plugin_2.id",
       "since": 0
     },
@@ -1734,7 +2346,55 @@
       "since": 0
     },
     {
+      "key": "member:PointContext.fields",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.id",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.optional",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.published",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.read",
+      "since": 0
+    },
+    {
+      "key": "member:PointContext.schema",
+      "since": 0
+    },
+    {
       "key": "member:PointOptions.label",
+      "since": 0
+    },
+    {
+      "key": "member:PointOptions.placement",
       "since": 0
     },
     {
@@ -1747,6 +2407,10 @@
     },
     {
       "key": "member:PointRef.owner",
+      "since": 0
+    },
+    {
+      "key": "member:PointRef.placement",
       "since": 0
     },
     {
@@ -1782,11 +2446,67 @@
       "since": 0
     },
     {
+      "key": "member:ProtocolOf.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.id",
+      "since": 0
+    },
+    {
       "key": "member:ProtocolOf.kind",
       "since": 0
     },
     {
+      "key": "member:ProtocolOf.optional",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.published",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.read",
+      "since": 0
+    },
+    {
+      "key": "member:ProtocolOf.schema",
+      "since": 0
+    },
+    {
       "key": "member:PublishedProtocol.fields",
+      "since": 0
+    },
+    {
+      "key": "member:PublishedProtocol.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:PublishedProtocol.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PublishedProtocol.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:PublishedProtocol.fields.resourceType",
       "since": 0
     },
     {
@@ -1803,38 +2523,6 @@
     },
     {
       "key": "member:PublishedProtocol.published",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.context-menu",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.detail-tab",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.overview-section",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.settings-editor",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.settings-page",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.sidebar",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.status-bar",
-      "since": 0
-    },
-    {
-      "key": "member:ReadFree.top-bar",
       "since": 0
     },
     {
@@ -1870,11 +2558,27 @@
       "since": 0
     },
     {
-      "key": "member:ResultOf.host/status-item@1",
+      "key": "member:ResultOf.busy",
       "since": 0
     },
     {
-      "key": "member:ResultOf.host/top-item@1",
+      "key": "member:ResultOf.count",
+      "since": 0
+    },
+    {
+      "key": "member:ResultOf.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ResultOf.text",
+      "since": 0
+    },
+    {
+      "key": "member:ResultOf.tip",
+      "since": 0
+    },
+    {
+      "key": "member:ResultOf.tone",
       "since": 0
     },
     {
@@ -2070,11 +2774,23 @@
       "since": 0
     },
     {
+      "key": "member:SidebarFacts.fields",
+      "since": 0
+    },
+    {
       "key": "member:SidebarFacts.id",
       "since": 0
     },
     {
+      "key": "member:SidebarFacts.kind",
+      "since": 0
+    },
+    {
       "key": "member:SidebarFacts.label",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarFacts.optional",
       "since": 0
     },
     {
@@ -2090,11 +2806,19 @@
       "since": 0
     },
     {
-      "key": "member:Signal.AbortSignal",
+      "key": "member:SidebarFacts.published",
       "since": 0
     },
     {
-      "key": "member:Signal.AbortSignal.prototype",
+      "key": "member:SidebarFacts.read",
+      "since": 0
+    },
+    {
+      "key": "member:Target.connection",
+      "since": 0
+    },
+    {
+      "key": "member:Target.plugin",
       "since": 0
     },
     {
@@ -2102,7 +2826,31 @@
       "since": 0
     },
     {
+      "key": "member:Target.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:Target.resourceType",
+      "since": 0
+    },
+    {
       "key": "member:Target.when",
+      "since": 0
+    },
+    {
+      "key": "member:Target.when.connection",
+      "since": 0
+    },
+    {
+      "key": "member:Target.when.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:Target.when.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:Target.when.resourceType",
       "since": 0
     },
     {
@@ -2126,27 +2874,7 @@
       "since": 0
     },
     {
-      "key": "member:ViewProps.protocol",
-      "since": 0
-    },
-    {
-      "key": "member:ViewProps.protocol.kind",
-      "since": 0
-    },
-    {
-      "key": "member:ViewProps.protocol.read",
-      "since": 0
-    },
-    {
-      "key": "member:ViewProps.protocol.read.row",
-      "since": 0
-    },
-    {
       "key": "member:ViewProps.related",
-      "since": 0
-    },
-    {
-      "key": "member:ViewProps.requestRead",
       "since": 0
     },
     {
@@ -2154,11 +2882,63 @@
       "since": 0
     },
     {
+      "key": "member:defineItemOffer.(1).action.confirm",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).action.kind",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).action.offer",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).action.point",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).fields",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).id",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).kind",
+      "since": 0
+    },
+    {
       "key": "member:defineItemOffer.(1).label",
       "since": 0
     },
     {
+      "key": "member:defineItemOffer.(1).optional",
+      "since": 0
+    },
+    {
       "key": "member:defineItemOffer.(1).order",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).published",
       "since": 0
     },
     {
@@ -2167,6 +2947,42 @@
     },
     {
       "key": "member:defineItemOffer.(1).when",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.fields",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.fields.connection",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.fields.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.fields.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.fields.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.id",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.kind",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.optional",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.published",
       "since": 0
     },
     {
@@ -2186,7 +3002,15 @@
       "since": 0
     },
     {
+      "key": "member:definePoint.().label",
+      "since": 0
+    },
+    {
       "key": "member:definePoint.().owner",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.().placement",
       "since": 0
     },
     {
@@ -2214,7 +3038,31 @@
       "since": 0
     },
     {
+      "key": "member:definePoint.(2).read",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(2).schema",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).fields",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).id",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).kind",
+      "since": 0
+    },
+    {
       "key": "member:definePoint.(3).label",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).optional",
       "since": 0
     },
     {
@@ -2222,7 +3070,59 @@
       "since": 0
     },
     {
+      "key": "member:definePoint.(3).published",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).read",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).schema",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.fields",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.id",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.kind",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.optional",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.published",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.read",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.schema",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.().fields",
+      "since": 0
+    },
+    {
       "key": "member:defineProtocol.().id",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.().kind",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.().optional",
       "since": 0
     },
     {
@@ -2239,6 +3139,14 @@
     },
     {
       "key": "member:defineProtocol.(1).optional",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).read",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).schema",
       "since": 0
     },
     {

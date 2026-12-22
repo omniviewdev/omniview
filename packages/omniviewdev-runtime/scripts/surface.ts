@@ -129,7 +129,7 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
 
   /** The properties of an object type that are declared in `files`, or have no declaration. */
   const properties = (type: ts.Type, files: ReadonlySet<ts.SourceFile>): ts.Symbol[] =>
-    type.flags & ts.TypeFlags.Object
+    type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)
       ? checker.getPropertiesOfType(type).filter((property) =>
         // A mapped type such as Record<'a' | 'b', T> can supply named properties without declarations.
         // A unique symbol's name carries a checker-made number; the declaration walk names it by its text.
@@ -144,7 +144,7 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
 
   function members(owner: string, type: ts.Type, files: ReadonlySet<ts.SourceFile>): void {
     // A consumer can narrow a union and use a member present on only one branch.
-    if (type.isUnionOrIntersection()) {
+    if (type.isUnion()) {
       for (const part of type.types) {
         members(owner, part, files);
       }
@@ -179,13 +179,130 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     }
   }
 
-  /** Whether a type node's members exist only once it is computed: a utility type of the library, a mapped type, and the like. */
-  function computed(node: ts.Node): node is ts.TypeNode {
+  /** Whether a type depends on a type parameter, so that what it keeps is not known here. */
+  function generic(node: ts.Node): boolean {
+    if (ts.isInferTypeNode(node)) {
+      return true;
+    }
     if (ts.isTypeReferenceNode(node)) {
       const found = checker.getSymbolAtLocation(node.typeName);
-      return found !== undefined && resolve(found).declarations?.every((d) => !reports.has(d.getSourceFile())) === true;
+      if (found && found.flags & ts.SymbolFlags.TypeParameter) {
+        return true;
+      }
     }
-    return ts.isMappedTypeNode(node) || ts.isIntersectionTypeNode(node) || ts.isIndexedAccessTypeNode(node) || ts.isConditionalTypeNode(node);
+    return ts.forEachChild(node, generic) === true;
+  }
+
+  /**
+   * Whether a type node can drop members of what it is written over (`Pick`, `Omit`, `Record`, an indexed access), so
+   * that only the type it computes says what is there. A container of the library, such as an array, is not one.
+   */
+  function projected(node: ts.Node): ts.Type | undefined {
+    const name = ts.isTypeReferenceNode(node) ? node.typeName : ts.isExpressionWithTypeArguments(node) ? node.expression : undefined;
+    if (name) {
+      const found = checker.getSymbolAtLocation(name);
+      const symbol = found && resolve(found);
+      if (!symbol || !(symbol.flags & ts.SymbolFlags.TypeAlias) || !symbol.declarations?.every((d) => !reports.has(d.getSourceFile()))) {
+        return undefined;
+      }
+    } else if (!ts.isIndexedAccessTypeNode(node)) {
+      return undefined;
+    }
+    const depends = generic(node);
+    // `{ [K in Keys]: Shape }[Keys]` over a type parameter gives the shape, which is written there.
+    if (depends && ts.isIndexedAccessTypeNode(node) && ts.isMappedTypeNode(node.objectType)) {
+      return undefined;
+    }
+    const computed = checker.getTypeFromTypeNode(node as ts.TypeNode);
+    // Over a type parameter, what every instance has is what its constraint has.
+    const type = (depends ? checker.getBaseConstraintOfType(computed) : undefined) ?? computed;
+    // Over an import that does not resolve, or over a bare type parameter, nothing is computed: what is written is
+    // what there is.
+    const open = type.flags & ts.TypeFlags.Any
+      || (depends && !type.isUnion() && checker.getPropertiesOfType(type).length === 0 && checker.getIndexInfosOfType(type).length === 0);
+    return open ? undefined : type;
+  }
+
+  const projecting = new Set<ts.Type | ts.Node>();
+
+  /** The members a computed type has, and what is inside them. Its operands add nothing: they may hold members it drops. */
+  function project(path: string, type: ts.Type): void {
+    if (projecting.has(type)) {
+      return;
+    }
+    projecting.add(type);
+    if (type.isUnion()) {
+      branchMembers(path, type);
+      for (const part of type.types) {
+        project(path, part);
+      }
+    } else {
+      for (const property of properties(type, reports)) {
+        const inner = `${path}.${property.getName()}`;
+        record(`member:${inner}`, property);
+        inside(inner, property);
+      }
+      // Only a mapped type's index has no declaration to walk; a written one is walked where it stands.
+      for (const info of checker.getIndexInfosOfType(type)) {
+        value(path, info.type);
+      }
+    }
+    projecting.delete(type);
+  }
+
+  /** What a projected member holds: as its declaration writes it, or as its type says when the projection changed it. */
+  function inside(path: string, property: ts.Symbol): void {
+    const type = checker.getTypeOfSymbolAtLocation(property, file);
+    const declaration = property.declarations?.find((d) => reports.has(d.getSourceFile()));
+    const written = declaration && (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration)) ? declaration.type : undefined;
+    const node = declaration && ts.isFunctionLike(declaration) ? declaration
+      : written && checker.getNonNullableType(checker.getTypeFromTypeNode(written)) === checker.getNonNullableType(type) ? written : undefined;
+    if (!node) {
+      value(path, type);
+    } else if (!projecting.has(node)) {
+      projecting.add(node);
+      walk(node, path);
+      projecting.delete(node);
+    }
+  }
+
+  const valuing = new Set<ts.Type>();
+
+  /** The members inside a type that has no node to walk. A type the reports name is listed under its own name. */
+  function value(path: string, type: ts.Type): void {
+    if (valuing.has(type)) {
+      return;
+    }
+    valuing.add(type);
+    // A type that is new at every step never repeats: a path this long is one, and it is not listed short.
+    assert.ok(path.split('.').length <= maxMemberDepth, `A type of ${label} nests without end at ${path.slice(0, 200)}`);
+    valueOf(path, type);
+    valuing.delete(type);
+  }
+
+  function valueOf(path: string, type: ts.Type): void {
+    if (type.isUnion()) {
+      branchMembers(path, type);
+      for (const part of type.types) {
+        value(path, part);
+      }
+      return;
+    }
+    const named = type.aliasSymbol ?? (type.symbol && type.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.Class) ? type.symbol : undefined);
+    if (named?.declarations?.some((d) => reports.has(d.getSourceFile()))) {
+      return;
+    }
+    if (checker.isArrayType(type) || checker.isTupleType(type)) {
+      for (const element of checker.getTypeArguments(type as ts.TypeReference)) {
+        value(path, element);
+      }
+      return;
+    }
+    for (const signature of type.getCallSignatures()) {
+      signature.getParameters().forEach((parameter, index) => value(`${path}.(${String(index)})`, checker.getTypeOfSymbolAtLocation(parameter, file)));
+      value(`${path}.()`, signature.getReturnType());
+    }
+    project(path, type);
   }
 
   const resolve = (symbol: ts.Symbol): ts.Symbol =>
@@ -210,11 +327,38 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     queue.push({ name: symbol.getName(), symbol });
   }
 
+  /** Queues every declaration that a type names, and adds no member. */
+  function references(node: ts.Node): void {
+    if (ts.isTypeReferenceNode(node)) {
+      reference(node.typeName);
+    } else if (ts.isExpressionWithTypeArguments(node)) {
+      reference(node.expression);
+    } else if (ts.isTypeQueryNode(node)) {
+      reference(node.exprName);
+    }
+    ts.forEachChild(node, references);
+  }
+
   /** The members of a type, and the declarations it names. `path` is the member path that leads to `node`. */
   function walk(node: ts.Node, path: string): void {
-    if (computed(node)) {
+    const projection = projected(node);
+    if (projection) {
+      project(path, projection);
+      references(node);
+      return;
+    }
+    // An intersection drops nothing, and the members of an imported operand are only in its computed type.
+    if (ts.isIntersectionTypeNode(node)) {
       members(path, checker.getTypeFromTypeNode(node), reports);
-    } else if (ts.isUnionTypeNode(node)) {
+    } else if (ts.isConditionalTypeNode(node)) {
+      // The two tested types are not in the result.
+      references(node.checkType);
+      references(node.extendsType);
+      walk(node.trueType, path);
+      walk(node.falseType, path);
+      return;
+    }
+    if (ts.isUnionTypeNode(node)) {
       branchMembers(path, checker.getTypeFromTypeNode(node));
     }
     if (ts.isTypeReferenceNode(node)) {
@@ -297,6 +441,7 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
 }
 
 const maxSchemaDepth = 32;
+const maxMemberDepth = 24;
 
 interface Schema {
   readonly $ref?: string;

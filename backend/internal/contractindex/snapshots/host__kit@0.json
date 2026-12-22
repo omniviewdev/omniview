@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:6d2ac69217267acb3100c6e277076607b2f4507233c213276cfcf70b027e03e7",
+  "digest": "sha256:d1073813524c050c435a8a84162d64b366049a896b05c912db8c83cd4ec4c188",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5362,6 +5362,18 @@
       "since": 0
     },
     {
+      "key": "member:DataViewProps.table.initialFit.fontFamily",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.initialFit.fontSize",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.initialFit.width",
+      "since": 0
+    },
+    {
       "key": "member:DataViewProps.table.layout",
       "since": 0
     },
@@ -6826,6 +6838,14 @@
       "since": 0
     },
     {
+      "key": "member:GraphControlsProps.openElsewhere.label",
+      "since": 0
+    },
+    {
+      "key": "member:GraphControlsProps.openElsewhere.onOpen",
+      "since": 0
+    },
+    {
       "key": "member:GraphControlsProps.score",
       "since": 0
     },
@@ -7238,7 +7258,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.hues.amber.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.amber.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.hues.blue",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.blue.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.blue.tint",
       "since": 0
     },
     {
@@ -7246,7 +7282,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.hues.cyan.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.cyan.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.hues.gray",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.gray.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.gray.tint",
       "since": 0
     },
     {
@@ -7254,7 +7306,11 @@
       "since": 0
     },
     {
-      "key": "member:GraphPalette.hues.ink",
+      "key": "member:GraphPalette.hues.green.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.green.tint",
       "since": 0
     },
     {
@@ -7262,11 +7318,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.hues.purple.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.purple.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.hues.red",
       "since": 0
     },
     {
-      "key": "member:GraphPalette.hues.tint",
+      "key": "member:GraphPalette.hues.red.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.red.tint",
       "since": 0
     },
     {
@@ -7282,7 +7350,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.status.attention.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.attention.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.status.error",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.error.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.error.tint",
       "since": 0
     },
     {
@@ -7290,11 +7374,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.status.healthy.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.healthy.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.status.info",
       "since": 0
     },
     {
-      "key": "member:GraphPalette.status.ink",
+      "key": "member:GraphPalette.status.info.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.info.tint",
       "since": 0
     },
     {
@@ -7302,7 +7398,23 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.status.progress.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.progress.tint",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.status.running",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.running.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.running.tint",
       "since": 0
     },
     {
@@ -7310,7 +7422,11 @@
       "since": 0
     },
     {
-      "key": "member:GraphPalette.status.tint",
+      "key": "member:GraphPalette.status.stopped.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.stopped.tint",
       "since": 0
     },
     {
@@ -11906,6 +12022,14 @@
       "since": 0
     },
     {
+      "key": "member:RailItemProps.status.defaults.dark",
+      "since": 0
+    },
+    {
+      "key": "member:RailItemProps.status.defaults.light",
+      "since": 0
+    },
+    {
       "key": "member:RailItemProps.status.id",
       "since": 0
     },
@@ -14638,18 +14762,6 @@
       "since": 0
     },
     {
-      "key": "member:ThemeId.id",
-      "since": 0
-    },
-    {
-      "key": "member:ThemeId.name",
-      "since": 0
-    },
-    {
-      "key": "member:ThemeId.scheme",
-      "since": 0
-    },
-    {
       "key": "member:ThemeOwner.kind",
       "since": 0
     },
@@ -14683,18 +14795,6 @@
     },
     {
       "key": "member:ThemeProviderProps.themeId",
-      "since": 0
-    },
-    {
-      "key": "member:ThemeScheme.id",
-      "since": 0
-    },
-    {
-      "key": "member:ThemeScheme.name",
-      "since": 0
-    },
-    {
-      "key": "member:ThemeScheme.scheme",
       "since": 0
     },
     {
@@ -15723,18 +15823,6 @@
     },
     {
       "key": "member:UNIT_DIMENSIONS.length",
-      "since": 0
-    },
-    {
-      "key": "member:UnitId.dimension",
-      "since": 0
-    },
-    {
-      "key": "member:UnitId.id",
-      "since": 0
-    },
-    {
-      "key": "member:UnitId.per",
       "since": 0
     },
     {

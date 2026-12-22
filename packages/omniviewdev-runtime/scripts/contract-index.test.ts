@@ -58,7 +58,7 @@ describe('the host contract index', () => {
     // A member of an object written inside a member.
     ['packages/omniviewdev-runtime/api/pages-v1.api.md', /; readonly accent\?: ShellAccent \| undefined(?= \};\r?\n {4}readonly rail)/, 'member:ContributionV1.plugin.accent'],
     // A member of a type that no entry exports. A union that names the type is the first to miss it.
-    ['packages/omniviewdev-runtime/api/ui-extensions-v1.api.md', /(?<=\{\r?\n {4}readonly kind: 'view';\r?\n(?: {4}.*\r?\n){2}) {4}readonly read\?: ReadRef;\r?\n/, 'Definition.read from host/ui-extensions@1'],
+    ['packages/omniviewdev-runtime/api/ui-extensions-v1.api.md', /(?<=\{\r?\n {4}readonly kind: 'view';\r?\n(?: {4}.*\r?\n){2}) {4}readonly read\?: ReadRef;\r?\n/, '.read from host/ui-extensions@1'],
   ])('refuses a removal from %s: %s', (path, line, name) => {
     expect(() => generate(withFile(path, without(line)))).toThrow(name);
   });
@@ -86,7 +86,7 @@ describe('the host contract index', () => {
 
   it.each([
     [kit, "'errors' | 'warnings' | 'info', readonly ThemeContrastDiagnostic", "'errors' | 'warnings', readonly ThemeContrastDiagnostic", 'member:ThemeAdmissionIssue.report.info'],
-    [runtime, "graphVisuals?: Pick<VisualReader, 'get'>", 'graphVisuals?: Pick<VisualReader, never>', 'member:SceneOptions.graphVisuals.get'],
+    [runtime, "graphVisuals?: Pick<VisualReader, 'get'>", 'graphVisuals?: Pick<VisualReader, never>', '.graphVisuals.get from host/ui-runtime@2'],
   ])('refuses the removal of a member that only a mapped type names, inside another shape: %s', (file, text, by, key) => {
     expect(() => generate(replaced(file, text, by))).toThrow(key);
   });
@@ -96,6 +96,25 @@ describe('the host contract index', () => {
     ['a member of a Partial', 'readonly plugin: { readonly name: string;', 'readonly plugin: Partial<{ readonly added: string }> & { readonly name: string;'],
   ])('reads optionality from the resolved property: %s', (_, text, by) => {
     expect(() => generate(replaced(pages, text, by))).not.toThrow();
+  });
+
+  it('lists of a projection only what it keeps', () => {
+    const keys = committed('host/ui-contribution@1').items.map(({ key }) => key).filter((key) => key.startsWith('member:PaletteResourceAddressV1.'));
+    expect(keys).toStrictEqual(['id', 'provider', 'scope', 'scope.dimension', 'scope.value', 'type'].map((name) => `member:PaletteResourceAddressV1.${name}`));
+    expect(() => generate(replaced(pages, "'provider' | 'type' | 'id'> & {", "'provider' | 'type'> & {"))).toThrow('member:PaletteResourceAddressV1.id');
+    const partial = "readonly plugin: Partial<Record<'branding', string>> & { readonly name: string;";
+    expect(() => generate(replaced(pages, 'readonly plugin: { readonly name: string;', partial))).not.toThrow();
+  });
+
+  it.each([
+    'PaletteResourceAddressV1', 'LogOpenOptionsV1', 'LogSourceQueryV1', 'LogSourceSelectionV1', 'LogSourceRuleV1', 'LogSourceFilterV1',
+  ])('lets %s, which only the host builds, gain a required member', (name) => {
+    const opening = new RegExp(`^export type ${name} = [^\\r\\n]*\\{\\r?\\n`, 'm');
+    expect(() => generate(replaced(pages, opening, '$&    readonly added: string;\n'))).not.toThrow();
+  });
+
+  it('lets a scope selection, which only the host builds, gain a required member in a branch', () => {
+    expect(() => generate(replaced(pages, "readonly match: 'any' }", "readonly match: 'any'; readonly added: string }"))).not.toThrow();
   });
 
   it('refuses a member that one branch of a union newly requires, though another branch had the name', () => {

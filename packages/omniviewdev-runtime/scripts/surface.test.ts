@@ -206,6 +206,26 @@ describe('every reachable shape', () => {
     ]);
   });
 
+  it('lists what a utility type gives, and nothing that it leaves out of its input', () => {
+    const projected = report(`
+      export type Kept = Pick<{ keep: { deep: string }; drop: { gone: string } }, 'keep'>;
+      export type Loose = Partial<{ a: { b: string } }>;
+      export type Named = Record<'k', { x: string }>;
+      export type Listed = Readonly<ReadonlyArray<{ id: string }>>;
+      export type Open = Readonly<Record<string, { y: string }>>;
+    `);
+    expect(runtimeSurface(projected).items.map(({ key }) => key).filter((key) => key.startsWith('member:'))).toStrictEqual([
+      'member:Kept.keep',
+      'member:Kept.keep.deep',
+      'member:Listed.id',
+      'member:Loose.a',
+      'member:Loose.a.b',
+      'member:Named.k',
+      'member:Named.k.x',
+      'member:Open.y',
+    ]);
+  });
+
   it.each([
     ['member:Hidden.kept.deep', 'deep: string', 'other?: never'],
     ['member:use.().rows.id', 'id: string', ''],

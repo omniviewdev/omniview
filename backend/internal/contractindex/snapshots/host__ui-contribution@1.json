@@ -6,7 +6,7 @@
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:b7e5184ffbfa66cb94d59bdff3ac370ea63fc0e98ce33bbcbbfabecd213d69dd",
+  "digest": "sha256:55f78dc49ae70109804231990a748dec585aa2b1680c5d41d2dd411faae8a65e",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -914,6 +914,114 @@
     },
     {
       "key": "member:ContributionV1.pages",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].Body",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].icon",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].layout",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].scope",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].subject",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].title",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=custom].usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=detail].definition",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=detail].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=detail].resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=detail].usePage",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=detail].usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=filter-list].definition",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=filter-list].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=filter-list].resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=filter-list].usePage",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=filter-list].usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=list].definition",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=list].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=list].resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=list].usePage",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=list].usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=overview].definition",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=overview].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=overview].usePage",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages[kind=overview].usePrefetch",
       "since": 0
     },
     {
@@ -2525,6 +2633,50 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.content",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.fill",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.outlets",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.sections",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=custom].content",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=custom].fill",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=custom].kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].outlets",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].sections",
+      "since": 0
+    },
+    {
       "key": "member:DetailView.visual",
       "since": 0
     },
@@ -2693,6 +2845,22 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.commands.danger",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.commands.menu",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.commands.primary",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.commands.secondary",
+      "since": 0
+    },
+    {
       "key": "member:ListFilterDefinition.defaultSort",
       "since": 0
     },
@@ -2710,6 +2878,14 @@
     },
     {
       "key": "member:ListFilterDefinition.nouns",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.nouns.one",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.nouns.other",
       "since": 0
     },
     {
@@ -2737,6 +2913,226 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].brand",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].count",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].destructive",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].disabled",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].hints",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].metadata",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].onIntent",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].onSelect",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].shortcut",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].visual",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].brand",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].checked",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].count",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].destructive",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].disabled",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].hints",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].metadata",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].onChange",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].onIntent",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].shortcut",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].visual",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=group].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=group].items",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=group].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=group].label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].onChange",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].options",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=radio].value",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=separator].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=separator].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].brand",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].count",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].destructive",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].disabled",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].hints",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].items",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].metadata",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].onIntent",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].shortcut",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].visual",
+      "since": 0
+    },
+    {
       "key": "member:ListFilterDefinition.rowOutlet",
       "since": 0
     },
@@ -2746,6 +3142,18 @@
     },
     {
       "key": "member:ListFilterDefinition.tile",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.tile.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.tile.tone",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.tile.type",
       "since": 0
     },
     {
@@ -4093,10 +4501,6 @@
       "since": 0
     },
     {
-      "key": "member:PaletteResourceAddressV1.authority",
-      "since": 0
-    },
-    {
       "key": "member:PaletteResourceAddressV1.id",
       "since": 0
     },
@@ -4198,6 +4602,46 @@
     },
     {
       "key": "member:PaletteV1.providers",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=match].filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=match].kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=match].match",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=match].section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=match].supports",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=search].filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=search].kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=search].search",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=search].section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers[kind=search].supports",
       "since": 0
     },
     {
