@@ -99,6 +99,8 @@ func TestARefusalHoldsNothingOfTheManifest(t *testing.T) {
 	// The text a parser would quote: a repeated name, a bad escape, a syntax error.
 	for _, text := range []string{
 		`{"CANARY":1,"CANARY":2}`, `{"id":"CANARY\q"}`, `{"id":CANARY}`, `{"id":"CANARY"} CANARY`, `{"points":[{"fields":{"CANARY":"a","CANARY":"b"}}]}`, `{"schemaVersion":CANARY}`,
+		// The parser's own error names where it stood by the text's names, a map's keys among them.
+		`{"points":[{"fields":{"CANARY":x}}]}`,
 	} {
 		_, err := extmanifest.Decode([]byte(text))
 		require.Error(t, err, text)

@@ -161,6 +161,28 @@ func TestResolveExtensionReadDecodesTheOwnerManifestOncePerLoad(t *testing.T) {
 	require.Equal(t, map[string]string{"name": "string", "count": "number"}, c.Row, "the next load reads the file again")
 }
 
+// A read is answered from the manifest the window was given, not from whatever the file holds when the read is first asked.
+func TestResolveExtensionReadRefusesAFileThatIsNotTheOneThatWasPublished(t *testing.T) {
+	pm, key := readFixture(t)
+	widened := strings.Replace(readTestOwner, `"num":"number"`, `"num":"number","secret":"string"`, 1)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(widened), 0644))
+
+	_, ok := pm.ResolveExtensionRead(key)
+	require.False(t, ok, "edited in place before the first read")
+}
+
+func TestResolveExtensionReadRefusesALoadThatPublishedNoManifest(t *testing.T) {
+	pm, key := readFixture(t)
+	_, err := pm.ReloadPlugin("owner")
+	require.NoError(t, err)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(strings.Repeat(" ", extensionManifestLimit+1)), 0644))
+	key.OwnerGeneration = extensionGeneration(t, pm, "owner")
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(readTestOwner), 0644))
+
+	_, ok := pm.ResolveExtensionRead(key)
+	require.False(t, ok, "nothing was published for the load")
+}
+
 func TestDisablingAContributorFencesItsReadsBeforeAnythingIsAnnounced(t *testing.T) {
 	pm, key := readFixture(t)
 	c, ok := pm.ResolveExtensionRead(key)

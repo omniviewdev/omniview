@@ -81,8 +81,8 @@ func hostTargets() string {
 // it asks only for the facts of its point, has an order that is a whole number of the range the catalogue gives, and an action that its placement takes; it is bound to
 // that point and to no other, once; and nothing else is bound to a point of the host. The name an item's command is exported under is the id of no other offer. A plugin
 // declares no point and defines no protocol under an owner the host reserves.
-// A manifest that has not the shape of one (extmanifest.Decode) is not refused here: the window's decoder refuses it, in its own words, and decides every other rule. The
-// error names the offer.
+// A manifest that has not the shape of one (extmanifest.Decode) is not refused here: the window's decoder refuses it, in its own words, and decides every other rule. Text
+// that is not UTF-8 is the exception, which the window would read with its bytes replaced: the host publishes none of it, and it does not come here. The error names the offer.
 func CheckHostBindings(manifest []byte) error {
 	decoded, readable := decode(manifest)
 	if !readable {

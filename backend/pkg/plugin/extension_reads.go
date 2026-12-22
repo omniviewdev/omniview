@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"crypto/sha256"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -68,10 +69,19 @@ func readEndpoint(name string) (string, string, bool) {
 }
 
 // declaredRead answers the read an owner's point declares for this load. The manifest is read once per load, from the
-// load's own package: the assets directory of an installed plugin, the snapshot of a development link.
+// load's own package: the assets directory of an installed plugin, the snapshot of a development link. It is the
+// manifest the window was given, by its digest: a load that published none declares no read.
 func (pm *pluginManager) declaredRead(s *extensionInstall, point string) (declaredRead, bool) {
+	published := s.manifestDigest.Load()
+	if published == nil {
+		var none declaredRead
+		return none, false
+	}
 	s.readsOnce.Do(func() {
 		data, err := pm.readInstallAsset(s, extensionManifestFile, extensionManifestLimit)
+		if err == nil && sha256.Sum256(data) != *published {
+			err = errExtensionUnavailable
+		}
 		if err != nil {
 			s.readsErr = err
 			return

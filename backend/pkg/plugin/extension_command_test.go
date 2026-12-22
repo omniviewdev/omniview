@@ -217,13 +217,14 @@ func TestResolveExtensionCommandRefusesAnItemOfTheHostThatIsNotTheOfferTheHostPu
 	other, ok := extplace.Lookup(extplace.PlacementTopBar)
 	require.True(t, ok)
 	for name, change := range map[string]func(map[string]any){
-		"no question to ask":           func(offer map[string]any) { offer["action"] = map[string]any{"kind": "command"} },
-		"a protocol of another point":  func(offer map[string]any) { offer["protocol"] = other.HostPoint.Protocol },
-		"facts of its own":             func(offer map[string]any) { offer["fields"] = map[string]string{"connection": "string"} },
-		"optional facts of its own":    func(offer map[string]any) { offer["optional"] = []string{"connection"} },
-		"a label that is blank":        func(offer map[string]any) { offer["label"] = " " },
-		"a schema of its own":          func(offer map[string]any) { offer["schema"] = map[string]string{"label": "string", "value": "string"} },
-		"a kind that is not the point": func(offer map[string]any) { offer["kind"] = extplace.KindMenu },
+		"no question to ask":               func(offer map[string]any) { offer["action"] = map[string]any{"kind": "command"} },
+		"a protocol of another point":      func(offer map[string]any) { offer["protocol"] = other.HostPoint.Protocol },
+		"facts of its own":                 func(offer map[string]any) { offer["fields"] = map[string]string{"connection": "string"} },
+		"optional facts of its own":        func(offer map[string]any) { offer["optional"] = []string{"connection"} },
+		"a list of optional facts of none": func(offer map[string]any) { offer["optional"] = []string{} },
+		"a label that is blank":            func(offer map[string]any) { offer["label"] = " " },
+		"a schema of its own":              func(offer map[string]any) { offer["schema"] = map[string]string{"label": "string", "value": "string"} },
+		"a kind that is not the point":     func(offer map[string]any) { offer["kind"] = extplace.KindMenu },
 	} {
 		t.Run(name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, change)
@@ -270,6 +271,7 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *
 		"explicit false":    strings.Replace(commandContributorManifest, `"destructive":true`, `"destructive":false`, 1),
 		"mixed action":      strings.Replace(commandContributorManifest, `"kind":"command","confirm"`, `"kind":"command","point":"owner/tasks","confirm"`, 1),
 		"wrong manifest ID": strings.Replace(commandContributorManifest, `"id":"peer"`, `"id":"impostor"`, 1),
+		"no condition":      strings.Replace(commandContributorManifest, `"when":[{"field":"tags","includes":"active"}]`, `"when":[]`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(bad), 0644))
@@ -280,6 +282,24 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *
 	}
 	require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(commandContributorManifest), 0644))
 	reloadPeer(t)
+	// A list of optional facts that names none is refused, on both sides of it so that they agree.
+	reloadBoth := func(t *testing.T, owner, peer string) bool {
+		t.Helper()
+		require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/"+extensionManifestFile, []byte(owner), 0644))
+		require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(peer), 0644))
+		_, err := pm.ReloadPlugin("owner")
+		require.NoError(t, err)
+		request.OwnerGeneration = extensionGeneration(t, pm, "owner")
+		reloadPeer(t)
+		_, ok := pm.ResolveExtensionCommand(request)
+		return ok
+	}
+	none := func(manifest string) string {
+		return strings.ReplaceAll(manifest, `"optional":["area"]`, `"optional":[]`)
+	}
+	require.False(t, reloadBoth(t, none(commandOwnerManifest), none(commandContributorManifest)), "optional facts of none")
+	require.True(t, reloadBoth(t, commandOwnerManifest, commandContributorManifest))
+
 	owner := strings.Replace(commandOwnerManifest, `"rank":"number"`, `"rank":"string"`, 1)
 	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/"+extensionManifestFile, []byte(owner), 0644))
 	_, err := pm.ReloadPlugin("owner")

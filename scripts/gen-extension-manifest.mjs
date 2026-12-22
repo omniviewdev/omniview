@@ -212,8 +212,9 @@ function typescript({ grammar, objects }) {
     '} as const;',
     '',
   ];
+  out.push('// What a manifest that has the shape holds. No member is required: the shape does not look for one, and `wire.ts` does.', '');
   for (const { name, members } of objects) {
-    out.push(`export type Raw${name} = {`, ...members.map((held) => `  readonly ${held.member}${held.required ? '' : '?'}: ${typescriptType(held)};`), '};', '');
+    out.push(`export type Raw${name} = {`, ...members.map((held) => `  readonly ${held.member}?: ${typescriptType(held)};`), '};', '');
   }
 
   out.push(

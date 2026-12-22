@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
@@ -275,19 +276,20 @@ func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
 func (s *extensionInstall) extensionSource(manifest []byte, err error) *plugintypes.ExtensionSource {
 	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
 	switch {
-	case err == nil && s.pinManifest(sha256.Sum256(manifest)):
+	case errors.Is(err, errExtensionTooLarge):
+		source.Error = "extensions.v1.json is larger than 256 KiB."
+	// Text that is not UTF-8 is not JSON, and no packager writes it. It would reach the window with its bytes replaced, as a manifest that nothing here had read.
+	case err != nil || !utf8.Valid(manifest):
+		source.Error = "extensions.v1.json could not be read."
+	case s.pinManifest(sha256.Sum256(manifest)):
 		s.bindingsOnce.Do(func() { s.bindingsErr = extplace.CheckHostBindings(manifest) })
 		if s.bindingsErr != nil {
 			source.Error = s.bindingsErr.Error()
 		} else {
 			source.Manifest = string(manifest)
 		}
-	case err == nil:
-		source.Error = "extensions.v1.json changed. Reload the plugin to publish it."
-	case errors.Is(err, errExtensionTooLarge):
-		source.Error = "extensions.v1.json is larger than 256 KiB."
 	default:
-		source.Error = "extensions.v1.json could not be read."
+		source.Error = "extensions.v1.json changed. Reload the plugin to publish it."
 	}
 	return source
 }

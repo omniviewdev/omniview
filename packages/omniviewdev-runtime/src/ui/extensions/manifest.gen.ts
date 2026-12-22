@@ -31,64 +31,66 @@ export const BOUNDS = {
   manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024 },
 } as const;
 
-export type RawPoint = {
-  readonly id: string;
-  readonly label: string;
-  readonly kind: string;
-  readonly protocol: string;
-  readonly fields: Readonly<Record<string, string>>;
-  readonly schema?: RawSchema;
-  readonly optional?: ReadonlyArray<string>;
-  readonly read?: RawRead;
-  readonly placement: string;
-  readonly contract: RawContract;
-};
+// What a manifest that has the shape holds. No member is required: the shape does not look for one, and `wire.ts` does.
 
-export type RawOffer = {
-  readonly id: string;
-  readonly label: string;
-  readonly kind: string;
-  readonly protocol: string;
+export type RawPoint = {
+  readonly id?: string;
+  readonly label?: string;
+  readonly kind?: string;
+  readonly protocol?: string;
   readonly fields?: Readonly<Record<string, string>>;
   readonly schema?: RawSchema;
   readonly optional?: ReadonlyArray<string>;
   readonly read?: RawRead;
-  readonly requests: ReadonlyArray<string>;
+  readonly placement?: string;
+  readonly contract?: RawContract;
+};
+
+export type RawOffer = {
+  readonly id?: string;
+  readonly label?: string;
+  readonly kind?: string;
+  readonly protocol?: string;
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly schema?: RawSchema;
+  readonly optional?: ReadonlyArray<string>;
+  readonly read?: RawRead;
+  readonly requests?: ReadonlyArray<string>;
   readonly action?: RawAction;
   readonly requestRead?: boolean;
   readonly order?: unknown;
 };
 
 export type RawBinding = {
-  readonly offer: string;
-  readonly target: string;
+  readonly offer?: string;
+  readonly target?: string;
   readonly when?: ReadonlyArray<RawComparison>;
 };
 
 export type RawComparison = {
-  readonly field: string;
+  readonly field?: string;
   readonly equals?: string | number;
   readonly includes?: string;
 };
 
 export type RawContract = {
-  readonly package: string;
-  readonly version: string;
-  readonly export: string;
+  readonly package?: string;
+  readonly version?: string;
+  readonly export?: string;
 };
 
 export type RawRead = {
-  readonly id: string;
-  readonly row: Readonly<Record<string, string>>;
+  readonly id?: string;
+  readonly row?: Readonly<Record<string, string>>;
 };
 
 export type RawSchema = {
-  readonly label: string;
-  readonly value: string;
+  readonly label?: string;
+  readonly value?: string;
 };
 
 export type RawAction = {
-  readonly kind: string;
+  readonly kind?: string;
   readonly point?: string;
   readonly offer?: string;
   readonly id?: string;
@@ -96,18 +98,18 @@ export type RawAction = {
 };
 
 export type RawConfirm = {
-  readonly title: string;
-  readonly body: string;
-  readonly verb: string;
+  readonly title?: string;
+  readonly body?: string;
+  readonly verb?: string;
   readonly destructive?: boolean;
 };
 
 export type RawManifest = {
-  readonly schemaVersion: 1;
-  readonly id: string;
-  readonly points: ReadonlyArray<RawPoint>;
-  readonly offers: ReadonlyArray<RawOffer>;
-  readonly bindings: ReadonlyArray<RawBinding>;
+  readonly schemaVersion?: 1;
+  readonly id?: string;
+  readonly points?: ReadonlyArray<RawPoint>;
+  readonly offers?: ReadonlyArray<RawOffer>;
+  readonly bindings?: ReadonlyArray<RawBinding>;
 };
 
 export type Shape =
