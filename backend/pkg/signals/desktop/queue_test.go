@@ -775,9 +775,7 @@ func TestTheQueueImportsOnlyTheStandardLibraryAndTheSDK(t *testing.T) {
 			path, unquoteErr := strconv.Unquote(spec.Path.Value)
 			require.NoError(t, unquoteErr)
 			if strings.Contains(strings.SplitN(path, "/", 2)[0], ".") {
-				assert.Contains(t, []string{
-					"github.com/omniviewdev/plugin-sdk/pkg/signals", "github.com/omniviewdev/plugin-sdk/pkg/severity",
-				}, path, "%s", file)
+				assert.Equal(t, "github.com/omniviewdev/plugin-sdk/pkg/signals", path, "%s", file)
 			}
 		}
 	}

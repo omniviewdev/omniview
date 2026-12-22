@@ -19,9 +19,10 @@ import (
 //	{"seq":3,"type":"event","event":{"kind":"…",…}}
 //
 // A frame is the window JSON of the SDK's pkg/signals. The frames of rows are those of a live session. The table entries that are new to the session come in frames of their
-// own, with no row, ahead of the frames whose rows name them. A frame past what one payload holds is sent as several. All of these keep the number of the frame that they
-// were made from. dropped is left out when nothing was: it counts the lines of logs that were dropped by the number of their source, and the events by the number of their
-// subject. An answer holds the whole of a poll, with the members of a QueryAnswer.
+// own, with no row, ahead of the frames whose rows name them, and what was cut from the rows of a payload is said by one frame with no row. A frame of lines past what one
+// payload holds is sent as several. A frame of events is sent without the rows that a later one has replaced. All of these keep the number of the frame that they were made
+// from. dropped is left out when nothing was: it counts the lines of logs that were dropped by the number of their source, and the events by the number of their subject. An
+// answer holds the whole of a poll, with the members of a QueryAnswer.
 //
 // An event is a report of the session or its end. kind says which member it has:
 //
@@ -214,23 +215,20 @@ func (q *Queue) answerBody(frames []signals.Frame, noData []NoData) ([]byte, err
 	return append(append(out, `],"noData":`...), encoded...), nil
 }
 
-// encodePayload writes the payload of an item with its number: what was written when it was given stands in it as it is, and around that what is known only now.
-func (q *Queue) encodePayload(seq uint64, it *item) (string, error) {
+// encodePayload writes the payload of an item with its number: what was written when it was given stands in it as it is, and around that what is known only now. The second
+// result says that rows could not be written.
+func (q *Queue) encodePayload(seq uint64, it *item) (string, bool) {
 	var out strings.Builder
 	out.Grow(it.charge())
 	out.WriteString(`{"seq":`)
 	out.WriteString(strconv.FormatUint(seq, decimal))
-	var err error
+	broken := false
 	switch {
-	case it.kind == itemEnd:
-		report := bareReport(signals.SessionEnded)
-		report.Cause = it.cause
-		err = writeMember(&out, `,"type":"event","event":`, report)
 	case it.kind == itemReport && it.body == nil:
 		var retired signals.SessionEvent
 		retired.Kind, retired.Retired = signals.SessionRetired, it.retired
-		err = writeMember(&out, `,"type":"event","event":`, reportOf(&retired))
-	case it.kind == itemReport:
+		broken = writeMember(&out, `,"type":"event","event":`, reportOf(&retired)) != nil
+	case it.kind == itemReport, it.kind == itemEnd:
 		out.WriteString(`,"type":"event","event":`)
 		out.Write(it.body)
 	case it.kind == itemAnswer:
@@ -241,38 +239,49 @@ func (q *Queue) encodePayload(seq uint64, it *item) (string, error) {
 		out.Write(it.body)
 		out.WriteByte(']')
 	default:
-		err = q.writeRows(&out, it)
+		broken = q.writeRows(&out, it)
 	}
 	out.WriteByte('}')
-	return out.String(), err
+	return out.String(), broken
 }
 
-// writeRows writes the members of a payload of rows: its frames of table entries and lines as they wait, the frame of its events, and what was dropped.
-func (q *Queue) writeRows(out *strings.Builder, it *item) error {
+// writeRows writes the members of a payload of rows: what was cut, its frames as they wait, and what was dropped. A frame that cannot be written has its rows counted with
+// what was dropped, and is reported.
+func (q *Queue) writeRows(out *strings.Builder, it *item) bool {
 	out.WriteString(`,"type":"rows","frames":[`)
-	for i := range it.parts {
-		if i > 0 {
+	frames, broken := 0, false
+	write := func(written []byte) {
+		if frames > 0 {
 			out.WriteByte(',')
 		}
-		out.Write(it.parts[i].json)
+		frames++
+		out.Write(written)
 	}
-	if it.events != nil {
-		frame, err := it.events.wire()
-		if err != nil {
-			return err
+	if it.cut != nil {
+		frame := it.cut.frame
+		frame.Meta.Truncated = signals.Cut(it.cut.causes...)
+		broken = q.scratchFrame(&frame, write) != nil
+	}
+	for i := range it.parts {
+		p := &it.parts[i]
+		if p.events == nil {
+			write(p.json)
+			continue
 		}
-		if len(it.parts) > 0 {
-			out.WriteByte(',')
-		}
-		if err = q.scratchFrame(&frame, func(written []byte) { out.Write(written) }); err != nil {
-			return err
+		frame := p.events.toSend()
+		if q.scratchFrame(&frame, write) != nil {
+			broken = true
+			if it.dropped == nil {
+				it.dropped = make(map[uint32]int)
+			}
+			p.count(it.dropped)
 		}
 	}
 	out.WriteByte(']')
 	if len(it.dropped) > 0 {
-		return writeMember(out, `,"dropped":`, it.dropped)
+		broken = writeMember(out, `,"dropped":`, it.dropped) != nil || broken
 	}
-	return nil
+	return broken
 }
 
 // writeMember writes a member of a payload with its name.

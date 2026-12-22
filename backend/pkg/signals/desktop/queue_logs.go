@@ -14,15 +14,19 @@ const (
 	logSource = 3
 	// halves is what a part past what one payload holds is made into.
 	halves = 2
+	// causeBytes is more than every cause of a cut takes beside one.
+	causeBytes = 128
 )
 
-// part is a frame that waits as its JSON: a frame of table entries, which has no row and is never dropped, or a frame of lines.
+// part is a frame that waits: a frame of table entries, which has no row and is never dropped, or a frame of lines, both as their JSON, or an events frame.
 type part struct {
 	json []byte
+	// rows is the lines of a frame of them.
 	rows int
 	// entries is the table entries of a frame of them, and counts the lines of each source of a frame of lines.
 	entries int
 	counts  []sourceRows
+	events  *eventRows
 }
 
 type sourceRows struct {
@@ -42,14 +46,44 @@ func (p part) item() *item {
 	return it
 }
 
-// tableParts writes what a frame brings besides its rows, its table entries and what was cut, as frames with no row, and nothing when it brings neither. Entries past what one
-// payload holds are written in several.
+// cutNote is what was cut from the rows of a payload, which is said once for all of them.
+type cutNote struct {
+	// frame has no row and no table entry: the causes are written with it.
+	frame  signals.Frame
+	causes []signals.Cause
+	// size is the bytes of the frame that says them, or more.
+	size int
+}
+
+// noteCut takes what a frame says was cut.
+func (q *Queue) noteCut(frame *signals.Frame) (*cutNote, error) {
+	note := &cutNote{frame: selectedFrame(frame, nil), causes: slices.Clone(frame.Meta.Truncated.Causes), size: 0}
+	note.frame.Meta.Subjects, note.frame.Meta.Sources = nil, nil
+	n, err := q.frameLen(&note.frame)
+	note.size = n + causeBytes
+	return note, err
+}
+
+// with is what both notes say.
+func (n *cutNote) with(more *cutNote) *cutNote {
+	if n == nil {
+		return more
+	}
+	if more == nil {
+		return n
+	}
+	return &cutNote{frame: more.frame, causes: signals.Cut(append(slices.Clone(n.causes), more.causes...)...).Causes, size: max(n.size, more.size)}
+}
+
+// tableParts writes the table entries of a frame as frames with no row, one or, past what one payload holds, several.
 func (q *Queue) tableParts(frame *signals.Frame) ([]part, error) {
 	meta := &frame.Meta
-	if frame.Rows > 0 && len(meta.Subjects) == 0 && len(meta.Sources) == 0 && !meta.Truncated.Truncated {
+	if len(meta.Subjects) == 0 && len(meta.Sources) == 0 {
 		return nil, nil
 	}
-	return q.appendTables(nil, slicedFrame(frame, 0, 0), meta.Subjects, meta.Sources)
+	bare := selectedFrame(frame, nil)
+	bare.Meta.Truncated = signals.Cut() // What was cut is kept apart.
+	return q.appendTables(nil, bare, meta.Subjects, meta.Sources)
 }
 
 // appendTables writes bare with the entries, or with each half of them when that is more than one payload holds. Every subject goes before the first source, which names one.
@@ -61,18 +95,17 @@ func (q *Queue) appendTables(parts []part, bare signals.Frame, subjects []signal
 	}
 	entries := len(subjects) + len(sources)
 	if len(json)+envelopeBytes <= q.limits.BatchBytes || entries <= 1 {
-		return append(parts, part{json: json, rows: 0, entries: entries, counts: nil}), nil
+		return append(parts, part{json: json, rows: 0, entries: entries, counts: nil, events: nil}), nil
 	}
 	half := entries / halves
 	first := min(half, len(subjects))
 	if parts, err = q.appendTables(parts, bare, subjects[:first], sources[:half-first]); err != nil {
 		return nil, err
 	}
-	bare.Meta.Truncated = signals.Cut() // It is said once.
 	return q.appendTables(parts, bare, subjects[first:], sources[half-first:])
 }
 
-// lineParts writes the lines of a frame, without what tableParts writes of it, in as many parts as payloads of lines take them.
+// lineParts writes the lines of a frame, without its table entries and what was cut, in as many parts as payloads of lines take them.
 func (q *Queue) lineParts(parts []part, frame *signals.Frame) ([]part, error) {
 	lines := *frame
 	lines.Meta.Subjects, lines.Meta.Sources, lines.Meta.Truncated = nil, nil, signals.Cut()
@@ -87,7 +120,11 @@ func (q *Queue) lineParts(parts []part, frame *signals.Frame) ([]part, error) {
 func (q *Queue) appendLines(parts []part, lines *signals.Frame, start, end int) ([]part, error) {
 	piece := *lines
 	if start > 0 || end < lines.Rows {
-		piece = slicedFrame(lines, start, end)
+		rows := make([]int, end-start)
+		for i := range rows {
+			rows[i] = start + i
+		}
+		piece = selectedFrame(lines, rows)
 	}
 	json, err := q.frameJSON(&piece)
 	if err != nil {
@@ -100,7 +137,7 @@ func (q *Queue) appendLines(parts []part, lines *signals.Frame, start, end int) 
 		}
 		return q.appendLines(parts, lines, middle, end)
 	}
-	return append(parts, part{json: json, rows: end - start, entries: 0, counts: countSources(piece.Fields[logSource].Refs)}), nil
+	return append(parts, part{json: json, rows: end - start, entries: 0, counts: countSources(piece.Fields[logSource].Refs), events: nil}), nil
 }
 
 // countSources is the lines of each source of a column of them.
@@ -118,52 +155,57 @@ func countSources(refs []uint32) []sourceRows {
 	return counts
 }
 
-// slicedFrame is a frame of the rows from start up to end, with what the whole says of itself. It owns its columns.
-func slicedFrame(frame *signals.Frame, start, end int) signals.Frame {
+// selectedFrame is a logs or events frame of the rows, in their order, with what the whole says of itself. It owns its columns.
+func selectedFrame(frame *signals.Frame, rows []int) signals.Frame {
 	out := *frame
-	out.Rows = end - start
+	out.Rows = len(rows)
 	out.Fields = slices.Clone(frame.Fields)
 	for i := range out.Fields {
 		f := &out.Fields[i]
-		f.Valid = slicedBits(f.Valid, start, end)
-		f.Bits = slicedBits(f.Bits, start, end)
-		f.Times = sliced(f.Times, start, end)
-		f.Numbers = sliced(f.Numbers, start, end)
-		f.Ints = sliced(f.Ints, start, end)
-		f.Codes = sliced(f.Codes, start, end)
-		f.Refs = sliced(f.Refs, start, end)
-		if f.Grid.Step > 0 {
-			f.Grid.From += int64(start) * f.Grid.Step
-		}
+		f.Valid = selectedBits(f.Valid, rows)
+		f.Bits = selectedBits(f.Bits, rows)
+		f.Times = selected(f.Times, rows)
+		f.Numbers = selected(f.Numbers, rows)
+		f.Ints = selected(f.Ints, rows)
+		f.Codes = selected(f.Codes, rows)
+		f.Refs = selected(f.Refs, rows)
 		if len(f.Offsets) > 0 {
-			from, to := f.Offsets[start], f.Offsets[end]
-			offsets := sliced(f.Offsets, start, end+1)
-			for j := range offsets {
-				offsets[j] -= from
+			offsets, size := make([]uint32, len(rows)+1), 0
+			for _, row := range rows {
+				size += int(f.Offsets[row+1] - f.Offsets[row])
 			}
-			f.Offsets, f.Blob = offsets, slices.Clone(f.Blob[from:to])
+			blob := make([]byte, 0, size)
+			for j, row := range rows {
+				blob = append(blob, f.Bytes(row)...)
+				offsets[j+1] = uint32(len(blob)) //nolint:gosec // A part of a blob whose offsets are uint32.
+			}
+			f.Offsets, f.Blob = offsets, blob
 		}
 	}
 	return out
 }
 
-// sliced is a copy of the elements from start up to end of a column, and nil for a field that has no such column.
-func sliced[E any](column []E, start, end int) []E {
+// selected is the elements of the rows of a column, and nil for a field that has no such column.
+func selected[E any](column []E, rows []int) []E {
 	if len(column) == 0 {
 		return nil
 	}
-	return slices.Clone(column[start:end])
+	out := make([]E, len(rows))
+	for i, row := range rows {
+		out[i] = column[row]
+	}
+	return out
 }
 
-// slicedBits is the bits from start up to end of a bit set, and nil for none.
-func slicedBits(bits []byte, start, end int) []byte {
+// selectedBits is the bits of the rows of a bit set, and nil for none.
+func selectedBits(bits []byte, rows []int) []byte {
 	if bits == nil {
 		return nil
 	}
 	const perByte = 8
-	out := make([]byte, (end-start+perByte-1)/perByte)
-	for i := range end - start {
-		if at := start + i; bits[at/perByte]&(1<<(at%perByte)) != 0 {
+	out := make([]byte, (len(rows)+perByte-1)/perByte)
+	for i, at := range rows {
+		if bits[at/perByte]&(1<<(at%perByte)) != 0 {
 			out[i/perByte] |= 1 << (i % perByte)
 		}
 	}
@@ -172,7 +214,7 @@ func slicedBits(bits []byte, start, end int) []byte {
 
 // batchLocked adds a part of a logs frame to the payload being built. One that would take it past its bounds starts the next.
 func (q *Queue) batchLocked(next *item) {
-	if b := q.batch; b != nil && (b.rows+next.rows > q.limits.BatchRows || b.charge()+next.charge()-envelopeBytes > q.limits.BatchBytes) {
+	if b := q.batch; b != nil && (b.rows+next.rows > q.limits.BatchRows || !b.takes(next, q.limits.BatchBytes)) {
 		q.sealLocked()
 	}
 	if q.batch == nil {
@@ -223,7 +265,13 @@ func (q *Queue) sealLocked() {
 
 // join takes the payload that follows it into the item.
 func (it *item) join(after *item) {
+	for i := range after.parts {
+		if held := after.parts[i].events; held != nil {
+			held.owner = it
+		}
+	}
 	it.parts = append(it.parts, after.parts...)
+	it.cut = it.cut.with(after.cut)
 	it.rows, it.size = it.rows+after.rows, it.size+after.size
 	it.entries, it.tableBytes, it.keys = it.entries+after.entries, it.tableBytes+after.tableBytes, it.keys+after.keys
 	for n, count := range after.dropped {
@@ -234,21 +282,27 @@ func (it *item) join(after *item) {
 	}
 }
 
-// empty drops the rows of an item of rows, counting each by the source of a line or the subject of an event. Its frames of table entries stay.
+// count adds the rows of the part to the counts, by the source of a line or the subject of an event.
+func (p *part) count(counts map[uint32]int) {
+	for _, c := range p.counts {
+		counts[c.source] += c.rows
+	}
+	if p.events != nil {
+		for n, rows := range p.events.subjects {
+			counts[n] += rows
+		}
+	}
+}
+
+// empty drops the rows of an item of rows and counts them. Its frames of table entries and what was cut stay.
 func (it *item) empty() {
 	if it.dropped == nil {
 		it.dropped = make(map[uint32]int)
 	}
-	for _, p := range it.parts {
-		for _, count := range p.counts {
-			it.dropped[count.source] += count.rows
-		}
+	for i := range it.parts {
+		it.parts[i].count(it.dropped)
 	}
 	// What stays takes only its own room.
-	it.parts = append([]part(nil), slices.DeleteFunc(it.parts, func(p part) bool { return p.rows > 0 })...)
-	if it.events != nil {
-		it.events.countSubjects(it.dropped)
-		it.events = nil
-	}
-	it.rows, it.size, it.keys, it.envelopes = 0, 0, 0, 1
+	it.parts = append([]part(nil), slices.DeleteFunc(it.parts, func(p part) bool { return p.rows > 0 || p.events != nil })...)
+	it.rows, it.size, it.keys = 0, 0, 0
 }

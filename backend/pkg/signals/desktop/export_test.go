@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -12,6 +13,9 @@ type QueueLimits = queueLimits
 // BeforeEncoding makes the queue call f, under no lock, before it writes each payload. A test sets it before it gives the queue anything.
 func (q *Queue) BeforeEncoding(f func()) { q.encoding = f }
 
+// CountBytes is what one count of dropped rows is taken to cost.
+const CountBytes = countBytes
+
 // Emptied is how many payloads that wait have no row, and how many of those still hold events.
 func (q *Queue) Emptied() (int, int) {
 	q.mu.Lock()
@@ -20,7 +24,7 @@ func (q *Queue) Emptied() (int, int) {
 	for _, it := range q.items {
 		if it.bare() {
 			bare++
-			if it.events != nil {
+			if slices.ContainsFunc(it.parts, func(p part) bool { return p.events != nil }) {
 				holding++
 			}
 		}
@@ -60,8 +64,10 @@ func (q *Queue) HeldEventRoom() (int, int) {
 	defer q.mu.Unlock()
 	held, room := 0, 0
 	for _, it := range q.items {
-		if it.events != nil && it.events.at != nil {
-			held, room = held+len(it.events.list), room+cap(it.events.list)
+		for _, p := range it.parts {
+			if p.events != nil {
+				held, room = held+p.events.rows, room+cap(p.events.ids)
+			}
 		}
 	}
 	return held, room
@@ -84,13 +90,49 @@ func (q *Queue) HeldKept() int {
 	return q.kept
 }
 
-// Recount is what the counters of the queue say less than, or more than, what it holds.
+// recounted is the item as its parts give it, whatever it says of itself.
+func recounted(it *item) item {
+	out := *it
+	if it.kind != itemRows {
+		return out
+	}
+	out.rows, out.size, out.tableBytes, out.entries, out.keys = 0, 0, 0, 0, 0
+	for _, p := range it.parts {
+		out.entries += p.entries
+		switch {
+		case p.events != nil:
+			held, subjects := p.events, map[uint32]bool{}
+			out.size += held.measured
+			for row, dead := range held.dead {
+				if dead {
+					out.size -= held.texts[row]
+					continue
+				}
+				out.rows++
+				subjects[held.frame.Fields[eventSubject].Refs[row]] = true
+			}
+			out.keys += len(subjects)
+		case p.rows > 0:
+			out.rows, out.size, out.keys = out.rows+p.rows, out.size+len(p.json), out.keys+len(p.counts)
+		default:
+			out.tableBytes += len(p.json)
+		}
+	}
+	return out
+}
+
+// Recount is what the counters of the queue say less than, or more than, what it holds, counted from the rows that it holds.
 func (q *Queue) Recount() string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	var want Queue
-	for _, it := range q.items {
-		want.countLocked(it, 1)
+	for i, it := range q.items {
+		counted := recounted(it)
+		got := [...]int{it.rows, it.size, it.tableBytes, it.entries, it.keys}
+		if held := [...]int{counted.rows, counted.size, counted.tableBytes, counted.entries, counted.keys}; got != held {
+			return fmt.Sprintf("item %d says rows, size, tableBytes, entries, keys are %v and holds %v", i, got, held)
+		}
+		want.countLocked(&counted, 1)
 	}
 	for _, payload := range q.inflight {
 		want.inflightBytes += payload.bytes
@@ -126,8 +168,10 @@ func (q *Queue) HeldFrames() []signals.Frame {
 	defer q.mu.Unlock()
 	var frames []signals.Frame
 	for _, it := range q.items {
-		if it.events != nil && it.events.at == nil {
-			frames = append(frames, it.events.frame)
+		for _, p := range it.parts {
+			if p.events != nil && p.events.rows == len(p.events.ids) {
+				frames = append(frames, p.events.frame)
+			}
 		}
 	}
 	return frames

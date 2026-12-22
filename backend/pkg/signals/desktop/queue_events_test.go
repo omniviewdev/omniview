@@ -64,8 +64,8 @@ func TestAGrownEventReplacesItsUnsentVersion(t *testing.T) {
 		synctest.Wait()
 
 		require.Equal(t, []string{"ready", "rows"}, window.labels())
-		assert.Equal(t, []string{"a", "c", "b"}, window.column("id"), "one version of each event, newest first")
-		assert.Equal(t, []string{"twice", "once", "once"}, window.column("message"))
+		assert.Equal(t, []string{"b", "c", "a"}, window.column("id"), "one version of each event, the newest in the frame that brought it")
+		assert.Equal(t, []string{"once", "once", "twice"}, window.column("message"))
 		assert.Empty(t, window.dropped(), "a version that a newer one replaced is not a lost event")
 		assert.Equal(t, []string{"once", "once"}, []string{string(first.Fields[4].Bytes(0)), string(first.Fields[4].Bytes(1))}, "the caller's frame is not changed")
 	})
@@ -89,7 +89,7 @@ func TestAnEventThatIsSentAsItCameIsNotRebuilt(t *testing.T) {
 // Events that a window has no room for are dropped as lines are: the oldest payload, each event counted by its subject.
 func TestEventsBehindPastThePlacesAreDroppedOldestFirstAndCounted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedRows, l.Payloads, l.ReportPlaces = 8, 3, 1 })
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedBytes, l.Payloads, l.ReportPlaces = 4<<10, 3, 1 })
 		f := &feed{}
 		for i := range 20 {
 			require.True(t, queue.Frame(f.events(t, ev{"e" + strconv.Itoa(i), int64(i + 1), "once"})))
