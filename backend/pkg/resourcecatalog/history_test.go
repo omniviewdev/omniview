@@ -44,17 +44,17 @@ func TestCatalogComparesNoHistoryDeclaration(t *testing.T) {
 		"a fact is no longer kept": {Type: "t", Facts: phase(resourcev2.FactTrackNone)},
 		"a fact keeps the latest":  {Type: "t", Facts: phase("")},
 	} {
-		if !sameTargetContract(declared, changed) {
+		if !SameTargetContract(declared, changed) {
 			t.Errorf("%s: a history-only change is another target", name)
 		}
-		if !sameTargetContract(changed, declared) {
+		if !SameTargetContract(changed, declared) {
 			t.Errorf("%s: a history-only change is another target, read the other way", name)
 		}
 	}
 	// What backs the type still decides.
 	other := declared
 	other.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
-	if sameTargetContract(declared, other) {
+	if SameTargetContract(declared, other) {
 		t.Fatal("a changed identity dimension is the same target")
 	}
 }

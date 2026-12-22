@@ -51,8 +51,9 @@ type Publication struct {
 	Err      error
 }
 
-// Resolved is told of each resolution of a representation's schema that is published. It is called under no lock of
-// the catalog, before any waiter of the resolution has its answer.
+// Resolved is told of each resolution of a representation's schema that is published, and of the same one again, with
+// the same Sequence, each time it answers a later reader. It is called under no lock of the catalog, before any waiter
+// of the resolution has its answer.
 type Resolved func(Publication)
 
 // OnResolved sets who is told. It is set before the catalog is used.
@@ -140,6 +141,8 @@ type resolutionOutcome struct {
 	result   Resolution
 	err      error
 	observed time.Time
+	// publication is what was told of the answer when it was read; its Sequence is zero where nothing was.
+	publication Publication
 }
 
 // Resolution is one coherent target observation. A nil Schema is known absence
@@ -185,7 +188,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 		for _, representation := range descriptor.Representations {
 			id := [2]string{typ.Type, representation.ID}
 			e := s.entries[id]
-			if e == nil || !sameTargetContract(e.Descriptor, descriptor) || e.RepresentationRevision != representation.Revision {
+			if e == nil || !SameTargetContract(e.Descriptor, descriptor) || e.RepresentationRevision != representation.Revision {
 				if e != nil {
 					c.retireEntryLocked(e)
 				}
@@ -201,7 +204,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 	}
 	for id, e := range s.aux {
 		descriptor, ok := descriptors[e.Type]
-		if !ok || !sameTargetContract(e.Descriptor, descriptor) {
+		if !ok || !SameTargetContract(e.Descriptor, descriptor) {
 			c.retireEntryLocked(e)
 			delete(s.aux, id)
 		}
@@ -217,7 +220,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 // is another backing target, as a changed hint is. A history declaration
 // (ResourceType.History, FactField.Track) says how a type is recorded, not what
 // backs it, so changing one keeps the target.
-func sameTargetContract(a, b resourcev2.ResourceType) bool {
+func SameTargetContract(a, b resourcev2.ResourceType) bool {
 	return a.Type == b.Type && sameDimensions(a.IdentityDimensions, b.IdentityDimensions) &&
 		sameDimensions(a.QueryDimensions, b.QueryDimensions) &&
 		reflect.DeepEqual(a.NativeAuthorityHint, b.NativeAuthorityHint) &&
@@ -530,8 +533,12 @@ retry:
 	}
 	version := e.snapshot.version
 	if cached := e.outcome; cached != nil && (!view || cached.version == version && cached.err == nil) && time.Since(cached.observed) < Freshness {
-		result, err := cached.result, cached.err
+		result, err, publication := cached.result, cached.err, cached.publication
 		c.mu.Unlock()
+		// Whoever dropped what it made of this answer makes it again.
+		if publication.Sequence != 0 {
+			c.resolved(publication)
+		}
 		return result, err
 	}
 	flight := e.flight
@@ -608,6 +615,9 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	if published && c.resolved != nil && e.Target.Representation != nil {
 		publication = Publication{Key: e.snapshot.key, Revision: flight.revision, Provider: e.snapshot.provider, Authority: e.authority, Descriptor: e.snapshot.descriptors[e.Type],
 			Representation: *e.Target.Representation, Sequence: c.sequence, Result: result, Err: err}
+		if e.outcome != nil {
+			e.outcome.publication = publication
+		}
 	}
 	c.mu.Unlock()
 	if publication.Sequence != 0 {

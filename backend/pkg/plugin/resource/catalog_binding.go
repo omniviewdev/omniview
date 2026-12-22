@@ -53,7 +53,10 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		}
 		key = estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch, grant: grant}
 	}
+	// The order of the read, taken as the plugin is asked: an answer shared from another read has none of its own.
+	var order uint64
 	catalog, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
+		order = c.hintOrder.Add(1)
 		return provider.Catalog(ctx, request)
 	})
 	if err != nil {
@@ -75,7 +78,9 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 	if c.visuals != nil {
 		c.visuals.ObserveCatalog(pluginID, route.Connection, catalog)
 	}
-	return captureCatalogAdmission(ctx, generation), catalog, nil
+	admission := captureCatalogAdmission(ctx, generation)
+	c.observeHintCatalog(pluginID, route, admission, catalog, order)
+	return admission, catalog, nil
 }
 
 // validatedTypeCatalog narrows an already validated catalog for SDK checks

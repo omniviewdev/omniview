@@ -525,7 +525,7 @@ func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
 			f.revision = "r2"
 			_, err := f.ctrl.ResolveTarget(testInvocationContext(), "p1", ResolveTargetRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"})
 			require.NoError(t, err)
-			assert.Equal(t, []string{added, `{"pluginId":"p1","connectionId":"conn-1","withdrawn":true}`}, f.signals(t))
+			assert.Equal(t, []string{added, withdrawn}, f.signals(t))
 		})
 	})
 }

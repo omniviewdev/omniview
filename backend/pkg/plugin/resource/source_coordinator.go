@@ -1079,9 +1079,9 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 		return viewdata.Opened{}, wireErr
 	}
 	opened, err = c.sources.finishOpen(ctx, opened)
-	if err == nil && !isObject && c.hasHints(pluginID, request.Target.Route.Connection, request.Target.Type) {
+	if err == nil && !isObject {
 		// Beside the list, never before it: the columns a schema allows are no reason to hold a row.
-		go c.vetPresentation(context.WithoutCancel(caller), pluginID, request.Target.Route, request.Target.Type)
+		c.readHintSchema(caller, pluginID, request.Target.Route, request.Target.Type)
 	}
 	return opened, err
 }
