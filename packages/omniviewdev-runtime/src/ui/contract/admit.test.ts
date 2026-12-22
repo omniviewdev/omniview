@@ -241,6 +241,12 @@ describe('admit: plugin status refinements', () => {
 });
 
 describe('openable', () => {
+  it('keeps a leaf that opens the host’s list of a type, and drops one that names no type or the host’s page of an object', () => {
+    const leaf = (id: string, page: string, params?: Readonly<Record<string, string>>) => ({ id, label: id, icon: 'box' as const, page, ...(params === undefined ? {} : { params }) });
+    const nodes = [leaf('gears', 'omniview.schema', { type: 'gears' }), leaf('untyped', 'omniview.schema'), leaf('object', 'omniview.schema-object', { type: 'gears' })];
+
+    expect(openable(nodes, {}).map(({ id }) => id)).toEqual(['gears']);
+  });
   const nodes: readonly SidebarNodeV1[] = [
     { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }, { id: 'ghost', label: 'Ghost', icon: 'box' }] },
     { id: 'empty', label: 'Empty', icon: 'layers', children: [{ id: 'ghost2', label: 'Ghost', icon: 'box' }] },

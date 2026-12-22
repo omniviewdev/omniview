@@ -9,9 +9,12 @@ import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
 import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
-import { askedPage, type PluginSource } from './contributions';
+import { askedPage, askedParams, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
+import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import { sameLoad, type PluginEntry } from './pluginStore';
+import { claimsDetail } from './schemaPages/claims';
+import { schemaObjectTarget } from './schemaPages/routes';
 import type { AskDiscard } from './useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
@@ -302,7 +305,29 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
   };
 }
 
-/** Only the verified owner may map the address; the host binds the page to the verified connection. */
+/**
+ * The host's page of an object whose plugin maps its address to none, in the connection it is in: only for a type that no detail page of the plugin claims, and only when the address fits in a route. It is the host's page in the owner's route
+ * space, so what it can show is what a read of that plugin's own connection can.
+ */
+function schemaRoute(owner: PluginEntry & { readonly phase: 'ready' }, connection: string, address: PaletteResourceAddressV1): Route | undefined {
+  if (address.type === '' || address.id === '' || claimsDetail(owner.contribution.pages, typeVisualKey(address.provider, address.type))) {
+    return undefined;
+  }
+
+  const { page, params = {} } = schemaObjectTarget(address);
+  const entries = Object.entries(params);
+  if (entries.length > MAX_PARAMS || entries.some(([name, value]) => name.length > MAX_PARAM || value.length > MAX_PARAM)) {
+    return undefined;
+  }
+
+  const asked = askedParams({ plugin: owner.id, contribution: page, params: { connection } }, params);
+  return 'problem' in asked ? undefined : asked.route;
+}
+
+/**
+ * Only the verified owner may map the address; the host binds the page to the verified connection. An address that the owner maps to nothing goes to the host's page of the object, if its type is unclaimed; a mapping that answers something that is
+ * not a page of an object, or throws, opens nothing.
+ */
 export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefined, { connection, address }: Pick<ObservedTarget, 'connection' | 'address'>): Route | undefined {
   if (owner?.phase !== 'ready' ||
       !sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner)) {
@@ -310,14 +335,13 @@ export function detailRoute(plugins: PluginSource, owner: PluginEntry | undefine
   }
 
   const { pages, palette } = owner.contribution;
-  const resourceTarget = palette?.resourceTarget;
-  if (resourceTarget === undefined) {
-    return undefined;
-  }
-
   try {
     // Plugin data, read as such: the mapping answers a page of this plugin, and anything else (a target that names a resource, a page and more) is refused below.
-    const target: unknown = resourceTarget(address);
+    const target: unknown = palette?.resourceTarget?.(address);
+    if (target === undefined) {
+      return sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner) ? schemaRoute(owner, connection, address) : undefined;
+    }
+
     if (!isPlainObject(target) || Object.keys(target).some((name) => name !== 'page' && name !== 'params') ||
         (target.params !== undefined && !isPlainObject(target.params))) {
       return undefined;

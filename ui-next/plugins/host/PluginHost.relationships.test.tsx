@@ -147,14 +147,14 @@ describe('the Relationships section of a detail page', () => {
   it('opens the page of a related resource, as a link does, when the plugin that serves it has a page that shows it, whichever plugin that is, and says by a mark that no page shows the others', async () => {
     const abroad = node('gadgets', 'z', 1);
     const answerOf = neighbourhood(
-      [ALPHA, node('gadgets', 'g', 1), node('gizmos', 'x', 1), { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
+      [ALPHA, node('gadgets', 'g', 1), node('sprockets', 'x', 1), { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
       [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' }), link(0, 3, 'uses', { origin: 'live', from: '' })],
     );
     const { source } = sourceOf(answerOf);
     const { user } = mount(pluginsWithGadgets(REFERENCE), source);
 
     const list = await screen.findByRole('list', { name: 'Uses' }, LONG);
-    // A gadget has a page of the plugin and one of another plugin has the page of that plugin; a gizmo has no page, and says so.
+    // A gadget has a page of the plugin and one of another plugin has the page of that plugin; a sprocket is claimed by a detail page that the plugin's mapping does not give, so it has no page, and says so.
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     const links = within(list).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/acme/gadget?name=g&connection=north', '#/other/gadget?name=z&connection=north']);
@@ -170,7 +170,7 @@ describe('the Relationships section of a detail page', () => {
     await screen.findByRole('list', { name: 'Uses' }, LONG);
     const at = (plugin: string, type: string) => ({ plugin, connection: 'north', reference: { address: { provider: 'acme', type, scope: [], id: 'z' } } });
 
-    expect(openResource(at('other', 'gizmos'))).toBe('unavailable');
+    expect(openResource(at('acme', 'sprockets'))).toBe('unavailable');
     expect(openResource(at('other', 'gadgets'))).toBe('opened');
     expect(await screen.findByRole('heading', { level: 1, name: 'z' }, LONG)).toBeInTheDocument();
 

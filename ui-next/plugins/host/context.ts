@@ -13,6 +13,7 @@ import type { ConnectionsState } from './connections/store';
 import { pageConnection, samePageConnection, type PageConnection } from './context/connection';
 import { pageOf, readsNoConnection, routeKey, type PageFrame, type PluginSource } from './contributions';
 import { hostPageOf } from './hostPages';
+import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import type { ScopeSelectionStore } from './scopes';
@@ -87,6 +88,10 @@ function kindOf(route: TabRoute, page: PageV1 | undefined): PageKindV1 {
 
   if (hostPageOf(route) !== undefined) {
     return route.contribution === GRAPH_PAGE ? 'graph' : 'host';
+  }
+
+  if (isSchemaPage(route.contribution)) {
+    return route.contribution === SCHEMA_OBJECT_PAGE ? 'detail' : 'list';
   }
 
   return page?.kind ?? 'host';

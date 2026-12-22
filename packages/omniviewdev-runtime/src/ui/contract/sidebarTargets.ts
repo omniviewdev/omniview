@@ -6,6 +6,9 @@ import { isVisualKey } from './visualRef.js';
 // skeleton (`checkNodes`), the palette's rows (`host/palette.ts`) and what a press does (`host/PluginHost.tsx`) all read a leaf's members through these functions, so that they cannot disagree about what a leaf is. Nothing here trusts a type or throws: a
 // member that is not valid is a problem that names it. Pure: no React, no registry, no I/O.
 
+/** The page id, in every plugin's route space, of the host's list of a type: the one page of the host's that a leaf of a plugin's sidebar opens, with `params: { type }`. */
+export const SCHEMA_LIST_PAGE = 'omniview.schema';
+
 /** The route parameters of a place, as text. */
 export type Params = Readonly<Record<string, string>>;
 

@@ -3,7 +3,7 @@ import type { ContributionV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/page
 import { isExtensionIdSegment } from '../extensions/wire.js';
 import { isListFilterCatalog } from './listFilterCatalog.js';
 import { PALETTE_LIMITS } from './paletteLimits.js';
-import { dressed, dressProblems, readTarget } from './sidebarTargets.js';
+import { dressed, dressProblems, readTarget, SCHEMA_LIST_PAGE } from './sidebarTargets.js';
 import { isVisualKey } from './visualRef.js';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
@@ -928,7 +928,8 @@ export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record
 
       const { target } = read;
       if (target.kind === 'page') {
-        if (!Object.hasOwn(pages, target.page) || isDetail(pages[target.page])) {
+        // The host's list of a type is a place of every plugin, and needs the type it lists.
+        if (target.page === SCHEMA_LIST_PAGE ? target.params.type === undefined : !Object.hasOwn(pages, target.page) || isDetail(pages[target.page])) {
           return undefined;
         }
 
