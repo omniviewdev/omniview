@@ -9,6 +9,10 @@ import { acme } from '../../testing';
 import { createPageContext, type PageContextDeps } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createScopeSelection } from '../scopes';
+import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
+import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
+import { admitPageApply } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -84,7 +88,8 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
     resolve: (list: readonly ActionDescriptor[]) => void;
     reject: (reason: Error) => void;
   }> = [];
-  const actions = createActionHost({ plugins, connections, tabs, facts: factsOf({ tabs, plugins, connections }), contributors, load: async (pluginID, route, type) => {
+  const facts = factsOf({ tabs, plugins, connections });
+  const actions = createActionHost({ plugins, connections, tabs, facts, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ pluginID, connection: route.connection, type, resolve, reject });
     return promise;
@@ -103,7 +108,7 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const stop = actions.attach();
   stops.push(stop);
   const ids = () => actions.active().map(action => action.ref.action);
-  return { actions, requests, tabs, plugins, connections, ids, open, stop };
+  return { actions, requests, tabs, plugins, connections, ids, open, stop, facts };
 }
 
 function hostHarness(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
@@ -760,4 +765,166 @@ it('projects the evidence of a new visit of the same tab as another visit', () =
   const second = actions.evidence();
   expect(second?.tabId).toBe(first?.tabId);
   expect(second?.visit).not.toBe(first?.visit);
+});
+
+// A page's apply through the window's real action host and facts and the loader's admission: the record that leaves the window is the one the page on screen
+// published, verified as an invocation of the page's own action is, and the run is withdrawn when that stops being so.
+function applyWindow() {
+  const harness = windowHost();
+  const { actions, facts, tabs, plugins, connections } = harness;
+  stops.push(providePageApplyGate((pluginID, ask) => admitPageApply({
+    facts, record: () => actions.applyRecord(), subscribe: (listener) => {
+      const unsubscribe = [tabs.subscribe(listener), actions.subscribe(listener), plugins.subscribe(listener), connections.subscribe(listener)];
+      return () => {
+        for (const stop of unsubscribe) {
+          stop();
+        }
+      };
+    },
+  }, pluginID, ask)));
+  const record = (id: string, incarnation = 'first'): ActionTargetV1 => ({
+    pluginID: owner.id, route: { connection: 'north' }, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  const apply = (id = 'a', on = 'north', incarnation = 'first') => ({
+    route: { connection: on }, action: APPLY_ACTION, input: { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r1' } } },
+    reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id }, incarnation },
+  });
+  // The host as the runtime's run lane is to the loader: it waits for readiness, checks the page at send (nothing is sent when it is stale or stopped), and
+  // then answers what the host answered. A withdrawal is the host's answer too.
+  const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
+  const host: { ready: Promise<void>; answer: Promise<ActionOutcome>; withdrawn: Promise<boolean> } = { ready: Promise.resolve(), answer: Promise.resolve(ok), withdrawn: Promise.resolve(false) };
+  const sent: unknown[] = [];
+  const withdrawals: unknown[] = [];
+  const send: PageRunTransport = {
+    run: vi.fn(async () => ok),
+    apply: vi.fn(async (request: ActionRequestV2, signal: AbortSignal, hooks: PageApplyHooks): Promise<ActionOutcome> => {
+      await host.ready;
+      if (signal.aborted) {
+        return { status: 'cancelled' };
+      }
+
+      if (!hooks.current()) {
+        return { status: 'error', code: 'RESET_REQUIRED', message: 'The action target changed before the action was sent.' };
+      }
+
+      hooks.sent();
+      sent.push(request);
+      return host.answer;
+    }),
+    withdraw: vi.fn(async (request) => {
+      withdrawals.push(request);
+      return host.withdrawn;
+    }),
+  };
+  return { ...harness, record, apply, sent, send, host, withdrawals };
+}
+
+/** The nonce the window sent with an apply (its operation id). */
+const nonceOf = (request: unknown): unknown => typeof request === 'object' && request !== null && 'operationId' in request ? request.operationId : undefined;
+
+it('sends a page\'s apply of the record on screen as the window built it, and refuses any other', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'ok', value: { kind: 'null' } });
+  // The window names each apply with a fresh nonce of its own, which a withdrawal repeats.
+  expect(sent[0]).toEqual({ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: apply().input, operationId: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/) });
+  expect(Object.isFrozen(sent[0])).toBe(true);
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+  expect(nonceOf(sent[1])).not.toBe(nonceOf(sent[0]));
+  for (const [plugin, request] of [['other', apply()], [owner.id, apply('a', 'south')], [owner.id, apply('b')], [owner.id, apply('a', 'north', 'second')]] as const) {
+    await expect(runPageRequest(plugin, request, new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  }
+
+  expect(send.apply).toHaveBeenCalledTimes(2);
+});
+
+it('uses the record as it was published: a page that changes its published object in place names nothing new', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  const published = record('a') as { reference: { address: { id: string }; incarnation: string } };
+  actions.publish({}, place, { instance: published as ActionTargetV1, current: () => true });
+  published.reference.address.id = 'b';
+  published.reference.incarnation = 'second';
+  await expect(runPageRequest(owner.id, apply('b', 'north', 'second'), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+  expect(sent).toEqual([expect.objectContaining({ reference: record('a').reference })]);
+  expect(actions.evidence()?.instance).toMatchObject({ reference: record('a').reference });
+});
+
+it('refuses a record that the page\'s own verification no longer holds, as an invocation of its own action would be', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  let held = false;
+  actions.publish({}, place, { instance: record('a'), current: () => true, verify: () => held });
+  // The evidence of discovery is there; the check made before an invocation is not.
+  expect(actions.evidence()?.instance).toBeDefined();
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  held = true;
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+});
+
+it('refuses a page that is not on screen', async () => {
+  const { actions, open, record, apply, send } = applyWindow();
+  const place = open('north');
+  actions.publish({}, place, { instance: record('a'), current: () => true });
+  open('north');
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
+  expect(send.apply).not.toHaveBeenCalled();
+});
+
+it('denies an apply whose page moved before it was sent, and sends nothing', async () => {
+  for (const navigate of ['another tab', 'another record'] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { instance: record('a'), current: () => true });
+    const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
+    host.ready = ready;
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+    if (navigate === 'another tab') {
+      open('south');
+    } else {
+      actions.publish(slot, place, { instance: record('b'), current: () => true });
+    }
+
+    readied();
+    await expect(outcome).resolves.toEqual({ status: 'denied' });
+    expect(sent).toEqual([]);
+    expect(withdrawals).toEqual([]);
+    for (const stop of stops.splice(0).reverse()) {
+      stop();
+    }
+  }
+});
+
+it('withdraws a sent apply when the page moves while the person is asked, and answers the host\'s outcome: denied when the host withdrew it, the real outcome after the yes', async () => {
+  const failed: ActionOutcome = { status: 'error', code: 'CONFLICT', message: 'The resource changed since it was read.' };
+  const ok: ActionOutcome = { status: 'ok', value: { kind: 'null' } };
+  for (const [hostSays, withdrawn, expected] of [[{ status: 'denied' }, true, { status: 'denied' }], [ok, false, ok], [failed, false, failed]] as const) {
+    const { actions, open, record, apply, send, sent, host, withdrawals } = applyWindow();
+    const place = open('north');
+    actions.publish({}, place, { instance: record('a'), current: () => true });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<ActionOutcome>();
+    host.answer = answered;
+    host.withdrawn = Promise.resolve(withdrawn);
+    const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+    vi.mocked(send.apply).mockImplementationOnce(async (request, _signal, hooks) => {
+      hooks.current();
+      hooks.sent();
+      sent.push(request);
+      ask();
+      return answered;
+    });
+    const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
+    await asked;
+    open('south');
+    // The window asks the host to withdraw what it has not been told yes to, naming the record, no document, and the nonce of this apply.
+    expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' }, operationId: nonceOf(sent[0]) }]);
+    answer(hostSays);
+    await expect(outcome).resolves.toEqual(expected);
+    for (const stop of stops.splice(0).reverse()) {
+      stop();
+    }
+  }
 });

@@ -2,6 +2,16 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## A page can apply an edit to the record it shows
+
+A plugin's page could not run an action of the host. It can now run one: `runAction` with `omniview/resource.apply.v1` on one resource, with the input `{"object": …, "expectedRevision": …}`. Use it for an editor page that saves a whole edited object. Nothing else changes for a page.
+
+- The request names the resource the page on screen shows, in the connection the page is read in, with the incarnation it read. The window refuses any other record before it sends anything, and the page reads `denied`. A page in the background, a held page, and a page that moved on to another record since it previewed are refused this way. A page that moves while the question is open has it withdrawn, and reads `denied` only when the host withdrew it before the person's yes; after the yes it reads what came of the apply.
+- Pass plain data. The window reads the request once and refuses accessors, inherited members, and any member but `route`, `action`, `reference` and `input`. It sends a request it builds itself.
+- The host asks the person every time, with the change list, as it does for the window's own apply. The question says that a page of the plugin asks. The other rules of a page's run apply: a decline is remembered for a short time, and a window has a few page questions open at once.
+- The stable build refuses the apply, because its consent window cannot show a change list. A browser document cannot apply.
+- `callAction` refuses the apply, as it refuses every action that changes something. Every other host action, the delete among them, stays refused to a page.
+
 ## Part 1: one service opens the data of a window, and the five source view methods are gone
 
 Removed:

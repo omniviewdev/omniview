@@ -14,7 +14,7 @@ import { useExecuteAction } from '../hooks/resource/useResourceActions';
 import type { HostActionRequest } from '../action/hostTypes';
 import type { ActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
-import { callAction, callHostAction, watchHostActionReadiness } from './callAction';
+import { callAction, callHostAction, callPageApply, watchHostActionReadiness, withdrawPageApply } from './callAction';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn<(method: string, plugin: string, lane: 'unary' | 'read' | 'run', payload: string) => unknown>(),
@@ -300,6 +300,35 @@ describe('callAction', () => {
     })).resolves.toBe(answer);
 
     expect(steps).toEqual(['authorize', 'encode', 'current', 'send']);
+  });
+
+  it('checks a page\'s apply at send and says when it is sent, after encoding; a stale page sends nothing and is told nothing was sent', async () => {
+    const steps: string[] = [];
+    transport.call.mockImplementationOnce(async () => {
+      steps.push('send');
+      return answerReply;
+    });
+    let onScreen = true;
+    const hooks = { current: () => { steps.push('current'); return onScreen; }, sent: () => { steps.push('sent'); } };
+    await expect(callPageApply({ pluginID, request }, hooks)).resolves.toBe(answer);
+    expect(steps).toEqual(['current', 'sent', 'send']);
+    expect(transport.call.mock.calls[0]?.slice(0, 3)).toEqual([run, pluginID, 'run']);
+
+    steps.length = 0;
+    onScreen = false;
+    await expect(callPageApply({ pluginID, request }, hooks)).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(steps).toEqual(['current']);
+    expect(transport.call).toHaveBeenCalledOnce();
+  });
+
+  it('withdraws a page\'s apply on the withdrawal lane, with no document, and answers what the host says', async () => {
+    transport.call.mockResolvedValueOnce({ value: { kind: 'bool', value: true } });
+    await expect(withdrawPageApply(pluginID, { ...request, input: { kind: 'null' } })).resolves.toBe(true);
+    const [method, plugin, lane] = transport.call.mock.calls[0] ?? [];
+    expect([method, plugin, lane]).toEqual([run, pluginID, 'run-withdraw']);
+    expect(sentAt()).toMatchObject({ action: request.action, reference: request.reference, input: { kind: 'null' } });
+    transport.call.mockResolvedValueOnce({ value: { kind: 'bool', value: false } });
+    await expect(withdrawPageApply(pluginID, { ...request, input: { kind: 'null' } })).resolves.toBe(false);
   });
 
   it('does not dispatch after authorization refuses the action', async () => {

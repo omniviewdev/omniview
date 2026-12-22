@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -213,7 +214,17 @@ func TestRunLaneDoesNotAskAgainAfterADeclineForAWhile(t *testing.T) {
 
 type pageLaneController struct {
 	wailsController
-	action func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	action   func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	apply    func(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	withdraw func(context.Context, string, ApplyRequest, string) (bool, error)
+}
+
+func (c pageLaneController) RunApply(ctx context.Context, pluginID string, request ApplyRequest) (sdkactivity.Record, error) {
+	return c.apply(ctx, pluginID, request)
+}
+
+func (c pageLaneController) WithdrawPageApply(ctx context.Context, pluginID string, request ApplyRequest, nonce string) (bool, error) {
+	return c.withdraw(ctx, pluginID, request, nonce)
 }
 
 func (c pageLaneController) Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -273,13 +284,159 @@ func TestRunLaneRefusesAHostActionBeforeTheController(t *testing.T) {
 		calls.Add(1)
 		return resourcev2.Value{Kind: "null"}, nil
 	}})
-	for _, id := range []string{DeleteActionID, "omniview/resource.apply.v1"} {
-		_, err := service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) { r.Action = id }))
-		refusal := requireActionBindingFailure(t, err)
-		require.Equal(t, "FORBIDDEN", refusal.Code)
-		require.True(t, refusal.NotDispatched)
+	for _, id := range []string{DeleteActionID, "omniview/anything.at.all", "omniview/dev.plugins.v1"} {
+		for _, lane := range []string{laneRun, laneRead} {
+			_, err := service.Run(ctx, "p1", lane, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) { r.Action = id }))
+			refusal := requireActionBindingFailure(t, err)
+			require.Equal(t, "FORBIDDEN", refusal.Code)
+			require.True(t, refusal.NotDispatched)
+		}
 	}
 	require.Zero(t, calls.Load())
+}
+
+// pageLaneTargets are the three targets a page can name: a resource (with the incarnation it read), a resource type, and the connection alone.
+func pageLaneTargets(t *testing.T) map[string]func(*resourcev2.ActionRequest) {
+	t.Helper()
+	instance := pipelineGuardRequest(newRegistryFixture(t, 1, 1))
+	return map[string]func(*resourcev2.ActionRequest){
+		"instance": func(r *resourcev2.ActionRequest) {
+			r.TypeTarget = nil
+			r.Reference = resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+				Provider: instance.TypeTarget.Provider, Authority: instance.TypeTarget.Authority, Type: instance.TypeTarget.Type,
+				Scope: []resourcev2.ScopeEntry{}, ID: "object",
+			}, Incarnation: new("uid-1")}
+		},
+		"type":       func(*resourcev2.ActionRequest) {},
+		"connection": func(r *resourcev2.ActionRequest) { r.TypeTarget = nil },
+	}
+}
+
+// No widening: of every lane, action and target a page can name, what reaches the hub is what reached it before this change and exactly one more triple, the
+// apply of the run lane on one resource. Everything else of the host stays refused before the controller.
+func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
+	var reached []string
+	var triple string
+	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{
+		action: func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+			reached = append(reached, "action "+triple)
+			return resourcev2.Value{Kind: "null"}, nil
+		},
+		apply: func(context.Context, string, ApplyRequest) (sdkactivity.Record, error) {
+			reached = append(reached, "apply "+triple)
+			return sdkactivity.Record{ID: "run-1"}, nil
+		},
+		withdraw: func(context.Context, string, ApplyRequest, string) (bool, error) {
+			reached = append(reached, "withdraw "+triple)
+			return false, nil
+		},
+	})
+	for _, lane := range []string{laneRun, laneRead, laneRunWithdraw} {
+		for _, action := range []string{"restart", ApplyActionID, DeleteActionID, "omniview/anything.at.all"} {
+			for target, mutate := range pageLaneTargets(t) {
+				triple = lane + " " + action + " " + target
+				_, _ = service.Run(ctx, "p1", lane, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) {
+					mutate(r)
+					r.Action = action
+					if action == ApplyActionID {
+						r.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+							"object": {Kind: "map", Map: map[string]resourcev2.Value{}}, "expectedRevision": {Kind: "string", String: "r1"},
+						}}
+					}
+				}))
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"action run restart instance", "action run restart type", "action read restart instance", "action read restart type",
+		"apply run " + ApplyActionID + " instance", "withdraw run-withdraw " + ApplyActionID + " instance",
+	}, reached)
+}
+
+// A page's apply can be withdrawn until the person answers it: a decline or an expiry keeps its own class (and the decline memory), and after the work
+// is committed nothing withdraws it. A yes that is not yet committed can still be withdrawn: the recheck and the fence come after it, and nothing is written.
+func TestAWithdrawalAfterTheAnswerWithdrawsNothing(t *testing.T) {
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: Source{}}, nil)
+	t.Cleanup(func() { stopBulkTestHub(hub) })
+	flightOf := func() (*pageApplyFlight, *pendingConsent) {
+		pending, err := hub.beginConsent(t.Context(), t.Context())
+		require.NoError(t, err)
+		t.Cleanup(pending.end)
+		flight := &pageApplyFlight{}
+		flight.attach(pending)
+		return flight, pending
+	}
+
+	asked, pending := flightOf()
+	require.True(t, asked.withdraw(), "a question not yet answered is withdrawn")
+	require.Error(t, pending.ctx.Err())
+
+	declined, pending := flightOf()
+	pending.answered(false)
+	require.False(t, declined.withdraw(), "a decline or an expiry stays the person's answer")
+	require.NoError(t, pending.ctx.Err())
+
+	approved, pending := flightOf()
+	pending.answered(true)
+	require.True(t, approved.withdraw(), "a yes is withdrawn until the work is committed")
+
+	committed, pending := flightOf()
+	pending.answered(true)
+	require.NoError(t, pending.commit())
+	require.False(t, committed.withdraw())
+}
+
+// A page's apply names the resource, its route, its input and the window's nonce for it (its operation id), and nothing else: a descriptor it expects or a
+// delegation is refused, not dropped, before the controller (as the window's preview does).
+func TestRunLaneRefusesAnApplyThatCarriesMore(t *testing.T) {
+	var calls atomic.Int32
+	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{apply: func(context.Context, string, ApplyRequest) (sdkactivity.Record, error) {
+		calls.Add(1)
+		return sdkactivity.Record{ID: "run-1"}, nil
+	}})
+	for name, mutate := range map[string]func(*resourcev2.ActionRequest){
+		"descriptor": func(r *resourcev2.ActionRequest) {
+			r.ExpectedDescriptor = &sdkaction.Descriptor{ID: ApplyActionID, Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
+		},
+	} {
+		_, err := service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) {
+			pageLaneTargets(t)["instance"](r)
+			r.Action = ApplyActionID
+			mutate(r)
+		}))
+		refusal := requireActionBindingFailure(t, err)
+		require.Equal(t, "FORBIDDEN", refusal.Code, name)
+		require.True(t, refusal.NotDispatched, name)
+	}
+	// A delegation has no JSON form, so no page sends one; the lane refuses it all the same.
+	request := pipelineGuardRequest(newRegistryFixture(t, 1, 1))
+	pageLaneTargets(t)["instance"](&request)
+	request.Action, request.DelegationToken = ApplyActionID, resourcev2.DelegationToken("token")
+	require.Equal(t, resourcev2.NewError(actionForbiddenCode, pageApplyRefusal), requirePageRequest(laneRun, request))
+	require.Zero(t, calls.Load())
+}
+
+// A page's apply runs on the window's apply path, marked as the page's, with the resource the page named. The host answers no value: the page reads ok.
+func TestRunLaneHandsAnApplyToTheApplyPath(t *testing.T) {
+	var received []ApplyRequest
+	var lanes []string
+	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{apply: func(ctx context.Context, pluginID string, request ApplyRequest) (sdkactivity.Record, error) {
+		require.Equal(t, "p1", pluginID)
+		received, lanes = append(received, request), append(lanes, pageLaneOf(ctx))
+		return sdkactivity.Record{ID: "run-1"}, nil
+	}})
+	result, err := service.Run(ctx, "p1", laneRun, pageLaneRequestJSON(t, func(r *resourcev2.ActionRequest) {
+		pageLaneTargets(t)["instance"](r)
+		r.Action = ApplyActionID
+		r.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"expectedRevision": {Kind: "string", String: "r1"}}}
+	}))
+	require.NoError(t, err)
+	require.Equal(t, &resourcev2.Value{Kind: "null"}, result.Value)
+	require.Nil(t, result.Record, "the page is told the outcome, not the record")
+	require.Equal(t, []string{laneRun}, lanes)
+	require.Len(t, received, 1)
+	require.Equal(t, "object", received[0].Reference.Address.ID)
+	require.Equal(t, "r1", received[0].Input.Map["expectedRevision"].String)
 }
 
 // pageLaneWindow is a native window with an ID of its own, so that two of them can be admitted by one realm.

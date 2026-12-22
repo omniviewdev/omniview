@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,10 +44,13 @@ const maxPageDeclines = 256
 
 const (
 	pageTargetRefusal = "A page runs actions on a resource or a resource type."
+	pageApplyRefusal  = "A page applies an edit to one resource."
 	pageHostRefusal   = "A page cannot run an action of the host."
 	pageReadRefusal   = "This call runs only actions that read. Use runAction to run an action that changes something."
 	pageDeclinedText  = "The request was not approved."
 	pageExpiredText   = "The confirmation expired."
+	pageWithdrawnText = "The page changed before the request was approved."
+	pageApplyWaiting  = "An apply of this resource from this window is already waiting."
 )
 
 type pageLaneKey struct{}
@@ -93,9 +97,16 @@ func readLaneRefusal() error {
 	return classifyRunError(refusal, true)
 }
 
-// requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host. The registry refuses
-// a host id too; the lane says it first, as a refusal of the page's own, so that the page reads it as it reads every other refusal.
-func requirePageRequest(request resourcev2.ActionRequest) error {
+// requirePageRequest refuses a request of a page lane that is not about a resource or a resource type, and one that names an action of the host, but for one: the
+// run lane takes the host's apply on one resource (pageApplies). The registry refuses a host id too; the lane says it first, as a refusal of the page's own, so that
+// the page reads it as it reads every other refusal.
+func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
+	if lane == laneRun && request.Action == ApplyActionID {
+		if request.Scope() != sdkaction.ScopeInstance || request.ExpectedDescriptor != nil || request.DelegationToken != nil {
+			return resourcev2.NewError(actionForbiddenCode, pageApplyRefusal)
+		}
+		return nil
+	}
 	if inHostNamespace(request.Action) {
 		return resourcev2.NewError(actionForbiddenCode, pageHostRefusal)
 	}
@@ -142,7 +153,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
 		return RunResult{}, err
 	}
-	if err := requirePageRequest(request); err != nil {
+	if err := requirePageRequest(lane, request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
 	// Only a run holds a place in the window's count; a read holds none, and what it can put in front of the person is held to the pages' share in the broker.
@@ -153,6 +164,9 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		}
 		defer release()
 	}
+	if request.Action == ApplyActionID {
+		return s.runPageApply(withPageLane(ctx, lane, principal), principal, pluginID, request)
+	}
 	value, err := s.controller.Action(withPageLane(ctx, lane, principal), pluginID, request)
 	if err != nil {
 		var refused readLaneRefusalError
@@ -162,6 +176,43 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		return RunResult{}, err
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+}
+
+// runPageWithdraw withdraws the window's page apply of one resource that the person has not approved yet: the window asks it when the page that asked is no
+// longer the page on screen with that record. The answer says whether a question was withdrawn; after the person's yes, nothing is, and the run answers its
+// own outcome. A withdrawal holds no place in the window's count.
+func (s *Service) runPageWithdraw(ctx context.Context, principal invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	var request resourcev2.ActionRequest
+	if err := decodeRun(ctx, "resource.Action", pluginID, laneRunWithdraw, encoded, &request); err != nil {
+		return RunResult{}, err
+	}
+	if request.Action != ApplyActionID {
+		return RunResult{}, classifyRunError(resourcev2.NewError(actionForbiddenCode, pageApplyRefusal), true)
+	}
+	if err := requirePageRequest(laneRun, request); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	withdrawn, err := s.controller.WithdrawPageApply(withPageLane(ctx, laneRun, principal), pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}, request.OperationID)
+	if err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	return boolRunResult(withdrawn), nil
+}
+
+// runPageApply runs a page's apply on the window's own apply path, with every fence of it: only a window the host made, the stored object read at the revision the
+// page names, the change list asked of the person in the native window, one fenced update, and the run recorded. The page is told the outcome, never the record.
+// That the resource is one the page shows is the window's to check before it sends the request (the page shares the window's realm, so the lane is not a boundary);
+// that it is a resource of the page's own plugin is the catalog's to check here.
+func (s *Service) runPageApply(ctx context.Context, principal invocation.Principal, pluginID string, request resourcev2.ActionRequest) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, principal); err != nil {
+		return RunResult{}, err
+	}
+	ctx = context.WithValue(ctx, pageApplyNonceKey{}, request.OperationID)
+	if _, err := s.controller.RunApply(ctx, pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}); err != nil {
+		return RunResult{}, classifyRunError(err, false)
+	}
+	null := resourcev2.Value{Kind: valueKindNull, Bool: false, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil}
+	return RunResult{Value: &null, Handle: "", Record: nil, Delete: nil}, nil
 }
 
 // pageDeclines is what the hub remembers of the declines of pages' runs: for each window and each action on each target, until when the same call is answered
@@ -239,6 +290,134 @@ func pageDenied(text string) error {
 	denied := apperror.ForResource(resourcev2.NewError(actionDeclinedCode, text), uuid.NewString())
 	denied.NotDispatched = true
 	return denied
+}
+
+// pageApplyFlight is a page's apply in flight: the window's nonce for it, the question it waits on once it is asked, and whether the window withdrew it.
+type pageApplyFlight struct {
+	mu        sync.Mutex
+	nonce     string
+	pending   *pendingConsent
+	withdrawn bool
+}
+
+type pageApplyFlightKey struct{}
+
+// pageApplyNonceKey holds the window's nonce for a page's apply (its operation id): a withdrawal names the apply by it.
+type pageApplyNonceKey struct{}
+
+// attach gives the flight its question. A flight the window withdrew before the question was asked withdraws it at once.
+func (f *pageApplyFlight) attach(pending *pendingConsent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending = pending
+	if f.withdrawn {
+		pending.withdraw()
+	}
+}
+
+// withdraw withdraws the flight unless the person's yes already committed it, and says whether it did.
+func (f *pageApplyFlight) withdraw() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.withdrawn || (f.pending != nil && !f.pending.withdraw()) {
+		return false
+	}
+	f.withdrawn = true
+	return true
+}
+
+func (f *pageApplyFlight) isWithdrawn() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.withdrawn
+}
+
+// pageApplyFlights are the pages' applies in flight, one for each window and resource. The zero value is ready.
+type pageApplyFlights struct {
+	mu      sync.Mutex
+	flights map[pageDeclineKey]*pageApplyFlight
+}
+
+// begin holds the place of a page's apply of a resource, or says that one is already waiting.
+func (a *pageApplyFlights) begin(key pageDeclineKey, nonce string) (*pageApplyFlight, func(), bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, waiting := a.flights[key]; waiting {
+		return nil, nil, false
+	}
+	if a.flights == nil {
+		a.flights = map[pageDeclineKey]*pageApplyFlight{}
+	}
+	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false}
+	a.flights[key] = flight
+	return flight, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.flights, key)
+	}, true
+}
+
+// withdraw withdraws the apply of the key that the window named by its nonce. A stale nonce (of an earlier apply of the same record) or none matches nothing.
+func (a *pageApplyFlights) withdraw(key pageDeclineKey, nonce string) bool {
+	a.mu.Lock()
+	flight := a.flights[key]
+	a.mu.Unlock()
+	return flight != nil && nonce != "" && flight.nonce == nonce && flight.withdraw()
+}
+
+// WithdrawPageApply withdraws the calling window's page apply of one resource, named by the window's nonce for it, unless the person's answer already
+// stands (anything but a yes) or the work was committed, and says whether it did. Nothing in flight, or another apply, is a withdrawal of nothing.
+func (h *Hub) WithdrawPageApply(ctx context.Context, pluginID string, input ApplyRequest, nonce string) (bool, error) {
+	key, named := pageDeclineKeyOf(ctx, pluginID, resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
+		DelegationToken: nil,
+	})
+	return named && h.pageApplies.withdraw(key, nonce), nil
+}
+
+// pageApply is RunNativeApply for a page's run: a decline is remembered and the same apply is denied without a question for a while, and an expired question is a
+// denial, as pageRun does for a page's action. A window has one apply of a resource waiting at a time, and may withdraw it before the person's yes
+// (WithdrawPageApply): the run is then a denial before dispatch, which is no decline to remember.
+func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest, run func(context.Context) (sdkactivity.Record, error)) (sdkactivity.Record, error) {
+	var none sdkactivity.Record
+	key, named := pageDeclineKeyOf(ctx, pluginID, resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
+		DelegationToken: nil,
+	})
+	if named && h.pageDeclines.holds(key, h.registry.now()) {
+		return none, pageDenied(pageDeclinedText)
+	}
+	var flight *pageApplyFlight
+	if named {
+		var release func()
+		var ok bool
+		nonce, _ := ctx.Value(pageApplyNonceKey{}).(string)
+		if flight, release, ok = h.pageApplies.begin(key, nonce); !ok {
+			return none, resourcev2.NewError("RESOURCE_LIMIT", pageApplyWaiting)
+		}
+		defer release()
+		ctx = context.WithValue(ctx, pageApplyFlightKey{}, flight)
+	}
+	record, err := run(ctx)
+	if err == nil {
+		return record, nil
+	}
+	if flight != nil && flight.isWithdrawn() {
+		return record, pageDenied(pageWithdrawnText)
+	}
+	var expired expiredConfirmationError
+	var app *apperror.AppError
+	switch {
+	case errors.As(err, &expired):
+		err = pageDenied(pageExpiredText)
+	case errors.As(err, &app) && app.Code == actionDeclinedCode:
+	default:
+		return record, err
+	}
+	if named {
+		h.pageDeclines.remember(key, h.registry.now())
+	}
+	return record, err
 }
 
 // pageRun is Action for a call of a page lane (the run lane or the read lane: a read that confirms asks the person too, and a decline through either is the person's

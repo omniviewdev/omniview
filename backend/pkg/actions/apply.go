@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -222,7 +223,17 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 // RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, asks the person with the change list, and
 // sends one update fenced by the revision the object was read at. The run is recorded as an activity operation and an ActionRun. A stale revision is
 // refused by prepare before anyone is asked; nothing is written without the person's yes.
-func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (_ sdkactivity.Record, retErr error) {
+func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (sdkactivity.Record, error) {
+	run := func(ctx context.Context) (sdkactivity.Record, error) {
+		return h.runNativeApply(ctx, pluginID, input, prepare)
+	}
+	if pageLaneOf(ctx) == laneRun {
+		return h.pageApply(ctx, pluginID, input, run)
+	}
+	return run(ctx)
+}
+
+func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (_ sdkactivity.Record, retErr error) {
 	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), applyOperation, attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
 	var record sdkactivity.Record
@@ -263,7 +274,7 @@ func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	defer consent.pending.end()
 	// The question lists what the preview lists. What the diff or the preview's bound left out is counted.
 	omitted := diff.omitted + diff.unshown + len(diff.changes) - len(preview.Changes)
-	err = h.askApply(consent.pending.ctx, plan, request, preview.Changes, omitted)
+	err = h.askApply(consent.pending, plan, request, preview.Changes, omitted)
 	if err == nil {
 		err = plan.Recheck(consent.pending.ctx)
 	}
@@ -303,16 +314,73 @@ func (h *Hub) beginApply(plan ApplyPlan, request resourcev2.MutationRequest) (*a
 		return nil, err
 	}
 	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
-	recording, err := h.recorder.Begin(recordCtx, caller.Target().Provider, applyRunRequest(request), nil, "")
+	var presentation *sdkactivity.Presentation
+	if applyPageOf(plan.Context, caller.Target()) != "" {
+		run := applyRunRequest(request)
+		presentation = new(actionRecordPresentation(&run))
+		presentation.Message = applyPageRecord
+	}
+	recording, err := h.recorder.Begin(recordCtx, caller.Target().Provider, applyRunRequest(request), presentation, "")
 	if err != nil {
 		pending.end()
 		return nil, err
 	}
+	if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged {
+		// A page's apply can be withdrawn by its window until the person's yes commits it.
+		flight.attach(pending)
+	}
 	return &applyConsent{pending: pending, recording: recording}, nil
 }
 
+const (
+	// applyScopeHidden stands for a scope that cannot be shown as it is: none of it is echoed.
+	applyScopeHidden = "scope not shown"
+	// applyScopeRunes bounds the scope shown beside the object, all of it; a longer one is hidden.
+	applyScopeRunes = 120
+	// applyPageQuestion is the title of a page's apply, and applyPageRecord what its activity operation says of where it came from.
+	applyPageQuestion = "A page of %s asks to apply changes"
+	applyPageRecord   = "Started by a page of the plugin."
+)
+
+// applySubject is the object of an apply as the question shows it: its name and kind, and beside them its connection and its scope, so that two objects of
+// one name in two scopes never read alike. A scope is shown only whole and as it is; otherwise it is said to be hidden.
+func applySubject(target invocation.Target, displayName string, address resourcev2.ResourceAddress) *access.Subject {
+	subject := resourceSubject(target, displayName, 1)
+	if len(address.Scope) == 0 {
+		return subject
+	}
+	subject.Meta += " · " + applyScopeText(address.Scope)
+	return subject
+}
+
+func applyScopeText(scope []resourcev2.ScopeEntry) string {
+	var text strings.Builder
+	runes := 0
+	for i, entry := range scope {
+		for _, part := range [...]string{entry.Dimension, entry.Value} {
+			runes += utf8.RuneCountInString(part)
+			if shown, ok := apperror.PublicText(part, applyScopeRunes); !ok || shown != part || runes > applyScopeRunes {
+				return applyScopeHidden
+			}
+		}
+		if i > 0 {
+			text.WriteString(", ")
+		}
+		text.WriteString(entry.Dimension + ": " + entry.Value)
+	}
+	return text.String()
+}
+
+// applyPageOf is the plugin whose page started this apply, or empty for the window's own.
+func applyPageOf(ctx context.Context, target invocation.Target) string {
+	if pageLaneOf(ctx) != laneRun {
+		return ""
+	}
+	return target.Provider
+}
+
 // askApply puts the question to the person. It always carries the change list, host-built and bounded, marked as not checked by the server.
-func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.MutationRequest, changes []sdkaction.Change, omitted int) error {
+func (h *Hub) askApply(pending *pendingConsent, plan ApplyPlan, request resourcev2.MutationRequest, changes []sdkaction.Change, omitted int) error {
 	caller, _ := invocation.FromContext(plan.Context)
 	target := caller.Target()
 	encoded, err := request.Input.MarshalJSON()
@@ -328,8 +396,13 @@ func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.M
 		return invalidApply("The apply cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: "Apply changes", Message: "This replaces the resource with the edited copy.", Label: applyLabel}
+	page := applyPageOf(plan.Context, target)
+	if page != "" {
+		text.Title = fmt.Sprintf(applyPageQuestion, page)
+	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(arguments), plan.Revision, sdkaction.EffectWrite, text, request.Reference.Incarnation)
-	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
+	confirmation.Subject = applySubject(target, plan.DisplayName, request.Reference.Address)
+	confirmation.PageOf = page
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
 		Changes: nil, OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: true,
@@ -337,7 +410,9 @@ func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.M
 	reason.Changes, reason.OmittedChanges = applyConsentChanges(changes)
 	reason.OmittedChanges += omitted
 	confirmation.Context = &reason
-	return h.askApprover(ctx, confirmation)
+	err = h.askApprover(pending.ctx, confirmation)
+	pending.answered(err == nil)
+	return err
 }
 
 // PreviewNativeApply answers what an apply would change, for an admitted window, without asking, recording or writing: the host's own diff of the stored

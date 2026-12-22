@@ -33,6 +33,8 @@ const (
 	laneDeleteCurrent  = "delete-current"
 	laneApply          = "apply"
 	laneCommand        = "command"
+	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
+	laneRunWithdraw = "run-withdraw"
 	// lanePreview names the dry-run method in transport errors. It is not a Run lane.
 	lanePreview = "preview"
 )
@@ -55,6 +57,7 @@ type wailsController interface {
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
+	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
@@ -250,6 +253,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runAction(ctx, pluginID, lane, encoded)
 	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
+	case laneRunWithdraw:
+		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
 	case laneTracked:
 		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:
