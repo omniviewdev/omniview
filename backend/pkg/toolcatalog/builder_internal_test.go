@@ -356,6 +356,42 @@ func TestAnOfferingLastsWhileTheFamilyDeclaresTheTool(t *testing.T) {
 	require.False(t, ok, "declared otherwise")
 }
 
+// An offering is one family's: none while two claim the tool, and another when it passes from one family to the other,
+// also in one generation.
+func TestAnOfferingIsOneFamilys(t *testing.T) {
+	find := hostFixture("omniview/graph.find.v1")
+	first, second := &fakeFamily{tools: []HostTool{find}}, &fakeFamily{}
+	b := newBuilder(t, newFakeSource(), first, second)
+	digest, err := sdkaction.DescriptorDigest(find.Descriptor)
+	require.NoError(t, err)
+	b.Build(t.Context())
+	before, ok := b.Snapshot().Offered(find.ID, digest)
+	require.True(t, ok)
+
+	// Both change with no word of it, so that one read finds the tool moved.
+	move := func(from, to *fakeFamily) {
+		from.mu.Lock()
+		from.tools = nil
+		from.mu.Unlock()
+		to.mu.Lock()
+		to.tools = []HostTool{find}
+		to.mu.Unlock()
+		b.Build(t.Context())
+	}
+	move(first, second)
+	after, ok := b.Snapshot().Offered(find.ID, digest)
+	require.True(t, ok)
+	require.Greater(t, after, before, "the other family's is a new offering")
+
+	first.set(find)
+	_, ok = b.Snapshot().Offered(find.ID, digest)
+	require.False(t, ok, "both claim it")
+	second.set()
+	again, ok := b.Snapshot().Offered(find.ID, digest)
+	require.True(t, ok)
+	require.Greater(t, again, after)
+}
+
 // A loan that ends while the plugin's own actions are read is not used for the read that follows: the borrowed connection
 // is chosen after that read, and a pass that a signal overtook sends no connection to the plugin.
 func TestARevokedLoanNeverReachesTheBorrowerAfterTheReadBefore(t *testing.T) {

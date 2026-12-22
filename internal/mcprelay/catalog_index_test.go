@@ -197,6 +197,57 @@ func TestAToolThatLeftAndReturnedRunsNoEarlierConsent(t *testing.T) {
 	}
 }
 
+// A tool that two families declare is no family's. A consent asked for the one family's runs nothing of either: while both
+// declare it, and after the one handed it to the other.
+func TestAToolThatAnotherFamilyClaimsRunsNoEarlierConsent(t *testing.T) {
+	for name, tc := range map[string]struct{ handedOver, published bool }{
+		"both declare it, answered while the publications wait": {handedOver: false, published: false},
+		"both declare it, and the publications land":            {handedOver: false, published: true},
+		"handed over, answered while the publications wait":     {handedOver: true, published: false},
+		"handed over, and the publications land first":          {handedOver: true, published: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, second := &fakeFamily{offered: true}, &fakeFamily{}
+			hold := newHolds()
+			h := hostHarness(t, first, nil, hold.option, func(o *Options) { o.HostTools = []toolcatalog.HostTools{first, second} })
+			enableTools(t, h, fakeWipeName)
+			session := h.connect(t, nil)
+			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: fakeWipeName})
+			shown := h.presenter.nextForCall(t.Context(), t, done)
+
+			hold.armed.Store(1)
+			h.relay.Catalog().Request()
+			release := <-hold.held
+			second.offer(true)
+			if tc.handedOver {
+				first.offer(false)
+			}
+			if tc.published {
+				close(release)
+				h.relay.Catalog().Wait()
+				if !tc.handedOver {
+					receiveRelay(t, shown.ctx.Done()) // the consent is over while both declare the tool
+				}
+			}
+			shown.decide <- true
+			reply := receiveRelay(t, done)
+			if !tc.published {
+				close(release)
+				h.relay.Catalog().Wait()
+			}
+
+			if reply.err == nil {
+				require.True(t, reply.result.IsError)
+			}
+			for _, family := range []*fakeFamily{first, second} {
+				family.mu.Lock()
+				require.Zero(t, family.writes)
+				family.mu.Unlock()
+			}
+		})
+	}
+}
+
 // A publication that a newer one overtook changes nothing.
 func TestAPublicationThatANewerOneOvertookChangesNothing(t *testing.T) {
 	family := &fakeFamily{offered: true}

@@ -58,15 +58,16 @@ type Snapshot struct {
 	// Families are the host's families and their tools.
 	Families []Family
 
-	offered map[offering]uint64
+	offered map[offering]offer
 }
 
-// Offered is the generation from which the families have declared the host tool id with the descriptor of digest without
-// a break, as the builder read them: a tool that its family withdrew and declares again has a later one. It counts every
-// declared tool, also one that the index has no room for.
+// Offered is the generation from which one family has offered the host tool id with the descriptor of digest without a
+// break, as the builder read the families: a tool that was withdrawn and declared again, or passed to another family, has
+// a later one. A name that two tools claim is offered by neither. It counts every tool that can run, also one that the
+// index has no room for.
 func (s Snapshot) Offered(id, digest string) (uint64, bool) {
-	since, ok := s.offered[offering{id: id, digest: digest}]
-	return since, ok
+	o, ok := s.offered[offering{id: id, digest: digest}]
+	return o.since, ok
 }
 
 // Family is the tools of one host family as they were read.

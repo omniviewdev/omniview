@@ -18,6 +18,8 @@ type candidate struct {
 	// connections are the sorted, cut connections of the entry, and more counts those the limit left out.
 	connections []string
 	more        int
+	// family is the position of the host family that declares a host tool.
+	family int
 }
 
 // firstIDsSlack is how many times its limit firstIDs holds before it cuts, so that it sorts once for each limit of ids.
@@ -54,12 +56,18 @@ func (f *firstIDs) sorted() []string {
 type part struct {
 	entries []*Entry
 	omitted int
-	// offered is, for the host's part only, the generation from which each declared tool has been declared without a break.
-	offered map[offering]uint64
+	// offered is, for the host's part only, the offering of each tool that one family can run.
+	offered map[offering]offer
 }
 
-// offering is one tool as its family declares it.
+// offering is one tool as a family declares it.
 type offering struct{ id, digest string }
+
+// offer is the family that offers a tool, by its position, and the generation from which it has without a break.
+type offer struct {
+	family int
+	since  uint64
+}
 
 // declared is a descriptor that may become an entry.
 type declared struct {
@@ -148,7 +156,7 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 			refused[entry.mcpName] = true
 		}
 		claims[entry.mcpName] = id
-		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more})
+		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more, family: 0})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
 	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, offered: nil}
@@ -180,8 +188,7 @@ func hostPart(families []Family, previous part, l limits, generation uint64) par
 	candidates := make([]candidate, 0, total)
 	// claims counts the tools of each MCP name. Two host tools of one name are both refused.
 	claims := make(map[string]int, total)
-	declaredSince := make(map[offering]uint64, total)
-	for _, family := range families {
+	for position, family := range families {
 		for i := range family.Tools {
 			tool := &family.Tools[i]
 			if !Eligible(&tool.Descriptor) || tool.Handler == nil {
@@ -191,25 +198,29 @@ func hostPart(families []Family, previous part, l limits, generation uint64) par
 			if err != nil {
 				continue
 			}
-			key := offering{id: tool.ID, digest: digest}
-			since, stayed := previous.offered[key]
-			if !stayed {
-				since = generation
-			}
-			declaredSince[key] = since
 			if entry := hostEntry(family.ID, tool, digest, previous.entries); entry != nil {
 				claims[entry.mcpName]++
-				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
+				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0, family: position})
 			}
 		}
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return claims[c.entry.mcpName] > 1 })
+	// Before the cut to the index's room: the relay lists and runs a tool that the index has none for.
+	offered := make(map[offering]offer, len(candidates))
+	for _, c := range candidates {
+		key := offering{id: c.id, digest: c.entry.Digest}
+		kept, stayed := previous.offered[key]
+		if !stayed || kept.family != c.family {
+			kept = offer{family: c.family, since: generation}
+		}
+		offered[key] = kept
+	}
 	var omitted int
 	if len(candidates) > l.perPlugin {
 		slices.SortFunc(candidates, func(a, b candidate) int { return cmp.Compare(a.id, b.id) })
 		omitted, candidates = len(candidates)-l.perPlugin, candidates[:l.perPlugin]
 	}
-	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, offered: declaredSince}
+	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, offered: offered}
 }
 
 // newEntry is what a descriptor says of an entry of the connection, plugin and host lanes. merge gives it its id, its
