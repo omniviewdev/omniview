@@ -249,6 +249,20 @@ func (b *Boundary) CoversResourceGets(ctx context.Context, target Target) bool {
 	return ok && policy.CoversResourceGets(request.principal, target.clone())
 }
 
+// Unconditional says that the principal of ctx's admitted request is admitted whatever it asks: the policy certifies it, or there is none and the principal is one
+// that needs none (the host and its windows). No change of the policy refuses such a principal. It admits nothing itself.
+func (b *Boundary) Unconditional(ctx context.Context) bool {
+	request, ok := FromContext(ctx)
+	if !ok || request.boundary != b || !request.OwnedBy(ctx) {
+		return false
+	}
+	if b == nil || b.authorizer == nil {
+		return request.principal.kind == KindWindow || request.principal.kind == KindHost
+	}
+	policy, ok := b.authorizer.(interface{ Unconditional(Principal) bool })
+	return ok && policy.Unconditional(request.principal)
+}
+
 // CoversGraphPopulation requires a policy that authorizes every resource of this type and scope for the
 // admitted graph operation. Authorizing a single target, even one with no object, cannot establish this.
 func (b *Boundary) CoversGraphPopulation(ctx context.Context, operation string, target Target) bool {

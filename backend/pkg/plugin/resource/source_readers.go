@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -147,7 +148,7 @@ func (i *sourceInterest) refuseDenied(end error) {
 }
 
 // maxOpenAdmissionRounds is how many times admitOpen asks about the readers of a session before it gives the session up: each change of who reads it, and each call
-// that was lost while the open was made as it, asks about all of them again.
+// that was lost while the open was made as it, asks about them again. A change of none but readers that the host admits whatever they ask is not counted.
 const maxOpenAdmissionRounds = 4
 
 // openHolder is one interest that holds a session, as the host is asked about it before the session is opened.
@@ -164,8 +165,9 @@ var errSourceOpenContended = resourcev2.NewError(scopeCodeResetRequired, "The re
 // is retired with the host's refusal, and the session is opened for the others. It returns what open returned, and false when the open is not to be made.
 //
 //   - The answers are of the attempt, target and binding they were asked for, and of the interests there were then, each as it held the session. When any of those
-//     changes, every one is asked again, and nobody is retired or admitted on the answers before. A session that changes through maxOpenAdmissionRounds rounds is
-//     given up, and its readers are told to read again.
+//     changes, every one is asked again, and nobody is retired or admitted on the answers before; only the answer of a principal that the host admits whatever it
+//     asks stands, as none could differ. A session whose readers the policy could refuse keep changing through maxOpenAdmissionRounds rounds is given up, and its
+//     readers are told to read again. Those it could not refuse, however many come, never give it up.
 //   - The open is made as the session's own principal. An agent has no principal but its calls: its session is opened as a call that holds it and is admitted, the
 //     one it was last opened as while that one is, and is that call's from then on.
 //   - The refused readers are torn down first, the principal the open is made as is asked last, and a call's open lasts only as long as the call does
@@ -181,9 +183,10 @@ func (s *sourceSession) admitOpen(ctx context.Context, generation string, open f
 		case openDropped:
 			return nil, false, nil
 		case openAskHolders:
-			answers.rounds++
 			for _, holder := range holders {
-				answers.holders[holder.interest] = openAnswer{given: holder.given, admitted: s.askOpenHolder(holder, answers.stamp.target)}
+				if _, answered := answers.holders[holder.interest]; !answered {
+					answers.holders[holder.interest] = openAnswer{given: holder.given, admitted: s.askOpenHolder(holder, answers.stamp.target)}
+				}
 			}
 		case openAskPrincipal:
 			answers.asked = true
@@ -215,7 +218,7 @@ type openAnswers struct {
 	opened  context.Context
 	carrier *sourceInterest
 	refusal error
-	// rounds is how many times the holders were asked about.
+	// rounds is how many times holders that the policy could refuse were to be asked about.
 	rounds int
 }
 
@@ -235,7 +238,10 @@ const (
 // next says what comes after the answers, for the holders there are now, and which of them the host refused. It forgets the answers that no longer hold.
 func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 	if !a.of(holders) {
-		clear(a.holders)
+		if a.changedRevocably(holders) {
+			a.rounds++
+		}
+		maps.DeleteFunc(a.holders, func(interest *sourceInterest, _ openAnswer) bool { return !interest.unconditional || interest.closed })
 		a.forgetPrincipal()
 		return nil, openAskHolders
 	}
@@ -257,22 +263,39 @@ func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 		return nil, openReady
 	}
 	// Nobody who holds the session could open all of it.
+	a.rounds++
 	clear(a.holders)
 	a.forgetPrincipal()
 	return nil, openAskHolders
 }
 
-// of says that there is an answer for each of the holders, as it holds the session now, and for nobody else.
+// of says that there is an answer for each of the holders, as it holds the session now, and for nobody else. How a principal that the host admits whatever it asks
+// holds the session changes no answer.
 func (a *openAnswers) of(holders []openHolder) bool {
 	if len(holders) != len(a.holders) {
 		return false
 	}
 	for _, holder := range holders {
-		if answer, asked := a.holders[holder.interest]; !asked || answer.given != holder.given {
+		if answer, asked := a.holders[holder.interest]; !asked || answer.given != holder.given && !holder.interest.unconditional {
 			return false
 		}
 	}
 	return true
+}
+
+// changedRevocably says that a holder the policy could refuse came, left or holds the session another way since the answers. The caller holds the coordinator's lock.
+func (a *openAnswers) changedRevocably(holders []openHolder) bool {
+	for _, holder := range holders {
+		if answer, asked := a.holders[holder.interest]; !holder.interest.unconditional && (!asked || answer.given != holder.given) {
+			return true
+		}
+	}
+	for interest := range a.holders {
+		if !interest.unconditional && interest.closed {
+			return true
+		}
+	}
+	return false
 }
 
 // settleOpen applies the answers to the session as it is now, under its locks, and says what comes next, with the holders there are to ask about. The holders the
@@ -308,7 +331,7 @@ func (s *sourceSession) settleOpen(answers *openAnswers, generation string) ([]o
 	case closing:
 		sc.removeSessionLocked(s)
 	case unheld:
-	case step == openAskHolders && answers.rounds == maxOpenAdmissionRounds:
+	case step == openAskHolders && answers.rounds > maxOpenAdmissionRounds:
 		s.rebindFailedLocked(errSourceOpenContended)
 		sc.leaveKeyLocked(s)
 		step = openDropped
@@ -355,7 +378,8 @@ func (s *sourceSession) dispatchOpen(answers *openAnswers, open func(context.Con
 	if call.Err() == nil {
 		var err error
 		stream, err = open(ctx)
-		if stop() && call.Err() == nil && invocation.Recheck(ctx) == nil {
+		// The call stays linked to the open until the host has said for the last time that it is admitted: it may end while the host answers.
+		if invocation.Recheck(ctx) == nil && call.Err() == nil && stop() {
 			// The stream that was made lives on after the call, on a context that ends with the attempt.
 			if err != nil {
 				cancel()

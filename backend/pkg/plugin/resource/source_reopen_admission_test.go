@@ -598,6 +598,94 @@ func TestAStreamOpenedAsACallRevokedMeanwhileIsClosed(t *testing.T) {
 	})
 }
 
+// A call that ends while the host is asked about its stream for the last time does not keep it: it is closed, and the source is opened as another.
+func TestACallThatEndsDuringTheLastCheckOfItsStreamDoesNotKeepIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		ctx, end := context.WithCancel(calls[0].Context(t.Context()))
+		defer end()
+		first := holdCollectionIn(ctx, t, ctrl, target.Target)
+		open := answerWidgets(t, provider, "w1")
+		second := holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		// The next question about the call once the plugin is being asked is the host's check of the stream; the call ends while it is answered.
+		during(first.session, func(context.Context) error {
+			policy.atQuestion(calls[0].Principal().Owner(), 1, end)
+			return nil
+		})
+		backoffElapses(open)
+
+		ended := sourceNextOpen(t, provider)
+		require.Equal(t, calls[0].Principal(), openedAs(t, ended))
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.True(t, streamClosed(ended))
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		require.NoError(t, second.readEnd())
+	})
+}
+
+// certifyingPolicy is ownerPolicy with the certification the host's relay gives of its windows and of the host itself: it admits them whatever they ask.
+type certifyingPolicy struct{ *ownerPolicy }
+
+func (p certifyingPolicy) Authorize(principal invocation.Principal, operation string, at invocation.Target) error {
+	return p.authorize(principal, operation, at)
+}
+
+func (certifyingPolicy) Unconditional(principal invocation.Principal) bool {
+	return principal.Kind() == invocation.KindWindow || principal.Kind() == invocation.KindHost
+}
+
+// A page that starts opens one list from many places at once. Windows are admitted whatever they ask, so however many of them come while the source is first opened,
+// and take their views, the source is opened.
+func TestWindowsThatJoinAFirstOpenNeverGiveItUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, events, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := certifyingPolicy{withOwnerPolicy(ctrl)}
+		ctrl.boundary = invocation.NewBoundary(policy)
+		binding := widgetCollection(target.Target)
+
+		// Each window that is asked about has one more open a view of the list while the host answers.
+		var (
+			joined  []viewdata.Opened
+			windows []context.Context
+			join    func()
+		)
+		join = func() {
+			scope, ctx := windowScope(t, ctrl)
+			joined, windows = append(joined, openAs(ctx, t, ctrl, binding)), append(windows, ctx)
+			if len(joined) < 2*maxOpenAdmissionRounds {
+				policy.atQuestion(scope.Principal().Owner(), 1, join)
+			}
+		}
+		first, ctx := windowScope(t, ctrl)
+		// The first question is the one that admits the reader, the second the first open's.
+		policy.atQuestion(first.Principal().Owner(), 2, join)
+		admitted, err := ctrl.admit(ctx, viewdata.OperationOpen, readTarget("p1", target.Target))
+		require.NoError(t, err)
+		reader, err := ctrl.sources.acquireBinding(admitted, "p1", target.Target, "ifSupported", binding, false)
+		require.NoError(t, err)
+		require.NoError(t, ctrl.sources.attachReadInterest(reader))
+		synctest.Wait()
+
+		require.NoError(t, reader.readEnd())
+		require.Len(t, joined, 2*maxOpenAdmissionRounds)
+		answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		for i, view := range joined {
+			require.NoError(t, ctrl.ViewArm().Sync(windows[i], view.ViewID))
+		}
+		synctest.Wait()
+		for _, view := range joined {
+			require.Equal(t, viewdata.PhaseReady, lastState(t, events, view).Phase)
+		}
+		noOpens(t, provider, "one open for them all")
+	})
+}
+
 // A reader that a recovery refuses before it reads is told the host's refusal when it does.
 func TestAReaderRefusedByARecoveryBeforeItReadsIsToldSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
