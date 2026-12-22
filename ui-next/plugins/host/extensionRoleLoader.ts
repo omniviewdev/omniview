@@ -66,13 +66,19 @@ function registration(source: string, role: Role): Registration {
   let captured: Registration | undefined;
   const system = {
     register(dependencies: unknown, declare: unknown) {
-      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) ||
-          !dependencies.every((d: unknown): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) ||
-          new Set(dependencies).size !== dependencies.length || typeof declare !== 'function') {
+      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) || typeof declare !== 'function') {
         throw unavailable();
       }
 
-      captured = { dependencies, declare: declare as Declare };
+      // The module keeps its array and may write to it after this call, so what is checked and linked is a copy, read
+      // once. A longer array than the role's names cannot be distinct names of the role.
+      const length = Math.min(dependencies.length, IMPORTS[role].size + 1);
+      const wanted = Array.from({ length }, (_, index): unknown => dependencies[index]);
+      if (!wanted.every((d): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) || new Set(wanted).size !== wanted.length) {
+        throw unavailable();
+      }
+
+      captured = { dependencies: wanted, declare: declare as Declare };
     },
   };
   // Capture the registration lexically instead of installing a global or supplying SystemJS's execution context.
