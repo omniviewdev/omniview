@@ -35,7 +35,7 @@ type session struct {
 	// feed is what of the hub sends to the queue: the interest of a watch or a live session, which live is as well.
 	feed closer
 	live *hub.Live
-	// watched says that the session is a watch, and end ends the context of a live one.
+	// watched says that the session is a watch. end ends what makes the session, and the context of a live one.
 	watched bool
 	end     context.CancelFunc
 	// gone says that the session was closed or its window retired: no call reaches it, and what is made for it afterwards is closed at once. Its id and its place stay held
@@ -48,9 +48,9 @@ type session struct {
 // closer is what a session closes of the hub, which returns without waiting for a provider.
 type closer interface{ Close() }
 
-// reserve holds the id and a place of the window for a session that is about to be made. An id is one session's at a time, whichever window holds it, since its topic goes to
-// every window. The call that makes it is part of the work that a shutdown waits for, which it says it has finished with s.work.Done.
-func (s *Service) reserve(id string, scope *invocation.Scope) (*session, error) {
+// reserve holds the id and a place of the window for a session that is about to be made, whose release calls end. An id is one session's at a time, whichever window holds it,
+// since its topic goes to every window. The call that makes it is part of the work that a shutdown waits for, which it says it has finished with s.work.Done.
+func (s *Service) reserve(id string, scope *invocation.Scope, end context.CancelFunc) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -68,7 +68,7 @@ func (s *Service) reserve(id string, scope *invocation.Scope) (*session, error) 
 	if held >= MaxSessions {
 		return nil, sessionError(hub.ClassTooLarge, sentenceTooManySessions)
 	}
-	made := &session{id: id, scope: scope, queue: nil, feed: nil, live: nil, watched: false, end: nil, gone: false, refused: false}
+	made := &session{id: id, scope: scope, queue: nil, feed: nil, live: nil, watched: false, end: end, gone: false, refused: false}
 	s.sessions[id] = made
 	s.work.Add(1)
 	return made, nil
@@ -134,9 +134,12 @@ func (s *Service) releaseAll(matches func(*session) bool) {
 }
 
 // start makes a session of the id for the window of scope, which ask asks the hub for. A session that is not made is not held, nor is one of a call that the page
-// cancelled: the page does not know of it.
-func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string, ask func(*session) error) error {
-	made, err := s.reserve(id, scope)
+// cancelled: the page does not know of it. ask admits the references on the context that it is given, which ends with the call, with the session and after
+// [hub.OpenDeadline].
+func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string, ask func(context.Context, *session) error) error {
+	opening, abort := context.WithTimeout(ctx, hub.OpenDeadline)
+	defer abort()
+	made, err := s.reserve(id, scope, abort)
 	if err != nil {
 		return err
 	}
@@ -155,11 +158,20 @@ func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string,
 	if now != scope {
 		return windowError(invocation.ErrWindowUnavailable)
 	}
-	if err = ask(made); err != nil {
+	err = ask(opening, made)
+	s.mu.Lock()
+	gone := made.gone
+	s.mu.Unlock()
+	// What ended the making of the session says more than the error that it left.
+	switch {
+	case err != nil && gone:
+		return sessionError(hub.ClassNotFound, sentenceNoSession)
+	case ctx.Err() != nil:
+		return appError(ctx.Err())
+	case err != nil && opening.Err() != nil:
+		return classError(hub.ClassDeadline)
+	case err != nil:
 		return err
-	}
-	if err = ctx.Err(); err != nil {
-		return appError(err)
 	}
 	started = true
 	return nil

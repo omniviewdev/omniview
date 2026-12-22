@@ -24,7 +24,7 @@ func (s *Service) Watch(ctx context.Context, request string) error {
 	if !sessionID(in.Session) || in.IntervalMs < 0 || in.IntervalMs > maxIntervalMs {
 		return classError(hub.ClassInvalid)
 	}
-	return s.start(ctx, scope, in.Session, func(made *session) error { return s.watch(ctx, made, in) })
+	return s.start(ctx, scope, in.Session, func(opening context.Context, made *session) error { return s.watch(opening, made, in) })
 }
 
 // watch asks the hub for the reserved session.

@@ -93,7 +93,7 @@ export function Read(request: string): $CancellablePromise<$models.ReadAnswer | 
 
 /**
  * UpdateSelection replaces the selection of a live session, and its limit unless it is zero. Lines that the source sent before it applied the selection can follow this
- * answer on the topic; they come before the first summary whose revision is at least the one answered.
+ * answer on the topic.
  */
 export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
     return $Call.ByID(413571671, id, request).then(($result: any) => {

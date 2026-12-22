@@ -22,22 +22,29 @@ func (s *Service) Open(ctx context.Context, request string) error {
 	if !sessionID(in.Session) {
 		return classError(hub.ClassInvalid)
 	}
-	return s.start(ctx, scope, in.Session, func(made *session) error { return s.open(ctx, made, in) })
+	return s.start(ctx, scope, in.Session, func(opening context.Context, made *session) error { return s.open(opening, made, in) })
 }
 
 // open asks the hub for the live session of the reserved one.
-func (s *Service) open(ctx context.Context, made *session, in openRequest) error {
-	// The session lives under its own context, which its release ends. Until the hub has answered, the call's cancellation ends it too.
-	own, end := context.WithCancel(context.WithoutCancel(ctx))
+func (s *Service) open(opening context.Context, made *session, in openRequest) error {
+	// The session lives under its own context, which its release ends. Until the hub has answered, what ends the opening ends it too.
+	own, end := context.WithCancel(context.WithoutCancel(opening))
 	opened := false
 	defer func() {
 		if !opened {
 			end()
 		}
 	}()
-	unbind := context.AfterFunc(ctx, end)
+	unbind := context.AfterFunc(opening, end)
 	defer unbind()
-	subjects, current, err := s.admit(ctx, []subjectRequest{in.Subject})
+	s.mu.Lock()
+	abort := made.end
+	made.end = func() {
+		abort()
+		end()
+	}
+	s.mu.Unlock()
+	subjects, current, err := s.admit(opening, []subjectRequest{in.Subject})
 	if err != nil {
 		return err
 	}
@@ -48,16 +55,11 @@ func (s *Service) open(ctx context.Context, made *session, in openRequest) error
 	s.mu.Lock()
 	gone := made.gone
 	if !gone {
-		made.queue, made.end = queue, end
+		made.queue = queue
 	}
 	s.mu.Unlock()
 	if gone {
 		return sessionError(hub.ClassNotFound, sentenceNoSession)
-	}
-	// The admission is checked before the provider is told of the reference, and again when it has answered: a plugin that started again in between was told of a reference
-	// that it did not admit.
-	if current != nil && current() != nil {
-		return classError(hub.ClassUnavailable)
 	}
 	selection := signals.DefaultSelection()
 	if in.Selection != nil {
@@ -66,6 +68,7 @@ func (s *Service) open(ctx context.Context, made *session, in openRequest) error
 	// The sink can run before Open returns.
 	live, err := s.config.Hub.Open(own, made.scope.Principal(), hub.LiveRequest{
 		Origin: subjects[0], Signal: in.Signal, Selection: selection, Since: in.Since, Tail: in.Tail, Follow: in.Follow, Previous: in.Previous,
+		Current: current,
 	}, liveSink{service: s, made: made, queue: queue})
 	s.mu.Lock()
 	gone, refused := made.gone, made.refused
@@ -80,11 +83,10 @@ func (s *Service) open(ctx context.Context, made *session, in openRequest) error
 		}
 		return sessionError(hub.ClassNotFound, sentenceNoSession)
 	case !unbind():
-		return appError(context.Canceled)
+		// The opening ended: start says what ended it.
+		return classError(hub.ClassDeadline)
 	case err != nil:
 		return appError(err)
-	case current != nil && current() != nil:
-		return classError(hub.ClassUnavailable)
 	case refused:
 		live.Close()
 	}
@@ -138,7 +140,7 @@ func (s *Service) liveOf(ctx context.Context, id string) (*hub.Live, invocation.
 }
 
 // UpdateSelection replaces the selection of a live session, and its limit unless it is zero. Lines that the source sent before it applied the selection can follow this
-// answer on the topic; they come before the first summary whose revision is at least the one answered.
+// answer on the topic.
 func (s *Service) UpdateSelection(ctx context.Context, id, request string) (*SelectionAnswer, error) {
 	live, caller, err := s.liveOf(ctx, id)
 	if err != nil {
@@ -147,6 +149,10 @@ func (s *Service) UpdateSelection(ctx context.Context, id, request string) (*Sel
 	var in selectionChange
 	if err = decode(request, &in); err != nil {
 		return nil, err
+	}
+	// A request that names no selection would deselect every source.
+	if in.Selection == nil {
+		return nil, classError(hub.ClassInvalid)
 	}
 	applied, err := live.Update(ctx, caller, in.Selection.selection())
 	if err != nil {

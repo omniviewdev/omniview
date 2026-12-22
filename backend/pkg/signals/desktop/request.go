@@ -70,7 +70,7 @@ type openRequest struct {
 }
 
 type selectionChange struct {
-	Selection selectionRequest `json:"selection"`
+	Selection *selectionRequest `json:"selection"`
 }
 
 type selectionRequest struct {

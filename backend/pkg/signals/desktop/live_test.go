@@ -7,11 +7,14 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -362,22 +365,173 @@ func TestShutdownEndsAnOpenThatWaitsForItsProvider(t *testing.T) {
 	})
 }
 
-// A plugin that starts again between the admission of the reference and the open is told nothing to keep.
+// asking is the access rules, with a step before each answer.
+type asking struct{ before func() }
+
+func (a asking) Permits(caller invocation.Principal, key access.Key) bool {
+	a.before()
+	return hubtest.Policy(nil).Permits(caller, key)
+}
+
+// A plugin that starts again after the admission of the reference, and before the hub holds its reader, is told nothing of it.
 func TestAReferenceThatIsNoLongerCurrentOpensNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l := newLiving(t)
-		window, _ := l.realm.window(t)
-		l.stream.OnOpen(func(context.Context, *hubtest.Session) error {
-			l.restart()
+		r, sent, stream := newRealm(), &events{}, hubtest.NewStreamFake()
+		var restart sync.Once
+		var f *fixture
+		admitted := false
+		f = newFixture(t, options{
+			windows: r, retired: r.onRetire, emit: sent.emit, stream: stream,
+			policy: asking{before: func() {
+				if admitted {
+					restart.Do(func() {
+						f.restart()
+						f.hub.Retire(hubtest.Alpha, "")
+					})
+				}
+			}},
+		})
+		f.admitting = func(string) { admitted = true }
+		stream.OnOpen(func(ctx context.Context, provided *hubtest.Session) error {
+			frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), provided.Sink.Next(), provided.Request.Origin, "main", "stale")
+			_ = provided.Sink.Send(ctx, frame)
 			return nil
 		})
+		window, _ := r.window(t)
 
-		err := l.service.Open(window, linesOpen(sessionOne))
+		err := f.service.Open(window, linesOpen(sessionOne))
 		settle()
 
 		assert.Equal(t, "UNAVAILABLE", code(t, err))
-		assert.Equal(t, 1, l.provided(t, 0).Closes())
-		assert.Zero(t, l.events.count())
+		assert.Empty(t, stream.Sessions(), "the provider is not told of the reference")
+		assert.Zero(t, sent.count())
+	})
+}
+
+// nobody is access rules that permit nothing.
+type nobody struct{}
+
+func (nobody) Permits(invocation.Principal, access.Key) bool { return false }
+
+// A window that may not read the connection is refused before the provider is asked.
+func TestAConnectionThatIsNotPermittedIsNeverOpened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stream := newRealm(), hubtest.NewStreamFake()
+		f := newFixture(t, options{windows: r, retired: r.onRetire, stream: stream, policy: nobody{}})
+		window, _ := r.window(t)
+
+		err := f.service.Open(window, linesOpen(sessionOne))
+
+		assert.Equal(t, "FORBIDDEN", code(t, err))
+		assert.Empty(t, stream.Sessions())
+	})
+}
+
+// The admission of a reference reads a catalog, which may not answer. Whatever ends the session ends that read, and so does the time that an open has.
+func TestASessionThatIsBeingAdmittedIsEndedByWhatEndsIt(t *testing.T) {
+	for name, test := range map[string]struct {
+		end  func(living, context.Context, *invocation.Scope)
+		code string
+	}{
+		"close":    {func(l living, window context.Context, _ *invocation.Scope) { _ = l.service.Close(window, sessionOne) }, "NOT_FOUND"},
+		"retire":   {func(l living, _ context.Context, scope *invocation.Scope) { l.realm.retire(scope) }, "NOT_FOUND"},
+		"shutdown": {func(l living, _ context.Context, _ *invocation.Scope) { _ = l.service.ServiceShutdown() }, "NOT_FOUND"},
+		"deadline": {func(living, context.Context, *invocation.Scope) {}, "TIMEOUT"},
+	} {
+		for method, start := range map[string]func(living, context.Context) error{
+			"open":  func(l living, ctx context.Context) error { return l.service.Open(ctx, linesOpen(sessionOne)) },
+			"watch": func(l living, ctx context.Context) error { return l.service.Watch(ctx, loadWatch(sessionOne)) },
+		} {
+			t.Run(method+" "+name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					l := newLiving(t)
+					window, scope := l.realm.window(t)
+					l.reading = func(ctx context.Context) error {
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					call, giveUp := context.WithCancel(window)
+					defer giveUp()
+					starting := inBackground(func() error { return start(l, call) })
+					require.False(t, finished(starting))
+
+					ending := inBackground(func() error { test.end(l, window, scope); return nil })
+					if test.code == "TIMEOUT" {
+						time.Sleep(hub.OpenDeadline)
+					}
+
+					require.True(t, finished(starting), "the call still waits for its admission")
+					assert.Equal(t, test.code, code(t, <-starting))
+					require.NoError(t, <-ending)
+					assert.Zero(t, l.pollers())
+					assert.Empty(t, l.stream.Sessions())
+				})
+			})
+		}
+	}
+}
+
+func TestALineThatArrivesBeforeTheOpenIsAnsweredIsNotLost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLiving(t)
+		window, _ := l.realm.window(t)
+		l.stream.OnOpen(func(ctx context.Context, provided *hubtest.Session) error {
+			frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), provided.Sink.Next(), provided.Request.Origin, "main", "early")
+			return provided.Sink.Send(ctx, frame)
+		})
+
+		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		settle()
+
+		assert.Equal(t, []string{"early"}, bodies(l.events.framesOf(t, sessionOne)))
+		require.NoError(t, l.service.Close(window, sessionOne))
+	})
+}
+
+// A report never goes ahead of the rows that the source sent before it.
+func TestTheRowsSentBeforeASummaryHaveALowerSequenceNumber(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLiving(t)
+		window, _ := l.realm.window(t)
+		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		provided := l.provided(t, 0)
+
+		send(t, provided, "before")
+		require.NoError(t, provided.Sink.Report(provided.Context, signals.SessionEvent{
+			Kind: signals.SessionSummary, Summary: signals.Summary{Limit: 20, Ceiling: 100, Revision: 2},
+		}))
+		settle()
+
+		sent := l.events.of(sessionOne)
+		require.Len(t, sent, 2)
+		assert.Equal(t, "rows", sent[0]["type"])
+		assert.Equal(t, "event", sent[1]["type"])
+		assert.Less(t, sent[0]["seq"], sent[1]["seq"])
+		require.NoError(t, l.service.Close(window, sessionOne))
+	})
+}
+
+func TestASelectionThatIsNotNamedChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLiving(t)
+		window, _ := l.realm.window(t)
+		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		var asked []signals.Selection
+		l.provided(t, 0).OnUpdate = func(_ context.Context, selection signals.Selection) (signals.SelectionResult, error) {
+			asked = append(asked, selection)
+			return signals.SelectionResult{Revision: 2, Limit: 20}, nil
+		}
+
+		for _, request := range []string{`{}`, `{"selection":null}`} {
+			_, err := l.service.UpdateSelection(window, sessionOne, request)
+			assert.Equal(t, "INVALID_REQUEST", code(t, err), request)
+		}
+		assert.Empty(t, asked)
+		_, err := l.service.UpdateSelection(window, sessionOne, `{"selection":{"include":[]}}`)
+		require.NoError(t, err)
+		require.Len(t, asked, 1)
+		assert.Empty(t, asked[0].Include, "an empty selection selects none")
+		require.NoError(t, l.service.Close(window, sessionOne))
 	})
 }
 
@@ -499,11 +653,10 @@ func TestACallOfASessionThatIsNotTheCallersLiveOneReachesNoProvider(t *testing.T
 			return map[string]error{"update": update, "list": list, "facets": facets}
 		}
 
-		for name, err := range calls(other, sessionOne) {
+		foreign, unknown := calls(other, sessionOne), calls(window, sessionNamed(9))
+		for name, err := range foreign {
 			assert.Equal(t, "NOT_FOUND", code(t, err), name)
-		}
-		for name, err := range calls(window, sessionNamed(9)) {
-			assert.Equal(t, "NOT_FOUND", code(t, err), name)
+			assert.Equal(t, unknown[name].Error(), err.Error(), "another window's session is told as one that nobody holds: "+name)
 		}
 		for name, err := range calls(window, sessionTwo) {
 			assert.Equal(t, "UNSUPPORTED", code(t, err), name)

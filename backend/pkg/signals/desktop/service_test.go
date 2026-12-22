@@ -82,6 +82,8 @@ type fixture struct {
 	run int
 	// admitting is called for each admission, after it has been made.
 	admitting func(id string)
+	// reading stands for the catalog read of an admission, which gives up with its context.
+	reading func(context.Context) error
 }
 
 type options struct {
@@ -133,7 +135,13 @@ func newFixture(t *testing.T, o options) *fixture {
 			f.mu.Lock()
 			f.admitted = append(f.admitted, admission{operation, plugin, route.Connection, reference.Address.ID, ctx.Value(batchKey{})})
 			admitted, refused, admitting := context.WithValue(ctx, runKey{}, f.run), f.refused[reference.Address.ID], f.admitting
+			reading := f.reading
 			f.mu.Unlock()
+			if reading != nil {
+				if ended := reading(ctx); ended != nil {
+					return ctx, ended
+				}
+			}
 			if admitting != nil {
 				admitting(reference.Address.ID)
 			}

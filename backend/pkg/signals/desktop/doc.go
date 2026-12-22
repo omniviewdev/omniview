@@ -90,8 +90,8 @@
 //
 // An Open with no selection asks for the default sources; a selection with no rule and nothing included selects none.
 // A source is selected when it is not excluded and is included or kept by a rule; limit is how many stream at once.
-// UpdateSelection takes {"selection": <selection>}, ListSources {"text": "", "where": [], "states": [], "cursor": "",
-// "limit": 0} and ListFacetValues {"key": "", "text": "", "cursor": "", "limit": 0}; a limit of 0 is a page of 50, and
+// UpdateSelection takes {"selection": <selection>} and is refused without one. ListSources takes
+// {"text": "", "where": [], "states": [], "cursor": "", "limit": 0} and ListFacetValues {"key": "", "text": "", "cursor": "", "limit": 0}; a limit of 0 is a page of 50, and
 // a page holds at most 200. A request and its lists and texts have the caps of the SDK's selection (pkg/signals).
 //
 // # Sessions
@@ -136,10 +136,13 @@
 // source, the counts (summary), a retirement, that it is ready, and its end. A summary leaves out a count that the
 // provider does not know, dropped among them, and is never zero for it. The end says a cause of the list above and
 // nothing of what the provider said; restarted is also a stream of the plugin that broke. Nothing of the host opens a
-// session again. Lines and labels are the source's own text: they are not redacted, and are never markup.
+// session again. Lines, labels, the kind of a source, failureCode, failureMessage, endedMessage and the values of a
+// facet are the source's own text: they are not redacted, are untrusted, and are never markup.
 //
 // UpdateSelection answers when the provider has applied the selection. Lines that were sent before it did can follow
-// the answer on the topic; they come before the first summary whose revision is at least the one answered.
+// the answer on the topic. So a page shows lines by their source, which it filters by what it has selected, and never
+// by where they stand on the topic. It keeps the highest revision that it has seen, takes the answer of the last of
+// overlapping calls, and does not wait for a summary, which may have arrived before the answer.
 //
 // A call of a session that is a watch is UNSUPPORTED, and of one that has ended NOT_FOUND. A cancelled Open is
 // answered and left as a cancelled Watch is, and both have 64 sessions of a window between them. The hub gives a
