@@ -2,8 +2,8 @@ package actions
 
 import (
 	"context"
-	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -78,22 +78,26 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 		return absent, false
 	}
 	retained := d.Clone()
-	label := retained.Label
+	label := agentout.Inline(retained.Label, agentout.LabelBytes)
 	separator := ": "
 	if label == "" {
+		// An id that cleaning would change is not said in a title: the catalog entry's action member holds it exactly.
 		label, separator = "action_"+retained.ID, " "
+		if agentout.Inline(label, agentout.LabelBytes) != label {
+			label = "action"
+		}
 	}
 	hints := MCPHintsForDescriptor(&retained)
-	description := "(action " + retained.ID + " on " + target.Type + " through route " + target.Route.Connection + ".)"
-	if text := strings.TrimSpace(retained.Description); text != "" {
-		description = text + " " + description
-	}
-	if hints.Destructive {
-		description += " The provider marks this action destructive: it can disrupt workloads or lose data."
+	// The provider's words, then how to write `input`. The id, the type and the
+	// destructive mark are members of the catalog entry, not text. The host's
+	// sentence is added after the cleaning and on a line of its own, so that no
+	// words of a provider change it, whatever redacts the reply.
+	description := "Values use canonical tagged resource Value encoding."
+	if text := agentout.Description(retained.Description); text != "" {
+		description = text + "\n" + description
 	}
 	return MCPResourceAction{
-		MCPHints: hints, Title: typ.DisplayName + separator + label,
-		Description: description + " Values use canonical tagged resource Value encoding.",
+		MCPHints: hints, Title: agentout.Inline(typ.DisplayName, agentout.LabelBytes) + separator + label, Description: description,
 		InputSchema: mcpResourceActionSchema(&retained, typ, target), Descriptor: &retained,
 	}, true
 }

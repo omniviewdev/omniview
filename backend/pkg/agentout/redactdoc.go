@@ -20,12 +20,19 @@ func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
 // as JSON) is redacted as a document, one level deep. A document of declarations (schemas) has no credential keys: a property that is
 // called password declares one, and is not one; its strings are redacted as a log's.
 func RedactDocument(doc []byte, declarations bool) []byte {
-	return redactDocument(doc, declarations, true)
+	return redactDocument(doc, declarations, true, nil)
+}
+
+// RedactListing is [RedactDocument] for a listing that holds identifiers that a caller sends back: a string that identifies
+// answers for, by the name of the member that it is the value of, or is listed under, stays as it is. An identifier is not
+// a credential. One under a member whose key names a credential is hidden as any string there is.
+func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool) []byte {
+	return redactDocument(doc, declarations, true, identifies)
 }
 
 // redactDocument is [RedactDocument]; nested says whether a string that holds JSON is read as JSON, which the strings of that JSON
 // are not: the work is bounded by the size of the document, whatever the strings hold.
-func redactDocument(doc []byte, declarations, nested bool) []byte {
+func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool) []byte {
 	edit := redaction{doc: doc, out: nil, copied: 0}
 	spanEnd := 0                 // the strings before this index are under a key that names a credential
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
@@ -37,12 +44,17 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 		end, text := readString(doc, i)
 		if start, isKey := valueStart(doc, end); isKey {
 			// A key is read as it will be shown, for the test of a credential key only: its bytes are kept, since two keys can
-			// become one when they are cleaned, and the envelope cleans what is displayed.
+			// become one when they are cleaned, and the envelope cleans what is displayed. An invisible character in a key does
+			// not hide its value.
 			shown := clean(text)
 			lastKey, lastValue = shown, start
-			if !declarations && i >= spanEnd && SecretKey(shown) && start < len(doc) {
+			if !declarations && i >= spanEnd && SecretKey(strings.Map(dropFormat, shown)) && start < len(doc) {
 				spanEnd = valueEnd(doc, start)
 			}
+			i = end
+			continue
+		}
+		if identifies != nil && i >= spanEnd && identifies(lastKey, text) {
 			i = end
 			continue
 		}
@@ -64,18 +76,22 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 // strings is valid there), and each string of it is redacted in turn. It is written back as JSON, with no pattern run over its text, which
 // would change its structure.
 func redactString(text string, nested bool) string {
-	if nested {
-		if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
-			return string(redactDocument([]byte(text), false, false))
-		}
+	if nested && isDocument(text) {
+		return string(redactDocument([]byte(text), false, false, nil))
 	}
 	return RedactShown(text)
+}
+
+// isDocument says whether text is a JSON object or array.
+func isDocument(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed))
 }
 
 // RedactText redacts the text of a block of a tool: as JSON, with its indentation kept, when it is a document (the SDK writes
 // the value of a tool as indented JSON beside its structured content), and as a log otherwise.
 func RedactText(text string) string {
-	if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+	if isDocument(text) {
 		return string(RedactJSON([]byte(text)))
 	}
 	return RedactShown(text)

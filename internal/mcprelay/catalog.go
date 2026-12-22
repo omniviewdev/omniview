@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -141,13 +142,17 @@ func validAgentTool(d sdkaction.Descriptor, kind toolKind) error {
 // toolInfo names one tool by the id rule of its kind and checks the rest of its descriptor. A refused id is [StatusInvalidName]. The digest is the one of the descriptor as declared.
 func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind) ToolInfo {
 	mcpName, named := nameTool(pluginID, d.ID, kind)
+	title, description := d.Label, d.Description
+	if kind == pluginTool {
+		title, description = agentout.Inline(title, agentout.LabelBytes), agentout.Description(description)
+	}
 	info := ToolInfo{
 		MCPName:         mcpName,
 		PluginID:        pluginID,
 		PluginName:      pluginName,
 		Name:            d.ID,
-		Title:           d.Label,
-		Description:     d.Description,
+		Title:           title,
+		Description:     description,
 		Scope:           string(d.Scope),
 		ConnectionOwner: d.ConnectionOwner,
 		Status:          StatusOK,
@@ -158,6 +163,12 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		return info
 	}
 	if validAgentTool(d, kind) != nil {
+		info.Status = StatusInvalidSchema
+		return info
+	}
+	// A caller sends the names and values of the input back: an action that has one that cannot be shown as it is has no
+	// tool. A host's are its own.
+	if kind == pluginTool && !actions.MCPShowableSchema(d.ParamsSchema) {
 		info.Status = StatusInvalidSchema
 		return info
 	}
@@ -177,6 +188,9 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 			info.Status = StatusInvalidSchema
 			return info
 		}
+		if kind == pluginTool {
+			actions.MCPCleanSchema(output)
+		}
 		info.OutputSchema = output
 		validator, compileErr := sdkaction.CompileSchema(*d.OutputSchema)
 		if compileErr != nil {
@@ -185,7 +199,10 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		}
 		info.outputValidator = validator
 	}
-	if info.Scope == ScopeConnection && !injectConnectionID(schema, pluginID, pluginName) {
+	if kind == pluginTool {
+		actions.MCPCleanSchema(schema)
+	}
+	if info.Scope == ScopeConnection && !injectConnectionID(schema, pluginID) {
 		info.Status = StatusInvalidSchema
 		return info
 	}
@@ -199,7 +216,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 	return info
 }
 
-func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool {
+func injectConnectionID(schema map[string]any, pluginID string) bool {
 	properties := map[string]any{}
 	if existing, present := schema[actions.SchemaKeyProperties]; present {
 		var ok bool
@@ -227,7 +244,7 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 	}
 	properties[connectionIDArg] = map[string]any{
 		actions.SchemaKeyType: actions.SchemaTypeString,
-		actions.SchemaKeyDescription: "ID of the " + pluginName + " connection to target. Call " +
+		actions.SchemaKeyDescription: "ID of the " + pluginID + " connection to target. Call " +
 			ident.MCPName(pluginID, listConnectionsTool) + " to list IDs.",
 	}
 	schema[actions.SchemaKeyProperties] = properties
@@ -237,14 +254,15 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 }
 
 // listConnectionsInfo is the tool that lists a plugin's connections. A plugin has one only when the catalog holds a connection action of it or a grouped resource tool, so its id follows the rule.
+// The host's sentences name a plugin by that id, which it checked, never by the name of the plugin's manifest; the title, which a person reads too, has the name, cleaned (see [titleName]).
 func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
 	return ToolInfo{
 		MCPName:    ident.MCPName(pluginID, listConnectionsTool),
 		PluginID:   pluginID,
 		PluginName: pluginName,
 		Name:       listConnectionsTool,
-		Title:      "List " + pluginName + " connections",
-		Description: "List " + pluginName + " connections the AI tools may target, " +
+		Title:      "List " + titleName(pluginID, pluginName) + " connections",
+		Description: "List " + pluginID + " connections the AI tools may target, " +
 			"with the tools enabled on each.",
 		Scope:    ScopePlugin,
 		ReadOnly: true,

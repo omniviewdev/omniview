@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -372,6 +373,7 @@ func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdk
 	require.Equal(t, "exact", exact.request.Stage)
 	require.True(t, exact.request.ProviderDeclared)
 	require.Equal(t, descriptor.Confirmation.Title, exact.request.Title)
+	require.Equal(t, descriptor.Confirmation.Message, exact.request.Message)
 	require.Equal(t, descriptor.Confirmation.Label, exact.request.Label)
 	require.Equal(t, string(descriptor.Effect), exact.request.Effect)
 	require.Equal(t, digest, exact.request.DescriptorDigest)
@@ -379,6 +381,21 @@ func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdk
 	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
 	require.Equal(t, descriptor.ID, exact.request.Target.Action)
 	require.JSONEq(t, `{"input":{"kind":"map","value":{"label":{"kind":"string","value":"private-test-argument"}}}}`, exact.request.ArgumentsJSON)
+}
+
+// A destructive action whose declaration asks no question of its own is put to the person in the host's words, under the
+// tool's title, never in the words of the description that the agent reads. The hub refuses such a declaration from a
+// plugin, so this holds the relay's own fallback.
+func TestAgentConsentForADestructiveActionWithNoQuestionIsTheHosts(t *testing.T) {
+	tool := ToolInfo{
+		MCPName: groupActionName, Title: "Items: Clean", Description: "Cleans every widget.",
+		Resource: &ResourceBinding{Operation: opResourceAction, ActionDescriptor: &sdkaction.Descriptor{ID: "clean", Effect: sdkaction.EffectDestructive}},
+	}
+	req := access.Confirmation{Effect: string(sdkaction.EffectDestructive)}
+	setConsentText(&req, tool)
+	require.Equal(t, "Items: Clean", req.Title)
+	require.Equal(t, "The agent asks to run a destructive operation. This can delete data or disrupt workloads.", req.Message)
+	require.Equal(t, "Run", req.Label)
 }
 
 func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {

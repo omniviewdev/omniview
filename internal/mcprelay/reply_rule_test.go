@@ -36,7 +36,7 @@ func TestNestedCredentialValuesInTextThatIsJSONAreHidden(t *testing.T) {
 		}
 	}
 	require.NotContains(t, label(`{"token":["opaque"]}`), "opaque", "the name of a provider's entry")
-	require.NotContains(t, describe(`{"token":["opaque"]}`), "opaque", "the description of a provider's entry")
+	require.NotContains(t, agentout.Description(`{"token":["opaque"]}`), "opaque", "the description of a provider's entry")
 }
 
 // A name that a refusal echoes is a string of the caller's, cut to a few bytes: its credentials are removed before it is cut, so that a cut does not leave the start of one, and it is said in quotes.

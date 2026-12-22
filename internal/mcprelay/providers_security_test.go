@@ -266,16 +266,16 @@ func requireDefused(t *testing.T, text string) {
 }
 
 func TestProvidersTextOfAPluginIsBoundedAndDefusedInEveryList(t *testing.T) {
-	long := strings.Repeat("t", 3*maxLabelBytes)
+	long := strings.Repeat("t", 3*agentout.LabelBytes)
 	f := newProvidersFixture(t)
 	f.resources.set(
 		ResourceSpec{Area: AreaSkills, Plugin: fixturePlugin, URI: "omniview://skills/fixture-plugin/x", Name: "n\u202e\n" + hostileText + long,
-			Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*maxDescriptionBytes), MIMEType: "text/markdown"},
+			Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*agentout.DescriptionBytes), MIMEType: "text/markdown"},
 		ResourceSpec{Area: AreaSkills, Plugin: fixturePlugin, URITemplate: "omniview://skills/fixture-plugin/{name}", Name: "\x1b[31m",
 			Description: hostileText},
 		ResourceSpec{Area: AreaContext, Plugin: ident.HostPlugin, URI: "omniview://context/current", Name: "host", Description: hostileText},
 	)
-	f.prompts.set(PromptSpec{Plugin: fixturePlugin, Name: "x", Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*maxDescriptionBytes),
+	f.prompts.set(PromptSpec{Plugin: fixturePlugin, Name: "x", Title: "title\r\n" + hostileText + long, Description: hostileText + strings.Repeat("d", 3*agentout.DescriptionBytes),
 		Arguments: []PromptArgument{{Name: "a", Description: hostileText, Required: false}}})
 	f.refreshed()
 	session := f.connect(t, nil)
@@ -289,10 +289,10 @@ func TestProvidersTextOfAPluginIsBoundedAndDefusedInEveryList(t *testing.T) {
 		}
 		require.NotContains(t, resource.Name+resource.Title, "\n", "a name and a title are one line")
 		require.NotContains(t, resource.Name+resource.Title, "<omniview", "and cannot start an envelope")
-		require.LessOrEqual(t, len(resource.Name), maxLabelBytes)
-		require.LessOrEqual(t, len(resource.Title), maxLabelBytes)
+		require.LessOrEqual(t, len(resource.Name), agentout.LabelBytes)
+		require.LessOrEqual(t, len(resource.Title), agentout.LabelBytes)
 		require.NotContains(t, resource.Description, "<omniview", "a description cannot start or end an envelope")
-		require.LessOrEqual(t, len(resource.Description), maxDescriptionBytes)
+		require.LessOrEqual(t, len(resource.Description), agentout.DescriptionBytes)
 		if resource.URI != "omniview://skills/fixture-plugin/x" {
 			require.Equal(t, agentout.Plain(agentout.Redact(hostileText)), resource.Description, "a description is cleaned and its credentials removed, not quoted")
 		}
@@ -317,9 +317,9 @@ func TestProvidersTextOfAPluginIsBoundedAndDefusedInEveryList(t *testing.T) {
 	}
 	require.NotContains(t, prompt.Title, "<omniview")
 	require.NotContains(t, prompt.Title, "\n")
-	require.LessOrEqual(t, len(prompt.Title), maxLabelBytes)
+	require.LessOrEqual(t, len(prompt.Title), agentout.LabelBytes)
 	require.NotContains(t, prompt.Description, "<omniview")
-	require.LessOrEqual(t, len(prompt.Description), maxDescriptionBytes)
+	require.LessOrEqual(t, len(prompt.Description), agentout.DescriptionBytes)
 	require.Equal(t, agentout.Plain(agentout.Redact(hostileText)), prompt.Arguments[0].Description)
 }
 

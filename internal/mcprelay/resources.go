@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
 // This file serves the MCP resources of the providers: the only place that gives a server a resource or a template.
@@ -45,14 +47,14 @@ func resourceName(spec ResourceSpec) string {
 func mcpResource(spec ResourceSpec) *mcp.Resource {
 	resource := new(mcp.Resource)
 	resource.URI, resource.Name, resource.Title = spec.URI, resourceName(spec), label(spec.Title)
-	resource.Description, resource.MIMEType = describe(spec.Description), spec.MIMEType
+	resource.Description, resource.MIMEType = agentout.Description(spec.Description), spec.MIMEType
 	return resource
 }
 
 func mcpResourceTemplate(spec ResourceSpec) *mcp.ResourceTemplate {
 	template := new(mcp.ResourceTemplate)
 	template.URITemplate, template.Name, template.Title = spec.URITemplate, resourceName(spec), label(spec.Title)
-	template.Description, template.MIMEType = describe(spec.Description), spec.MIMEType
+	template.Description, template.MIMEType = agentout.Description(spec.Description), spec.MIMEType
 	return template
 }
 

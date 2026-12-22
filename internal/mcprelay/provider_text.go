@@ -9,11 +9,10 @@ import (
 
 // The most bytes of each kind of text that a provider gives an agent. They are the relay's, here and nowhere else, and a
 // provider cannot raise them: every string a provider supplies goes through this file before a client reads it.
+// A description is bounded and cleaned by [agentout.Description]. It is not put in the envelope that quotes data: a person
+// reads it in the list of their own client, where an envelope around each is noise; what the content says is quoted when
+// it is read.
 const (
-	// maxLabelBytes is the room of a name or a title of a resource, a template or a prompt.
-	maxLabelBytes = 256
-	// maxDescriptionBytes is the room of a description of a resource, a template, a prompt or an argument.
-	maxDescriptionBytes = 2 << 10
 	// maxCompletionValueBytes is the room of one value offered for an argument.
 	maxCompletionValueBytes = 256
 	// redactReach is how many times its cap the relay reads of a string to find the credentials in the part it keeps: one
@@ -40,21 +39,19 @@ func cut(text string, n int) string {
 // one is not.
 func plainShown(text string) string { return agentout.Plain(agentout.RedactText(text)) }
 
-// label makes a name or a title of an entry of a provider into what an agent is given: one line, its credentials removed,
-// defused as [agentout.Plain] says and cut to its cap.
+// label makes a name or a title of an entry of a provider into what an agent is given: cleaned as [agentout.Clean] says,
+// its words on one line, and cut to [agentout.LabelBytes].
 func label(text string) string {
-	text = plainShown(cut(text, redactReach*maxLabelBytes))
-	return cut(strings.Join(strings.Fields(text), " "), maxLabelBytes)
+	return cut(strings.Join(strings.Fields(agentout.Description(text)), " "), agentout.LabelBytes)
 }
 
-// describe makes a description of an entry of a provider into what an agent is given: its credentials removed, defused as
-// [agentout.Plain] says and cut to its cap. A description is not put in the envelope that quotes data: a person reads it in the
-// list of their own client, where an envelope around each is noise; what the content says is quoted when it is read.
-func describe(text string) string {
-	if text == "" {
-		return ""
+// titleName is a plugin's name in a title that the host writes, else its id. A title is read by a person too, so it has the
+// name where a sentence for the agent has the id.
+func titleName(pluginID, pluginName string) string {
+	if name := agentout.Inline(pluginName, agentout.LabelBytes); strings.TrimSpace(name) != "" {
+		return name
 	}
-	return cut(plainShown(cut(text, redactReach*maxDescriptionBytes)), maxDescriptionBytes)
+	return pluginID
 }
 
 // shown makes the text of a reply of a provider into what an agent is given. The relay does it for every reply, so that a

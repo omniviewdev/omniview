@@ -54,6 +54,7 @@ type ResourceBinding struct {
 	Metrics           ResourceMetricsReader
 	Facts             ResourceFactsReader
 	MetricDescriptors []sdkmetric.MetricDescriptor
+	metricsLeftOut    metricsLeftOut
 	// Types binds route-level lanes to every advertised readable type.
 	Types map[string]RouteType
 }
@@ -147,7 +148,7 @@ func BuildResourceCatalog(ctx context.Context, service resource.Service, routes 
 func BuildResourceCatalogWithReaders(
 	ctx context.Context, service resource.Service, routes []ResourceRoute, readers ResourceReaders,
 ) ([]ToolInfo, error) {
-	return buildResourceCatalog(ctx, service, routes, readers, resourceActionSelection{all: true, exactType: ""})
+	return buildResourceCatalog(ctx, service, routes, readers, resourceActionSelection{all: true, exactType: "", notOffered: nil})
 }
 
 // In an invocation, action observation is restricted to the selected type.
@@ -155,6 +156,30 @@ func BuildResourceCatalogWithReaders(
 type resourceActionSelection struct {
 	all       bool
 	exactType string
+	// notOffered, when it is set, counts what is left out.
+	notOffered *notOffered
+}
+
+// notOffered counts what a catalog does not offer because an identifier of it, which a caller would send back, cannot be
+// shown as it is (see [agentout.ShownAsIs]). It names none.
+type notOffered struct {
+	ResourceTypes  int `json:"resourceTypes,omitempty"`
+	Actions        int `json:"actions,omitempty"`
+	QueryLanguages int `json:"queryLanguages,omitempty"`
+	// Metrics counts those of a type that has no metrics entry to say it, because none of them can be shown.
+	Metrics int `json:"metrics,omitempty"`
+}
+
+// showableType says whether every identifier that the operations of a type list can be shown as it is.
+func showableType(descriptor resourcev2.ResourceType, target resourcev2.ReadTarget) bool {
+	unshown := func(id string) bool { return !agentout.ShownAsIs(id, agentout.IdentifierBytes) }
+	unshownDimension := func(dimension resourcev2.Dimension) bool { return unshown(dimension.Name) }
+	return !unshown(descriptor.Type) && !unshown(target.Provider) && !unshown(target.Authority) &&
+		!slices.ContainsFunc(descriptor.IdentityDimensions, unshownDimension) &&
+		!slices.ContainsFunc(descriptor.QueryDimensions, unshownDimension) &&
+		!slices.ContainsFunc(descriptor.Representations, func(representation resourcev2.Representation) bool {
+			return !agentout.ShownAsIs(representation.ID, agentout.LabelBytes)
+		})
 }
 
 //nolint:cyclop,funlen,gocognit,gocyclo // One pass keeps observation provenance in one place.
@@ -164,6 +189,10 @@ func buildResourceCatalog(
 	observer, ok := service.(catalogObserver)
 	if !ok {
 		return nil, nil
+	}
+	left := selection.notOffered
+	if left == nil {
+		left = new(notOffered)
 	}
 	var out []ToolInfo
 	var failures []error
@@ -196,10 +225,14 @@ func buildResourceCatalog(
 				continue
 			}
 			target.Representation = representation
+			if !showableType(descriptor, target) {
+				left.ResourceTypes++
+				continue
+			}
 			if rt, readable := routeType(descriptor, target); readable {
 				routeTypes[descriptor.Type] = rt
 			}
-			if info, advertised := metricToolInfo(route, readers.Metrics, descriptor, observation, target); advertised {
+			if info, advertised := metricToolInfo(route, readers.Metrics, descriptor, observation, target, left); advertised {
 				out = append(out, info)
 			}
 			if info, advertised := logsToolInfo(route, readers, descriptor, observation, target); advertised {
@@ -227,6 +260,10 @@ func buildResourceCatalog(
 				case resourcev2.OperationNativeQuery:
 					binding.Operation = "resource.NativeQuery"
 					for _, language := range descriptor.NativeQueries {
+						if !agentout.ShownAsIs(language.Language, agentout.LabelBytes) || !actions.MCPShowableSchema(&language.InputSchema) {
+							left.QueryLanguages++
+							continue
+						}
 						next := binding
 						next.Language = language.Language
 						schema := language.InputSchema
@@ -256,7 +293,9 @@ func buildResourceCatalog(
 						continue
 					}
 					binding.actionObservation = observedActions
-					out = appendResourceActionTools(out, route, binding, descriptors)
+					var unshown int
+					out, unshown = appendResourceActionTools(out, route, binding, descriptors)
+					left.Actions += unshown
 					continue
 				default:
 					continue
@@ -313,16 +352,12 @@ func routeLaneTools(
 	}
 	var lane ResourceBinding
 	lane.PluginID, lane.Route, lane.Observation, lane.Types = route.PluginID, route.Route, observation, types
-	pluginTitle := route.PluginName
-	if pluginTitle == "" {
-		pluginTitle = route.PluginID
-	}
 	var out []ToolInfo
 	add := func(operation, label, description string) {
 		next := lane
 		next.Operation = operation
 		info := resourceToolInfo(route, next, label)
-		info.Title = pluginTitle + " " + label
+		info.Title = titleName(route.PluginID, route.PluginName) + " " + label
 		info.Description = description
 		out = append(out, info)
 	}
@@ -342,20 +377,22 @@ func metricToolInfo(
 	descriptor resourcev2.ResourceType,
 	observation resource.Observation,
 	target resourcev2.ReadTarget,
+	left *notOffered,
 ) (ToolInfo, bool) {
 	var none ToolInfo
 	if reader == nil {
 		return none, false
 	}
-	metrics := finiteMetrics(metricHandler(reader, route.PluginID, descriptor.Type))
+	metrics, leftOut := metricHandler(reader, route.PluginID, descriptor.Type)
 	if len(metrics) == 0 {
+		left.Metrics += leftOut.unshowable
 		return none, false
 	}
 	var binding ResourceBinding
 	binding.PluginID, binding.Route = route.PluginID, route.Route
 	binding.Type, binding.Descriptor = descriptor.Type, descriptor
 	binding.Observation, binding.Target, binding.Operation = observation, target, opMetricQuery
-	binding.Metrics, binding.MetricDescriptors = reader, metrics
+	binding.Metrics, binding.MetricDescriptors, binding.metricsLeftOut = reader, metrics, leftOut
 	info := resourceToolInfo(route, binding, "metrics")
 	_, _, info.Description = metricSchema(binding)
 	return info, true
@@ -400,16 +437,25 @@ func (binding *ResourceBinding) bindLogs(readers ResourceReaders) bool {
 	return true
 }
 
-func appendResourceActionTools(out []ToolInfo, route ResourceRoute, binding ResourceBinding, descriptors []sdkaction.Descriptor) []ToolInfo {
+// appendResourceActionTools adds the tools of the actions of a type, and says how many it did not offer because their id or
+// their input cannot be shown as it is.
+func appendResourceActionTools(out []ToolInfo, route ResourceRoute, binding ResourceBinding, descriptors []sdkaction.Descriptor) ([]ToolInfo, int) {
 	binding.Operation = opResourceAction
+	var unshown int
 	for i := range descriptors {
-		binding.ActionDescriptor = &descriptors[i]
-		info := actionToolInfo(route, binding, "action_"+descriptors[i].ID)
+		descriptor := &descriptors[i]
+		if actions.MCPResourceActionEligible(descriptor) &&
+			(!agentout.ShownAsIs(descriptor.ID, agentout.LabelBytes) || !actions.MCPShowableSchema(descriptor.ParamsSchema)) {
+			unshown++
+			continue
+		}
+		binding.ActionDescriptor = descriptor
+		info := actionToolInfo(route, binding, "action_"+descriptor.ID)
 		if info.Status == StatusOK {
 			out = append(out, info)
 		}
 	}
-	return out
+	return out, unshown
 }
 
 // actionToolInfo adapts the native action projection to the relay's binding.
@@ -430,40 +476,102 @@ func actionToolInfo(route ResourceRoute, binding ResourceBinding, label string) 
 	return info
 }
 
-// finiteMetrics keeps metrics that offer a current or timeseries shape.
-func finiteMetrics(metrics []sdkmetric.MetricDescriptor) []sdkmetric.MetricDescriptor {
-	var out []sdkmetric.MetricDescriptor
-	for _, metric := range metrics {
-		for _, shape := range metric.SupportedShapes {
-			if metricShapeName(shape) != "" {
-				out = append(out, metric)
-				break
-			}
-		}
-	}
-	return out
+// The bounds of one metrics tool.
+const (
+	// maxMetrics is the most metrics that one metrics tool offers.
+	maxMetrics = 128
+	// maxMetricsRemembered is the most ids that are kept to tell a metric that is left out and registered twice from two.
+	maxMetricsRemembered = 8 * maxMetrics
+)
+
+// metricsLeftOut counts the metrics of a type that its metrics tool does not list.
+type metricsLeftOut struct {
+	// overBound is how many there are beyond [maxMetrics].
+	overBound int
+	// unshowable is how many have an id that cannot be shown as it is (see [agentout.ShownAsIs]).
+	unshowable int
 }
 
-// metricHandler returns the route plugin's metric descriptors for one type.
-func metricHandler(reader ResourceMetricsReader, pluginID, resourceType string) []sdkmetric.MetricDescriptor {
-	var metrics []sdkmetric.MetricDescriptor
-	seen := make(map[string]bool)
+// sentences say what was left out, by count and never by id.
+func (left metricsLeftOut) sentences() string {
+	var said string
+	switch {
+	case left.overBound == 1:
+		said += " 1 more metric is not listed."
+	case left.overBound > 1:
+		said += fmt.Sprintf(" %d more metrics are not listed.", left.overBound)
+	}
+	switch {
+	case left.unshowable == 1:
+		said += " 1 metric has an id this tool cannot offer."
+	case left.unshowable > 1:
+		said += fmt.Sprintf(" %d metrics have ids this tool cannot offer.", left.unshowable)
+	}
+	return said
+}
+
+// finiteMetric says whether a metric offers a current or timeseries shape.
+func finiteMetric(metric sdkmetric.MetricDescriptor) bool {
+	return slices.ContainsFunc(metric.SupportedShapes, func(shape sdkmetric.MetricShape) bool { return metricShapeName(shape) != "" })
+}
+
+// metricsListing is the metrics of one tool while they are discovered.
+type metricsListing struct {
+	listed []sdkmetric.MetricDescriptor
+	left   metricsLeftOut
+	seen   map[string]bool
+}
+
+// add lists a metric of a finite shape, or counts it as left out. One that is registered twice is one metric.
+func (l *metricsListing) add(metric sdkmetric.MetricDescriptor) {
+	if l.seen[metric.ID] {
+		return
+	}
+	finite := finiteMetric(metric)
+	showable := finite && agentout.ShownAsIs(metric.ID, agentout.LabelBytes)
+	listed := showable && len(l.listed) < maxMetrics
+	if listed || len(l.seen) < maxMetricsRemembered {
+		l.seen[metric.ID] = true
+	}
+	switch {
+	case listed:
+		l.listed = append(l.listed, metric)
+	case !finite:
+	case !showable:
+		l.left.unshowable++
+	default:
+		l.left.overBound++
+	}
+}
+
+// metricHandler returns the metrics that the route plugin's metrics tool of one type offers, at most [maxMetrics], and what
+// it leaves out.
+func metricHandler(reader ResourceMetricsReader, pluginID, resourceType string) ([]sdkmetric.MetricDescriptor, metricsLeftOut) {
+	listing := metricsListing{listed: nil, left: metricsLeftOut{overBound: 0, unshowable: 0}, seen: map[string]bool{}}
 	for _, provider := range reader.GetProvidersForResource(resourceType) {
 		if provider.PluginID != pluginID {
 			continue
 		}
 		for _, handler := range provider.Handlers {
-			if handler.Resource == resourceType {
-				for _, metric := range handler.Metrics {
-					if !seen[metric.ID] {
-						metrics = append(metrics, metric)
-						seen[metric.ID] = true
-					}
-				}
+			if handler.Resource != resourceType {
+				continue
+			}
+			for _, metric := range handler.Metrics {
+				listing.add(metric)
 			}
 		}
 	}
-	return metrics
+	return listing.listed, listing.left
+}
+
+// listsMetrics refuses a call that names a metric this tool does not list, in words that name none.
+func (binding *ResourceBinding) listsMetrics(ids []string) error {
+	for _, id := range ids {
+		if !slices.ContainsFunc(binding.MetricDescriptors, func(metric sdkmetric.MetricDescriptor) bool { return metric.ID == id }) {
+			return resourcev2.NewError(codeInvalidRequest, "A requested metric is not listed by this tool. Use an id that metricIDs lists in its input schema.")
+		}
+	}
+	return nil
 }
 
 func metricUnitName(unit sdkmetric.MetricUnit) string {
@@ -513,11 +621,11 @@ func metricShapeName(shape sdkmetric.MetricShape) string {
 
 func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 	ids := make([]string, 0, len(binding.MetricDescriptors))
-	available := make([]string, 0, len(binding.MetricDescriptors))
+	names := make([]string, 0, len(binding.MetricDescriptors))
 	shapeSet := map[string]bool{}
 	for _, metric := range binding.MetricDescriptors {
 		ids = append(ids, metric.ID)
-		available = append(available, fmt.Sprintf("%s (%s, %s)", metric.ID, metric.Name, metricUnitName(metric.Unit)))
+		names = append(names, fmt.Sprintf("%s (%s)", agentout.Inline(metric.Name, agentout.LabelBytes), metricUnitName(metric.Unit)))
 		for _, shape := range metric.SupportedShapes {
 			if name := metricShapeName(shape); name != "" {
 				shapeSet[name] = true
@@ -538,8 +646,9 @@ func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 		"endTime":     map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "RFC 3339; required for timeseries"},
 		"stepSeconds": map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: metricStepMaxSeconds},
 	}
-	description := "Metrics for one " + binding.Descriptor.DisplayName +
-		". Available: " + strings.Join(available, "; ") + "."
+	// No id is said here: a reply redacts prose, and the enum holds each id exactly.
+	description := "Metrics for one " + agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) +
+		". Use the ids that metricIDs lists. Their names, in the same order: " + strings.Join(names, "; ") + "." + binding.metricsLeftOut.sentences()
 	return properties, []string{"metricIDs", "shape"}, description
 }
 
@@ -613,8 +722,15 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	readOnly := binding.Operation == "resource.Get" || binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" || binding.Operation == "resource.ScopeValues" || binding.Operation == "logs.CreateSession"
 	readOnly = readOnly || isReadLane(binding.Operation)
 	info := boundResourceTool(route, binding, label)
-	info.Title = binding.Descriptor.DisplayName + " " + label
-	info.Description = fmt.Sprintf("%s on %s through route %s. Values use canonical tagged resource Value encoding; source metadata is not host query membership.", label, binding.Type, route.Route.Connection)
+	// A reply redacts prose and keeps the members that hold identifiers. So the sentence names none: the entry says the type,
+	// the operation and the query language, and the call the connection. A title that redaction would change says the
+	// operation without its query language.
+	titled := label
+	if binding.Language != "" && agentout.RedactShown(label) != label {
+		titled = strings.TrimSuffix(label, "_"+binding.Language)
+	}
+	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + agentout.Inline(titled, agentout.LabelBytes)
+	info.Description = "Values use canonical tagged resource Value encoding; source metadata is not host query membership."
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
 	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info
@@ -983,17 +1099,8 @@ func dispatchMetrics(ctx context.Context, binding *ResourceBinding, args resourc
 	if len(args.MetricIDs) == 0 {
 		return nil, resourcev2.NewError(codeInvalidRequest, "At least one metric ID is required.")
 	}
-	for _, id := range args.MetricIDs {
-		known := false
-		for _, metric := range binding.MetricDescriptors {
-			if metric.ID == id {
-				known = true
-				break
-			}
-		}
-		if !known {
-			return nil, resourcev2.NewError(codeInvalidRequest, "Metric ID is not advertised by this tool.")
-		}
+	if err := binding.listsMetrics(args.MetricIDs); err != nil {
+		return nil, err
 	}
 	var request sdkmetric.QueryRequest
 	request.ResourceKey, request.ResourceID, request.Reference = binding.Type, args.Reference.Address.ID, args.Reference

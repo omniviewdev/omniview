@@ -135,3 +135,51 @@ The tools lane is now deleted from the SDK (`pkg/v1/tools`, the `tools` capabili
 ## The host knows the agent capability and ignores agent content (AC6)
 
 The host knows the capability `agent` and the manifest key `agent:` of SDK v0.59.0. A plugin that ships only agent guidance installs and loads as data, starts no process, and nothing of it is active: nothing in the host reads agent content yet, so the relay offers no prompt, resource, tool or instruction text from it. A process that reports `agent` or `signals` starts with its other capabilities; the host serves nothing for either, so neither is listed among the plugin's active capabilities.
+
+## A resource action's description is the plugin's words (TC2)
+
+In the `catalog` answer of a plugin, the `description` of a resource action is the plugin's own text, then on a line of its own `Values use canonical tagged resource Value encoding.`. The host writes nothing else into it.
+
+| Before | Now |
+| --- | --- |
+| `(action <id> on <type> through route <connection id>.)` in the description | Read the entry's `action` and `resource_type`. The connection is the `connection_id` of the call. |
+| `The provider marks this action destructive: it can disrupt workloads or lose data.` in the description | Read the entry's `destructive`. |
+
+An action with no text of its own has only the sentence about the encoding. A list too large to answer in full (`compact`) carries no `description` and no `destructive`, as before: ask for one action with `arguments` `{"action":"<action id>"}`. The question that a person is asked before a destructive action runs is unchanged.
+
+## Plugin text in a description is cleaned, and the host names a plugin by its id (TC2)
+
+**A description that a plugin wrote** (of a resource, connection or plugin action, a resource, a resource template, a prompt or a prompt argument) has its credentials removed, has the control and format characters left out (the invisible ones such as U+200B and the joiners too), has a tag of the reply envelope defused, has no space at either end and is at most 2 KiB. Before, the description of an action was the plugin's text as it was declared. A digest and an approval are still bound to the declaration.
+
+**The host's own descriptions name a plugin by its id**, never by the name of its manifest:
+
+| Where | Before | Now |
+| --- | --- | --- |
+| `<id>_list_connections`, description | `List <name> connections …` | `List <id> connections …` |
+| `resource_type` of a grouped tool, schema description | `… from the <name> resource catalog.` | `… from the <id> resource catalog.` |
+| `connection_id` of a connection action, schema description | `ID of the <name> connection …` | `ID of the <id> connection …` |
+
+A tool name is unchanged. A title keeps the plugin's name (`List <name> connections`, `<name> resource <group>`), cleaned as a description is, on one line and at most 256 bytes; the id stands in for a name with nothing to show.
+
+**The other places where a plugin's words reach an agent are cleaned the same way.** Text with nothing to clean is unchanged byte for byte, apart from the separator of the numeric bounds.
+
+- The description of each node of an action's or a query's input schema: at most 2 KiB.
+- The action label and the resource type name in a title: on one line, at most 256 bytes each.
+- A resource type name and a metric name in the `metrics` description: on one line, at most 256 bytes each.
+- **No description repeats an identifier**, because a reply redacts prose and keeps the members that hold identifiers, so the two could differ. The description of a `get`, `enumerate`, `query`, `create`, `update`, `delete` or `logs` entry no longer begins `<operation> on <type> through route <connection id>.`: read `operation`, `resource_type` and `language`; the connection is the call's `connection_id`. The `metrics` description no longer lists ids (`Available: cpu (CPU, cores).`): take them from the `metricIDs` enum; it names the metrics in the same order. A title that redaction would change says `<type> <operation>` or `<type> action` without the query language or action id.
+- A `metrics` entry offers at most 128 metrics, and its description says how many more there are (`3 more metrics are not listed.`). A call that names a metric the entry does not list is refused with `A requested metric is not listed by this tool.`
+- A description is cleaned before it is redacted, so a character that hides inside a key (`to<U+200B>ken`) does not hide the value. A JSON document too long to read whole is not shown.
+- `Native numeric minimum: …` and `Native numeric maximum: …` in a parameter's description are on a line of their own after the plugin's words. Before, a space separated them.
+
+**An identifier that cannot be shown as it is, is not offered.** A caller sends identifiers back, so none is rewritten. One that normalising would change (a control or format character, a line break or a tab, a tag of the reply envelope, bytes that are not UTF-8, or a length over its bound) is left out with what needs it. What an identifier reads like changes nothing: `secret:read`, `token` and `password` are offered, and the catalog answer and `list_connections` write them as they were declared, without redaction.
+
+| Identifier | Left out | Counted in |
+| --- | --- | --- |
+| A resource type, its provider or authority, a dimension name (512 bytes), a representation id (256) | the resource type | `catalog`'s `notOffered.resourceTypes` |
+| A resource action's id (256), a property name or enumerated value of its input (512) | the action | `notOffered.actions` |
+| A query language (256), a property name or enumerated value of its input | that query language | `notOffered.queryLanguages` |
+| A property name or enumerated value of a connection or plugin action's input | the tool; the AI Tools settings page lists it as `invalid-schema` | the settings page |
+| A metric id (256) | the metric | the `metrics` description (`2 metrics have ids this tool cannot offer.`); `notOffered.metrics` when the type has no other metric and so no `metrics` entry |
+| A connection id, the plugin's own or borrowed (512) | the connection, in `list_connections` and in a call | `list_connections`' `notOffered` |
+
+The plugin still loads. A clean identifier, its tool name and every digest and approval are unchanged.
