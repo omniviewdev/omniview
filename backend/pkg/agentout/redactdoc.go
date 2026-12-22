@@ -20,21 +20,19 @@ func RedactJSON(doc []byte) []byte { return RedactDocument(doc, false) }
 // as JSON) is redacted as a document, one level deep. A document of declarations (schemas) has no credential keys: a property that is
 // called password declares one, and is not one; its strings are redacted as a log's.
 func RedactDocument(doc []byte, declarations bool) []byte {
-	return redactDocument(doc, declarations, 1, nil, nil)
+	return redactDocument(doc, declarations, true, nil)
 }
 
 // RedactListing is [RedactDocument] for a listing that holds identifiers that a caller sends back: a string that identifies
 // answers for, by the name of the member that it is the value of, or is listed under, stays as it is. An identifier is not
 // a credential. One under a member whose key names a credential is hidden as any string there is.
 func RedactListing(doc []byte, declarations bool, identifies func(member, value string) bool) []byte {
-	return redactDocument(doc, declarations, 1, identifies, nil)
+	return redactDocument(doc, declarations, true, identifies)
 }
 
-// redactDocument is [RedactDocument]; depth is how many strings that hold JSON, one in another, are read as JSON: the work is
-// bounded by it and by the size of the document, whatever the strings hold. read, when it is set, is applied to every key and
-// string as it is once decoded, before the string is redacted: a key, which is otherwise kept, is changed by it. With read set, a
-// document deeper than is read is not shown.
-func redactDocument(doc []byte, declarations bool, depth int, identifies func(member, value string) bool, read func(string) string) []byte {
+// redactDocument is [RedactDocument]; nested says whether a string that holds JSON is read as JSON, which the strings of that JSON
+// are not: the work is bounded by the size of the document, whatever the strings hold.
+func redactDocument(doc []byte, declarations, nested bool, identifies func(member, value string) bool) []byte {
 	edit := redaction{doc: doc, out: nil, copied: 0}
 	spanEnd := 0                 // the strings before this index are under a key that names a credential
 	lastKey, lastValue := "", -1 // the last key that was read, and where its value starts
@@ -53,7 +51,6 @@ func redactDocument(doc []byte, declarations bool, depth int, identifies func(me
 			if !declarations && i >= spanEnd && SecretKey(strings.Map(dropFormat, shown)) && start < len(doc) {
 				spanEnd = valueEnd(doc, start)
 			}
-			edit.reread(i, end, text, read)
 			i = end
 			continue
 		}
@@ -61,7 +58,7 @@ func redactDocument(doc []byte, declarations bool, depth int, identifies func(me
 			i = end
 			continue
 		}
-		after := redactString(text, depth, read)
+		after := redactString(text, nested)
 		isTag := lastKey == "kind" && i == lastValue && isValueTag(text)
 		if i < spanEnd && !isTag {
 			after = redactedText
@@ -78,17 +75,9 @@ func redactDocument(doc []byte, declarations bool, depth int, identifies func(me
 // when nested says that it may be read as one: it is parsed as it was given, before anything is cleaned (a line separator inside one of its
 // strings is valid there), and each string of it is redacted in turn. It is written back as JSON, with no pattern run over its text, which
 // would change its structure.
-func redactString(text string, depth int, read func(string) string) string {
-	if isDocument(text) {
-		if depth > 0 {
-			return string(redactDocument([]byte(text), false, depth-1, nil, read))
-		}
-		if read != nil {
-			return redactedText
-		}
-	}
-	if read != nil {
-		text = read(text)
+func redactString(text string, nested bool) string {
+	if nested && isDocument(text) {
+		return string(redactDocument([]byte(text), false, false, nil))
 	}
 	return RedactShown(text)
 }
@@ -142,17 +131,6 @@ func (r *redaction) replace(from, to int, with []byte) {
 	r.out = append(r.out, r.doc[r.copied:from]...)
 	r.out = append(r.out, with...)
 	r.copied = to
-}
-
-// reread writes what read makes of the key that is doc[from:to], which decodes to text, when that is another string. A nil
-// read keeps every key.
-func (r *redaction) reread(from, to int, text string, read func(string) string) {
-	if read == nil {
-		return
-	}
-	if after := read(text); after != text {
-		r.replace(from, to, appendString(nil, after))
-	}
 }
 
 func (r *redaction) bytes() []byte {

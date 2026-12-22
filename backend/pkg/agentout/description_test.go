@@ -113,24 +113,45 @@ func TestReadingsThatDisagreeShowNothing(t *testing.T) {
 	}
 }
 
-// The documents within a text are looked for within bounds. One too large to be read by its keys is judged as flat text; a
-// text with more of them, or more to look through, than is read is not shown.
-func TestATextWithMoreDocumentsThanAreReadIsNotShown(t *testing.T) {
-	const secret = `{"cookie":"opaque"}`
-	for name, before := range map[string]string{
-		"documents":       strings.Repeat(`{"a":1} `, 64),
-		"braces to close": strings.Repeat("{ ", 2000),
+// What any reading of a text takes for a credential is hidden in what is shown, or none of the text is shown.
+func TestACredentialThatOneReadingMissesIsNotShown(t *testing.T) {
+	for name, text := range map[string]string{
+		"a carriage return before the name": "secret:\r  token: opaque",
+		"matches that overlap":              "Bearer token: opaque",
+		"a large example":                   `Example: {"cookie":"opaque","pad":"` + strings.Repeat("p", 64<<10) + `"}`,
+		"an array with no member":           `Example: ["Bea\u200brer opaque"]`,
+		"a document that is a string":       `"{\"cookie\":\"opaque\"}"`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.NotContains(t, Clean(before+secret, TextBytes), "opaque")
+			for _, shown := range every(text) {
+				require.NotContains(t, shown, "opaque")
+			}
 		})
 	}
-	// Brackets that hold no member do not count.
-	require.Equal(t, strings.Repeat("see [1] ", 200)+`{"cookie":"[REDACTED]"}`, Clean(strings.Repeat("see [1] ", 200)+secret, TextBytes))
+}
+
+// The documents within a text are read within bounds: a text with more of them, or more to look through, than is read is
+// not shown. Brackets that hold no string hold no name and no value, and do not count.
+func TestATextWithMoreDocumentsThanAreReadIsNotShown(t *testing.T) {
+	const example = `{"a":"b"} `
+	require.Equal(t, strings.Repeat(example, 64), Clean(strings.Repeat(example, 64), TextBytes))
+	require.Equal(t, "[REDACTED]", Clean(strings.Repeat(example, 65), TextBytes))
+	require.Equal(t, "[REDACTED]", Clean(strings.Repeat("{ ", 4000), TextBytes))
+	brackets := strings.Repeat("see [1] ", 200) + example
+	require.Equal(t, brackets, Clean(brackets, TextBytes))
+}
+
+// Every way of reading a text is charged to one bound, so a document of many strings that each take long to read cannot
+// take longer than one long text.
+func TestAReadingLooksThroughABoundedNumberOfBytes(t *testing.T) {
+	text := "[" + strings.Repeat(`"`+strings.Repeat("[", 1000)+`",`, 199) + `""]`
+	var r reading
+	require.Equal(t, "[REDACTED]", r.redacted(text))
+	require.LessOrEqual(t, r.read, maxRead+TextBytes, "bytes looked through")
 }
 
 // FuzzCleanShowsNothingThatALineByLineReadingHides holds the cleaner to what redacting a text line by line hides, as it
-// stands, once normalised and once read: whatever that hides, no entry of the cleaner shows.
+// stands, as it is shown and with its escapes written out: whatever that hides, no entry of the cleaner shows.
 func FuzzCleanShowsNothingThatALineByLineReadingHides(f *testing.F) {
 	const secret = "zq9secretvalue"
 	for _, seed := range []string{
@@ -148,9 +169,11 @@ func FuzzCleanShowsNothingThatALineByLineReadingHides(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
-		lines := devdiag.RedactLines(text)
-		if strings.Contains(normalise(lines), secret) || strings.Contains(asRead(lines), secret) {
-			return
+		lines := view{text: devdiag.RedactLines(text), at: nil, base: 0}
+		for _, reads := range []view{lines.canonical(false), lines.canonical(true), lines.canonical(false).unescaped()} {
+			if strings.Contains(reads.text, secret) {
+				return
+			}
 		}
 		for _, shown := range every(text) {
 			if strings.Contains(shown, secret) {
