@@ -1,6 +1,6 @@
 import type { GraphPoint, GraphSceneGroup } from './engine';
 import { LABEL_ROW, type Cut, type Cuts } from './flowFrames';
-import { BOLD_CHAR_WIDTH, lengthOf } from './geometry';
+import { BOLD_CHAR_WIDTH, CHAR_WIDTH, lengthOf } from './geometry';
 import type { PlacedNode } from './layout';
 import { onLeg, type RouteIndex } from './routeIndex';
 
@@ -21,7 +21,7 @@ const CORNER = 8;
 const TIP = 8;
 /** A dot's lines meet its circle, not its label room. */
 const DOT_REACH = 10;
-/** The room of a frame's count, status and control beside its name. */
+/** The room of a frame's count, status and control, and of the space between them, beside its name and its second line. */
 const NAME_ROOM = 72;
 const CELL = 8;
 const EPS = 1e-6;
@@ -285,7 +285,7 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
       }
     }
 
-    for (const { box, label, labelAt } of frames) {
+    for (const { box, label, sublabel, labelAt } of frames) {
       if ((upright ? box.y0 : box.x0) < high && (upright ? box.y1 : box.x1) > low) {
         for (const border of upright ? [box.x0, box.x1] : [box.y0, box.y1]) {
           if (border > least - LEAST_ROOM && border < most + LEAST_ROOM) {
@@ -293,7 +293,7 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
           }
         }
 
-        const name = Math.min(box.x1, labelAt.x + lengthOf(label) * BOLD_CHAR_WIDTH + NAME_ROOM);
+        const name = Math.min(box.x1, labelAt.x + lengthOf(label) * BOLD_CHAR_WIDTH + (sublabel === undefined ? 0 : lengthOf(sublabel) * CHAR_WIDTH) + NAME_ROOM);
         if (upright ? low < box.y0 + LABEL_ROW : low < name) {
           taken.push(upright ? box.x0 : box.y0, upright ? name : box.y0 + LABEL_ROW);
         }
@@ -399,11 +399,14 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
           best = other;
         }
 
-        if (best === undefined && isFree(track)) {
+        best ??= place(track, track.at, [LEAST_ROOM], FAR_REACH);
+        if (best !== undefined) {
+          short[axis].delete(track);
+        } else if (isFree(track)) {
           short[axis].set(track, { at: track.at, shift: ROOM });
         }
 
-        best ??= place(track, track.at, [LEAST_ROOM, SQUEEZED], FAR_REACH);
+        best ??= place(track, track.at, [SQUEEZED], FAR_REACH);
       }
 
       track.waits = false;

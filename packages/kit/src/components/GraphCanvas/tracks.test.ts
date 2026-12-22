@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphRect } from './engine';
 import { chainGraph, compareGraph, generatedGraph, graphScenarios, hubGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type FlowGraph } from './exampleGraphs';
-import { BOLD_CHAR_WIDTH, unite } from './geometry';
+import { BOLD_CHAR_WIDTH, CHAR_WIDTH, unite } from './geometry';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge } from './layout';
 import { buildModel } from './model';
 import { pathPolyline } from './path';
@@ -42,13 +42,13 @@ function onFrames(layout: GraphLayout): string[] {
   const routed = new Set(layout.edges.flatMap(({ id }) => layout.routing!.paths.get(id)!.points.flatMap(({ x, y }) => [`x${x}`, `y${y}`])));
   const found = new Set<string>();
   for (const { edge, axis, at, low, high } of legsOf(layout)) {
-    for (const { id, box, label, labelAt } of layout.groups!) {
+    for (const { id, box, label, sublabel = '', labelAt } of layout.groups!) {
       const [near, far, start, end] = axis === 'x' ? [box.x0, box.x1, box.y0, box.y1] : [box.y0, box.y1, box.x0, box.x1];
       if (Math.min(high, end) - Math.max(low, start) > 20 && Math.min(Math.abs(at - near), Math.abs(at - far)) < BORDER) {
         found.add(`${edge.id} along ${id}`);
       }
 
-      const name = { x0: labelAt.x, x1: Math.min(box.x1, labelAt.x + label.length * BOLD_CHAR_WIDTH), y0: box.y0 + 4, y1: box.y0 + 21 };
+      const name = { x0: labelAt.x, x1: Math.min(box.x1, labelAt.x + label.length * BOLD_CHAR_WIDTH + (sublabel === '' ? 0 : 8 + sublabel.length * CHAR_WIDTH)), y0: box.y0 + 4, y1: box.y0 + 21 };
       const inName = axis === 'x' ? at > name.x0 && at < name.x1 && low < name.y1 && high > name.y0 : at > name.y0 && at < name.y1 && low < name.x1 && high > name.x0;
       if (inName && !routed.has(`${axis}${at}`)) {
         found.add(`${edge.id} over the name of ${id}`);
@@ -278,4 +278,77 @@ it.each([2, 42, 391])('widens an aisle between wrapped cards that has no room fo
     const frame = layout.groups!.find(({ id }) => id === groupId)!.box;
     expect(box.x0 > frame.x0 && box.x1 < frame.x1 && box.y0 > frame.y0 && box.y1 < frame.y1).toBe(true);
   }
+});
+
+/** Up to 210 cards, pills and dots in frames that wrap, pack or nest, with lines of every role: some of their aisles are full. */
+function mixedGraph(seed: number, sublabel?: string) {
+  const random = numbers((seed * 7919 + 12345) % 2147483647);
+  for (let i = 0; i < 8; i += 1) {
+    random();
+  }
+
+  const pick = (count: number) => Math.floor(random() * count);
+  const groups: GraphGroup[] = Array.from({ length: pick(6) }, (_, i) => ({
+    id: `g${i}`, label: `g${i}`, sublabel, arrange: ([undefined, 'packed', 'aligned'] as const)[pick(3)], parentId: i > 1 && random() < 0.3 ? `g${pick(i - 1)}` : undefined,
+  }));
+  const lanes = random() < 0.25 ? [0, 1, 2, 3].map((tier) => ({ label: `l${tier}`, tier })) : undefined;
+  const nodes = Array.from({ length: 10 + pick(seed % 3 === 0 ? 200 : 70) }, (_, i) => card(`n${i}`, {
+    step: pick(5), form: random() < 0.12 ? 'dot' : random() < 0.15 ? 'pill' : 'card', groupId: groups.length > 0 && random() < 0.8 ? groups[pick(groups.length)]!.id : undefined, tier: random() < 0.3 ? pick(4) : undefined,
+  }));
+  const edges: CanvasEdge[] = [];
+  const hub = random() < 0.3;
+  const ranked = 0.5 + 0.5 * random();
+  const connect = (to: string) => {
+    const from = hub && random() < 0.4 ? nodes[pick(3)]!.id : random() < 0.03 ? to : nodes[pick(nodes.length)]!.id;
+    edges.push(line(from, to, { id: `e${edges.length}/${from}>${to}`, role: random() < ranked ? random() < 0.5 ? 'flow' : 'hierarchy' : 'reference', label: random() < 0.2 ? 'calls' : undefined }));
+  };
+
+  for (const { id } of nodes) {
+    if (random() < 0.9) {
+      connect(id);
+    }
+
+    if (random() < 0.5) {
+      connect(id);
+    }
+  }
+
+  return { nodes, edges, groups, lanes, aspect: [1.6, 0.6, 3, undefined][pick(4)] };
+}
+
+/** The number of the last of ten presses of Tidy that moved a card or changed a line. */
+function lastChange(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], options: FlowOptions): number {
+  const model = buildModel(nodes, edges, undefined, false);
+  const drawn = ({ nodes: cards, edges: lines, bounds }: GraphLayout) => JSON.stringify([bounds, cards.map(({ id, x, y }) => [id, x, y]), lines.map(({ id, route }) => [id, route.path.points])]);
+  let layout = layoutGraph(model, 'flow', 2, undefined, options);
+  let before = drawn(layout);
+  let last = 0;
+  for (let press = 1; press <= 10; press += 1) {
+    layout = tidyGraph(model, layout, options);
+    const after = drawn(layout);
+    last = after === before ? last : press;
+    before = after;
+  }
+
+  return last;
+}
+
+describe.each(['right', 'down'] as const)('Tidy pressed ten times, direction %s', (direction) => {
+  it.each(Object.keys(examples))('%s: the first press settles it', (name) => {
+    const { nodes, edges, groups = [] } = examples[name]!();
+    const { bundles, docked, groupForSummary, ...shaped } = shapeGraph({ nodes, edges, groups });
+    expect(lastChange(shaped.nodes, shaped.edges, { direction, groups: shaped.groups, bundles, docked, groupForSummary, aspect: ASPECT })).toBeLessThanOrEqual(1);
+  });
+
+  it.each(direction === 'right' ? [102, 108, 114, 277, 303, 339, 369] : [36, 108, 132, 171, 174, 233, 241, 277, 414])('graph %d, with full aisles, settles at the first or second press', (seed) => {
+    const { nodes, edges, ...options } = mixedGraph(seed);
+    expect(lastChange(nodes, edges, { ...options, direction })).toBeLessThanOrEqual(2);
+  });
+});
+
+it.each([['right', 145], ['right', 187], ['down', 171], ['down', 210], ['down', 233]] as const)('keeps a line that gives way out of the second line of a frame name, direction %s, graph %d', (direction, seed) => {
+  const { nodes, edges, ...options } = mixedGraph(seed, 'a second line of words');
+  const layout = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2, undefined, { ...options, direction });
+  expect(layout.groups!.some(({ sublabel }) => sublabel !== undefined)).toBe(true);
+  expect(onFrames(layout).filter((what) => what.includes('name'))).toEqual([]);
 });
