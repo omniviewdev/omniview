@@ -410,8 +410,9 @@ A plugin's page reads the graph with `useBinding({ source: 'graph', read, reques
 
 Changed, in the new UI (`ui-next`):
 
-- The `useBinding` a plugin's bundle imports names the bundle's plugin in every binding (`resources`, `object`, `schema` and `read`, as `graph` already did), wherever the code runs. Before, outside a plugin context (the shell's own tree, a root beside it) such a binding named whatever plugin it wrote.
-- `useBinding` takes a binding as data alone: its own enumerable data members. A getter is not run, and a `toJSON` or a member of a prototype is not read.
-- The host's own pages still name the plugin they read in the binding.
+- What a plugin's bundle imports to read or open something of a plugin acts for the bundle's plugin, wherever the code runs and whatever it is passed: `useBinding` (every source, as `graph` already did), `useResourceTypes`, `useConnections`, `listConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResolvedResourceTarget`, `useMetricCatalog`, `useMetricObservation`, `useTableMetricObservation`, `openLogSession` and `pluginData`. A contributor's view already did. Plugins are trusted code; this keeps a mistaken ID from reading another plugin, and is no isolation between plugins.
+- `useBinding` takes a binding and a projection as data alone: their own enumerable data members. A getter is not run, and a `toJSON` or a member of a prototype is not read. A binding that lacks what its open reads is answered as unsupported.
+- The host's own pages still name the plugin they read.
+- A bundle of a plugin's dev server says once, in the console, that a call named another plugin.
 
-What a plugin changes: nothing, if its bindings are plain objects that name its own plugin.
+What a plugin changes: nothing, if its bindings are plain objects and it names its own plugin.
