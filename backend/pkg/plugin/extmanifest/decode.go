@@ -25,6 +25,9 @@ func (e *Error) Error() string {
 	return "extensions.v1.json " + e.Path + ": expected " + e.Expected
 }
 
+// rootPath is the path of the manifest itself.
+const rootPath = "root"
+
 type kind uint8
 
 const (
@@ -55,9 +58,9 @@ func plainShape(of kind) *shape {
 	return &shape{kind: of, max: 0, name: 0, of: nil, members: nil, equals: nil}
 }
 
-func stringShape(of kind, max int) *shape {
+func stringShape(of kind, limit int) *shape {
 	held := plainShape(of)
-	held.max = max
+	held.max = limit
 	return held
 }
 
@@ -67,15 +70,15 @@ func constantShape(value float64) *shape {
 	return held
 }
 
-func listShape(max int, of *shape) *shape {
+func listShape(limit int, of *shape) *shape {
 	held := plainShape(kindList)
-	held.max, held.of = max, of
+	held.max, held.of = limit, of
 	return held
 }
 
-func mapShape(max, name int, of *shape) *shape {
+func mapShape(limit, name int, of *shape) *shape {
 	held := plainShape(kindMap)
-	held.max, held.name, held.of = max, name, of
+	held.max, held.name, held.of = limit, name, of
 	return held
 }
 
@@ -89,18 +92,18 @@ func objectShape(members map[string]*shape) *shape {
 // is built of them; only then is the manifest decoded into its structs. Every refusal is an *Error.
 func Decode(data []byte) (*Manifest, error) {
 	if len(data) > MaxBytes {
-		return nil, &Error{Path: "root", Expected: "at most 256 KiB"}
+		return nil, &Error{Path: rootPath, Expected: "at most 256 KiB"}
 	}
 	walk := walker{decoder: jsontext.NewDecoder(bytes.NewReader(data))}
-	if err := walk.value(manifestShape, "root", 0); err != nil {
+	if err := walk.value(manifestShape, rootPath, 0); err != nil {
 		return nil, err
 	}
 	if _, err := walk.decoder.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, &Error{Path: "root", Expected: "one JSON value and nothing after it"}
+		return nil, &Error{Path: rootPath, Expected: "one JSON value and nothing after it"}
 	}
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
-		return nil, &Error{Path: "root", Expected: "a manifest of the schema"}
+		return nil, &Error{Path: rootPath, Expected: "a manifest of the schema"}
 	}
 	return &manifest, nil
 }
@@ -128,18 +131,17 @@ func (w walker) value(want *shape, path string, depth int) error {
 	if err != nil {
 		return err
 	}
-	switch token.Kind() {
-	case jsontext.KindBeginObject, jsontext.KindBeginArray:
-		if depth >= MaxDepth {
-			return &Error{Path: path, Expected: "at most " + strconv.Itoa(MaxDepth) + " nested containers"}
-		}
-		if token.Kind() == jsontext.KindBeginObject {
-			return w.object(want, path, depth)
-		}
-		return w.array(want, path, depth)
-	default:
+	opens := token.Kind()
+	if opens != jsontext.KindBeginObject && opens != jsontext.KindBeginArray {
 		return scalar(want, path, token)
 	}
+	if depth >= MaxDepth {
+		return &Error{Path: path, Expected: "at most " + strconv.Itoa(MaxDepth) + " nested containers"}
+	}
+	if opens == jsontext.KindBeginObject {
+		return w.object(want, path, depth)
+	}
+	return w.array(want, path, depth)
 }
 
 // object reads the members of an object that has begun.
@@ -160,7 +162,7 @@ func (w walker) object(want *shape, path string, depth int) error {
 		if err != nil {
 			return err
 		}
-		if err := w.value(member, at, depth+1); err != nil {
+		if err = w.value(member, at, depth+1); err != nil {
 			return err
 		}
 	}
@@ -173,24 +175,24 @@ func memberOf(want *shape, path, name string) (*shape, string, error) {
 	if name == "__proto__" || name == "constructor" || name == "prototype" {
 		return nil, "", &Error{Path: path, Expected: "a safe member name"}
 	}
-	switch want.kind {
-	case kindObject:
-		member, known := want.members[name]
-		if !known {
-			return nil, "", &Error{Path: path, Expected: "no other member"}
-		}
-		if path == "root" {
-			return member, name, nil
-		}
-		return member, path + "." + name, nil
-	case kindMap:
+	if want.kind == kindMap {
 		if !within(name, want.name) {
 			return nil, "", &Error{Path: path, Expected: "names of at most " + strconv.Itoa(want.name) + " UTF-16 units"}
 		}
 		return want.of, path, nil
-	default:
+	}
+	// A value of any shape holds members of any shape.
+	if want.kind != kindObject {
 		return want, path, nil
 	}
+	member, known := want.members[name]
+	if !known {
+		return nil, "", &Error{Path: path, Expected: "no other member"}
+	}
+	if path == rootPath {
+		return member, name, nil
+	}
+	return member, path + "." + name, nil
 }
 
 // array reads the items of an array that has begun.
@@ -229,7 +231,8 @@ func scalar(want *shape, path string, token jsontext.Token) error {
 		fits = fits || want.kind == kindScalar || want.kind == kindNumber && (want.equals == nil || number == *want.equals)
 	case jsontext.KindTrue, jsontext.KindFalse:
 		fits = fits || want.kind == kindBoolean
-	default:
+	case jsontext.KindNull, jsontext.KindInvalid, jsontext.KindBeginObject, jsontext.KindEndObject, jsontext.KindBeginArray, jsontext.KindEndArray:
+		// Null is only a value of any shape; the others never arrive here.
 	}
 	if !fits {
 		return mismatch(want, path)

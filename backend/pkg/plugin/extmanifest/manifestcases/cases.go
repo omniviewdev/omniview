@@ -14,6 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// repeatedPiece is the length of a piece that repeats: its text and how often.
+const repeatedPiece = 2
+
 // Case is one manifest text and whether it has the shape of the schema.
 type Case struct {
 	Name     string
@@ -59,7 +62,7 @@ func join(t testing.TB, raw json.RawMessage) []byte {
 		}
 		var repeated []any
 		require.NoError(t, json.Unmarshal(piece, &repeated))
-		require.Len(t, repeated, 2)
+		require.Len(t, repeated, repeatedPiece)
 		part, isText := repeated[0].(string)
 		times, isNumber := repeated[1].(float64)
 		require.True(t, isText && isNumber)

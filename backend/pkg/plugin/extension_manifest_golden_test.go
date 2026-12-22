@@ -1,21 +1,19 @@
 package plugin
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"flag"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest/manifestcases"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 )
 
-var updateManifestGolden = flag.Bool("update-manifest-golden", false, "rewrite testdata/extension_manifest_readers.golden.json")
+var updateManifestGolden = flag.Bool("update-manifest-golden", false, "rewrite testdata/extension_manifest_readers.golden.json") //nolint:gochecknoglobals // a test flag
 
 // What the host's three readers of a manifest answer for every manifest of the shared corpus that has its shape: the reads an owner declares, the refusal of a host binding, and what a command's question can be asked from.
 type readerAnswers struct {
@@ -23,47 +21,6 @@ type readerAnswers struct {
 	HostBinding string                  `json:"hostBinding"`
 	// Questions is nil when no command can be asked from the manifest, and else holds the question of each offer that has one.
 	Questions map[string]string `json:"questions"`
-}
-
-// corpusManifest is the text of a case of manifest.cases.json: a string, or pieces to join, each repeated, with `#` as the number of the repetition.
-func corpusManifest(t *testing.T, raw json.RawMessage) []byte {
-	t.Helper()
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return []byte(text)
-	}
-	var pieces []json.RawMessage
-	require.NoError(t, json.Unmarshal(raw, &pieces))
-	var joined strings.Builder
-	for _, piece := range pieces {
-		if json.Unmarshal(piece, &text) == nil {
-			joined.WriteString(text)
-			continue
-		}
-		var repeated []any
-		require.NoError(t, json.Unmarshal(piece, &repeated))
-		part, times := repeated[0].(string), int(repeated[1].(float64))
-		for i := range times {
-			joined.WriteString(strings.ReplaceAll(part, "#", strconv.Itoa(i)))
-		}
-	}
-	return []byte(joined.String())
-}
-
-type corpusCase struct {
-	Name     string          `json:"name"`
-	Shape    string          `json:"shape"`
-	Manifest json.RawMessage `json:"manifest"`
-}
-
-func manifestCorpus(t *testing.T) []corpusCase {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "omniviewdev-runtime", "src", "ui", "extensions", "manifest.cases.json"))
-	require.NoError(t, err)
-	var cases []corpusCase
-	require.NoError(t, json.Unmarshal(data, &cases))
-	require.NotEmpty(t, cases)
-	return cases
 }
 
 func answersOf(manifest []byte) readerAnswers {
@@ -87,9 +44,9 @@ func answersOf(manifest []byte) readerAnswers {
 
 func TestWhatTheHostReadsOfAManifestThatHasItsShape(t *testing.T) {
 	got := map[string]readerAnswers{}
-	for _, c := range manifestCorpus(t) {
-		if c.Shape == "accept" {
-			got[c.Name] = answersOf(corpusManifest(t, c.Manifest))
+	for _, c := range manifestcases.Load(t) {
+		if c.Accept {
+			got[c.Name] = answersOf(c.Manifest)
 		}
 	}
 	require.NotEmpty(t, got)
@@ -104,10 +61,5 @@ func TestWhatTheHostReadsOfAManifestThatHasItsShape(t *testing.T) {
 	}
 	held, err := os.ReadFile(golden)
 	require.NoError(t, err)
-	var want map[string]readerAnswers
-	require.NoError(t, json.Unmarshal(held, &want))
-	for name, answers := range got {
-		require.Equal(t, want[name], answers, name)
-	}
-	require.Len(t, got, len(want))
+	require.JSONEq(t, string(held), string(written))
 }
