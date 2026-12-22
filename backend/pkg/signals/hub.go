@@ -172,7 +172,8 @@ func (h *Hub) shut() []*Live {
 }
 
 // Retire invalidates the connection's catalogs, queued and running reads and completed pairs. An empty
-// connection retires the entire plugin. A provider ignoring cancellation keeps its slot until it returns.
+// connection retires the entire plugin, and an empty plugin with it everything, which is what a caller says when anything
+// may have changed. A provider ignoring cancellation keeps its slot until it returns.
 // The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) {
@@ -190,7 +191,7 @@ func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	matches := func(key access.Key) bool {
-		return key.Plugin == plugin && (connection == "" || key.Connection == connection)
+		return (plugin == "" || key.Plugin == plugin) && (connection == "" || key.Connection == connection)
 	}
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {

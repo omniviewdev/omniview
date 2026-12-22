@@ -950,8 +950,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
+	signals.retireOnConnectionChanges(resourceController, metricController.BeginConnectionChange)
 	app.OnShutdown(signals.close)
-	retireOnConnectionChanges(resourceController, metricController.BeginConnectionChange, signals.hub.Retire)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 

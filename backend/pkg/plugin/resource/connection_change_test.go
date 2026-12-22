@@ -60,23 +60,32 @@ func TestEverySourceRetirementTellsTheChangeHook(t *testing.T) {
 	require.Equal(t, [2]string{"plugin", "route"}, <-told)
 }
 
-// Connection sharing and the signals hub both observe retirements: a second observer joins the first and replaces nothing. A connection that a watched list no longer holds is
-// retired with no change hook around it, so the observers are all that hear of it.
-func TestARemovedWatchedConnectionIsToldToEveryObserver(t *testing.T) {
-	ctrl, provider, _ := profileFenceFixture(t)
-	_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+// A watched list that keeps a connection's id and changes where its client goes retires the route, though no credential source is attached to say so: what was read through it
+// before is stale. A change of how the connection is shown retires nothing.
+func TestAWatchedConnectionThatPointsElsewhereIsRetired(t *testing.T) {
+	ctrl, provider, ref := profileFenceFixture(t)
+	listed := profileTestConnection("route", "A")
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return []types.Connection{listed}, nil }
+	refresh := func() {
+		t.Helper()
+		_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+		require.NoError(t, err)
+	}
+	refresh()
+	admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "plugin", ref.Route, ref.Reference)
 	require.NoError(t, err)
-	first, second := make(chan [2]string, 4), make(chan [2]string, 4)
-	ctrl.AddConnectionChangeHook(func(plugin, connection string) { first <- [2]string{plugin, connection} })
-	ctrl.AddConnectionChangeHook(func(plugin, connection string) { second <- [2]string{plugin, connection} })
-	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, nil }
+	told := make(chan [2]string, 4)
+	stop := ctrl.OnCatalogRetired(func(plugin, connection string) { told <- [2]string{plugin, connection} })
+	t.Cleanup(stop)
 
-	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+	listed.Name = "another name"
+	refresh()
+	require.NoError(t, ctrl.ReferenceCurrent(admitted), "a name is not where a client goes")
 
-	require.NoError(t, err)
-	require.Equal(t, [2]string{"plugin", "route"}, <-second)
-	// The observers are told one after another, in the order they were added.
-	require.Len(t, first, 1)
+	listed = profileTestConnection("route", "B")
+	refresh()
+	require.Error(t, ctrl.ReferenceCurrent(admitted))
+	require.Equal(t, [2]string{"plugin", "route"}, <-told)
 }
 
 func fenceGet(ref ResolvedReference) HostGetRequest {

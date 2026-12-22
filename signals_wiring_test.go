@@ -20,15 +20,17 @@ import (
 // toldConnections keeps what the host registers with the resource controller, to say what the controller says.
 type toldConnections struct {
 	begin   func(string, string) func()
-	observe func(string, string)
+	retired func(string, string)
+	stopped int
 }
 
 func (c *toldConnections) SetConnectionChangeHook(begin func(string, string) func()) {
 	c.begin = begin
 }
 
-func (c *toldConnections) AddConnectionChangeHook(observe func(string, string)) {
-	c.observe = observe
+func (c *toldConnections) OnCatalogRetired(retired func(string, string)) func() {
+	c.retired = retired
+	return func() { c.stopped++ }
 }
 
 type signalsBackend struct {
@@ -40,7 +42,8 @@ type signalsBackend struct {
 func (b signalsBackend) Dispense(string) (any, error) { return b.provider, nil }
 
 // A connection that a watched list drops is said by its retirement alone, with no change hook around it: what the hub
-// kept of it is not served afterwards. A change that the host makes drops it too, and the metric fence still stands.
+// kept of it is not served afterwards. A change that the host makes drops it too, and the metric fence still stands. A
+// subscriber that fell behind is told that anything may have changed, and then the hub keeps nothing.
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
@@ -50,34 +53,42 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			},
 			func(context.Context) error { return nil })
 		require.NoError(t, err)
-		defer signals.close()
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
 			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha),
 			Applies: sdksignals.Applies{Connection: true},
 		}}})
 		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
-		subject := hubtest.Subject(hubtest.Alpha, "a", "box", "one")
-		subject.Subject.Reference = nil
-		described := func() int {
-			_, catalogErr := signals.hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil})
-			require.NoError(t, catalogErr)
+		// described reads the catalog of each connection and says how often the provider has described one.
+		described := func(connections ...string) int {
+			for _, connection := range connections {
+				subject := hubtest.Subject(hubtest.Alpha, connection, "box", "one")
+				subject.Subject.Reference = nil
+				_, catalogErr := signals.hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil})
+				require.NoError(t, catalogErr)
+			}
 			return len(provider.Describes())
 		}
 		var fenced int
 		resources := &toldConnections{}
-		retireOnConnectionChanges(resources, func(string, string) func() { fenced++; return nil }, signals.hub.Retire)
-		require.Equal(t, 1, described())
-		require.Equal(t, 1, described(), "the catalog is kept")
+		signals.retireOnConnectionChanges(resources, func(string, string) func() { fenced++; return nil })
+		require.Equal(t, 2, described("a", "b"))
+		require.Equal(t, 2, described("a", "b"), "the catalogs are kept")
 
-		require.NotNil(t, resources.observe, "nothing observes retirements")
-		resources.observe(hubtest.Alpha, "a")
-		require.Equal(t, 2, described(), "a retired source")
+		require.NotNil(t, resources.retired, "nothing hears of retirements")
+		resources.retired(hubtest.Alpha, "a")
+		require.Equal(t, 3, described("a", "b"), "a retired source")
+
+		resources.retired("", "")
+		require.Equal(t, 5, described("a", "b"), "anything may have changed")
 
 		release := resources.begin(hubtest.Alpha, "a")
-		require.Equal(t, 3, described(), "a change that began")
+		require.Equal(t, 6, described("a", "b"), "a change that began")
 		release()
-		require.Equal(t, 4, described(), "a change that was released")
+		require.Equal(t, 7, described("a", "b"), "a change that was released")
 		require.Equal(t, 1, fenced)
+
+		signals.close()
+		require.Equal(t, 1, resources.stopped, "the subscription ends with the hub")
 	})
 }
