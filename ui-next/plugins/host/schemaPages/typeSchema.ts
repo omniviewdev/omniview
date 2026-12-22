@@ -302,6 +302,22 @@ export function formValueOf(body: Value): SchemaFormObject | undefined {
   }
 }
 
+/** Whether the schema declares the last name of `path` as a member of its own, and not one that a person names. */
+export function declaresMember(document: unknown, path: FieldPath): boolean {
+  if (document === undefined) {
+    return false;
+  }
+
+  const read = reader(own(document, 'definitions'));
+  let nodes: readonly Node[] = [{ node: document, branch: false }];
+  for (const name of path.slice(0, -1)) {
+    const place = read(nodes);
+    nodes = place.properties.get(name) ?? place.additional ?? [];
+  }
+
+  return nodes.length > 0 && read(nodes).properties.has(path.at(-1) ?? '');
+}
+
 /** The places of a schema, each read once for the nodes that name it: every element of a list asks of the same ones. */
 function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
   const places = new WeakMap<readonly Node[], Place>();

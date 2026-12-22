@@ -72,10 +72,18 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	verified := descriptor
 	privacy := newApplyScope(ctx, schema)
+	var writeOnly resourcecatalog.WriteOnly
+	switch {
+	case schema != nil:
+		writeOnly = schema.WriteOnly(ctx)
+	case withheld:
+		// A schema that cannot be read now takes back nothing of what an earlier reading of it marked.
+		writeOnly = c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type)
+	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: privacy, ReadOnly: readOnly,
+		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {
 			current, recheckErr := recheckDelete(ctx, source, stamp, digest, sent)

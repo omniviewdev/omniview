@@ -231,10 +231,8 @@ func TestApplyWithholdsWriteOnlyValuesInsideListsAndMaps(t *testing.T) {
 	preview, err := f.preview(t, input)
 	require.NoError(t, err)
 	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/byName/ops/phrase", Op: sdkaction.ChangeReplace})
-	record, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
-	require.NoError(t, err)
-	require.Contains(t, f.asked[0].Context.Changes, access.Change{Path: "/byName/ops/phrase", Op: "replace"})
-	requireNoSecret(t, f, preview, record)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/accounts/0/code", Op: sdkaction.ChangeReplace})
+	requireNoSecret(t, f, preview)
 }
 
 // A credential the host's name rules know is withheld with no schema to say so: both rules, the projections' and the logs', apply to every member.

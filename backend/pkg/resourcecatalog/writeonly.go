@@ -14,23 +14,82 @@ const (
 	maxWriteOnlyVisits = 20_000
 )
 
-// WriteOnlyPaths lists the places of a record that schema marks write-only, each as the steps to it from the root of
-// the record: a member by its name (SegmentField), any item of a list (SegmentItem), or any member of a map that the
-// schema does not name (SegmentMapValue). It says false when the places cannot all be listed, so that a caller takes
-// every value for one of them: a type that holds itself and a write-only value, a mark in a document that uses a
-// keyword the host does not model, and a listing past its bounds.
-func (s *Schema) WriteOnlyPaths(ctx context.Context) ([][]PathSegment, bool) {
+// WriteOnlyStep is one step of a path to a write-only place of a record: a member by its name (SegmentField), any item
+// of a list (SegmentItem), or any member of a map that the schema does not name (SegmentMapValue), which Except lists.
+type WriteOnlyStep struct {
+	Kind   string
+	Name   string   `json:",omitempty"`
+	Except []string `json:",omitempty"`
+}
+
+// WriteOnly is where a schema says the write-only values of a record are.
+type WriteOnly struct {
+	// Everything says that the places cannot all be listed: any value of a record may be one.
+	Everything bool `json:"everything,omitempty"`
+	// Paths are the places, each the steps to it from the root of a record's body.
+	Paths [][]WriteOnlyStep `json:"paths,omitempty"`
+}
+
+// WriteOnlyPlace is one place of a record, as the write-only paths of its type see it.
+type WriteOnlyPlace struct {
+	// paths are those that lead here or further, which the place has walked depth steps of.
+	paths      [][]WriteOnlyStep
+	depth      int
+	marked     bool
+	everything bool
+}
+
+// Root is the place of a record's body.
+func (w WriteOnly) Root() WriteOnlyPlace {
+	return WriteOnlyPlace{paths: w.Paths, depth: 0, marked: false, everything: w.Everything}
+}
+
+// Member is the place of the member of a map that key names, or with item set, of an item of a list.
+func (p WriteOnlyPlace) Member(key string, item bool) WriteOnlyPlace {
+	next := WriteOnlyPlace{paths: nil, depth: p.depth + 1, marked: p.marked || p.everything, everything: p.everything}
+	for _, path := range p.paths {
+		if len(path) <= p.depth || !path[p.depth].takes(key, item) {
+			continue
+		}
+		next.paths = append(next.paths, path)
+		next.marked = next.marked || len(path) == next.depth
+	}
+	return next
+}
+
+// Marked says that the value here is write-only.
+func (p WriteOnlyPlace) Marked() bool { return p.marked }
+
+// Within says that a value here or beneath may be write-only.
+func (p WriteOnlyPlace) Within() bool { return p.marked || p.everything || len(p.paths) > 0 }
+
+func (s WriteOnlyStep) takes(key string, item bool) bool {
+	switch s.Kind {
+	case SegmentItem:
+		return item
+	case SegmentField:
+		return !item && s.Name == key
+	default:
+		return !item && !slices.Contains(s.Except, key)
+	}
+}
+
+// WriteOnly lists the places of a record that schema marks write-only. It says Everything when the places cannot all
+// be listed: a type that holds itself and a write-only value, a mark in a document that uses a keyword the host does
+// not model, and a listing past its bounds.
+func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
+	everything := WriteOnly{Everything: true, Paths: nil}
 	if !s.Document.marksWriteOnly {
-		return nil, true
+		return WriteOnly{Everything: false, Paths: nil}
 	}
 	if s.Document.scopeUnmodelled {
-		return nil, false
+		return everything
 	}
 	walk := writeOnlyWalk{ctx: ctx, doc: s.Document, above: map[NodeID]int{}, listed: map[string]bool{}, paths: nil, visits: 0}
 	if !walk.node(s.Root, nil) {
-		return nil, false
+		return everything
 	}
-	return walk.paths, true
+	return WriteOnly{Everything: false, Paths: walk.paths}
 }
 
 type writeOnlyWalk struct {
@@ -39,12 +98,12 @@ type writeOnlyWalk struct {
 	// above holds the nodes being walked, each with the number of steps it was reached by.
 	above  map[NodeID]int
 	listed map[string]bool
-	paths  [][]PathSegment
+	paths  [][]WriteOnlyStep
 	visits int
 }
 
 // node lists the places at and beneath path that the node marks. It says false when they cannot all be listed.
-func (w *writeOnlyWalk) node(id NodeID, path []PathSegment) bool {
+func (w *writeOnlyWalk) node(id NodeID, path []WriteOnlyStep) bool {
 	if id == 0 || !w.doc.Nodes[id].sensitiveWithin {
 		return true
 	}
@@ -72,17 +131,19 @@ func (w *writeOnlyWalk) node(id NodeID, path []PathSegment) bool {
 	return w.members(node, path)
 }
 
-func (w *writeOnlyWalk) members(node *Node, path []PathSegment) bool {
+func (w *writeOnlyWalk) members(node *Node, path []WriteOnlyStep) bool {
+	var named []string
 	for _, property := range node.Properties {
-		if !w.step(property.Node, path, PathSegment{Kind: SegmentField, Name: property.Name}) {
+		named = append(named, property.Name)
+		if !w.step(property.Node, path, WriteOnlyStep{Kind: SegmentField, Name: property.Name, Except: nil}) {
 			return false
 		}
 	}
-	mapValue := PathSegment{Kind: SegmentMapValue, Name: ""}
-	if node.Additional == AdditionalSchema && !w.step(node.AdditionalOf, path, mapValue) {
+	// What a schema says of the members it does not name says nothing of those it does.
+	if node.Additional == AdditionalSchema && !w.step(node.AdditionalOf, path, WriteOnlyStep{Kind: SegmentMapValue, Name: "", Except: named}) {
 		return false
 	}
-	item := PathSegment{Kind: SegmentItem, Name: ""}
+	item := WriteOnlyStep{Kind: SegmentItem, Name: "", Except: nil}
 	if !w.step(node.Items, path, item) {
 		return false
 	}
@@ -90,6 +151,8 @@ func (w *writeOnlyWalk) members(node *Node, path []PathSegment) bool {
 	if edges == nil {
 		return true
 	}
+	// A pattern may match a member that the schema also names.
+	mapValue := WriteOnlyStep{Kind: SegmentMapValue, Name: "", Except: nil}
 	for _, pattern := range edges.patterns {
 		if !w.step(pattern.node, path, mapValue) {
 			return false
@@ -103,27 +166,31 @@ func (w *writeOnlyWalk) members(node *Node, path []PathSegment) bool {
 	return true
 }
 
-func (w *writeOnlyWalk) step(id NodeID, path []PathSegment, segment PathSegment) bool {
+func (w *writeOnlyWalk) step(id NodeID, path []WriteOnlyStep, step WriteOnlyStep) bool {
 	if id == 0 || !w.doc.Nodes[id].sensitiveWithin {
 		return true
 	}
 	if len(path) == maxWriteOnlyDepth {
 		return false
 	}
-	return w.node(id, append(slices.Clip(path), segment))
+	return w.node(id, append(slices.Clip(path), step))
 }
 
-func (w *writeOnlyWalk) list(path []PathSegment) bool {
+func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
 	// A record's body is its root: a schema that marks the root marks everything.
 	if len(path) == 0 {
 		return false
 	}
 	var key strings.Builder
-	for _, segment := range path {
-		key.WriteString(segment.Kind)
+	for _, step := range path {
+		key.WriteString(step.Kind)
 		key.WriteByte(0)
-		key.WriteString(segment.Name)
+		key.WriteString(step.Name)
 		key.WriteByte(0)
+		for _, name := range step.Except {
+			key.WriteString(name)
+			key.WriteByte(0)
+		}
 	}
 	if w.listed[key.String()] {
 		return true

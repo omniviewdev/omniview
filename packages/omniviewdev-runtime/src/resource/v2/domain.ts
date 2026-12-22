@@ -51,7 +51,12 @@ export interface ResourceCapability {
   patch?: boolean;
 }
 /** A step from a record's body to a member of it, any item of a list, or any member of a map. */
-export interface WriteOnlyStep { Kind: 'field' | 'mapValue' | 'item'; Name?: string }
+export interface WriteOnlyStep {
+  Kind: 'field' | 'mapValue' | 'item';
+  Name?: string;
+  /** On a `'mapValue'`: the members the schema names, which the step does not take. */
+  Except?: readonly string[];
+}
 /**
  * Where the write-only values of a type's records are, as the type's schema marks them. It is what the host's screens do
  * not draw, not an access boundary: a record holds what it held.

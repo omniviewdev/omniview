@@ -1452,6 +1452,22 @@ describe('write-only values on the host pages of one object', () => {
     expect(sent('Preview')).toEqual([]);
   });
 
+  it('changes one member of a write-only object and keeps the others', async () => {
+    wire.writeOnly = { safes: { paths: [[field('creds')]] } };
+    wire.preview = preview();
+    await openSafe(PATCHED, map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('hush-pass') }) }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema({ definitions: {
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, creds: { $ref: '#/definitions/n3' } } },
+      n2: { type: 'string' },
+      n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
+    } });
+    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
+  });
+
   it('offers no edit of an object that holds one to a plugin that takes the whole object', async () => {
     await openSafe(EDITABLE);
     await says('This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.');

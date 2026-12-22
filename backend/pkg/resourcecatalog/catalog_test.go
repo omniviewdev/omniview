@@ -399,10 +399,10 @@ func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
 	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
 	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
 
-	paths, complete := schema.WriteOnlyPaths(context.Background())
+	writeOnly := schema.WriteOnly(context.Background())
 
 	var got []string
-	for _, path := range paths {
+	for _, path := range writeOnly.Paths {
 		steps := make([]string, len(path))
 		for i, segment := range path {
 			steps[i] = segment.Kind + ":" + segment.Name
@@ -417,8 +417,8 @@ func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
 		"field:tuple item:",
 		"field:tuple item: field:code",
 	}
-	if !complete || !slices.Equal(got, want) {
-		t.Fatalf("complete %v, paths %q", complete, got)
+	if writeOnly.Everything || !slices.Equal(got, want) {
+		t.Fatalf("everything %v, paths %q", writeOnly.Everything, got)
 	}
 }
 
@@ -427,8 +427,8 @@ func TestWriteOnlyMarkOfARootIsNoPlaceThatCanBeListed(t *testing.T) {
 	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
 	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object","writeOnly":true}`, "")), nil)
 
-	if paths, complete := schema.WriteOnlyPaths(context.Background()); complete || paths != nil {
-		t.Fatalf("complete %v, paths %v", complete, paths)
+	if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything || writeOnly.Paths != nil {
+		t.Fatalf("%+v", writeOnly)
 	}
 }
 

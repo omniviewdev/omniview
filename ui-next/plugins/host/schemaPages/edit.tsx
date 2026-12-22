@@ -7,7 +7,7 @@ import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, poi
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
-import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { declaresMember, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
 import { keepingWithheld, withheldOf, withholdWriteOnly } from './withheld';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
@@ -154,8 +154,15 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
   /** The edits as they may be put onto `now`, or why not: none that empties or writes over a value the page does not show. */
   const keeping = (now: HostRecord, edits: readonly Edit[]): readonly Edit[] | string => {
-    const safe = keepingWithheld(edits, now.record.body, places);
-    return 'path' in safe ? `Not sent: this edit would write over ${shownPath(pointerOf(safe.path))}, which holds a write-only value that is not shown here.` : safe;
+    const safe = keepingWithheld(edits, now.record.body, places, (path) => declaresMember(captured?.document, path));
+    if (!('path' in safe)) {
+      return safe;
+    }
+
+    const at = shownPath(pointerOf(safe.path));
+    return safe.stored === true
+      ? `Not sent: ${at} is stored already and is not shown here. Give what you add another name.`
+      : `Not sent: this edit would write over ${at}, which holds a write-only value that is not shown here.`;
   };
 
   /** The write of `edits` onto the latest record, or why none is made. Nothing for a conflict or where there is nothing to write, which the sheet says. */

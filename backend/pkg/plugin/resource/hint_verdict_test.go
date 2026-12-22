@@ -98,8 +98,8 @@ const secretMembers = `,"token2":{"type":"string","writeOnly":true},
 	"accounts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"code":{"type":"string","writeOnly":true}}}},
 	"byName":{"type":"object","additionalProperties":{"type":"object","properties":{"key2":{"type":"string","writeOnly":true}}}}`
 
-func field(name string) resourcecatalog.PathSegment {
-	return resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentField, Name: name}
+func field(name string) resourcecatalog.WriteOnlyStep {
+	return resourcecatalog.WriteOnlyStep{Kind: resourcecatalog.SegmentField, Name: name, Except: nil}
 }
 
 func TestTheBlockCarriesWhereTheWriteOnlyValuesAre(t *testing.T) {
@@ -115,8 +115,8 @@ func TestTheBlockCarriesWhereTheWriteOnlyValuesAre(t *testing.T) {
 	f.readSchema(t, "gone")
 
 	answer := f.answerTo(t, f.window, "conn-1")
-	item, mapValue := resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentItem}, resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentMapValue}
-	assert.ElementsMatch(t, [][]resourcecatalog.PathSegment{
+	item, mapValue := resourcecatalog.WriteOnlyStep{Kind: resourcecatalog.SegmentItem}, resourcecatalog.WriteOnlyStep{Kind: resourcecatalog.SegmentMapValue}
+	assert.ElementsMatch(t, [][]resourcecatalog.WriteOnlyStep{
 		{field("spec"), field("token2")},
 		{field("spec"), field("accounts"), item, field("code")},
 		{field("spec"), field("byName"), mapValue, field("key2")},
@@ -125,7 +125,7 @@ func TestTheBlockCarriesWhereTheWriteOnlyValuesAre(t *testing.T) {
 	for _, typ := range []string{"plain", "gone"} {
 		values, known := answer.WriteOnly[typ]
 		assert.True(t, known, "%s has none, and says so", typ)
-		assert.Equal(t, WriteOnlyValues{}, values, typ)
+		assert.Equal(t, resourcecatalog.WriteOnly{}, values, typ)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestATypeOfAPluginThatResolvesNoSchemaHasNoWriteOnlyValue(t *testing.T) {
 
 	values, known := answer.WriteOnly["widgets"]
 	assert.True(t, known)
-	assert.Equal(t, WriteOnlyValues{}, values)
+	assert.Equal(t, resourcecatalog.WriteOnly{}, values)
 	require.Zero(t, f.calls.Load())
 }
 
@@ -159,7 +159,7 @@ func TestWriteOnlyPlacesThatCannotBeListedAreEverything(t *testing.T) {
 	answer := f.answerTo(t, f.window, "conn-1")
 
 	for _, typ := range []string{"widgets", "gadgets"} {
-		assert.Equal(t, WriteOnlyValues{Everything: true}, answer.WriteOnly[typ], typ)
+		assert.Equal(t, resourcecatalog.WriteOnly{Everything: true}, answer.WriteOnly[typ], typ)
 	}
 }
 

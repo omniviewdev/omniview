@@ -50,12 +50,12 @@ type catalogAnswerKey struct{}
 // the types are.
 type catalogAnswer struct {
 	window    application.Window
-	writeOnly map[string]WriteOnlyValues
+	writeOnly map[string]resourcecatalog.WriteOnly
 }
 
-func (a *catalogAnswer) known(typ string, values WriteOnlyValues) {
+func (a *catalogAnswer) known(typ string, values resourcecatalog.WriteOnly) {
 	if a.writeOnly == nil {
-		a.writeOnly = map[string]WriteOnlyValues{}
+		a.writeOnly = map[string]resourcecatalog.WriteOnly{}
 	}
 	a.writeOnly[typ] = values
 }
@@ -104,7 +104,7 @@ type hintVerdict struct {
 	// nothing of it is withheld; dropped says that a part was refused.
 	admitted  *resourcev2.TypePresentation
 	dropped   bool
-	writeOnly WriteOnlyValues
+	writeOnly resourcecatalog.WriteOnly
 }
 
 // presentationNotice is what the log last told of the dropped blocks of a route.
@@ -158,7 +158,7 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 			admitted, dropped = admitPresentation(ctx, declared, nil, sensitiveHistory(descriptor))
 		}
 		if schemaless {
-			answer.known(descriptor.Type, WriteOnlyValues{Everything: false, Paths: nil})
+			answer.known(descriptor.Type, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
 		}
 		if dropped {
 			catalog.Dropped.Presentation++
@@ -329,7 +329,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 			representation: published.Representation, sensitive: sensitiveHistory(descriptor), declaredFingerprint: descriptor.Presentation,
 		},
 		sequence: published.Sequence, failed: published.Err != nil,
-		admitted: nil, dropped: false, writeOnly: WriteOnlyValues{Everything: false, Paths: nil},
+		admitted: nil, dropped: false, writeOnly: resourcecatalog.WriteOnly{Everything: false, Paths: nil},
 	}
 	if verdict.failed {
 		return verdict
@@ -340,8 +340,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 		verdict.admitted, verdict.dropped = admitPresentation(ctx, descriptor.Presentation, schema, verdict.facts.sensitive)
 	}
 	if schema != nil {
-		paths, complete := schema.WriteOnlyPaths(ctx)
-		verdict.writeOnly = WriteOnlyValues{Everything: !complete, Paths: paths}
+		verdict.writeOnly = schema.WriteOnly(ctx)
 	}
 	return verdict
 }
@@ -370,6 +369,9 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 	if c.verdicts[at] == nil {
 		c.verdicts[at] = map[string]hintVerdict{}
 	}
+	if next.failed {
+		next.writeOnly = old.writeOnly
+	}
 	c.verdicts[at][typ] = next
 	c.presentationMu.Unlock()
 
@@ -389,6 +391,13 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 		}
 	}
 	c.emitPresentation(change)
+}
+
+// lastWriteOnly is what the last reading of the type's schema that answered marked write-only, if one did.
+func (c *controller) lastWriteOnly(pluginID, connection, typ string) resourcecatalog.WriteOnly {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	return c.verdicts[schemaRoute{pluginID: pluginID, connection: connection}][typ].writeOnly
 }
 
 // withdrawRetiredPresentations drops the verdicts that were made under an authority that their type is no longer bound
