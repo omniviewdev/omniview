@@ -11,7 +11,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -82,9 +84,35 @@ func TestAListOpenStartsOneSchemaReadThatHoldsNoRow(t *testing.T) {
 	})
 }
 
+func TestTwoWindowsThatOpenOneListShareOneSchemaRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider, target, calls, release := hintedSource(t, declaredPresentation(column("size", "spec", "size")))
+		servedTo(t, ctrl)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		realm := invocation.NewWindowRealm(ctrl.RetireSourceOwner, invocation.WithPageSweep(pages.window, time.Millisecond))
+		service, request := pageViews(t, ctrl, realm, target)
+		for i, client := range []string{"one", "two"} {
+			window := &graphPageWindow{id: uint(i + 1), client: client}
+			pages.set(client, window)
+			ctx := invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), client)
+			opened, err := service.Open(ctx, request)
+			require.NoError(t, err)
+			defer ctrl.RetireSourceOwner(realm.ScopeForWindow(window).Principal().Owner())
+			defer func() { _ = service.Close(ctx, opened.ViewID) }()
+		}
+		sourceNextOpen(t, provider)
+		synctest.Wait()
+
+		assert.EqualValues(t, 1, calls.Load())
+		close(release)
+		synctest.Wait()
+	})
+}
+
 // opensOf opens a list of a type with that presentation five times while its schema read is held, and counts what the
 // plugin was asked for its catalog meanwhile.
-func opensOf(t *testing.T, presentation *resource.TypePresentation) (catalogs int64) {
+func opensOf(t *testing.T, presentation *resource.TypePresentation) int64 {
+	var catalogs int64
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider, target, _, release := hintedSource(t, presentation)
 		var reads atomic.Int64

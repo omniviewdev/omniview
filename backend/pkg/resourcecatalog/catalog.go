@@ -81,7 +81,7 @@ func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
 type connectionSlot struct{ pluginID, connection string }
 
 func NewCatalog(policy Policy) *Catalog {
-	c := &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy}
+	c := &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy} //nolint:exhaustruct // The rest is ready as its zero value.
 	c.store.reclaim = c.reclaimStale
 	return c
 }

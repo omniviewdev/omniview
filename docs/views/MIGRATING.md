@@ -482,5 +482,6 @@ Changed:
 - `Presentation.StatusConditions` is served with `ConditionsField`. The list has a Status column and the object's page a status, from the word of the first listed condition that the record has, else from `StatusField`.
 - The host lists where the schema marks values `writeOnly`, and its pages of one object do not draw them: the overview, Raw and the edit form. A record that holds one is not edited as YAML. Saving it needs a plugin that takes field patches (`mutationUpdate` with `patch`). Until the host has read the schema, or where it cannot, the page of an object draws no value of it. This is what the screens draw, not an access boundary.
 - The answer of the bound `Catalog` call is `{ catalog, writeOnly }`. In `@omniviewdev/runtime`, a type has `writeOnly` and a `mutationUpdate` capability `patch`.
+- The host's apply refuses, at preview and at run, a write that would remove, replace or move a stored write-only value: of an object that holds one it sends a patch only, and no change in it may cover such a value but a new one at the marked leaf. This holds whoever builds the object.
 
 What a plugin changes: nothing. To have a status read from conditions, a plugin built on an SDK that has `StatusConditions` declares them.

@@ -1245,7 +1245,7 @@ describe('an edit on the schema page of one object', () => {
 const CONDITIONED: TypePresentation = {
   statusField: ['phase'], statusRoles: { Ready: 'healthy', Waiting: 'attention' },
   conditionsField: { path: ['checks'], type: 'name', status: 'ok' },
-  statusConditions: [{ type: 'Settled', true: 'Ready', false: 'Waiting' }, { type: 'Second', true: 'Later' }],
+  statusConditions: [{ type: 'Silent', true: '' }, { type: 'Settled', true: 'Ready', false: 'Waiting' }, { type: 'Second', true: 'Later' }],
 };
 const check = (name: string, ok: Value): Value => map({ name: text(name), ok });
 const changed = async (type: string) => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type, withdrawn: false });
@@ -1260,11 +1260,13 @@ describe('the status of a type that reads it from conditions', () => {
       record('cogs', 'three', map({ phase: text('Odd'), checks: list([check('Settled', text('Unsure')), check('Second', text('True'))]) })),
       record('cogs', 'four', map({ phase: text('Held'), checks: list([check('Second', text('False'))]) })),
       record('cogs', 'five', map({ phase: text('Bare') })),
+      // The first listed condition it has gives no word for its status: no later one is tried.
+      record('cogs', 'six', map({ phase: text('Quiet'), checks: list([check('Settled', text('True')), check('Silent', text('True'))]) })),
     ]);
 
     const region = await table('Cog');
     expect(headers(region)).toEqual(['Name', 'bay', 'Status']);
-    expect(['one', 'two', 'three', 'four', 'five'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare']);
+    expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
     expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
     expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
   });
@@ -1290,17 +1292,20 @@ describe('the first visit of a list whose schema is not read yet', () => {
     wire.writeOnly = { sprockets: null };
     wire.types = [typed('sprockets', 'Sprocket')];
     show(at('sprockets'));
-    await rows([record('sprockets', 'alpha', map({}))]);
+    await rows([record('sprockets', 'alpha', map({ state: text('Up'), made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' } }))]);
     expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay']);
 
     wire.writeOnly = {};
-    wire.types = [typed('sprockets', 'Sprocket', hints)];
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['state'] })];
     await changed('sprockets');
     await waitFor(() => {
       expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toContain('Size');
     }, LONG);
-    // The view with the new fields has told nothing yet: the rows of the last one stand.
-    expect(screen.getByText('alpha')).toBeInTheDocument();
+    // The view with the new fields has told nothing yet: the rows of the last one stand, and draw what they hold.
+    const drawn = () => screen.getByRole('region', { name: 'Sprocket' });
+    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'bay', 'Status', 'Age']);
+    expect(cellsOf(drawn(), 'alpha')[2]).toBe('Up');
+    expect(cellsOf(drawn(), 'alpha')[3]).toMatch(/\d/);
 
     wire.types = [typed('sprockets', 'Sprocket', { ...hints, columns: [...hints.columns!, { id: 'late', title: 'Late', path: ['late'], cell: 'text', priority: 0 }] })];
     await changed('sprockets');

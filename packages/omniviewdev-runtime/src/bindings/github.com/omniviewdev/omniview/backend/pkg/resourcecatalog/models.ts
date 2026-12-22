@@ -354,6 +354,70 @@ export class TypeOverlay {
     }
 }
 
+/**
+ * WriteOnly is where a schema says the write-only values of a record are.
+ */
+export class WriteOnly {
+    /**
+     * Everything says that the places cannot all be listed: any value of a record may be one.
+     */
+    "everything"?: boolean;
+
+    /**
+     * Paths are the places, each the steps to it from the root of a record's body.
+     */
+    "paths"?: WriteOnlyStep[][];
+
+    /** Creates a new WriteOnly instance. */
+    constructor($$source: Partial<WriteOnly> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WriteOnly instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WriteOnly {
+        const $$createField1_0 = $$createType11;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("paths" in $$parsedSource) {
+            $$parsedSource["paths"] = $$createField1_0($$parsedSource["paths"]);
+        }
+        return new WriteOnly($$parsedSource as Partial<WriteOnly>);
+    }
+}
+
+/**
+ * WriteOnlyStep is one step of a path to a write-only place of a record: a member by its name (SegmentField), any item
+ * of a list (SegmentItem), or any member of a map that the schema does not name (SegmentMapValue), which Except lists.
+ */
+export class WriteOnlyStep {
+    "Kind": string;
+    "Name"?: string;
+    "Except"?: string[];
+
+    /** Creates a new WriteOnlyStep instance. */
+    constructor($$source: Partial<WriteOnlyStep> = {}) {
+        if (!("Kind" in $$source)) {
+            this["Kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WriteOnlyStep instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WriteOnlyStep {
+        const $$createField2_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("Except" in $$parsedSource) {
+            $$parsedSource["Except"] = $$createField2_0($$parsedSource["Except"]);
+        }
+        return new WriteOnlyStep($$parsedSource as Partial<WriteOnlyStep>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = PathSegment.createFrom;
 const $$createType1 = $Create.Array($Create.Any);
@@ -364,3 +428,6 @@ const $$createType5 = $Create.Array($Create.Any);
 const $$createType6 = $Create.Array($Create.Any);
 const $$createType7 = Constraint.createFrom;
 const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = WriteOnlyStep.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $Create.Array($$createType10);

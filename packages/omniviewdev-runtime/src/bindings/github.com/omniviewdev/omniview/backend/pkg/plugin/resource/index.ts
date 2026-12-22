@@ -74,6 +74,5 @@ export {
     SourcePageMetadata,
     TargetEditorSchemaRequest,
     TargetEditorSchemaResult,
-    WindowCatalog,
-    WriteOnlyValues
+    WindowCatalog
 } from "./models.js";

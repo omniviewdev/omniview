@@ -4106,6 +4106,7 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 
 // @public
 export interface WriteOnlyStep {
+    Except?: readonly string[];
     // (undocumented)
     Kind: 'field' | 'mapValue' | 'item';
     // (undocumented)

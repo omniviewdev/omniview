@@ -286,6 +286,21 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	return verdict
 }
 
+// replaces says that a published reading of a type's schema is one to judge, for the verdict of the type the record holds.
+func (r *routeHints) replaces(published *resourcecatalog.Publication) bool {
+	old, known := r.verdicts[published.Descriptor.Type]
+	switch {
+	case known && old.sequence >= published.Sequence:
+		return false
+	case known && old.revision == r.catalog.Revision && published.Revision != r.catalog.Revision:
+		// A reading of another revision replaces no verdict of the current one.
+		return false
+	default:
+		// A retired route's reads are over.
+		return r.order == 0 || r.catalog.Revision != ""
+	}
+}
+
 // schemaResolved hears every schema that the host reads or answers again, and replaces the verdict of its type. A
 // verdict that differs from the one the windows may hold withdraws it; a first one tells them that there is more to
 // read.
@@ -296,31 +311,18 @@ func (c *controller) schemaResolved(published resourcecatalog.Publication) {
 	}
 	at := schemaRoute{pluginID: published.Key.PluginID, connection: published.Key.Connection}
 	typ := published.Descriptor.Type
-	// held is the verdict there is, if one that this reading does not replace.
-	held := func(record *routeHints) bool {
-		old, known := record.verdicts[typ]
-		switch {
-		case known && old.sequence > published.Sequence, known && old.sequence == published.Sequence:
-			return true
-		case known && old.revision == record.catalog.Revision && published.Revision != record.catalog.Revision:
-			// A reading of another revision replaces no verdict of the current one.
-			return true
-		default:
-			// The route retired: its reads are over.
-			return record.order > 0 && record.catalog.Revision == ""
-		}
-	}
+	// An answer that is given again is judged once.
 	c.presentationMu.Lock()
-	heldAlready := held(c.hintRouteLocked(at))
+	wanted := c.hintRouteLocked(at).replaces(&published)
 	c.presentationMu.Unlock()
-	if heldAlready {
+	if !wanted {
 		return
 	}
 	next := judgeSchema(&published)
 
 	c.presentationMu.Lock()
 	record := c.hintRouteLocked(at)
-	if held(record) {
+	if !record.replaces(&published) {
 		c.presentationMu.Unlock()
 		return
 	}

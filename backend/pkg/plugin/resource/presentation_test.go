@@ -648,6 +648,7 @@ func TestACatalogWithNoPresentationIsServedAsThePluginSentIt(t *testing.T) {
 // that another server sends.)
 func TestAPluginSendsPresentationOverTheWire(t *testing.T) {
 	kept := declaredPresentation(column("size", "spec", "size"))
+	kept.StatusConditions = conditionWords()
 	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", kept))
 
 	listener := bufconn.Listen(1 << 20)
