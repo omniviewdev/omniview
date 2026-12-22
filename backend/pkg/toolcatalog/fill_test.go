@@ -699,7 +699,7 @@ func TestReadsThatKeepFailingStarveNoOtherConnection(t *testing.T) {
 			ofA++
 		}
 	}
-	assert.LessOrEqual(t, ofA, fillReads)
+	assert.LessOrEqual(t, ofA, failuresInARow+fillReads-1)
 	for i := range 4 {
 		assert.Contains(t, actions, fmt.Sprintf("fixture-plugin/b/t%d", i))
 	}

@@ -133,6 +133,7 @@ type Builder struct {
 	actions     map[string][][]sdkaction.Descriptor
 	fill        fillState               // what the fill has read under the hold (fill.go)
 	fillVersion uint64                  // counts the changes of what the fill read, across holds
+	trims       uint64                  // counts the walks of what the fill holds to keep it within a plugin's room
 	resources   map[string]resourcePart // the resource entries of each plugin, made of it
 	// confirmed are the connections that the last build read as connected: the fill reads no other, where the relay's
 	// projection keeps the last readiness.
@@ -330,7 +331,12 @@ func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) 
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	return b.commit(ctx, seen, b.construct(read, hostRead, families))
+	for {
+		// A mark or a hold that arrives while a generation is made has it made again, over the same read.
+		if over, again := b.commit(ctx, seen, b.construct(read, hostRead, families)); !again {
+			return over
+		}
+	}
 }
 
 // generation is one that is made and not yet published.
@@ -338,6 +344,7 @@ type generation struct {
 	read        reading
 	plugins     map[string]part
 	resources   map[string]resourcePart
+	selected    selectionStamp
 	host        part
 	hostApplied uint64
 	families    []Family
@@ -352,25 +359,31 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	resources := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
+	b.trimHeld()
+	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
 	return generation{
-		read: read, plugins: plugins, resources: resources, host: host, hostApplied: applied, families: hosted, snapshot: snapshot,
+		read: read, plugins: plugins, resources: resources, selected: selected, host: host, hostApplied: applied, families: hosted,
+		snapshot: snapshot,
 	}
 }
 
 // commit publishes next, and says that the pass is over. When a signal arrived since seen it publishes nothing and says
-// false, and when the builder or ctx ended it publishes nothing. The checks and the publication are one step: Request and
-// Close take mu too. build and publish are held.
-func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool {
+// false, and when the builder or ctx ended it publishes nothing. It also publishes nothing, and says to make next again (its
+// second answer), when what next was selected under moved. The checks and the publication are one step: Request, Close and
+// Invalidate take mu too. build and publish are held.
+func (b *Builder) commit(ctx context.Context, seen uint64, next generation) (bool, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil || ctx.Err() != nil {
-		return true
+		return true, false
 	}
 	if b.signals != seen {
-		return false
+		return false, false
+	}
+	if !b.selectionCurrent(next.selected) {
+		return false, true
 	}
 	b.dirty = false
 	b.readiness, b.partial = next.read.connected, next.read.partial
@@ -382,7 +395,7 @@ func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool
 	b.publishLocked(next.snapshot)
 	b.commits, b.readAt = b.commits+1, seen
 	b.wakeFillLocked(true)
-	return true
+	return true, false
 }
 
 // prune drops what the fill read of a plugin that stopped and of a profile that was removed. A list that was not read
@@ -689,18 +702,32 @@ func (b *Builder) publishResources() {
 // publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
 // entries as they are now. publish is held.
 func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
+	b.trimHeld()
+	for {
+		if b.tryPublishOver(host, applied, hosted) {
+			return
+		}
+	}
+}
+
+// tryPublishOver publishes unless a mark or a hold arrived while the resource entries were selected. publish is held.
+func (b *Builder) tryPublishOver(host part, applied uint64, hosted []Family) bool {
 	number := b.snapshot.Generation + 1
-	resources := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
+	resources, selected := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
-		return
+		return true
+	}
+	if !b.selectionCurrent(selected) {
+		return false
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
 	b.resources = resources
 	b.publishLocked(snapshot)
+	return true
 }
 
 // deliver tells the subscribers of the generations they have not seen, one at a time and in order, with no lock held: a

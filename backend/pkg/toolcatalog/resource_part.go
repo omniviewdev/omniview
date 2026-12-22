@@ -3,6 +3,7 @@ package toolcatalog
 import (
 	"cmp"
 	"crypto/sha256"
+	"maps"
 	"slices"
 )
 
@@ -17,50 +18,117 @@ type resourcePart struct {
 	marked []string
 }
 
-// markedRoutes are the connections of routes that were marked since what is held of them was read. publish is held.
-func (b *Builder) markedRoutes(routes []resourceRoute) []string {
+// declarationKey names what one entry is made of: an id and its content.
+type declarationKey struct{ id, content string }
+
+func compareDeclarations(a, b declarationKey) int {
+	return cmpStrings(a.id, a.content, b.id, b.content)
+}
+
+// digest is what an omission of the entry is counted by.
+func (k declarationKey) digest() [sha256.Size]byte {
+	var buffer [256]byte
+	out := append(append(append(append(buffer[:0], "entry\x00"...), k.id...), 0), k.content...)
+	return sha256.Sum256(out)
+}
+
+// declaration is what a connection declares under a key: an operation or an action of a type.
+type declaration struct {
+	typ    *typeState // nil for the operation that has no type
+	op     string
+	action *actionFact
+}
+
+// typeFace names a type as its entries say it.
+type typeFace struct{ typ, face string }
+
+// choice is one entry that fits the plugin's room, with the connections that declare it.
+type choice struct {
+	declaration
+	// variant says that the id has other contents too.
+	variant     bool
+	connections []string
+	more, last  int // last is the position after the last connection counted
+}
+
+// selectionStamp is the hold and the marks that a selection was made under.
+type selectionStamp struct{ hold, marks uint64 }
+
+// selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
+// the running hold, and the connections of routes that were marked since they were read. publish is held.
+func (b *Builder) selectionInput(routes map[string][]resourceRoute) (selectionStamp, bool, map[string][]string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var marked []string
-	for _, route := range routes {
-		if b.markOf(route) > b.fill.routes[route].seen {
-			marked = append(marked, route.connection)
+	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq}
+	if b.holds == 0 || b.fill.hold != b.holdEpoch {
+		return stamp, false, nil
+	}
+	marked := map[string][]string{}
+	for plugin, of := range routes {
+		for _, route := range of {
+			if b.markOf(route) > b.fill.routes[route].seen {
+				marked[plugin] = append(marked[plugin], route.connection)
+			}
 		}
 	}
-	return marked
+	return stamp, true, marked
 }
 
-// resourceRef is one declaration of a resource entry by one connection: an operation or an action of a type. content tells
-// the declarations of one id apart.
-type resourceRef struct {
-	id, content string
-	route       int
-	typ         *typeState // nil for the operation that has no type
-	op          string
-	action      *actionFact
+// selectionCurrent says that no hold or mark arrived since stamp was taken. mu is held.
+func (b *Builder) selectionCurrent(stamp selectionStamp) bool {
+	return b.holdEpoch == stamp.hold && b.markSeq == stamp.marks
 }
 
-// resourceParts are the resource entries of the running plugins over inventory, from what the fill has read, cut so that
-// they and the plugin's own part fit its bound. A part whose facts, connections and room did not move is the one before. It
-// writes nothing. publish is held.
-func (b *Builder) resourceParts(inventory Inventory, names map[string]string, plugins map[string]part, number uint64) map[string]resourcePart {
-	if len(b.fill.routes) == 0 {
-		return nil
-	}
-	read := map[string][]resourceRoute{}
+// heldRoutes are the connections that the fill holds anything of, by plugin, in order. publish is held.
+func (b *Builder) heldRoutes(names map[string]string) map[string][]resourceRoute {
+	out := map[string][]resourceRoute{}
 	for route := range b.fill.routes {
 		if _, running := names[route.plugin]; running {
-			read[route.plugin] = append(read[route.plugin], route)
+			out[route.plugin] = append(out[route.plugin], route)
 		}
+	}
+	for _, routes := range out {
+		slices.SortFunc(routes, compareRoutes)
+	}
+	return out
+}
+
+// outdated says that what is published was selected from facts or marks other than those held now. publish is held.
+func (b *Builder) outdated() bool {
+	routes := b.heldRoutes(b.names)
+	_, held, marked := b.selectionInput(routes)
+	if !held {
+		return len(b.resources) > 0
+	}
+	if len(routes) != len(b.resources) {
+		return true
+	}
+	for plugin := range routes {
+		old, kept := b.resources[plugin]
+		if !kept || old.version != b.fill.versions[plugin] || !slices.Equal(old.marked, marked[plugin]) {
+			return true
+		}
+	}
+	return false
+}
+
+// resourceParts is the one selection of what is published of the fill: the resource entries of the running plugins over
+// inventory, from the facts held under the running hold, without the actions of marked connections, cut so that they and
+// the plugin's own part fit its bound. A part whose facts, connections and room did not move is the one before. The caller
+// publishes it only while its stamp is current. It writes nothing. publish is held.
+func (b *Builder) resourceParts(inventory Inventory, names map[string]string, plugins map[string]part, number uint64) (map[string]resourcePart, selectionStamp) {
+	read := b.heldRoutes(names)
+	stamp, held, marked := b.selectionInput(read)
+	if !held || len(read) == 0 {
+		return nil, stamp
 	}
 	out := make(map[string]resourcePart, len(read))
 	for plugin, routes := range read {
-		slices.SortFunc(routes, func(x, y resourceRoute) int { return cmp.Compare(x.connection, y.connection) })
 		next := resourcePart{
 			part: part{entries: nil, omitted: 0, offered: nil}, version: b.fill.versions[plugin],
 			room:      b.limits.perPlugin - len(plugins[plugin].entries),
 			connected: inventory.Connected[plugin], configured: inventory.Configured[plugin], complete: inventory.Complete,
-			marked: b.markedRoutes(routes),
+			marked: marked[plugin],
 		}
 		old, kept := b.resources[plugin]
 		if kept && old.version == next.version && old.room == next.room && old.complete == next.complete &&
@@ -75,39 +143,41 @@ func (b *Builder) resourceParts(inventory Inventory, names map[string]string, pl
 		next.part = b.resourceEntries(plugin, routes, next, old.part.entries, number)
 		out[plugin] = next
 	}
-	return out
+	return out, stamp
 }
 
-// declarations is what the connections of one plugin declare.
+// declarations walks what the connections of one plugin declare.
 type declarations struct {
-	refs []resourceRef
-	// unindexed are the types, as their entries say them, whose actions a connection has not all given: no entry of theirs
-	// says it has them.
-	unindexed map[string]bool
-	// omitted counts what has no entry, each once over the connections; past maxOmitted it is an upper count.
-	omitted int
+	states []*routeState
+	stale  []bool // the connection was marked: its actions are left out
+	scope  declarationKey
 }
 
-// appendRefs adds the declarations of one type by the connection at route: its actions only while they are not stale.
-func appendRefs(refs []resourceRef, route int, t *typeState, stale bool) []resourceRef {
-	for i := range t.ops {
-		refs = append(refs, resourceRef{id: t.ops[i].id, content: t.ops[i].digest, route: route, typ: t, op: t.ops[i].name, action: nil})
+// each visits the declarations in the order of the connections.
+func (d *declarations) each(visit func(at int, key declarationKey, what declaration)) {
+	for at, state := range d.states {
+		for _, t := range state.types {
+			for i := range t.ops {
+				visit(at, declarationKey{t.ops[i].id, t.ops[i].digest}, declaration{typ: t, op: t.ops[i].name, action: nil})
+			}
+			if d.stale[at] {
+				continue
+			}
+			for i := range t.actions {
+				action := &t.actions[i]
+				visit(at, declarationKey{action.id, action.variant}, declaration{typ: t, op: "", action: action})
+			}
+		}
+		if state.scopeValues {
+			visit(at, d.scope, declaration{typ: nil, op: opScopeValues, action: nil})
+		}
 	}
-	if stale {
-		return refs
-	}
-	for i := range t.actions {
-		action := &t.actions[i]
-		refs = append(refs, resourceRef{id: action.id, content: action.variant, route: route, typ: t, op: "", action: action})
-	}
-	return refs
 }
 
-// variantOf names a type as its entries say it.
-func variantOf(t *typeState) string { return t.id + "\x00" + t.face }
-
-func (b *Builder) declarationsOf(plugin string, routes []resourceRoute, marked []string) declarations {
-	out := declarations{refs: nil, unindexed: map[string]bool{}, omitted: 0}
+// survey is every distinct id and content that the connections declare, in order, the types whose actions a connection has
+// not all given, and what has no entry already, each once; past maxOmitted it is an upper count.
+func (d *declarations) survey() ([]declarationKey, map[typeFace]bool, map[[sha256.Size]byte]struct{}, int) {
+	unindexed := map[typeFace]bool{}
 	left := map[[sha256.Size]byte]struct{}{}
 	var more int
 	count := func(o omissions) {
@@ -116,94 +186,107 @@ func (b *Builder) declarationsOf(plugin string, routes []resourceRoute, marked [
 		}
 		more += o.more
 	}
-	scopeID, scopeDigest := "", ""
-	for at, route := range routes {
-		state := b.fill.routes[route]
-		stale := slices.Contains(marked, route.connection)
+	for at, state := range d.states {
 		count(state.omitted)
 		for _, t := range state.types {
 			count(t.left)
-			if stale || !t.indexed {
-				out.unindexed[variantOf(t)] = true
+			if d.stale[at] || !t.indexed {
+				unindexed[typeFace{t.id, t.face}] = true
 			}
-			out.refs = appendRefs(out.refs, at, t, stale)
-		}
-		if state.scopeValues {
-			if scopeID == "" {
-				scopeID, scopeDigest = resourceID(plugin, LaneOp, "", opScopeValues), contentDigest(opScopeValues)
-			}
-			out.refs = append(out.refs, resourceRef{id: scopeID, content: scopeDigest, route: at, typ: nil, op: opScopeValues, action: nil})
 		}
 	}
-	out.omitted = len(left) + more
-	slices.SortStableFunc(out.refs, func(x, y resourceRef) int { return cmpStrings(x.id, x.content, y.id, y.content) })
-	return out
+	distinct := map[declarationKey]struct{}{}
+	d.each(func(_ int, key declarationKey, _ declaration) { distinct[key] = struct{}{} })
+	return slices.SortedFunc(maps.Keys(distinct), compareDeclarations), unindexed, left, more
 }
 
-// cutToRoom keeps the refs of the first room ids, and says how many ids it left out.
-func cutToRoom(refs []resourceRef, room int) ([]resourceRef, int) {
-	room = max(room, 0)
-	ids, cut := 0, len(refs)
-	for i := range refs {
-		if i > 0 && refs[i].id == refs[i-1].id {
-			continue
+// choose fills in the first declaration and the connections of the entries of keys, which are the ones that fit: nothing is
+// made for what does not.
+func (d *declarations) choose(keys []declarationKey, connections []string, limit int) []choice {
+	chosen := make([]choice, len(keys))
+	d.each(func(at int, key declarationKey, what declaration) {
+		i, fits := slices.BinarySearchFunc(keys, key, compareDeclarations)
+		if !fits {
+			return
 		}
-		if ids++; ids > room {
-			cut = min(cut, i)
+		c := &chosen[i]
+		if c.op == "" && c.action == nil {
+			c.declaration = what
 		}
-	}
-	return refs[:cut], max(ids-room, 0)
+		if connections[at] == "" || c.last == at+1 {
+			return
+		}
+		c.last = at + 1
+		if len(c.connections) >= limit {
+			c.more++
+			return
+		}
+		c.connections = append(c.connections, connections[at])
+	})
+	return chosen
 }
 
-// resourceEntries makes the entries of one plugin from the facts of its connections: one for each id and digest, over the
-// connections that declare it and are connected. previous keeps the objects that did not change.
+// resourceEntries makes the entries of one plugin from the facts of its connections: one for each id and content that fits
+// its room, over the connections that declare it and are connected. previous keeps the objects that did not change.
 func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, over resourcePart, previous []*Entry, number uint64) part {
-	connections := make([][]string, len(routes))
+	declared := declarations{
+		states: make([]*routeState, len(routes)), stale: make([]bool, len(routes)),
+		scope: declarationKey{resourceID(plugin, LaneOp, "", opScopeValues), contentDigest(opScopeValues)},
+	}
+	connections := make([]string, len(routes))
+	connected := make(map[string]bool, len(over.connected))
+	for _, id := range over.connected {
+		connected[id] = true
+	}
 	for at, route := range routes {
-		if slices.Contains(over.connected, route.connection) {
-			connections[at] = []string{route.connection}
+		declared.states[at] = b.fill.routes[route]
+		declared.stale[at] = slices.Contains(over.marked, route.connection)
+		if connected[route.connection] {
+			connections[at] = route.connection
 		}
 	}
-	declared := b.declarationsOf(plugin, routes, over.marked)
-	// Cut to the room before any entry or connection set is made.
-	refs, cut := cutToRoom(declared.refs, over.room)
-	omitted := declared.omitted + cut
+	keys, unindexed, left, more := declared.survey()
+	fits := min(len(keys), max(over.room, 0))
+	for _, key := range keys[fits:] {
+		left[key.digest()] = struct{}{}
+	}
+	chosen := declared.choose(keys[:fits], connections, b.limits.connections)
 
-	candidates := make([]candidate, 0, len(refs))
-	var content *Entry
-	for i := range refs {
-		ref := &refs[i]
-		if content == nil || ref.id != refs[i-1].id || ref.content != refs[i-1].content {
-			content = resourceContent(plugin, ref, declared.unindexed, previous)
+	entries := make([]*Entry, len(chosen))
+	for i := range chosen {
+		c, key := &chosen[i], keys[i]
+		c.variant = i > 0 && keys[i-1].id == key.id || i+1 < len(keys) && keys[i+1].id == key.id
+		name := key.id
+		if c.variant {
+			name = variantID(key.id, key.content)
 		}
-		candidates = append(candidates, candidate{id: ref.id, entry: content, connections: connections[ref.route], more: 0, family: 0})
+		content := resourceContent(plugin, key, c.declaration, unindexed, previous)
+		entries[i] = settle(content, name, c.connections, c.more, previous, number)
 	}
-	entries := merge(candidates, previous, b.limits.connections, number)
-	// Variants of one id can be more than its room.
-	if over.room < len(entries) {
-		omitted += len(entries) - max(over.room, 0)
-		entries = entries[:max(over.room, 0)]
+	slices.SortFunc(entries, func(a, b *Entry) int { return cmp.Compare(a.ID, b.ID) })
+	if slices.Equal(entries, previous) {
+		entries = previous
 	}
-	return part{entries: entries, omitted: omitted, offered: nil}
+	return part{entries: entries, omitted: len(left) + more, offered: nil}
 }
 
-// resourceContent is the entry that ref declares: the published one when it says the same, or a new one.
-func resourceContent(plugin string, ref *resourceRef, unindexed map[string]bool, previous []*Entry) *Entry {
+// resourceContent is the entry that what declares under key: the published one when it says the same, or a new one.
+func resourceContent(plugin string, key declarationKey, what declaration, unindexed map[typeFace]bool, previous []*Entry) *Entry {
 	var facet *ResourceFacet
 	var keywords []string
-	if ref.typ != nil {
-		facet, keywords = ref.typ.facet, ref.typ.keywords
-		if facet.ActionsIndexed && unindexed[variantOf(ref.typ)] {
+	if what.typ != nil {
+		facet, keywords = what.typ.facet, what.typ.keywords
+		if facet.ActionsIndexed && unindexed[typeFace{what.typ.id, what.typ.face}] {
 			said := *facet
 			said.ActionsIndexed = false
 			facet = &said
 		}
 	}
-	if entry := published(previous, ref.id, ref.content); entry != nil && sameFacet(entry.Resource, facet) {
+	if entry := published(previous, key.id, key.content); entry != nil && sameFacet(entry.Resource, facet) {
 		return entry
 	}
-	if ref.action == nil {
-		return newOpEntry(plugin, ref.op, ref.content, facet, keywords)
+	if what.action == nil {
+		return newOpEntry(plugin, what.op, key.content, facet, keywords)
 	}
-	return newActionEntry(plugin, ref.action, facet)
+	return newActionEntry(plugin, what.action, facet)
 }

@@ -16,12 +16,18 @@ import (
 // when the hold, the inventory or the mark of its connection moved while it ran, and nothing more is sent to a connection
 // that such a change may have taken away.
 //
-// Connections take turns, from the one after the last that was read. A read that may succeed later ends its connection's
-// reads for the pass, and what failed goes last in the next one, so that no connection starves another.
+// Connections take turns, from the one after the last that was read. What did not answer is read when nothing else is left,
+// in this pass and in the next, so that no connection starves another.
+//
+// What is published is one selection over what is held, the marks and the hold (resource_part.go).
 
 const (
 	// fillReads is how many reads of a pass are under way at once.
 	fillReads = 2
+	// failuresInARow is how many reads of a connection that may succeed later, one after another, end its reads for the pass.
+	failuresInARow = 3
+	// overtakenAfter is how many reads of a connection are answered after one was sent before that one counts as unanswered.
+	overtakenAfter = 8
 	// maxMarks is the most connections that are marked apart. Past it, everything is marked.
 	maxMarks = 1024
 	// The codes of a read that may succeed later: it says nothing of the type.
@@ -45,10 +51,12 @@ type fillState struct {
 	// versions say which change of what was read each plugin is at, so that a part is made again only when it may differ.
 	// The builder counts the changes across holds: a version is never given twice.
 	versions map[string]uint64
-	// failed are the connections whose types the last read did not answer.
+	// failed are the connections whose last read did not answer.
 	failed map[resourceRoute]bool
 	// failures counts the reads of actions that may succeed later, so that the types they were of are read last.
 	failures uint64
+	// added are, of each plugin, the actions kept since its room was last applied.
+	added map[string]int
 }
 
 // changed says that what was read of plugin moved. publish is held.
@@ -99,7 +107,7 @@ func (b *Builder) releaseResources() {
 func (b *Builder) dropResources(hold uint64) {
 	b.publish.Lock()
 	if b.fill.hold == hold {
-		b.fill = fillState{hold: 0, routes: nil, versions: nil, failed: nil, failures: 0}
+		b.fill = fillState{hold: 0, routes: nil, versions: nil, failed: nil, failures: 0, added: nil}
 		b.publishResources()
 	}
 	b.publish.Unlock()
@@ -185,12 +193,24 @@ type outcome struct {
 
 // connectionWork is what a pass has left to read of one connection.
 type connectionWork struct {
-	route  resourceRoute
-	types  bool // its types are to be read
-	tasks  []actionTask
-	flying int
+	route resourceRoute
+	types bool // its types are to be read
+	tasks []actionTask
+	// sent holds, for each read under way, how many reads of the connection had been answered when it was sent.
+	sent    []uint64
+	answers uint64 // the reads of the pass that were answered
+	proven  bool   // a read of actions was answered
+	// failed says that the last read of it, in this pass or before, did not answer, and failures how many did not in a row.
+	failed   bool
+	failures int
 	// kept says that an answer of its actions waits for a publication.
 	kept bool
+}
+
+// unanswered says that a read under way may never answer: nothing has shown yet that the connection answers reads of
+// actions, or many reads sent after it have been answered.
+func (c *connectionWork) unanswered() bool {
+	return len(c.sent) > 0 && (!c.proven || c.answers-c.sent[0] >= overtakenAfter)
 }
 
 // actionTask is one read of the actions of a type.
@@ -199,62 +219,128 @@ type actionTask struct {
 	provider, revision string
 }
 
+// readJob is one read that a worker took: of the connection's types, or of a task's actions.
+type readJob struct {
+	work    *connectionWork
+	task    actionTask
+	actions bool
+	sent    uint64
+}
+
 // fillWork is the reads of one pass, which fillReads goroutines take in turns.
+//
+// A plugin's transport keeps the last catalog it sent, and every read of a type's actions reads the catalog: reads that
+// move between a plugin's connections make it send one for each. So both workers read the connection that answered last,
+// and leave it only when it has nothing left, or a read of it is unanswered.
 type fillWork struct {
 	mu      sync.Mutex
 	changed sync.Cond
-	turns   []*connectionWork // the next to be read first
+	turns   []*connectionWork          // in the order that they are first read in
+	homes   map[string]*connectionWork // of each plugin, the connection whose actions are read
+	flying  map[string]int             // the reads of each plugin under way
 	over    bool
 }
 
-// next takes a read: of the connection with the fewest under way, the first of them in turn. It waits while a read under
-// way may still give more, and says false when the pass has none left.
-func (w *fillWork) next() (*connectionWork, *actionTask, bool) {
+// The order in which a worker takes reads: the lowest rank first.
+const (
+	rankTypes      = iota // the types of a connection, which give its operations
+	rankHome              // the actions of the connection that the plugin's reads stay on
+	rankElsewhere         // the actions of another
+	rankUnanswered        // of a connection with an unanswered read
+	rankFailed            // of a connection that did not answer the last read
+)
+
+// rank is where the next read of c stands. mu is held.
+func (w *fillWork) rank(c *connectionWork) int {
+	switch home := w.homes[c.route.plugin]; {
+	case c.failed:
+		return rankFailed
+	case c.types:
+		return rankTypes
+	case c.unanswered():
+		return rankUnanswered
+	case home == nil || home == c || len(home.tasks) == 0:
+		return rankHome
+	}
+	return rankElsewhere
+}
+
+// pick is the position of the connection to read next: the lowest rank, then the plugin with the fewest reads under way,
+// then the first in turn. The turns do not move, so a worker that has to read elsewhere reads the same connection until
+// that one is done. -1 when there is nothing to read. mu is held.
+func (w *fillWork) pick() int {
+	pick, rank, flying := -1, 0, 0
+	for at, c := range w.turns {
+		if !c.types && len(c.tasks) == 0 {
+			continue
+		}
+		r, f := w.rank(c), w.flying[c.route.plugin]
+		if pick < 0 || r < rank || r == rank && f < flying {
+			pick, rank, flying = at, r, f
+		}
+	}
+	return pick
+}
+
+// next takes a read. It waits while a read under way may still give more, and says false when the pass has none left.
+func (w *fillWork) next() (readJob, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for !w.over {
-		pick, flying := -1, false
-		for at, work := range w.turns {
-			flying = flying || work.flying > 0
-			if (work.types || len(work.tasks) > 0) && (pick < 0 || work.flying < w.turns[pick].flying) {
-				pick = at
+		if at := w.pick(); at >= 0 {
+			c := w.turns[at]
+			w.flying[c.route.plugin]++
+			c.sent = append(c.sent, c.answers)
+			// A connection taken when the plugin's reads have nowhere to stay is where they stay from now on.
+			if home := w.homes[c.route.plugin]; !c.types && (home == nil || len(home.tasks) == 0) {
+				w.homes[c.route.plugin] = c
 			}
-		}
-		if pick >= 0 {
-			work := w.turns[pick]
-			w.turns = append(slices.Delete(w.turns, pick, pick+1), work)
-			work.flying++
-			if work.types {
-				work.types = false
-				return work, nil, true
+			job := readJob{work: c, task: actionTask{typ: "", provider: "", revision: ""}, actions: !c.types, sent: c.answers}
+			if c.types {
+				c.types = false
+			} else {
+				job.task, c.tasks = c.tasks[0], c.tasks[1:]
 			}
-			task := work.tasks[0]
-			work.tasks = work.tasks[1:]
-			return work, &task, true
+			return job, true
 		}
-		if !flying {
-			return nil, nil, false
+		if !slices.ContainsFunc(w.turns, func(c *connectionWork) bool { return len(c.sent) > 0 }) {
+			break
 		}
 		w.changed.Wait()
 	}
-	return nil, nil, false
+	return readJob{work: nil, task: actionTask{typ: "", provider: "", revision: ""}, actions: false, sent: 0}, false
 }
 
-// done takes what a read of work came to, and says whether that was the connection's last with answers to publish.
-func (w *fillWork) done(work *connectionWork, got outcome, more []actionTask, actions bool) bool {
+// done takes what a read came to, and says whether that was the connection's last with answers to publish.
+func (w *fillWork) done(job readJob, got outcome, more []actionTask) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	defer w.changed.Broadcast()
-	work.flying--
+	c := job.work
+	at := slices.Index(c.sent, job.sent)
+	c.sent = slices.Delete(c.sent, at, at+1)
+	w.flying[c.route.plugin]--
 	w.over = w.over || got.over
-	work.tasks = append(work.tasks, more...)
-	work.kept = work.kept || actions && got.kept
-	if got.failed {
-		work.tasks = nil
+	c.tasks = append(c.tasks, more...)
+	switch {
+	case got.failed:
+		c.failed = true
+		if c.failures++; c.failures >= failuresInARow {
+			c.tasks, c.types = nil, false
+		}
+	case got.kept:
+		c.answers++
+		c.failed, c.failures = false, 0
+		c.proven = c.proven || job.actions
+		c.kept = c.kept || job.actions
+		// The answer of its types is the catalog that the transport now keeps.
+		if home := w.homes[c.route.plugin]; !job.actions || home == nil || len(home.tasks) == 0 || home.failed || home.unanswered() {
+			w.homes[c.route.plugin] = c
+		}
 	}
-	last := work.kept && work.flying == 0 && len(work.tasks) == 0
+	last := c.kept && len(c.sent) == 0 && len(c.tasks) == 0
 	if last {
-		work.kept = false
+		c.kept = false
 	}
 	return last && !w.over
 }
@@ -262,41 +348,63 @@ func (w *fillWork) done(work *connectionWork, got outcome, more []actionTask, ac
 // fillPass reads the types of the connections, which gives every operation at once, and the actions of the types that have
 // none read, publishing each connection's when its last read ends.
 func (b *Builder) fillPass(ctx context.Context, stamp fillStamp, all bool) {
-	routes := b.fillRoutes(stamp, all)
-	if !all {
-		// What was marked leaves the publication before it is read again.
-		b.publishFill(ctx, stamp)
-	}
+	routes, failed := b.fillRoutes(stamp, all)
+	// What was marked, or read under a hold that is over, leaves the publication before anything is read, whatever the
+	// pass: a mark may have joined a pass over everything.
+	b.publishOutdated(ctx, stamp)
 	var w fillWork
 	w.changed.L = &w.mu
 	w.turns = make([]*connectionWork, 0, len(routes))
-	for _, route := range routes {
-		w.turns = append(w.turns, &connectionWork{route: route, types: true, tasks: nil, flying: 0, kept: false})
+	w.homes, w.flying = map[string]*connectionWork{}, map[string]int{}
+	for i, route := range routes {
+		w.turns = append(w.turns, &connectionWork{
+			route: route, types: true, tasks: nil, sent: nil, answers: 0, proven: false, failed: failed[i], failures: 0, kept: false,
+		})
 	}
 	var group sync.WaitGroup
 	for range min(fillReads, len(routes)*maxIndexedTypes) {
 		group.Go(func() {
-			for work, task, ok := w.next(); ok; work, task, ok = w.next() {
+			for job, ok := w.next(); ok; job, ok = w.next() {
+				route := job.work.route
 				b.mu.Lock()
-				b.cursor = work.route
+				b.cursor = route
 				b.mu.Unlock()
 				var got outcome
 				var more []actionTask
-				if task == nil {
-					got = b.readTypes(ctx, stamp, work.route)
-					if got.kept {
-						more = b.actionTasks(stamp, work.route)
-					}
-				} else {
-					got = b.readType(ctx, stamp, work.route, *task)
+				if job.actions {
+					got = b.readType(ctx, stamp, route, job.task)
+				} else if got = b.readTypes(ctx, stamp, route); got.kept {
+					more = b.actionTasks(stamp, route)
 				}
-				if w.done(work, got, more, task != nil) {
+				if w.done(job, got, more) {
 					b.publishFill(ctx, stamp)
 				}
 			}
 		})
 	}
 	group.Wait()
+	b.reopenPass(ctx, stamp)
+}
+
+// publishOutdated publishes what the fill holds if what is published was selected from something else.
+func (b *Builder) publishOutdated(ctx context.Context, stamp fillStamp) {
+	b.publish.Lock()
+	if _, pass := b.current(ctx, stamp, resourceRoute{"", ""}); pass && b.outdated() {
+		b.publishResources()
+	}
+	b.publish.Unlock()
+	b.deliver()
+}
+
+// reopenPass asks for the actions that were cut for room to be read again, when there is room now.
+func (b *Builder) reopenPass(ctx context.Context, stamp fillStamp) {
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if _, pass := b.current(ctx, stamp, resourceRoute{"", ""}); pass && b.reopen() {
+		b.mu.Lock()
+		b.wakeFillLocked(false)
+		b.mu.Unlock()
+	}
 }
 
 // publishFill publishes what the fill holds, unless the pass is over.
@@ -329,15 +437,18 @@ func turnOrder(routes []resourceRoute, last resourceRoute, failed map[resourceRo
 }
 
 // fillRoutes are the connected connections that a pass reads the types of, in the order of their turns: all of them, or
-// those that are marked or new.
-func (b *Builder) fillRoutes(stamp fillStamp, all bool) []resourceRoute {
+// those that are marked, new or to be read again. It says of each whether its last read did not answer.
+func (b *Builder) fillRoutes(stamp fillStamp, all bool) ([]resourceRoute, []bool) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if b.fill.hold != stamp.hold {
-		b.fill = fillState{hold: stamp.hold, routes: map[resourceRoute]*routeState{}, versions: nil, failed: map[resourceRoute]bool{}, failures: 0}
+		b.fill = fillState{
+			hold: stamp.hold, routes: map[resourceRoute]*routeState{}, versions: nil, failed: map[resourceRoute]bool{}, failures: 0,
+			added: map[string]int{},
+		}
 	}
 	if b.inventory.Unread {
-		return nil
+		return nil, nil
 	}
 	var routes []resourceRoute
 	b.mu.Lock()
@@ -345,12 +456,20 @@ func (b *Builder) fillRoutes(stamp fillStamp, all bool) []resourceRoute {
 	for _, plugin := range slices.Sorted(maps.Keys(b.names)) {
 		for _, connection := range slices.Sorted(slices.Values(b.confirmed[plugin])) {
 			route := resourceRoute{plugin, connection}
-			if state := b.fill.routes[route]; all || state == nil || b.markOf(route) > state.seen {
+			if state := b.fill.routes[route]; all || state == nil || state.reopened || b.markOf(route) > state.seen {
 				routes = append(routes, route)
 			}
 		}
 	}
-	return turnOrder(routes, b.cursor, b.fill.failed)
+	routes = turnOrder(routes, b.cursor, b.fill.failed)
+	failed := make([]bool, len(routes))
+	for i, route := range routes {
+		failed[i] = b.fill.failed[route]
+		if state := b.fill.routes[route]; state != nil {
+			state.reopened = false
+		}
+	}
+	return routes, failed
 }
 
 // readTypes reads the types of one connection and publishes their operations.
@@ -361,24 +480,21 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
 	answer, err := b.source.ResourceTypes(readCtx, route.plugin, route.connection)
+	// A connection that did not answer goes last in the next pass, also when this one is over. It keeps its mark.
+	if err != nil {
+		b.unanswered(stamp, route)
+		_, pass := b.current(ctx, stamp, route)
+		return outcome{kept: false, over: !pass, failed: true}
+	}
 	if read, pass := b.current(ctx, stamp, route); !read {
 		return outcome{kept: false, over: !pass, failed: false}
 	}
-	var next *routeState
-	if err == nil {
-		next = admitTypes(route.plugin, answer, b.limits)
-	}
+	next := admitTypes(route.plugin, answer, b.limits)
 	b.publish.Lock()
 	// Asked again with publish held: no build publishes from here on, so what is kept is of the last one's inventory.
 	if read, pass := b.current(ctx, stamp, route); !read {
 		b.publish.Unlock()
 		return outcome{kept: false, over: !pass, failed: false}
-	}
-	// What failed keeps its mark, is read again by the next pass, and goes last in it.
-	if err != nil {
-		b.fill.failed[route] = true
-		b.publish.Unlock()
-		return outcome{kept: false, over: false, failed: true}
 	}
 	delete(b.fill.failed, route)
 	if b.apply(route, next, stamp) {
@@ -413,7 +529,7 @@ func (b *Builder) apply(route resourceRoute, next *routeState, stamp fillStamp) 
 			t.failed = kept.failed
 		}
 		if same && kept != nil && kept.digest == t.digest && kept.within == t.within {
-			t.actions, t.left, t.pending = kept.actions, kept.left, kept.pending
+			t.actions, t.left, t.pending, t.trimmed = kept.actions, kept.left, kept.pending, kept.trimmed
 			t.setIndexed(kept.indexed)
 			continue
 		}
@@ -460,17 +576,32 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
 	list, err := b.source.TypeActions(readCtx, route.plugin, route.connection, task.typ, catalog)
-	if read, pass := b.current(ctx, stamp, route); !read {
-		return outcome{kept: false, over: !pass, failed: false}
-	}
 	again := err != nil && retryable(err)
+	if again {
+		b.unanswered(stamp, route)
+	}
+	if read, pass := b.current(ctx, stamp, route); !read {
+		return outcome{kept: false, over: !pass, failed: again}
+	}
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if read, pass := b.current(ctx, stamp, route); !read {
 		return outcome{kept: false, over: !pass, failed: false}
 	}
 	b.applyActions(route, task.typ, list, err, again)
+	if !again {
+		delete(b.fill.failed, route)
+	}
 	return outcome{kept: !again, over: false, failed: again}
+}
+
+// unanswered records that the last read of route did not answer.
+func (b *Builder) unanswered(stamp fillStamp, route resourceRoute) {
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	if b.fill.hold == stamp.hold {
+		b.fill.failed[route] = true
+	}
 }
 
 // retryable says that a read may succeed later with nothing moved. A read that its context ended has the code of that too.
@@ -500,40 +631,59 @@ func (b *Builder) applyActions(route resourceRoute, typ string, list []sdkaction
 		state.types[at] = &t
 		return
 	}
-	t.pending, t.failed = false, 0
+	t.pending, t.failed, t.trimmed = false, 0, false
 	t.setIndexed(err == nil)
 	if err == nil {
 		t.actions, t.left = admitActions(route.plugin, &t, list, b.limits.perPlugin)
 	}
 	state.types[at] = &t
-	b.trimActions(route.plugin)
 	b.changed(route.plugin)
+	// The room is applied when what was added may be past it, and before a publication (trimHeld): not after every read.
+	if b.fill.added[route.plugin] += len(t.actions); b.fill.added[route.plugin] > b.limits.perPlugin {
+		b.trimActions(route.plugin)
+	}
 }
 
-// trimActions keeps what the fill holds of one plugin's actions within the plugin's room: the first by id, over its types,
-// connections and variants. publish is held.
-func (b *Builder) trimActions(plugin string) {
-	type key struct{ id, variant string }
+// trimHeld applies each plugin's room to what was added since it was last applied. publish is held.
+func (b *Builder) trimHeld() {
+	for plugin, added := range b.fill.added {
+		if added > 0 {
+			b.trimActions(plugin)
+		}
+	}
+}
+
+// heldActions is what the fill holds of one plugin's actions: its connections, and the distinct ids and contents.
+func (b *Builder) heldActions(plugin string) ([]*routeState, map[declarationKey]struct{}) {
 	var held []*routeState
 	for route, state := range b.fill.routes {
 		if route.plugin == plugin {
 			held = append(held, state)
 		}
 	}
-	kept := map[key]bool{}
+	keys := map[declarationKey]struct{}{}
 	for _, state := range held {
 		for _, t := range state.types {
 			for i := range t.actions {
-				kept[key{t.actions[i].id, t.actions[i].variant}] = true
+				keys[declarationKey{t.actions[i].id, t.actions[i].variant}] = struct{}{}
 			}
 		}
 	}
-	if len(kept) <= b.limits.perPlugin {
+	return held, keys
+}
+
+// trimActions keeps what the fill holds of one plugin's actions within the plugin's room: the first by id, over its types,
+// connections and variants. A type that loses actions says that it lacks some. publish is held.
+func (b *Builder) trimActions(plugin string) {
+	b.trims++
+	b.fill.added[plugin] = 0
+	held, distinct := b.heldActions(plugin)
+	if len(distinct) <= b.limits.perPlugin {
 		return
 	}
-	keys := slices.SortedFunc(maps.Keys(kept), func(x, y key) int { return cmpStrings(x.id, x.variant, y.id, y.variant) })
+	keys := slices.SortedFunc(maps.Keys(distinct), compareDeclarations)
 	first := keys[b.limits.perPlugin]
-	past := func(a actionFact) bool { return cmpStrings(a.id, a.variant, first.id, first.variant) >= 0 }
+	past := func(a actionFact) bool { return compareDeclarations(declarationKey{a.id, a.variant}, first) >= 0 }
 	for _, state := range held {
 		for at, t := range state.types {
 			if slices.ContainsFunc(t.actions, past) {
@@ -541,6 +691,7 @@ func (b *Builder) trimActions(plugin string) {
 			}
 		}
 	}
+	b.changed(plugin)
 }
 
 // cutActions is t without the actions that are past the room, which are counted as left out.
@@ -550,10 +701,41 @@ func cutActions(t *typeState, past func(actionFact) bool) *typeState {
 	next.actions = nil
 	for _, action := range t.actions {
 		if past(action) {
-			next.left.add("action", t.id, action.name)
+			next.left.addKey(declarationKey{action.id, action.variant}.digest())
 			continue
 		}
 		next.actions = append(next.actions, action)
 	}
+	next.trimmed = true
+	next.setIndexed(false)
 	return &next
+}
+
+// reopen marks the types whose actions were cut as pending where their plugin has room now, and says whether any is. A
+// type that is pending already is left to the next pass: its read did not answer. publish is held.
+func (b *Builder) reopen() bool {
+	b.trimHeld()
+	room := map[string]bool{}
+	var reopened bool
+	for route, state := range b.fill.routes {
+		for at, t := range state.types {
+			if !t.trimmed || t.pending {
+				continue
+			}
+			open, known := room[route.plugin]
+			if !known {
+				_, distinct := b.heldActions(route.plugin)
+				open = len(distinct) < b.limits.perPlugin
+				room[route.plugin] = open
+			}
+			if !open {
+				continue
+			}
+			next := *t
+			next.pending = true
+			state.types[at] = &next
+			state.reopened, reopened = true, true
+		}
+	}
+	return reopened
 }

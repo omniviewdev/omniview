@@ -54,6 +54,8 @@ type routeState struct {
 	// omitted are the types and query languages that have no entry.
 	omitted     omissions
 	scopeValues bool
+	// reopened says that actions of it that were cut are to be read again.
+	reopened bool
 	// seen is the last mark that was taken into account.
 	seen uint64
 }
@@ -76,6 +78,8 @@ type typeState struct {
 	left omissions
 	// failed orders the types whose last read may succeed later: 0 for one that did not fail so.
 	failed uint64
+	// trimmed says that actions of it were cut for the plugin's room: they are read again when there is room.
+	trimmed bool
 }
 
 // maxOmitted bounds the things left out that are told apart, for one connection or one type. Past it each is counted
@@ -139,7 +143,7 @@ type actionFact struct {
 func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 	out := &routeState{
 		provider: answer.Catalog.Provider, revision: answer.Catalog.Revision, types: nil, omitted: omissions{keys: nil, more: 0},
-		scopeValues: false, seen: 0,
+		scopeValues: false, reopened: false, seen: 0,
 	}
 	declared := answer.Catalog.Types
 	admitted := make(map[string]bool, min(len(declared), l.types))
@@ -213,7 +217,7 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, 
 	}
 	state := &typeState{
 		id: t.Type, digest: sha256.Sum256(encoded), ops: nil, facet: facet, keywords: keywordList(t.Keywords), face: "",
-		within: false, pending: false, indexed: true, actions: nil, left: omissions{keys: nil, more: 0}, failed: 0,
+		within: false, pending: false, indexed: true, actions: nil, left: omissions{keys: nil, more: 0}, failed: 0, trimmed: false,
 	}
 	var names []string
 	var get, actionable bool
