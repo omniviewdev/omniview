@@ -153,7 +153,7 @@ const INTERNAL = { type: 'omniview:internal', title: 'Internal error', status: 5
 const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history was found for this request.' };
 const NAMES: ReadonlyMap<string, string> = new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]);
 
-/** The plugin of the connection, with a page that shows a widget: its own mapping of an address to a page gives one for a widget and none for any other kind. */
+/** The plugin of the connection, with a page that shows a widget: its own mapping of an address to a page gives one for a widget and none for any other kind. It claims gears with a page that its mapping never names. */
 const WIDGET_PAGE: DetailPageV1 = {
   kind: 'detail',
   resourceType: 'type:acme/widgets',
@@ -164,7 +164,7 @@ const ENTRIES: readonly PluginEntry[] = [{
   id: PLUGIN,
   name: 'Acme',
   phase: 'ready',
-  contribution: acme({ pages: { ...acme().pages, widget: WIDGET_PAGE }, palette: { resourceTarget: ({ type, id }) => (type === 'widgets' ? { page: 'widget', params: { name: id } } : undefined) } }),
+  contribution: acme({ pages: { ...acme().pages, widget: WIDGET_PAGE, gear: { ...WIDGET_PAGE, resourceType: 'type:acme/gears' } }, palette: { resourceTarget: ({ type, id }) => (type === 'widgets' ? { page: 'widget', params: { name: id } } : undefined) } }),
 }];
 
 /** A window with one Graph tab on `params`, over fakes, with the links of the window a page of the host is given. */
@@ -775,9 +775,16 @@ describe('the cells of an answer', () => {
     expect(now.active === null ? undefined : now.tabs[now.active]?.location.route).toMatchObject({ plugin: PLUGIN, contribution: 'widget', params: { name: 'w1', connection: 'north' } });
   });
 
-  it('say that no page shows a resource of a kind the plugin maps to none, and make it no link', async () => {
+  it('link a resource of a kind the plugin maps to none and claims no page for to the page of the host', async () => {
     const made = await inQuery();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('sprockets', 's1')], edges: [] } }));
+
+    expect(result().getByRole('link', { name: 'Sprocket s1' }).getAttribute('href')).toBe(`#/${PLUGIN}/omniview.schema-object?type=sprockets&id=s1&scope.region=%3Dcheckout&connection=north`);
+  });
+
+  it('say that no page shows a resource of a kind the plugin claims and maps to none, and make it no link', async () => {
+    const made = await inQuery();
+    await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('gears', 's1')], edges: [] } }));
     const cell = result().getByText('s1').closest('td');
 
     expect(cell?.querySelector('a')).toBeNull();
