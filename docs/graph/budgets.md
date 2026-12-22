@@ -238,9 +238,33 @@ F11 (#1430, `e7f36e86d`) makes every card 184 by 64; a plain card was 184 by 44 
 | `steady.bench`, 1,000 drawn, right | 11.6 / 5.6 | 11.5 / 5.1 |
 | `steady.bench`, 1,000 drawn, down | 11.5 / 4.9 | 11.9 / 5.3 |
 
-No cell moved by more than 3 ms. The largest steps are the first call of the 4,096-member release flowing right (22.2 to 25.0 ms, warm 5.7 to 6.9) and the first update at 250 nodes flowing right (5.5 to 6.5 ms). A first call or first update that was over its budget at 44 high is over it at 64 high (rows 702, 703 and 705), a warm figure that was under its budget is under it, and the first update of row 704 is within a millisecond of its budget at both heights. The 250-node cluster flowing down is faster at 64 high: its drawn area shrinks by 56% (the decision), because a taller card changes where a flow wraps, so the cost is not a smooth function of the height.
+No cell moved by more than 3 ms. The largest steps are the first call of the 4,096-member release flowing right (22.2 to 25.0 ms, warm 5.7 to 6.9) and the first update at 250 nodes flowing right (5.5 to 6.5 ms). A first call or first update that was over its budget at 44 high is over it at 64 high (rows 702, 703 and 705), a warm figure that was under its budget is under it, and the first update of row 704 is within a millisecond of its budget at both heights. The 250-node cluster flowing down is faster at 64 high, where a taller card changes how its runs wrap, so the cost is not a smooth function of the height. (Its bounds shrank by 56% because of one curve far outside the frames, not because of the wrapping: [corrected](DECISIONS.md#chips-findings-hover-cards-and-a-card-of-one-size-f11).)
 
 **How to repeat a row.** `pnpm bench packages/kit/src/components/GraphCanvas/flow.bench.ts --run -t cluster250`, `shape.bench.ts --run` and `steady.bench.ts --run` at the repository root; `pnpm bench:render bench/render/graph-canvas.bench.tsx` for the browser rows (`KUBERNETES_SOURCE` names a Kubernetes plugin checkout when `../omniview-plugin-kubernetes` is not beside the worktree; see `bench/render/README.md`). The size of row 712: bundle the entry points with esbuild (`bundle`, `minify`, `packages: 'external'`) and gzip the output.
+
+#### Lines on tracks of their own (ux-routes)
+
+The pass that sets unrelated lines apart, and the limit on detours ([the decision](DECISIONS.md#each-line-has-a-track-of-its-own-and-a-detour-stays-near-the-frames-proposed-ux-routes)). Measured on 2026-12-21 against `93b5a3a96` (main), four alternating rounds of each bench (`FLOW_SAMPLES=10`, `SHAPE_SAMPLES=20`, `STEADY_SAMPLES=20`) at one-minute loads of 7 to 23. **No run was at a load under 4, so no budget is shown met.** Each cell is the lowest p95 of the four, first call / warm, ms.
+
+| Bench, case | Before | After |
+| --- | --- | --- |
+| `flow.bench`, cluster of 60 nodes, right | 5.0 / 0.7 | 6.9 / 1.1 |
+| `flow.bench`, cluster of 60 nodes, down | 5.0 / 0.7 | 6.2 / 0.8 |
+| `flow.bench`, cluster of 250 nodes, right | 9.2 / 2.3 | 13.4 / 3.5 |
+| `flow.bench`, cluster of 250 nodes, down | 9.3 / 2.1 | 13.8 / 2.5 |
+| `shape.bench`, 250 inputs, 225 drawn, right | 11.7 / 2.5 | 19.1 / 3.9 |
+| `shape.bench`, 250 inputs, 225 drawn, down | 11.8 / 2.0 | 16.9 / 3.0 |
+| `shape.bench`, 4,096 inputs, 235 drawn, right | 25.3 / 7.3 | 31.0 / 7.8 |
+| `shape.bench`, 4,096 inputs, 235 drawn, down | 28.1 / 6.9 | 31.3 / 8.5 |
+| `steady.bench`, 250 drawn, right | 5.0 / 1.6 | 7.5 / 3.0 |
+| `steady.bench`, 250 drawn, down | 5.1 / 1.7 | 5.6 / 2.1 |
+| `steady.bench`, 1,000 drawn, right | 10.0 / 4.3 | 19.4 / 12.3 |
+| `steady.bench`, 1,000 drawn, down | 10.2 / 4.7 | 17.8 / 9.4 |
+
+- No survivor moved and none waited in any run.
+- Rows 702, 703 and 705: a first call was over its budget before and is further over; a warm one stays under it. Row 704 (12 ms): the first update was under it here before and is over it now, and the warm one is at it to the right (12.3) and under it down.
+- The pass looks at every line of the drawing on each update, also at those that did not change: that is why the update of 1,000 nodes pays most. Nearly half of an update there is this pass. It keeps nothing between updates, which is what makes a partial route equal a full one.
+- Row 712: 35,123 bytes for the four entries against 32,495 at `93b5a3a96`, so 25,403 added where the budget is 24 kB: **over, and it needs the owner's decision**.
 
 #### First calls after the cold-start work (perf4)
 
