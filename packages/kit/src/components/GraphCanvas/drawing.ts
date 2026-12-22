@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { sceneGroup } from './flowFrames';
 import { DOCKED_LIMIT, flowBox } from './geometry';
@@ -7,6 +7,7 @@ import { layoutEngine, type LayoutChannel } from './layoutClient';
 import { runJob, sameJob, wordsFound, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
+import { patientSetter, type Patience } from './patientSetter';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
 import { isOverloaded, openedIds, orderedGroups, shapeOpened, type OpenedInput, type OpenedShape, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
@@ -512,10 +513,11 @@ type Answered<J extends EngineJob> = { readonly job: J; readonly result: JobResu
  * worker: under a feed that changes faster than a round trip every answer is for inputs the canvas no longer has, and the newest of them is still drawn in
  * the meantime. A request is cancelled when the canvas needs none, and on unmount. Without a channel the job runs here, during render.
  */
-function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job: J | undefined, prepare?: (job: J, result: JobResult<J>) => void): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
+function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, patience: Patience, job: J | undefined, prepare?: (job: J, result: JobResult<J>) => void): { readonly matched: Answered<J> | undefined; readonly latest: Answered<J> | undefined } {
   // The first render already knows its request: asking for it is not another render.
   const [request, setRequest] = useState(channel === undefined ? undefined : job);
   const [answer, setAnswer] = useState<Answer<J>>();
+  const [answered] = useState(() => patientSetter(setAnswer, patience));
   const matched = job !== undefined && answer !== undefined && sameJob(answer.job, job) ? answer : undefined;
   if (channel !== undefined && (job === undefined ? request !== undefined : matched === undefined && (request === undefined || !sameJob(request, job)))) {
     setRequest(job);
@@ -537,19 +539,20 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
       done: (result) => {
         // In the task that received the answer, before the render that draws it: the two are each shorter than both in one.
         prepare?.(request, result);
-        // A transition: React stops for input and paint while it renders the answer, and commits it whole.
-        startTransition(() => {
-          setAnswer({ job: request, result });
-        });
+        answered.soon({ job: request, result });
       },
       fail: (error) => {
-        setAnswer({ job: request, error });
+        answered.now({ job: request, error });
       },
     });
-  }, [channel, request, prepare]);
+  }, [channel, request, prepare, answered]);
+  useLayoutEffect(() => {
+    answered.committed(answer);
+  }, [answered, answer]);
   useEffect(() => () => {
+    answered.stop();
     cancel.current?.();
-  }, []);
+  }, [answered]);
 
   if (channel === undefined) {
     const ran = job === undefined ? undefined : { job, result: runJob(job) };
@@ -566,7 +569,7 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
  * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw.
  * `input` is what `shaped` was made from: the caller's newest nodes, lines and frames may lack an id that `shaped` and the drawing still name. */
-export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: OpenedInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
+export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: OpenedInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined, patience: Patience) {
   const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit, ringLabels } = canvas;
   const rings = layout === 'rings';
   const expanded = useMemo(() => openings === undefined ? undefined : openedIds(openings), [openings]);
@@ -585,7 +588,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
     [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups, shaping]);
   const shapeJob = projectedOrJob !== undefined && 'op' in projectedOrJob ? projectedOrJob : undefined;
   // While the next shaping is in flight, the newest answer stands in, with the input it was made from.
-  const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, shapeJob);
+  const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, patience, shapeJob);
   const shapedAnswer = shapeJob === undefined ? undefined : shapedMatch ?? (shapedLatest?.result === laid?.projection?.shaped ? undefined : shapedLatest);
   const priorProjection = laid?.projection;
   const answeredProjection = useMemo(() => shapedAnswer === undefined ? undefined : projected(shapedAnswer.job.input, shapedAnswer.result, priorProjection),
@@ -677,7 +680,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
   // An unmeasured flow is drawn again once it has a size, from no seed: there is nothing to send for it yet. A job carries the drawing of its own render, so that
   // a late answer, for inputs the canvas no longer has, is drawn in the meantime as that render would have drawn it; it then seeds the request for the current inputs.
   const liveJob: LiveJob | undefined = job === undefined || (live !== undefined && !measured) ? undefined : { ...job, slots, interim: (next) => draw(next) };
-  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, liveJob, prepareScene);
+  const { matched: liveMatch, latest: liveLatest } = useAnswer(live, patience, liveJob, prepareScene);
   const placed = job === undefined ? placement as GraphLayout | undefined : liveMatch?.result;
   const pending = shapePending || (job !== undefined && placed === undefined);
   const stale = liveMatch === undefined ? liveLatest : undefined;
@@ -693,7 +696,7 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
   const commandJob = (kind: 'tidy' | 'rearrange', from: GraphLayout): LayoutJob => kind === 'tidy'
     ? { op: 'tidy', model, flow, previous: from, slots }
     : { op: 'layout', model, steps, flow: arranged, seed: undefined, slots };
-  const commanded = useAnswer(commands, command?.job).matched?.result;
+  const commanded = useAnswer(commands, patience, command?.job).matched?.result;
   if (command !== undefined) {
     if (commanded !== undefined && laid?.layout === commanded) {
       setCommand(undefined);
@@ -726,7 +729,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: 
     return { drawing: kept ?? BLANK, graph: (kept ?? BLANK).graph, input: kept?.projection?.input ?? canvas, shaped: kept?.projection?.shaped, overloaded: false, blank: kept === undefined, fitKey: kept?.fitKey ?? fitKey, arrange, onImageError };
   }
 
+  // An answer to a command for an older graph can come with the layout of a newer one: that one is drawn, and the command is made again from it.
   const drawing = placed === undefined ? undefined
-    : commanded !== undefined && command?.job !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
+    : commanded !== undefined && command?.job !== undefined && command.base === laid && command.job.model === model ? draw(commanded, command.job.flow, command.kind) : draw(placed);
   return { drawing, graph, input: projection?.input ?? canvas, shaped: reduction, overloaded, blank: false, fitKey, arrange, onImageError };
 }

@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
@@ -29,6 +29,7 @@ import { buildModel, type GraphModel } from './model';
 import { placementFrames, type MotionScene } from './motion';
 import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
+import { newPatience, patientSetter, type Patience } from './patientSetter';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph, closeOpening, type GraphOpening } from './shape';
 import { nodeStatus, type GraphStatus } from './status';
@@ -659,7 +660,7 @@ const UNMEASURED: Measures = { size: { width: 0, height: 0 }, host: { width: 0, 
 
 type BodyProps = { readonly canvas: ReadyProps; readonly label: string; readonly root: RefObject<HTMLDivElement | null> };
 
-function ReadyBody({ canvas, label, root }: BodyProps) {
+function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly patience: Patience }) {
   const { edges, kinds, nouns, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, boundaries, steps = 2, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const [inspecting, setInspecting] = useState(false);
   const localView = layout === 'flow' && onViewChange === undefined && canvas.view !== 'list';
@@ -673,6 +674,11 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
   const [measures, setMeasures] = useState<Measures>(UNMEASURED);
+  const [sizes] = useState(() => patientSetter(setMeasures, patience));
+  useLayoutEffect(() => {
+    sizes.committed(measures);
+  }, [sizes, measures]);
+  useEffect(() => sizes.stop, [sizes]);
   const { size, host } = measures;
   const measured = size.width > 0 && size.height > 0;
   // A summary's drawing id can change as originals arrive. Remember its logical frame instead,
@@ -706,7 +712,7 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
   // previous drawing as a seed, but never uses its scene or layout to represent the new input.
   const [display, setDisplay] = useState<{ readonly drawing: Drawing | undefined; readonly focus: string | undefined }>();
   const laid = display?.drawing;
-  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, openings, laid, expandedGroups);
+  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, openings, laid, expandedGroups, patience);
   const { model, basis } = graph;
   const placed = drawing?.layout;
   const originals = drawing?.projection?.originals;
@@ -906,7 +912,7 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
     direction: direction ?? 'right', boundaries, visibleIds, onCollapse: controlledGroups && !engineOn ? requestGroup : undefined,
   });
   // Chips repaint at most once a frame and four times a second for each card. Only a live picture of a flow has any to pace.
-  const paced = useChipCadence(drawing?.scene, layout === 'flow' && view === 'graph' && time === 'live' && !blank);
+  const paced = useChipCadence(drawing?.scene, layout === 'flow' && view === 'graph' && time === 'live');
   const scene = useDecoratedScene(paced, decoration);
   // Moving the keyboard changes which focus a frame command restores. It must not invalidate
   // the spoken index on every key press, or let a previous observation's labels stay on screen.
@@ -1392,15 +1398,14 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
       pendingSize.current = next;
     } else if (next !== undefined && blank) {
       // Nothing is drawn yet that a new size could leave wrong: the tools and the request for the layout can be rendered in steps.
-      startTransition(() => {
-        setMeasures(next);
-      });
+      sizes.soon(next);
     } else if (next !== undefined) {
-      setMeasures(next);
+      sizes.now(next);
     }
   });
   // A new drawing is fitted as it is rendered, and the footer that arrives in the same commit takes height from the box it was fitted to. Once for each new
   // drawing, before it is painted, fit a view the person has not moved to the box as it now is. Later changes of the footer never move the view.
+  const frameFits = !engineOn && layoutEngine() !== undefined;
   const fitCommitted = useEffectEvent((fittedTo: GraphSize) => {
     const element = box.current;
     if (element === null || stays || held === undefined || held.moved || content === undefined || interacting()) {
@@ -1415,8 +1420,18 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
     const outer = root.current ?? element;
     const hostNow: GraphSize = { width: outer.clientWidth, height: outer.clientHeight };
     const fitted = fitContent(content, now, readable);
-    setMeasures({ size: now, host: hostNow });
-    setHeld({ ...held, host: hostNow, viewport: fitted });
+    const apply = () => {
+      sizes.now({ size: now, host: hostNow });
+      setHeld({ ...held, host: hostNow, viewport: fitted });
+    };
+
+    if (frameFits && graphZoom(fitted.k, previousZoom) !== zoom) {
+      // The cards of another level of detail come with the pose, before the frame is painted.
+      flushSync(apply);
+      return;
+    }
+
+    apply();
     // The frame that is being made shows the pose already; the commit that follows it only has the same pose to write.
     if (camera.current !== null && desired.current === undefined) {
       camera.current.style.transform = cameraTransform(fitted);
@@ -1424,7 +1439,6 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
       painted.current = fitted;
     }
   });
-  const frameFits = !engineOn && layoutEngine() !== undefined;
   const fitSize = useEffectEvent(() => size);
   useLayoutEffect(() => {
     const fittedTo = fitSize();
@@ -1507,7 +1521,7 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
     wheelPending.current = false;
     desired.current = undefined;
     if (pendingSize.current !== undefined) {
-      setMeasures(pendingSize.current);
+      sizes.now(pendingSize.current);
       pendingSize.current = undefined;
     }
   };
@@ -2600,30 +2614,27 @@ function ReadyBody({ canvas, label, root }: BodyProps) {
 
 /**
  * A flow that waits for its worker has nothing to show yet, and the first run of the canvas's own code is most of its mount. That runs in the task after the one the
- * host mounts it in, and React stops for input and paint between its steps. Until then the canvas is its ground and the host's banners.
+ * host mounts it in, and React stops for input and paint between its steps. Until then the canvas is its ground. A host's banner is something to show, and has one
+ * place in the tree, in the body: a canvas with one does not wait.
  */
 function ReadyGate({ canvas, label, root }: BodyProps) {
-  const { layout, view, overlay, overlayAt } = canvas;
-  const [open, setOpen] = useState(() => layout !== 'flow' || view === 'list' || layoutEngine() === undefined);
-  useEffect(() => {
-    startTransition(() => {
-      setOpen(true);
-    });
-  }, []);
-  if (open) {
-    return <ReadyBody canvas={canvas} label={label} root={root} />;
+  const [open, setOpen] = useState(() => canvas.layout !== 'flow' || canvas.view === 'list' || Boolean(canvas.overlay) || layoutEngine() === undefined);
+  const [patience] = useState(newPatience);
+  const [gate] = useState(() => patientSetter(setOpen, patience));
+  const [mounted] = useState(canvas);
+  if (!open && canvas !== mounted) {
+    // The host updates the canvas before its first run is done: each update would start that again.
+    setOpen(true);
   }
 
-  const banner = overlay ? <div className={styles.banner} data-ov-at={overlayAt ?? 'top'}>{overlay}</div> : null;
-  return (
-    <>
-      <div className={styles.tools}>
-        {overlayAt === 'bottom' ? null : banner}
-        <div className={styles.toolRow} />
-      </div>
-      <div className={styles.footer}>{overlayAt === 'bottom' ? banner : null}</div>
-    </>
-  );
+  useLayoutEffect(() => {
+    gate.committed(open);
+  }, [gate, open]);
+  useEffect(() => {
+    gate.soon(true);
+    return gate.stop;
+  }, [gate]);
+  return open ? <ReadyBody canvas={canvas} label={label} root={root} patience={patience} /> : <div className={styles.tools}><div className={styles.toolRow} /></div>;
 }
 
 /**
