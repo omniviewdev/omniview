@@ -8,8 +8,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -44,12 +44,12 @@ func outputTool(tb testing.TB, schema *sdkaction.Schema) ToolInfo {
 	return info
 }
 
-func answerOf(body string) *actions.MCPReply {
-	return &actions.MCPReply{Content: []actions.MCPText{{Text: body}}, StructuredContent: json.RawMessage(body)}
+func answerOf(body string) *toolcatalog.Reply {
+	return &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: body}}, StructuredContent: json.RawMessage(body)}
 }
 
 // replyOf is the reply of the tool to the answer.
-func replyOf(tb testing.TB, tool ToolInfo, size int, answer *actions.MCPReply) *mcp.CallToolResult {
+func replyOf(tb testing.TB, tool ToolInfo, size int, answer *toolcatalog.Reply) *mcp.CallToolResult {
 	tb.Helper()
 	return mustReply(hostToolResult(sizedContext(size), tool, answer))
 }
@@ -160,8 +160,8 @@ func TestTheAnswerOfAnActionIsNotCheckedAgainstTheSchemaItsDescriptorDeclares(t 
 		"name": {Kind: "string", String: "db"}, "password": {Kind: "string", String: "correct-horse"},
 	}})
 	require.NoError(t, err)
-	reply := mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), tool, "", &actions.MCPReply{
-		Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
+	reply := mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), tool, "", &toolcatalog.Reply{
+		Content: []toolcatalog.Text{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
 	}))
 	require.False(t, reply.IsError)
 	require.NotNil(t, reply.StructuredContent)
@@ -175,7 +175,7 @@ func TestTheOutputSchemaIsCompiledOnceWithTheAdmittedDescriptor(t *testing.T) {
 	bare := toolInfo("alpha", "Alpha", sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}, pluginTool)
 	require.Nil(t, bare.outputValidator)
 
-	catalog, calls := hostCatalog([]actions.HostFamily{&fillFamily{}, &declaredOutputFamily{}})
+	catalog, calls := hostCatalog([]toolcatalog.HostTools{&fillFamily{}, &declaredOutputFamily{}})
 	require.NotEmpty(t, calls)
 	var found bool
 	for _, tool := range catalog {
@@ -199,7 +199,7 @@ func TestTheOutputSchemaIsCompiledOnceWithTheAdmittedDescriptor(t *testing.T) {
 // declaredOutputFamily is a host family with one read that declares its output.
 type declaredOutputFamily struct{ fillFamily }
 
-func (f *declaredOutputFamily) Tools() []actions.MCPHostTool {
+func (f *declaredOutputFamily) Tools() []toolcatalog.HostTool {
 	tools := f.fillFamily.Tools()
 	tools[0].ID = "omniview/fixture.declared.v1"
 	tools[0].OutputSchema = answerSchema()

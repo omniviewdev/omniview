@@ -21,6 +21,7 @@ func diffSpec() spec {
 			"It reports the net difference. A resource or a relationship that came and went between the two is not in it. " +
 			"It also lists action runs meant for the resource or one around it and recorded between the two, without who ran them or with what. " +
 			"Runs not shown can also cause the scan truncation mark.",
+		keywords:  []string{"diff", "compare", wordChanges, wordHistory},
 		operation: graphquery.OperationDiff,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:        targetSchema("The resource to compare around."),

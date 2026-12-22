@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -226,8 +227,8 @@ func (r *Relay) dispatchHubAction(ctx context.Context, tool ToolInfo, attempt *a
 	if err != nil {
 		return nil, err
 	}
-	reply, err := pluginToolResult(ctx, tool, attempt.connectionID(), &actions.MCPReply{
-		Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
+	reply, err := pluginToolResult(ctx, tool, attempt.connectionID(), &toolcatalog.Reply{
+		Content: []toolcatalog.Text{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: "",
 	})
 	return checkedToolResult(reply, err)
 }

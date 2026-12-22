@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
@@ -19,6 +19,14 @@ const (
 	major = 1
 	// familyName is what a person reads for the family: the host's own name.
 	familyName = "Omniview"
+)
+
+// The search words that more than one tool declares.
+const (
+	wordChanges      = "changes"
+	wordDependencies = "dependencies"
+	wordHistory      = "history"
+	wordRelated      = "related"
 )
 
 // Reads is what the family reads the graph through, besides the hub: the pool the services of the graph share, and the end of a session.
@@ -46,7 +54,7 @@ type Family struct {
 	reads    Reads
 	boundary *invocation.Boundary
 	follows  *follows
-	tools    []actions.MCPHostTool
+	tools    []toolcatalog.HostTool
 }
 
 // New returns the family over the hub, the pool and the boundary of the host.
@@ -65,7 +73,7 @@ func (f *Family) ID() string { return ident.HostPlugin }
 func (f *Family) Name() string { return familyName }
 
 // Tools are the family's tools. They never change.
-func (f *Family) Tools() []actions.MCPHostTool { return slices.Clone(f.tools) }
+func (f *Family) Tools() []toolcatalog.HostTool { return slices.Clone(f.tools) }
 
 // Subscribe is called by the relay for a family whose tools change. The tools of this one are fixed, so nothing ever calls changed.
 func (f *Family) Subscribe(func()) func() { return func() {} }
@@ -86,6 +94,8 @@ type spec struct {
 	label string
 	// description is what an agent reads for the tool. Its first sentence says what it does, in at most 160 characters.
 	description string
+	// keywords are the words a search matches besides the label and the description.
+	keywords []string
 	// operation is the operation of the hub that the tool reads through.
 	operation string
 	// follows says that a call of the tool may read a watch of the hub besides: the tool is offered the operation of a watch as well as its own.
@@ -142,11 +152,11 @@ func specs() []spec {
 
 // tool binds the handler and its one native operation. The relay gates every
 // tool behind the graph switch before applying individual tool policy.
-func (f *Family) tool(s spec) actions.MCPHostTool {
-	return actions.MCPHostTool{
+func (f *Family) tool(s spec) toolcatalog.HostTool {
+	return toolcatalog.HostTool{
 		Descriptor: sdkaction.Descriptor{
 			ID: s.id(), Label: s.label, Description: s.description, Icon: "", Scope: sdkaction.ScopePlugin, Streaming: false, Effect: sdkaction.EffectRead,
-			ParamsSchema: s.params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",
+			Keywords: s.keywords, ParamsSchema: s.params.Ptr(), OutputSchema: nil, Hidden: false, Group: "", Order: 0, Confirmation: nil, Availability: nil, Cancellation: "",
 			DeadlineSeconds: 0, ProgressSchema: nil, Idempotent: true, OpenWorld: false, Keybinding: "", Presentation: nil, Bulk: false, Preview: "",
 			Follows: nil, MinIntervalMs: 0, ConnectionOwner: "",
 		},
