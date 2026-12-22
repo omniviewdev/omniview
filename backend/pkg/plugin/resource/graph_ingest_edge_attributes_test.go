@@ -179,13 +179,14 @@ func TestIngestDropsCredentialShapedLinkFactsWithoutLoggingTheirValues(t *testin
 	sink, logger := recordingLogger()
 	rig := ingestEdgeAttributesRig(t, nil, ingestEdgeFactFields())
 	rig.ingest.log = logger
-	ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
+	_, pods := ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
 		return []resourcev2.SourceObservation{ingestPodWithLinks(open, "pod-1", ingestMount(open, "node-1", map[string]resourcev2.FactValue{
 			testMountPath: resourcev2.StringFact("https://user:private@example.test/a"), testReadOnly: resourcev2.BoolFact(true),
 		}))}
 	})
 	listed := rig.sink.of("part", "pods")[0].upserts[0]
 	assert.Equal(t, []string{`{"readOnly":true}`}, attributesOfEdges(listed)["owns"])
+	ingestPassReported(t, rig, pods)
 	logs := loggedLines(sink)
 	require.Len(t, logs, 1)
 	assert.Contains(t, logs[0], "count=1 ")
@@ -251,7 +252,7 @@ func TestIngestCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testin
 	facts["text"] = resourcev2.StringFact(strings.Repeat("x", resourcev2.MaxFactTextBytes))
 	rig := ingestEdgeAttributesRig(t, nil, fields)
 	rig.ingest.log = logger
-	ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
+	_, pods := ingestStartPods(t, rig, func(open scriptedSourceOpen) []resourcev2.SourceObservation {
 		return []resourcev2.SourceObservation{ingestPodWithLinks(open, "pod-1", ingestMount(open, "node-1", facts))}
 	})
 
@@ -260,6 +261,7 @@ func TestIngestCutsTheFactsOfAnEdgeAtTheBoundsOfItsAttributesAndSaysSo(t *testin
 	attributes := attributesOfEdges(listed)["owns"]
 	require.Len(t, attributes, 1)
 	assert.JSONEq(t, `{"f00":0,"f01":1,"f02":2,"f03":3,"f04":4,"f05":5,"f06":6,"f07":7}`, attributes[0], "the first eight facts by the order of their names are kept")
+	ingestPassReported(t, rig, pods)
 	assert.Equal(t, []string{
 		fmt.Sprintf("graph history left out edge facts outside the recording policy pluginID=p1 connection_id=conn-1 type=pods count=%d limit=%d bytes=%d",
 			declared-graphhistory.MaxEdgeAttributeFacts+1, graphhistory.MaxEdgeAttributeFacts, graphhistory.MaxEdgeAttributesBytes),

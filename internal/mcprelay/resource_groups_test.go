@@ -189,11 +189,18 @@ func TestGroupedActionRetainsExactProofWithLargeCatalog(t *testing.T) {
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())
-	exact := h.presenter.next(t)
+	// Every pass over this catalog is slow on a loaded machine, so neither wait has a clock of its own: each ends at
+	// what the call does next, and the test binary's timeout catches a call that does nothing.
+	var exact shownConsent
+	select {
+	case exact = <-h.presenter.shown:
+	case early := <-done:
+		t.Fatalf("the call ended without asking for consent: %v %v", early.result, early.err)
+	}
 	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
 	exact.decide <- true
 
-	reply := receiveRelay(t, done)
+	reply := <-done
 	require.NoError(t, reply.err)
 	require.NotNil(t, reply.result)
 	require.False(t, reply.result.IsError, "%v", reply.result.Content)
