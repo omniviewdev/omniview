@@ -69,6 +69,7 @@ type admission struct {
 
 type fixture struct {
 	service  *desktop.Service
+	hub      *hub.Hub
 	windows  *accesstest.Windows
 	provider *hubtest.Fake
 
@@ -86,6 +87,10 @@ type options struct {
 	policy  hub.Policy
 	sources func(access.Key) []access.Key
 	others  hubtest.Providers
+	// windows, retired and emit replace the one window of the fixture, its retirement and what is sent to it.
+	windows desktop.Windows
+	retired func(func(*invocation.Scope))
+	emit    func(topic, payload string)
 }
 
 func newFixture(t *testing.T, o options) *fixture {
@@ -103,8 +108,19 @@ func newFixture(t *testing.T, o options) *fixture {
 	h, err := hub.New(hub.Config{Providers: providers, Policy: o.policy, Sources: o.sources})
 	require.NoError(t, err)
 	t.Cleanup(h.Close)
+	f.hub = h
+	windows, retired, emit := desktop.Windows(f.windows), o.retired, o.emit
+	if o.windows != nil {
+		windows = o.windows
+	}
+	if retired == nil {
+		retired = func(func(*invocation.Scope)) {}
+	}
+	if emit == nil {
+		emit = func(string, string) {}
+	}
 	f.service, err = desktop.New(desktop.Config{
-		Hub: h, Windows: f.windows,
+		Hub: h, Windows: windows, Emit: emit, Retired: retired,
 		Admit: func(
 			ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
 		) (context.Context, error) {
@@ -118,6 +134,10 @@ func newFixture(t *testing.T, o options) *fixture {
 			return admitted, refused
 		},
 		Current: func(admitted context.Context) error {
+			// As the resource controller's check does.
+			if ended := admitted.Err(); ended != nil {
+				return ended
+			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if admitted.Value(runKey{}) != f.run {
@@ -263,6 +283,8 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 		},
 		Batch:   func(ctx context.Context) context.Context { return ctx },
 		Current: func(context.Context) error { return nil },
+		Emit:    func(string, string) {},
+		Retired: func(func(*invocation.Scope)) {},
 	}
 	_, err = desktop.New(complete)
 	require.NoError(t, err)
@@ -272,6 +294,8 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 		"admit":   func(c *desktop.Config) { c.Admit = nil },
 		"batch":   func(c *desktop.Config) { c.Batch = nil },
 		"current": func(c *desktop.Config) { c.Current = nil },
+		"emit":    func(c *desktop.Config) { c.Emit = nil },
+		"retired": func(c *desktop.Config) { c.Retired = nil },
 	} {
 		config := complete
 		without(&config)
@@ -689,7 +713,7 @@ func TestNoBoundMethodReturnsAProvider(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, []string{"Catalog", "Query", "Read"}, bound)
+	assert.Equal(t, []string{"Ack", "Catalog", "Close", "ListSessions", "Query", "Read", "ServiceShutdown", "Watch"}, bound)
 }
 
 // golden compares the JSON of answer with its file, which is what a window's codec is written from.

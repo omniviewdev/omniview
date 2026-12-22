@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -38,20 +39,33 @@ type Config struct {
 	// Current says whether what admitted a reference is still there, for a context that Admit returned: the same run
 	// of the plugin, with the same source behind the route. The hub asks it before it tells a provider anything.
 	Current func(admitted context.Context) error
+	// Emit sends one event to every window, on a topic. It does not block.
+	Emit func(topic, payload string)
+	// Retired registers what runs each time a window is retired, with the scope that the window was admitted as.
+	Retired func(func(*invocation.Scope))
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the
 // contract of every call.
 type Service struct {
 	config Config
+
+	mu       sync.Mutex
+	sessions map[string]*session
+	closed   bool
+	// ends are the goroutines that wait for the interests of watches to end.
+	ends sync.WaitGroup
 }
 
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
-	if config.Hub == nil || config.Windows == nil || config.Admit == nil || config.Batch == nil || config.Current == nil {
-		return nil, errors.New("signals: the window service needs a hub, windows, an admission, its batch and its check")
+	if config.Hub == nil || config.Windows == nil || config.Admit == nil || config.Batch == nil || config.Current == nil ||
+		config.Emit == nil || config.Retired == nil {
+		return nil, errors.New("signals: the window service needs a hub, windows and their retirement, an admission, its batch and its check, and what sends an event")
 	}
-	return &Service{config: config}, nil
+	service := &Service{config: config, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, ends: sync.WaitGroup{}}
+	config.Retired(service.retire)
+	return service, nil
 }
 
 // Catalog answers what can be read for one subject.
@@ -136,12 +150,21 @@ func (s *Service) Read(ctx context.Context, request string) (*ReadAnswer, error)
 // window returns the principal of the window that calls, which the hub asks the access rules about before and after it
 // reads. Every method asks it first: nothing of a request is decoded for a caller that is no window.
 func (s *Service) window(ctx context.Context) (invocation.Principal, error) {
-	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+	scope, err := s.scope(ctx)
 	if err != nil {
 		var none invocation.Principal
-		return none, windowError(err)
+		return none, err
 	}
 	return scope.Principal(), nil
+}
+
+// scope is the scope of the window that calls, which is what its sessions belong to.
+func (s *Service) scope(ctx context.Context) (*invocation.Scope, error) {
+	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+	if err != nil {
+		return nil, windowError(err)
+	}
+	return scope, nil
 }
 
 // admit admits every subject that has a reference against the catalog of its route, and returns the subjects it admitted
@@ -163,7 +186,8 @@ func (s *Service) admit(ctx context.Context, requested []subjectRequest) ([]sign
 			if err != nil {
 				return nil, nil, admissionError(err)
 			}
-			admissions = append(admissions, admitted)
+			// The check is of the run of the plugin that admitted the reference, which a watch asks long after this call has ended.
+			admissions = append(admissions, context.WithoutCancel(admitted))
 		}
 		subjects[i] = subject
 	}

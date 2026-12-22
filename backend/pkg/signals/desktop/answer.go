@@ -146,7 +146,7 @@ func routeOf(key access.Key) Route {
 func queryAnswer(answer hub.Answer) (QueryAnswer, error) {
 	out := QueryAnswer{
 		Frames: make([]json.RawMessage, 0, len(answer.Frames)),
-		NoData: make([]NoData, 0, len(answer.NoData)),
+		NoData: nil,
 	}
 	for i := range answer.Frames {
 		encoded, err := encodeFrame(&answer.Frames[i])
@@ -155,10 +155,17 @@ func queryAnswer(answer hub.Answer) (QueryAnswer, error) {
 		}
 		out.Frames = append(out.Frames, encoded)
 	}
-	for _, missing := range answer.NoData {
-		out.NoData = append(out.NoData, NoData(missing))
-	}
+	out.NoData = noDataOf(answer.NoData)
 	return out, nil
+}
+
+// noDataOf names the frames of no data of an answer as a window is told them.
+func noDataOf(missing []hub.NoData) []NoData {
+	out := make([]NoData, 0, len(missing))
+	for _, one := range missing {
+		out = append(out, NoData(one))
+	}
+	return out
 }
 
 // encodeFrame writes a frame once. The hub admitted it, so a failure here is the host's and is told as failed.

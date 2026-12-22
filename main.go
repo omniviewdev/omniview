@@ -945,7 +945,9 @@ func main() {
 	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
 	// controller the manager runs, and here of each connection change and source retirement.
 	signals, err := newHostSignals(log, graphAccess, authenticatedWindows,
-		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent)
+		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
+		// Every window and socket is sent every event: a session's topic says which session a payload is of.
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)

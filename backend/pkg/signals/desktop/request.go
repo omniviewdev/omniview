@@ -24,6 +24,7 @@ const (
 	memberSubjects = "subjects"
 	memberSignals  = "signals"
 	memberPluginID = "pluginId"
+	memberSession  = "session"
 )
 
 const (
@@ -42,6 +43,17 @@ type queryRequest struct {
 	Signals  []string         `json:"signals"`
 	Window   windowRequest    `json:"window"`
 }
+
+type watchRequest struct {
+	Session    string           `json:"session"`
+	Subjects   []subjectRequest `json:"subjects"`
+	Signals    []string         `json:"signals"`
+	Window     windowRequest    `json:"window"`
+	IntervalMs int64            `json:"intervalMs"`
+}
+
+// maxIntervalMs is the longest interval that a watch may ask for, in milliseconds.
+const maxIntervalMs = int64(signals.MaxInterval / time.Millisecond)
 
 type readRequest struct {
 	Subjects []subjectRequest `json:"subjects"`
@@ -144,6 +156,8 @@ func textBound(member string) int {
 		return signals.MaxNameBytes
 	case memberPluginID:
 		return signals.MaxIDBytes
+	case memberSession:
+		return sessionIDBytes
 	}
 	return signals.MaxSubjectEntryBytes
 }
@@ -243,7 +257,7 @@ func (s scanner) close() error {
 // its case, so without this a member could be written twice under two spellings. No two of these differ in case only.
 func isMember(name string) bool {
 	switch name {
-	case "subject", memberSubjects, memberSignals, "window", "maxRows", "cursor", "mode",
+	case "subject", memberSubjects, memberSignals, "window", "maxRows", "cursor", "mode", memberSession, "intervalMs",
 		memberPluginID, "route", "connection", "reference", "part", "kind", "name",
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order":

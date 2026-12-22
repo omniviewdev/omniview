@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
@@ -51,7 +52,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil })
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {})
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{

@@ -14,6 +14,7 @@ export {
     QueryAnswer,
     ReadAnswer,
     Route,
+    Session,
     Signal,
     Source,
     Summary,

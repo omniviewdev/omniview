@@ -298,6 +298,30 @@ export class Route {
 }
 
 /**
+ * Session is one session of the window that asks.
+ */
+export class Session {
+    "session": string;
+
+    /** Creates a new Session instance. */
+    constructor($$source: Partial<Session> = {}) {
+        if (!("session" in $$source)) {
+            this["session"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Session instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Session {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Session($$parsedSource as Partial<Session>);
+    }
+}
+
+/**
  * Signal is one signal of a subject: the claim that reads of it use, and the other claims on its id.
  */
 export class Signal {

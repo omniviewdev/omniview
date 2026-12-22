@@ -3,14 +3,18 @@
 //
 // # Calls
 //
-// Every method takes one string of JSON, at most 4 MiB. It is decoded strictly: a member that is not listed below or
-// that is spelled in another case, a member that comes twice and text after the request are refused. The bounds below
-// are checked before anything is decoded. An answer is a value that Wails sends as JSON. Every list is a list and never
+// A request is one string of JSON, at most 4 MiB. It is decoded strictly: a member that is not listed below or that is
+// spelled in another case, a member that comes twice and text after the request are refused. The bounds below are
+// checked before anything is decoded. An answer is a value that Wails sends as JSON. Every list is a list and never
 // null, and every member of an answer is present.
 //
-//	Catalog(request) -> CatalogAnswer
-//	Query(request)   -> QueryAnswer
-//	Read(request)    -> ReadAnswer
+//	Catalog(request)    -> CatalogAnswer
+//	Query(request)      -> QueryAnswer
+//	Read(request)       -> ReadAnswer
+//	Watch(request)
+//	Ack(id, seq)
+//	Close(id)
+//	ListSessions()      -> [{session}]
 //
 // Every time and step is in microseconds since the Unix epoch, as in a frame.
 //
@@ -62,6 +66,41 @@
 // "summary", for a range window, answers one summary for each series in place of its frame. maxRows and cursor belong
 // to a rows window only.
 //
+// Watch takes the members of Query and these:
+//
+//	{"session": "00000000-0000-4000-8000-000000000001", "intervalMs": 0}
+//
+// session is a UUID that the window chooses. intervalMs, at most a day, is how often the signals are read: the longest
+// of it, the signals' own shortest interval and 15 seconds is used.
+//
+// # Sessions
+//
+// A session is read for a window until the window closes it. The window subscribes to the topic "signals/<session>" and
+// then calls Watch: the first answer can come before Watch returns. The data of each event is one payload, a string of
+// JSON (testdata/payloads.json), numbered by seq from 1. id and session here are the same: the one that Watch was given.
+// Wails sends every event to every window and socket, so a
+// session's payloads reach every window, as the lines of logs do today, and a window reads only the topics of its own
+// sessions.
+//
+// A watch is sent answers. An answer holds the whole of one poll, and one is out at a time: the next is sent when the
+// window has acknowledged the last with Ack(id, seq), and a newer poll replaces an answer that has not been sent.
+// A watch ends with the payload {"seq":n,"type":"event","event":{"kind":"ended","cause":"…"}}, after which there is
+// nothing:
+//
+//	completed     the watch ran to its end
+//	failed        the host could not read or send it
+//	closed        the hub closed it
+//	denied        the window may no longer read a subject
+//	restarted     the plugin stopped or started again; watch again
+//	reconfigured  a connection changed; watch again
+//
+// A session is the window's that called Watch. To every other window it does not exist: Ack and Close of its id are
+// answered NOT_FOUND with the same words as for an id that nobody holds. An id is one session's at a time, whichever
+// window holds it, and a taken id is refused as INVALID_REQUEST. A window holds at most 64 sessions, and one more is
+// RESOURCE_LIMIT. A session that ended is listed and counted until it is closed. Close sends the window nothing more.
+// A window that is retired loses its sessions; a page that was loaded again is the same window, which lists its
+// sessions and closes them.
+//
 // # Answers
 //
 // CatalogAnswer (testdata/catalog.json):
@@ -110,7 +149,7 @@
 // A call that the page cancels is CANCELLED. A source that fails a read is not an error: its pairs are answered by
 // frames of no data whose status and message say so, and a catalog lists it in failures.
 //
-// # Sessions and their queue
+// # A session and its queue
 //
 // What a session sends a window goes through a [Queue] (payload.go says what is sent). A session that stands on the hub
 // is made and ended in this order:

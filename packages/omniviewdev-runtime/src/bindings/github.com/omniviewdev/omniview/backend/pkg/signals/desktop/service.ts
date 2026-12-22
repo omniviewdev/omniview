@@ -16,6 +16,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Ack tells the session that the window has taken in its payloads up to seq.
+ */
+export function Ack(id: string, seq: number): $CancellablePromise<void> {
+    return $Call.ByID(2650026775, id, seq);
+}
+
+/**
  * Catalog answers what can be read for one subject.
  */
 export function Catalog(request: string): $CancellablePromise<$models.CatalogAnswer | null> {
@@ -25,11 +32,27 @@ export function Catalog(request: string): $CancellablePromise<$models.CatalogAns
 }
 
 /**
+ * Close ends the session: the window is sent nothing more of it, and its id is free.
+ */
+export function Close(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3578989126, id);
+}
+
+/**
+ * ListSessions lists the sessions of the window that calls, those that have ended and are not yet closed with them.
+ */
+export function ListSessions(): $CancellablePromise<$models.Session[]> {
+    return $Call.ByID(3400247611).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * Query reads current values, a range, or a first page of rows.
  */
 export function Query(request: string): $CancellablePromise<$models.QueryAnswer | null> {
     return $Call.ByID(3159914822, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
 }
 
@@ -38,14 +61,24 @@ export function Query(request: string): $CancellablePromise<$models.QueryAnswer 
  */
 export function Read(request: string): $CancellablePromise<$models.ReadAnswer | null> {
     return $Call.ByID(4205532738, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
+}
+
+/**
+ * Watch starts a session that reads the signals at a cadence and sends each answer to the window on the topic of the session, which the window has subscribed to before it
+ * calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
+ */
+export function Watch(request: string): $CancellablePromise<void> {
+    return $Call.ByID(238981985, request);
 }
 
 // Private type creation functions
 const $$createType0 = $models.CatalogAnswer.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.QueryAnswer.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = $models.ReadAnswer.createFrom;
+const $$createType2 = $models.Session.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $models.QueryAnswer.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = $models.ReadAnswer.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);

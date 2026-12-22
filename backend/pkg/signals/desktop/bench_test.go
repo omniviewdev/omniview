@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
@@ -30,7 +31,10 @@ func BenchmarkCachedQuery(b *testing.B) {
 		) (context.Context, error) {
 			return ctx, nil
 		},
-		Batch: func(ctx context.Context) context.Context { return ctx },
+		Batch:   func(ctx context.Context) context.Context { return ctx },
+		Current: func(context.Context) error { return nil },
+		Emit:    func(string, string) {},
+		Retired: func(func(*invocation.Scope)) {},
 	})
 	if err != nil {
 		b.Fatal(err)
