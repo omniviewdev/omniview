@@ -113,7 +113,7 @@ func TestTheReachSpanNamesOnlyAPluginThatHasAProvider(t *testing.T) {
 	var plugins []string
 	for _, span := range recorder.Ended() {
 		for _, attribute := range span.Attributes() {
-			assert.NotContains(t, attribute.Value.Emit(), "caller-text", "%s %s", span.Name(), attribute.Key)
+			assert.NotContains(t, attribute.Value.String(), "caller-text", "%s %s", span.Name(), attribute.Key)
 			if attribute.Key == "signals.plugin" {
 				plugins = append(plugins, attribute.Value.AsString())
 			}
@@ -123,8 +123,9 @@ func TestTheReachSpanNamesOnlyAPluginThatHasAProvider(t *testing.T) {
 }
 
 // closing runs a query whose provider does not return until the test releases it, whatever becomes of its context, and
-// closes the hub while the call is inside the provider. started is when Close was called.
-func closing(t *testing.T) (started time.Time, release func(), closed <-chan struct{}) {
+// closes the hub while the call is inside the provider. It returns when Close was called, what releases the call and
+// what closes when Close returns.
+func closing(t *testing.T) (time.Time, func(), <-chan struct{}) {
 	t.Helper()
 	held := make(chan struct{})
 	entered := make(chan struct{}, 1)
@@ -143,7 +144,7 @@ func closing(t *testing.T) (started time.Time, release func(), closed <-chan str
 	}()
 	<-entered
 	done := make(chan struct{})
-	started = time.Now()
+	started := time.Now()
 	go func() {
 		h.Close()
 		close(done)

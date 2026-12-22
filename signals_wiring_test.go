@@ -23,8 +23,13 @@ type toldConnections struct {
 	observe func(string, string)
 }
 
-func (c *toldConnections) SetConnectionChangeHook(begin func(string, string) func()) { c.begin = begin }
-func (c *toldConnections) AddConnectionChangeHook(observe func(string, string))     { c.observe = observe }
+func (c *toldConnections) SetConnectionChangeHook(begin func(string, string) func()) {
+	c.begin = begin
+}
+
+func (c *toldConnections) AddConnectionChangeHook(observe func(string, string)) {
+	c.observe = observe
+}
 
 type signalsBackend struct {
 	plugintypes.PluginBackend

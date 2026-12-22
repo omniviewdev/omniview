@@ -19,6 +19,9 @@ const maxRequestBytes = 4 << 20
 // maxRequestDepth is deeper than the deepest member of a request, a scope entry of a subject's address.
 const maxRequestDepth = 8
 
+// memberSubjects is the list whose every element is a subject.
+const memberSubjects = "subjects"
+
 type catalogRequest struct {
 	Subject subjectRequest `json:"subject"`
 }
@@ -137,7 +140,7 @@ func (s scanner) object(depth int, subject *subjectText) error {
 		if inside == nil && name == "subject" {
 			inside = new(subjectText)
 		}
-		if err := s.value(name, depth+1, inside); err != nil {
+		if err = s.value(name, depth+1, inside); err != nil {
 			return err
 		}
 	}
@@ -147,7 +150,7 @@ func (s scanner) object(depth int, subject *subjectText) error {
 func (s scanner) list(name string, depth int, subject *subjectText) error {
 	limit := -1
 	switch name {
-	case "subjects":
+	case memberSubjects:
 		limit = signals.MaxSubjects
 	case "signals":
 		limit = signals.MaxSignals
@@ -159,7 +162,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 			return classError(hub.ClassTooLarge)
 		}
 		inside := subject
-		if inside == nil && name == "subjects" {
+		if inside == nil && name == memberSubjects {
 			inside = new(subjectText)
 		}
 		if err := s.value("", depth+1, inside); err != nil {
@@ -180,7 +183,7 @@ func (s scanner) close() error {
 // its case, so without this a member could be written twice under two spellings. No two of these differ in case only.
 func isMember(name string) bool {
 	switch name {
-	case "subject", "subjects", "signals", "window", "maxRows", "cursor", "mode",
+	case "subject", memberSubjects, "signals", "window", "maxRows", "cursor", "mode",
 		"pluginId", "route", "connection", "reference", "part", "kind", "name",
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order":
