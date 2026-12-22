@@ -28,6 +28,8 @@ const (
 	isolate, isolateEnd = "\u2068", "\u2069"
 	// hardSpace is a space that no line breaks at.
 	hardSpace = '\u00a0'
+	// wideColumns is what a wide character counts for.
+	wideColumns = 2
 	// wideLetters are the ASCII characters that are about twice as wide as the others in a proportional font.
 	wideLetters = "MWmw@%&"
 	// maxRemovalTextBytes is the most of each text of a removal's question, which must be shown however long the texts are.
@@ -516,7 +518,7 @@ func runeColumns(r rune) int {
 	case string(r) == isolate || string(r) == isolateEnd:
 		return 0
 	case r >= utf8.RuneSelf || strings.ContainsRune(wideLetters, r):
-		return 2
+		return wideColumns
 	}
 	return 1
 }

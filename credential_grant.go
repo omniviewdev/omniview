@@ -199,7 +199,7 @@ func (a *dialogApprover) ask(ctx context.Context, release func(), pair grantPair
 
 // take gives the caller the turn, or refuses the question: it is about a pair that a person did not allow a moment ago, or a dialog
 // stands. A pair is let go of when its time is up. The turn is given back by release, which does so once.
-func (a *dialogApprover) take(pair grantPair) (release func(), err error) {
+func (a *dialogApprover) take(pair grantPair) (func(), error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
@@ -219,7 +219,7 @@ func (a *dialogApprover) take(pair grantPair) (release func(), err error) {
 }
 
 // takeTurn gives the caller the one dialog's turn, and is false while a dialog stands. The questions of datasource settings share it (signals_confirm.go).
-func (a *dialogApprover) takeTurn() (release func(), ok bool) {
+func (a *dialogApprover) takeTurn() (func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.standing {

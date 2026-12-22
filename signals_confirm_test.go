@@ -317,8 +317,8 @@ func TestAQuestionThatDoesNotFitIsNotPut(t *testing.T) {
 }
 
 func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {
-	assert.NoError(t, configApproverFor(autoApprover{}).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
+	require.NoError(t, configApproverFor(autoApprover{}).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
 	noWindow := newDialogApprover(func() error { return errNoQuestionDialog }, newQuestionStub().show)
-	assert.ErrorIs(t, configApproverFor(noWindow).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed)
+	require.ErrorIs(t, configApproverFor(noWindow).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed)
 	assert.Nil(t, configApproverFor(nil), "a hub with no approver does nothing that asks")
 }

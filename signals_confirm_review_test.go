@@ -128,21 +128,21 @@ func turnIsFree(t *testing.T, stub *questionStub, grants *dialogApprover) {
 }
 
 func TestAPanicBeforeTheDialogIsUpGivesTheTurnBack(t *testing.T) {
-	for name, break_ := range map[string]func(*dialogApprover){
+	for name, sabotage := range map[string]func(*dialogApprover){
 		"raising the window": func(a *dialogApprover) { a.reach = func() error { panic("window") } },
 		"showing":            func(a *dialogApprover) { a.show = func(string, string, func(), func()) error { panic("dialog") } },
 	} {
 		t.Run("signals, "+name, func(t *testing.T) {
 			stub := newQuestionStub()
 			approver, grants, _ := signalsOver(t, stub)
-			break_(grants)
+			sabotage(grants)
 			assert.False(t, decided(t, decide(t.Context(), approver, saveQuestion())))
 			turnIsFree(t, stub, grants)
 		})
 		t.Run("grant, "+name, func(t *testing.T) {
 			stub := newQuestionStub()
 			grants := approverOver(stub)
-			break_(grants)
+			sabotage(grants)
 			require.ErrorIs(t, within(t, ask(t.Context(), grants, grantRequestFixture())), plugin.ErrCredentialGrantNoWindow)
 			turnIsFree(t, stub, grants)
 		})

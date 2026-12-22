@@ -222,23 +222,41 @@ func (s scanner) fits(limit int) bool {
 	return len(rest)-1 <= limit*maxEscape
 }
 
-// fieldBounds are the SDK's bounds of the texts of the datasource requests, by the member that holds the text's object (none for the request itself) and the text's
-// member.
-var fieldBounds = map[[2]string]int{
-	{"", "connection"}: signals.MaxIDBytes, {"", "id"}: signals.MaxDatasourceIDBytes, {"", "datasource"}: signals.MaxDatasourceIDBytes,
-	{"", "metric"}: signals.MaxMetricNameBytes, {"", "label"}: signals.MaxLabelKeyBytes,
-	{"datasource", "id"}: signals.MaxDatasourceIDBytes, {"datasource", "name"}: signals.MaxDisplayBytes, {"datasource", "credentialSlot"}: signals.MaxNameBytes,
-	{"settings", "name"}: signals.MaxSettingNameBytes, {"settings", "value"}: signals.MaxSettingValueBytes,
-	{"matchers", "key"}: signals.MaxLabelKeyBytes, {"matchers", "value"}: signals.MaxLabelValueBytes,
-	{"recipe", "id"}: signals.MaxNameBytes, {"recipe", "evaluator"}: signals.MaxIDBytes, {"recipe", "expression"}: signals.MaxRecipeExpressionBytes,
-	{"params", "name"}: signals.MaxNameBytes, {"params", "value"}: signals.MaxLabelValueBytes,
+// fieldBound is the SDK's bound of a text of a datasource request, by the member that holds the text's object (none for the request itself) and the text's member,
+// and zero for any other text.
+func fieldBound(holder, member string) int {
+	switch holder + "." + member {
+	case ".connection":
+		return signals.MaxIDBytes
+	case ".id", ".datasource", "datasource.id":
+		return signals.MaxDatasourceIDBytes
+	case ".metric":
+		return signals.MaxMetricNameBytes
+	case ".label", "matchers.key":
+		return signals.MaxLabelKeyBytes
+	case "datasource.name":
+		return signals.MaxDisplayBytes
+	case "datasource.credentialSlot", "recipe.id", "params.name":
+		return signals.MaxNameBytes
+	case "settings.name":
+		return signals.MaxSettingNameBytes
+	case "settings.value":
+		return signals.MaxSettingValueBytes
+	case "matchers.value", "params.value":
+		return signals.MaxLabelValueBytes
+	case "recipe.evaluator":
+		return signals.MaxIDBytes
+	case "recipe.expression":
+		return signals.MaxRecipeExpressionBytes
+	}
+	return 0
 }
 
 // textBound is the most bytes of a string value of the member of the object that the member holder holds. The texts of a subject are bounded together as well, and
 // no other string of a request may be longer than that.
 func textBound(holder, member string, subject bool) int {
 	if !subject {
-		if limit, ok := fieldBounds[[2]string{holder, member}]; ok {
+		if limit := fieldBound(holder, member); limit != 0 {
 			return limit
 		}
 	}
