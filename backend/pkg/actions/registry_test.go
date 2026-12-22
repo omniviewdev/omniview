@@ -1092,7 +1092,8 @@ func TestRegistryListRefreshesChangedPinsAndStaysWarm(t *testing.T) {
 	require.Equal(t, "New declaration", list[1].Label)
 	require.EqualValues(t, 3, fixture.p.calls.Load())
 
-	// A late reset for the older declaration cannot evict the replacement.
+	// A late reset of the older declaration is a reset all the same: it retires the route's evidence, so the replacement is
+	// read again, once, and keeps the route's catalog.
 	old.Invalidate()
 	for range 3 {
 		list, err = r.List(ctx, source, registryTestPlugin, input.Route, typ)
@@ -1100,7 +1101,7 @@ func TestRegistryListRefreshesChangedPinsAndStaysWarm(t *testing.T) {
 		require.Equal(t, "New declaration", list[1].Label)
 	}
 	require.EqualValues(t, 2, fixture.loads.Load(), "only the original load and the uncached retained discovery read the route")
-	require.EqualValues(t, 3, fixture.p.calls.Load())
+	require.EqualValues(t, 4, fixture.p.calls.Load())
 }
 
 func TestRegistryListDoesNotReturnPinsRetiredDuringVerification(t *testing.T) {
@@ -1150,7 +1151,7 @@ func TestRegistryListDoesNotReturnPinsRetiredDuringVerification(t *testing.T) {
 	})
 }
 
-func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {
+func TestRegistryLateDiscoveryThatDiffersEndsBothAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		fixture := newRegistryFixture(t, 1, 1)
@@ -1181,7 +1182,12 @@ func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {
 		release()
 		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(<-late))
 
+		// Nothing says which of the two answers is the newer: what rests on the other is observed and approved again.
 		input.ExpectedDescriptor = &descriptors[0]
+		_, err = r.Resolve(WithActionObservation(ctx, observed), source, registryTestPlugin, input, nil)
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(err))
+		_, observed, err = r.list(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
+		require.NoError(t, err)
 		plan, err := r.Resolve(WithActionObservation(ctx, observed), source, registryTestPlugin, input, nil)
 		require.NoError(t, err)
 		require.Equal(t, "Current advertisement", plan.Request.ExpectedDescriptor.Label)

@@ -159,7 +159,6 @@ type Registry struct {
 	descriptors  map[registryEntry]*descriptorSnapshot
 	observations map[descriptorEvidenceKey]*descriptorEvidenceSlot
 	flights      map[registryEntry]*registryFlight
-	listings     map[*descriptorListing]struct{} // The listings in flight, which a retirement marks.
 	loading      int
 	version      uint64
 	now          func() time.Time
@@ -173,7 +172,6 @@ func NewRegistry() *Registry {
 		descriptors:  make(map[registryEntry]*descriptorSnapshot),
 		observations: make(map[descriptorEvidenceKey]*descriptorEvidenceSlot),
 		flights:      make(map[registryEntry]*registryFlight),
-		listings:     make(map[*descriptorListing]struct{}),
 		loading:      0,
 		version:      0,
 		now:          time.Now,
@@ -230,18 +228,12 @@ func (r *Registry) invalidateLocked(matches func(registryRoute) bool) {
 			delete(r.descriptors, key)
 		}
 	}
-	evidenceMatches := func(key descriptorEvidenceKey) bool {
+	for key := range r.observations {
 		var route registryRoute
 		route.plugin, route.route = key.plugin, key.route
-		return matches(route)
-	}
-	for key := range r.observations {
-		if evidenceMatches(key) {
+		if matches(route) {
 			delete(r.observations, key)
 		}
-	}
-	for listing := range r.listings {
-		listing.retired = listing.retired || evidenceMatches(listing.key)
 	}
 	for key, flight := range r.flights {
 		if matches(key.registryRoute) {
@@ -398,10 +390,8 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Invalidate: func() {
 			r.mu.Lock()
 			current := entry.observation.currentLocked(id)
-			// The provider rejected the plan's evidence. A listing that removed it meanwhile does not unsay that.
-			if current || entry.observation.contradictedLocked() {
-				r.retireEvidenceLocked(entry.observation.key)
-			}
+			// A rejected plan is a reset (rule 5 at publishDescriptorReadLocked).
+			r.retireEvidenceLocked(entry.observation.key)
 			// Legacy revalidation can publish newer descriptor evidence before
 			// rejecting the plan. Retire the route behind the rejected cache
 			// entry, but never a replacement already admitted into that cache.
@@ -627,10 +617,13 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 		}
 	}
 	err = r.finishLoadLocked(key, flight, err, retry)
+	if read.reset {
+		// The reset is the route's, whatever became of this flight.
+		r.retireEvidenceLocked(proofKey)
+	}
 	if read.reset && currentFlight {
 		// Another owner may already have retired the shared descriptor
 		// evidence. This provider reset still rejects our route catalog.
-		r.retireDescriptorReadLocked(read.version)
 		r.retireCatalogLocked(key.registryCatalog, catalog)
 	}
 	r.mu.Unlock()
