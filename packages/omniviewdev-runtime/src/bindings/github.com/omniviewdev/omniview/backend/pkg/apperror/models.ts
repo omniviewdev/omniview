@@ -68,6 +68,13 @@ export class AppError {
      */
     "providerAccess"?: ProviderAccessDenial | null;
 
+    /**
+     * Fields is what a plugin said is wrong with the input of its action: a JSON Pointer into it, and one sentence
+     * the plugin wrote, cleaned by [PublicText]. It is plugin text: show it at its place in a form, attributed to the plugin, never
+     * as the host's prose. Only [WithFields] sets it, for the person who gave the input; nothing logs or spans it.
+     */
+    "fields"?: { [_ in string]?: string };
+
     /** Creates a new AppError instance. */
     constructor($$source: Partial<AppError> = {}) {
         if (!("type" in $$source)) {
@@ -94,6 +101,7 @@ export class AppError {
         const $$createField6_0 = $$createType2;
         const $$createField10_0 = $$createType4;
         const $$createField12_0 = $$createType6;
+        const $$createField13_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -106,6 +114,9 @@ export class AppError {
         }
         if ("providerAccess" in $$parsedSource) {
             $$parsedSource["providerAccess"] = $$createField12_0($$parsedSource["providerAccess"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField13_0($$parsedSource["fields"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }
@@ -183,3 +194,4 @@ const $$createType3 = Location.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
 const $$createType5 = ProviderAccessDenial.createFrom;
 const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = $Create.Map($Create.Any, $Create.Any);

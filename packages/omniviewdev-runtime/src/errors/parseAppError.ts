@@ -120,6 +120,29 @@ function decodeProviderAccess(value: unknown): AppErrorProviderAccess | undefine
     ? { denied: denied as number, targets: targets as number }
     : { reason: reason as string, denied: denied as number, targets: targets as number };
 }
+// The host's bounds of a field map. A sentence of 200 characters is at most 400 UTF-16 units.
+const maxFields = 32;
+const maxFieldKey = 256;
+const maxFieldSentence = 400;
+
+/**
+ * The field map of a problem, read once into a frozen copy of its own, without running a getter. A map that is not one the host sends (a list, too many places, a
+ * key that is no pointer, a sentence that is not bounded text) is no map.
+ */
+function decodeFields(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!record(value) || Array.isArray(value)) return undefined;
+  const map = value as object;
+  const keys = Object.keys(map);
+  if (keys.length === 0 || keys.length > maxFields) return undefined;
+  const fields: Record<string, string> = {};
+  for (const key of keys) {
+    const sentence: unknown = Object.getOwnPropertyDescriptor(map, key)?.value;
+    if (key[0] !== '/' || key.length > maxFieldKey || !text(sentence, maxFieldSentence)) return undefined;
+    fields[key] = sentence;
+  }
+  return Object.freeze(fields);
+}
+
 function decode(error: unknown, depth: number): AppError | undefined {
   if (depth > 12) return undefined;
   if (error === 'cancelled') return cancellation();
@@ -167,6 +190,8 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (parsed.notDispatched === true) result.notDispatched = true;
     const providerAccess = decodeProviderAccess(parsed.providerAccess);
     if (providerAccess) result.providerAccess = providerAccess;
+    const fields = decodeFields(Object.getOwnPropertyDescriptor(parsed, 'fields')?.value);
+    if (fields) result.fields = fields;
     if (text(parsed.instance, 512)) result.instance = parsed.instance;
     if (Array.isArray(parsed.suggestions))
       result.suggestions = parsed.suggestions

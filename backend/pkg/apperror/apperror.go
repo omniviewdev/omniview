@@ -31,6 +31,10 @@ type AppError struct {
 	// ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
 	// structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
 	ProviderAccess *ProviderAccessDenial `json:"providerAccess,omitempty"`
+	// Fields is what a plugin said is wrong with the input of its action: a JSON Pointer into it, and one sentence
+	// the plugin wrote, cleaned by [PublicText]. It is plugin text: show it at its place in a form, attributed to the plugin, never
+	// as the host's prose. Only [WithFields] sets it, for the person who gave the input; nothing logs or spans it.
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
 // ProviderAccessDenial is what a plugin's "denied" answer comes to for one run or one batch. Reason is the plugin's own

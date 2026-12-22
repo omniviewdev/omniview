@@ -31,7 +31,8 @@ describe('the published UI runtime contract', () => {
       ...committed,
       revision: 12,
       items: [
-        ...committed.items,
+        // Revision 12 held nothing that a later revision added.
+        ...committed.items.filter(({ since }) => since <= 12),
         ...[...named, ...similar].flatMap((name) => [
           { key: `export:${name}`, since: 1 },
           { key: `member:${name}.field`, since: 1 },

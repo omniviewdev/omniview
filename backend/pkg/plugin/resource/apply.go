@@ -144,7 +144,8 @@ func (s applyScope) Hidden() bool {
 const applyConflictCode = "CONFLICT"
 
 // applyProviderError replaces a plugin's refusal of an apply's read or write with the host's own sentence for its class. The plugin's sentence can
-// echo what it was sent, which may hold a secret: it is neither shown nor logged. A cancellation stays what it is.
+// echo what it was sent, which may hold a secret: it is neither shown nor logged. Its field map is dropped with it: the apply
+// answers with the host's sentence only. A cancellation stays what it is.
 func applyProviderError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err

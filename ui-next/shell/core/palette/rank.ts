@@ -1,4 +1,4 @@
-import { scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
+import { scoreExactTextMatch, scoreTextMatch } from '@omniviewdev/kit';
 import type { Candidate } from './types';
 
 // The ranking of one section's candidates (ch16 SE1): score, then the tie-break below, so the same candidates in the same order give the same list on every machine. The candidates of
@@ -45,6 +45,16 @@ function insert(kept: Entry[], entry: Entry, limit: number, compare: (a: Entry, 
   if (kept.length > limit) {
     kept.pop();
   }
+}
+
+/** The score of a candidate, held below an exact title's when words that a plugin wrote are what would raise it there (`aliasesYield`). */
+function scoreCandidate(words: readonly string[], candidate: Candidate): number | undefined {
+  const score = scoreTextMatch(words, candidate);
+  if (score === undefined || candidate.aliasesYield !== true || candidate.title.toLowerCase() === words.join(' ')) {
+    return score;
+  }
+
+  return Math.min(score, scoreExactTextMatch(words.length) - 1);
 }
 
 /** The best `limit` candidates of the sources for the words of a query, in order, and how many there were in all. */

@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 13,
+  "revision": 14,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1500,6 +1500,10 @@
       "since": 0
     },
     {
+      "key": "member:ActionDescriptor.keywords",
+      "since": 14
+    },
+    {
       "key": "member:ActionDescriptor.label",
       "since": 0
     },
@@ -1566,6 +1570,10 @@
     {
       "key": "member:ActionOutcome.code",
       "since": 10
+    },
+    {
+      "key": "member:ActionOutcome.fields",
+      "since": 14
     },
     {
       "key": "member:ActionOutcome.message",
@@ -1638,6 +1646,10 @@
     {
       "key": "member:AppError.detail",
       "since": 0
+    },
+    {
+      "key": "member:AppError.fields",
+      "since": 14
     },
     {
       "key": "member:AppError.instance",
