@@ -18,6 +18,8 @@ type candidate struct {
 	// connections are the sorted, cut connections of the entry, and more counts those the limit left out.
 	connections []string
 	more        int
+	// family is the position of the host family that declares a host tool.
+	family int
 }
 
 // firstIDsSlack is how many times its limit firstIDs holds before it cuts, so that it sorts once for each limit of ids.
@@ -54,6 +56,17 @@ func (f *firstIDs) sorted() []string {
 type part struct {
 	entries []*Entry
 	omitted int
+	// offered is, for the host's part only, the offering of each tool that one family can run.
+	offered map[offering]offer
+}
+
+// offering is one tool as a family declares it.
+type offering struct{ id, digest string }
+
+// offer is the family that offers a tool, by its position, and the generation from which it has without a break.
+type offer struct {
+	family int
+	since  uint64
 }
 
 // declared is a descriptor that may become an entry.
@@ -143,48 +156,71 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 			refused[entry.mcpName] = true
 		}
 		claims[entry.mcpName] = id
-		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more})
+		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more, family: 0})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
-	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted}
+	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, offered: nil}
+}
+
+// hostEntry is the entry of one eligible tool of a family, or nil when nothing can run it: the published one when the tool
+// is as it was.
+func hostEntry(family string, tool *HostTool, digest string, previous []*Entry) *Entry {
+	if entry := published(previous, tool.ID, digest); entry != nil && entry.Plugin == family {
+		return entry
+	}
+	admission, admitErr := Admit(family, tool.Descriptor, HostKind)
+	if admitErr != nil {
+		return nil
+	}
+	// The relay runs no host tool whose arguments it cannot check.
+	if _, inputErr := sdkaction.CompileSchema(*tool.ParamsSchema); inputErr != nil {
+		return nil
+	}
+	return newEntry(family, LaneHost, hostLocalName(tool.ID), &tool.Descriptor, digest, admission.MCPName)
 }
 
 // hostPart builds the part of the host's families.
-func hostPart(tools []familyTool, previous []*Entry, l limits, generation uint64) part {
-	candidates := make([]candidate, 0, len(tools))
+func hostPart(families []Family, previous part, l limits, generation uint64) part {
+	total := 0
+	for _, family := range families {
+		total += len(family.Tools)
+	}
+	candidates := make([]candidate, 0, total)
 	// claims counts the tools of each MCP name. Two host tools of one name are both refused.
-	claims := make(map[string]int, len(tools))
-	for i := range tools {
-		tool := &tools[i].tool
-		if !Eligible(&tool.Descriptor) || tool.Handler == nil {
-			continue
-		}
-		digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
-		if err != nil {
-			continue
-		}
-		entry := published(previous, tool.ID, digest)
-		if entry == nil || entry.Plugin != tools[i].family {
-			admission, admitErr := Admit(tools[i].family, tool.Descriptor, HostKind)
-			if admitErr != nil {
+	claims := make(map[string]int, total)
+	for position, family := range families {
+		for i := range family.Tools {
+			tool := &family.Tools[i]
+			if !Eligible(&tool.Descriptor) || tool.Handler == nil {
 				continue
 			}
-			// The relay runs no host tool whose arguments it cannot check.
-			if _, inputErr := sdkaction.CompileSchema(*tool.ParamsSchema); inputErr != nil {
+			digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
+			if err != nil {
 				continue
 			}
-			entry = newEntry(tools[i].family, LaneHost, hostLocalName(tool.ID), &tool.Descriptor, digest, admission.MCPName)
+			if entry := hostEntry(family.ID, tool, digest, previous.entries); entry != nil {
+				claims[entry.mcpName]++
+				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0, family: position})
+			}
 		}
-		claims[entry.mcpName]++
-		candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return claims[c.entry.mcpName] > 1 })
+	// Before the cut to the index's room: the relay lists and runs a tool that the index has none for.
+	offered := make(map[offering]offer, len(candidates))
+	for _, c := range candidates {
+		key := offering{id: c.id, digest: c.entry.Digest}
+		kept, stayed := previous.offered[key]
+		if !stayed || kept.family != c.family {
+			kept = offer{family: c.family, since: generation}
+		}
+		offered[key] = kept
+	}
 	var omitted int
 	if len(candidates) > l.perPlugin {
 		slices.SortFunc(candidates, func(a, b candidate) int { return cmp.Compare(a.id, b.id) })
 		omitted, candidates = len(candidates)-l.perPlugin, candidates[:l.perPlugin]
 	}
-	return part{entries: merge(candidates, previous, l.connections, generation), omitted: omitted}
+	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, offered: offered}
 }
 
 // newEntry is what a descriptor says of an entry of the connection, plugin and host lanes. merge gives it its id, its

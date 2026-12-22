@@ -44,16 +44,49 @@ type Snapshot struct {
 	Omitted map[string]int
 	// Plugins are the names of the running plugins by id, cleaned.
 	Plugins map[string]string
+
+	// The fields below are what was read, for a consumer that judges each declaration itself: nothing is left out of them
+	// for a limit of the index or a rule of admission.
+
+	// Reads counts the builds that read the source. A generation that a change of a family published has the Reads, the
+	// Inventory and the Actions of the generation before.
+	Reads uint64
+	// Inventory is what the source answered, with Connected as the build took it: the last readiness where that was kept.
+	Inventory Inventory
+	// Actions are the actions that the source answered for each running plugin, one list for each route that was read.
+	Actions map[string][][]sdkaction.Descriptor
+	// Families are the host's families and their tools.
+	Families []Family
+
+	offered map[offering]offer
+}
+
+// Offered is the generation from which one family has offered the host tool id with the descriptor of digest without a
+// break, as the builder read the families: a tool that was withdrawn and declared again, or passed to another family, has
+// a later one. A name that two tools claim is offered by neither. It counts every tool that can run, also one that the
+// index has no room for.
+func (s Snapshot) Offered(id, digest string) (uint64, bool) {
+	o, ok := s.offered[offering{id: id, digest: digest}]
+	return o.since, ok
+}
+
+// Family is the tools of one host family as they were read.
+type Family struct {
+	ID, Name string
+	Tools    []HostTool
+}
+
+// ReadFamilies asks every family for its tools.
+func ReadFamilies(families []HostTools) []Family {
+	out := make([]Family, 0, len(families))
+	for _, family := range families {
+		out = append(out, Family{ID: family.ID(), Name: family.Name(), Tools: family.Tools()})
+	}
+	return out
 }
 
 type limits struct {
 	connections, perPlugin, total int
-}
-
-// familyTool is one tool of a host family as the family declares it now.
-type familyTool struct {
-	family string
-	tool   HostTool
 }
 
 type subscriber struct {
@@ -73,9 +106,11 @@ type Builder struct {
 	limits   limits
 	ctx      context.Context //nolint:containedctx // The base of the builder's own reads; Close ends it.
 	cancel   context.CancelFunc
-	// wg counts what may be inside a family, the source or a subscriber: the loop of Request, each [Builder.Build] and each
-	// change of a family. Each is counted under mu, before its first call out, and only while the builder is open.
-	wg sync.WaitGroup
+	// busy counts what may be inside a family, the source or a subscriber: the loop of Request, each [Builder.Build] and each
+	// change of a family. Each is counted under mu, before its first call out, and only while the builder is open. idle is
+	// told when the last of them ends.
+	busy int
+	idle sync.Cond
 
 	// build keeps one pass over the source at a time, and guards the readiness of the last one.
 	build     sync.Mutex
@@ -88,7 +123,11 @@ type Builder struct {
 	plugins     map[string]part
 	names       map[string]string
 	host        part
-	hostApplied uint64 // the read of the families that host is made of
+	hostApplied uint64   // the read of the families that host is made of
+	hostRead    []Family // what that read answered
+	reads       uint64
+	inventory   Inventory
+	actions     map[string][][]sdkaction.Descriptor
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -115,6 +154,7 @@ func New(o Options) *Builder {
 		limits: limits{connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries},
 	}
 	b.ctx, b.cancel = context.WithCancel(base)
+	b.idle.L = &b.mu
 	for _, family := range b.families {
 		stop := family.Subscribe(b.hostChanged)
 		b.mu.Lock()
@@ -137,15 +177,33 @@ func (b *Builder) Request() {
 		return
 	}
 	b.active = true
-	b.wg.Add(1)
+	b.busy++
 	go b.loop()
 }
 
+// leave ends the count of one call that may call out.
+func (b *Builder) leave() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.busy--; b.busy == 0 {
+		b.idle.Broadcast()
+	}
+}
+
+// Wait returns once no build is under way or asked for and no subscriber is being told. A subscriber must not call it.
+func (b *Builder) Wait() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.busy > 0 {
+		b.idle.Wait()
+	}
+}
+
 func (b *Builder) loop() {
-	defer b.wg.Done()
+	defer b.leave()
 	for b.wanted() {
-		hostRead, tools := b.readHost()
-		if !b.next(hostRead, tools) {
+		hostRead, families := b.readHost()
+		if !b.next(hostRead, families) {
 			return
 		}
 		b.deliver()
@@ -162,13 +220,13 @@ func (b *Builder) wanted() bool {
 
 // next makes the build that the signals asked for, and says false when there is none. It looks again once it is its turn to
 // read: a build that was running then has taken the signals that came before it read.
-func (b *Builder) next(hostRead uint64, tools []familyTool) bool {
+func (b *Builder) next(hostRead uint64, families []Family) bool {
 	b.build.Lock()
 	defer b.build.Unlock()
 	if !b.wanted() {
 		return false
 	}
-	b.catchUp(b.ctx, hostRead, tools)
+	b.catchUp(b.ctx, hostRead, families)
 	return true
 }
 
@@ -183,7 +241,7 @@ func (b *Builder) Build(ctx context.Context) bool {
 	if !b.enter() {
 		return false
 	}
-	defer b.wg.Done()
+	defer b.leave()
 	built := b.buildNow(ctx)
 	b.deliver()
 	return built
@@ -196,7 +254,7 @@ func (b *Builder) enter() bool {
 	if b.closed {
 		return false
 	}
-	b.wg.Add(1)
+	b.busy++
 	return true
 }
 
@@ -205,7 +263,7 @@ func (b *Builder) buildNow(ctx context.Context) bool {
 		return true
 	}
 	// The families are asked before the lock is taken: one may say that its tools changed while it answers.
-	hostRead, tools := b.readHost()
+	hostRead, families := b.readHost()
 	if !b.build.TryLock() {
 		if b.subscriberRunning() {
 			b.Request()
@@ -218,7 +276,7 @@ func (b *Builder) buildNow(ctx context.Context) bool {
 	defer cancel()
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
-	b.catchUp(ctx, hostRead, tools)
+	b.catchUp(ctx, hostRead, families)
 	return true
 }
 
@@ -229,9 +287,9 @@ func (b *Builder) subscriberRunning() bool {
 }
 
 // catchUp passes over the source until a pass that no signal overtook is published. build is held.
-func (b *Builder) catchUp(ctx context.Context, hostRead uint64, tools []familyTool) {
+func (b *Builder) catchUp(ctx context.Context, hostRead uint64, families []Family) {
 	for !b.done(ctx) {
-		if b.pass(ctx, hostRead, tools) {
+		if b.pass(ctx, hostRead, families) {
 			return
 		}
 	}
@@ -239,15 +297,15 @@ func (b *Builder) catchUp(ctx context.Context, hostRead uint64, tools []familyTo
 
 // pass reads the source once and publishes what it read with the host's tools. It says false when a signal arrived since it
 // began, and then it leaves everything as it was, the readiness that it may keep once too. build is held.
-func (b *Builder) pass(ctx context.Context, hostRead uint64, tools []familyTool) bool {
+func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) bool {
 	b.mu.Lock()
 	seen := b.signals
 	b.mu.Unlock()
-	read := b.read(ctx)
+	read := b.read(ctx, seen)
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	return b.commit(ctx, seen, b.construct(read, hostRead, tools))
+	return b.commit(ctx, seen, b.construct(read, hostRead, families))
 }
 
 // generation is one that is made and not yet published.
@@ -256,18 +314,21 @@ type generation struct {
 	plugins     map[string]part
 	host        part
 	hostApplied uint64
+	families    []Family
 	snapshot    Snapshot
 }
 
 // construct makes the next generation of what a pass read, and writes nothing. publish is held.
-func (b *Builder) construct(read reading, hostRead uint64, tools []familyTool) generation {
+func (b *Builder) construct(read reading, hostRead uint64, families []Family) generation {
 	number := b.snapshot.Generation + 1
-	host, applied := b.hostAs(hostRead, tools, number)
+	host, applied, hosted := b.hostAs(hostRead, families, number)
 	plugins := make(map[string]part, len(read.actions))
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	return generation{read: read, plugins: plugins, host: host, hostApplied: applied, snapshot: b.compose(number, read.names, host, plugins)}
+	snapshot := b.compose(number, read.names, host, plugins)
+	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
+	return generation{read: read, plugins: plugins, host: host, hostApplied: applied, families: hosted, snapshot: snapshot}
 }
 
 // commit publishes next, and says that the pass is over. When a signal arrived since seen it publishes nothing and says
@@ -285,7 +346,8 @@ func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool
 	b.dirty = false
 	b.readiness, b.partial = next.read.connected, next.read.partial
 	b.plugins, b.names = next.plugins, next.read.names
-	b.host, b.hostApplied = next.host, next.hostApplied
+	b.host, b.hostApplied, b.hostRead = next.host, next.hostApplied, next.families
+	b.reads, b.inventory, b.actions = next.snapshot.Reads, next.snapshot.Inventory, next.snapshot.Actions
 	b.publishLocked(next.snapshot)
 	return true
 }
@@ -308,6 +370,9 @@ type reading struct {
 	actions   map[string]selection
 	connected map[string][]string
 	partial   bool
+	// inventory and lists are what the source answered, for the snapshot.
+	inventory Inventory
+	lists     map[string][][]sdkaction.Descriptor
 }
 
 func (b *Builder) bound(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -317,7 +382,16 @@ func (b *Builder) bound(ctx context.Context) (context.Context, context.CancelFun
 	return context.WithTimeout(ctx, b.timeout)
 }
 
-func (b *Builder) read(ctx context.Context) reading {
+// superseded says that a signal arrived since seen: the pass that started then will publish nothing.
+func (b *Builder) superseded(seen uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.signals != seen
+}
+
+// read reads the source for a pass that started at the signal seen. A pass that a newer signal overtook stops before it
+// sends a plugin a connection: it may be one that the plugin lost.
+func (b *Builder) read(ctx context.Context, seen uint64) reading {
 	inventoryCtx, cancel := b.bound(ctx)
 	defer cancel()
 	inventory := b.source.Inventory(inventoryCtx)
@@ -325,7 +399,8 @@ func (b *Builder) read(ctx context.Context) reading {
 	if !inventory.Complete && inventory.Transient && !b.partial {
 		connected = retainedIDs(b.readiness, inventory.Configured)
 	}
-	out := reading{names: nil, actions: nil, connected: connected, partial: !inventory.Complete}
+	inventory.Connected = connected
+	out := reading{names: nil, actions: nil, connected: connected, partial: !inventory.Complete, inventory: inventory, lists: nil}
 
 	// The actions are read under a bound of their own: a read of the connections that used the whole of its time must not
 	// leave the lists to fail on a context that ended.
@@ -337,30 +412,45 @@ func (b *Builder) read(ctx context.Context) reading {
 	}
 	out.names = make(map[string]string, len(plugins))
 	out.actions = make(map[string]selection, len(plugins))
+	out.lists = make(map[string][][]sdkaction.Descriptor, len(plugins))
 	// The plugins take the room of a generation in the order it lists them, so that nothing is built that it cannot hold.
 	room := b.limits.total
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		out.names[id] = titleText(plugins[id])
-		selected := b.pluginActions(actionCtx, id, inventory, connected, min(b.limits.perPlugin, room))
+		lists, current := b.actionLists(actionCtx, id, inventory, connected, seen)
+		if !current {
+			return out
+		}
+		selected := b.pluginActions(id, lists, inventory, connected, min(b.limits.perPlugin, room))
 		room -= len(selected.actions)
-		out.actions[id] = selected
+		out.actions[id], out.lists[id] = selected, lists
 	}
 	return out
 }
 
-// pluginActions reads the actions of one plugin, its plugin actions and its connection actions on one route, and keeps at
-// most limit of them. A read that fails leaves its actions out.
-func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string, limit int) selection {
-	routes := []string{""}
-	if route, ok := b.listingConnection(plugin, inventory, connected); ok {
-		routes = append(routes, route)
+// actionLists reads the actions of one plugin: its plugin actions, and its connection actions on one route, which is
+// chosen after the first read so that a loan that ended during it is not used. A read that fails leaves its actions out.
+// It says false, and sends no connection, when the pass is superseded.
+func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string, seen uint64) ([][]sdkaction.Descriptor, bool) {
+	const reads = 2 // of the plugin's own actions, and of one connection's
+	lists := make([][]sdkaction.Descriptor, 0, reads)
+	if list, err := b.source.Actions(ctx, plugin, ""); err == nil {
+		lists = append(lists, list)
 	}
-	lists := make([][]sdkaction.Descriptor, 0, len(routes))
-	for _, route := range routes {
+	route, ok := b.listingConnection(plugin, inventory, connected)
+	if b.superseded(seen) {
+		return nil, false
+	}
+	if ok {
 		if list, err := b.source.Actions(ctx, plugin, route); err == nil {
 			lists = append(lists, list)
 		}
 	}
+	return lists, true
+}
+
+// pluginActions keeps at most limit of the actions of one plugin, each with the connections it runs on.
+func (b *Builder) pluginActions(plugin string, lists [][]sdkaction.Descriptor, inventory Inventory, connected map[string][]string, limit int) selection {
 	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}}
 	return selectActions(lists, limit, &runs)
 }
@@ -498,29 +588,21 @@ func retainedIDs(previous, configured map[string][]string) map[string][]string {
 
 // readHost asks every family for its tools, with no lock held: a family may hold its own lock while it says that they
 // changed. The number says which read saw the newer tools.
-func (b *Builder) readHost() (uint64, []familyTool) {
+func (b *Builder) readHost() (uint64, []Family) {
 	b.mu.Lock()
 	b.hostReads++
 	read := b.hostReads
 	b.mu.Unlock()
-	var out []familyTool
-	for _, family := range b.families {
-		id, tools := family.ID(), family.Tools()
-		out = slices.Grow(out, len(tools))
-		for _, tool := range tools {
-			out = append(out, familyTool{family: id, tool: tool})
-		}
-	}
-	return read, out
+	return read, ReadFamilies(b.families)
 }
 
-// hostAs is the host part as a read of the families makes it, and that read, unless a later read made the part already.
-// publish is held.
-func (b *Builder) hostAs(read uint64, tools []familyTool, number uint64) (part, uint64) {
+// hostAs is the host part as a read of the families makes it, that read and what it answered, unless a later read made the
+// part already. publish is held.
+func (b *Builder) hostAs(read uint64, families []Family, number uint64) (part, uint64, []Family) {
 	if read < b.hostApplied {
-		return b.host, b.hostApplied
+		return b.host, b.hostApplied, b.hostRead
 	}
-	return hostPart(tools, b.host.entries, b.limits, number), read
+	return hostPart(families, b.host, b.limits, number), read, families
 }
 
 // hostChanged publishes a generation with the families' tools as they are now before it returns, so that a removed tool is
@@ -529,7 +611,7 @@ func (b *Builder) hostChanged() {
 	if !b.enter() {
 		return
 	}
-	defer b.wg.Done()
+	defer b.leave()
 	b.Request()
 	b.publishHost()
 	b.deliver()
@@ -539,18 +621,19 @@ func (b *Builder) publishHost() {
 	if b.done(b.ctx) {
 		return
 	}
-	read, tools := b.readHost()
+	read, families := b.readHost()
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	number := b.snapshot.Generation + 1
-	host, applied := b.hostAs(read, tools, number)
+	host, applied, hosted := b.hostAs(read, families, number)
 	snapshot := b.compose(number, b.names, host, b.plugins)
+	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.ctx.Err() != nil {
 		return
 	}
-	b.host, b.hostApplied = host, applied
+	b.host, b.hostApplied, b.hostRead = host, applied, hosted
 	b.publishLocked(snapshot)
 }
 
@@ -582,7 +665,9 @@ func (b *Builder) deliver() {
 
 // compose makes the snapshot of the parts. publish is held.
 func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part) Snapshot {
-	next := Snapshot{Generation: number, Changed: false, Entries: nil, Omitted: nil, Plugins: names}
+	next := Snapshot{ //nolint:exhaustruct // The caller sets what was read.
+		Generation: number, Plugins: names, offered: host.offered,
+	}
 	order := slices.Sorted(maps.Keys(plugins))
 	room := b.limits.total
 	same, offset := true, 0
@@ -652,5 +737,5 @@ func (b *Builder) Close() {
 		stop()
 	}
 	b.cancel()
-	b.wg.Wait()
+	b.Wait()
 }

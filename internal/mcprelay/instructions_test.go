@@ -442,7 +442,7 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 	unlinked := devtools.New(devPlugins{}, quietDevServers{}, nil).MCPTools()
 
 	names := func(families ...toolcatalog.HostTools) []string {
-		catalog, _ := hostCatalog(families)
+		catalog, _ := catalogOf(families)
 		var out []string
 		for _, tool := range catalog {
 			if tool.Status == StatusOK {

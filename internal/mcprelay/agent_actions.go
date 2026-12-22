@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 
@@ -68,62 +69,17 @@ func agentActionTools(pluginID, pluginName string, list []sdkaction.Descriptor) 
 	return infos
 }
 
-// agentActionCatalog is the tools of the connection and plugin actions that every running plugin opted in to agents.
-func (r *Relay) agentActionCatalog(ctx context.Context, connected, configured map[string][]string, lent []lentConnection) []ToolInfo {
-	if r.connections == nil {
-		return nil
-	}
-	source, ok := r.connections.(agentActionSource)
-	if !ok {
-		return nil
-	}
-	plugins, err := r.connections.ListPlugins(ctx)
-	if err != nil {
-		return nil
-	}
-	sort.Strings(plugins)
-	r.mu.Lock()
-	cfg := r.cfg
-	r.mu.Unlock()
+// agentActionCatalog is the tools of the connection and plugin actions that every running plugin opted in to agents, as the
+// tool catalog read them: the lists of each plugin, one for each route.
+func (r *Relay) agentActionCatalog(lists map[string][][]sdkaction.Descriptor) []ToolInfo {
 	var out []ToolInfo
-	for _, id := range plugins {
+	for _, id := range slices.Sorted(maps.Keys(lists)) {
 		name := r.pluginName(id)
-		if list, _, listErr := source.ObserveAgentActions(ctx, id, resourcev2.AccessRoute{Connection: ""}); listErr == nil {
-			out = append(out, agentActionTools(id, name, list)...)
-		}
-		route, found := listingConnection(&cfg, id, connected, configured, lent)
-		if !found {
-			continue
-		}
-		if list, _, listErr := source.ObserveAgentActions(ctx, id, resourcev2.AccessRoute{Connection: route}); listErr == nil {
+		for _, list := range lists[id] {
 			out = append(out, agentActionTools(id, name, list)...)
 		}
 	}
 	return out
-}
-
-// listingConnection names a connection to read the connection actions of plugin id under. The descriptors do not depend on the
-// connection (the hub reads them with no catalog of the plugin), so any connection that the plugin may run on serves: its own, else
-// one that it may borrow. A borrowed one is sent to the plugin on that route, so it is one that the plugin may use: lent to it and
-// started, exposed by the person for this plugin under that owner, and not blocked by the owner. Each loan is judged for its own
-// owner alone. A plugin with no such connection has no connection to run a connection action on, and offers none: no id of a
-// connection that fails any of it is sent.
-func listingConnection(cfg *Config, id string, connected, configured map[string][]string, lent []lentConnection) (string, bool) {
-	for _, ids := range [][]string{connected[id], configured[id]} {
-		if len(ids) > 0 {
-			return slices.Min(ids), true
-		}
-	}
-	var usable []string
-	for _, loan := range lent {
-		if loan.consumer == id && loan.started && cfg.BorrowAllowed(id, loan.owner, loan.connection.ID) {
-			usable = append(usable, loan.connection.ID)
-		}
-	}
-	if len(usable) == 0 {
-		return "", false
-	}
-	return slices.Min(usable), true
 }
 
 // hubPin is what the person is asked about, taken before the question. The plugin instance that runs the action and, for an action

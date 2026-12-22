@@ -366,7 +366,7 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 			}), nil
 	})
 	if err == nil {
-		s.Relay.requestDiscovery() // what a plugin that borrows a connection lists depends on the access of the connections
+		s.Relay.builder.Request() // what a plugin that borrows a connection lists depends on the access of the connections
 	}
 	return err
 }
@@ -676,7 +676,7 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 			"Allow access", scope, details), nil
 	})
 	if err == nil {
-		s.Relay.requestDiscovery()
+		s.Relay.builder.Request()
 	}
 	return err
 }

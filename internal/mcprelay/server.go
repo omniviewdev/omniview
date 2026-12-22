@@ -144,9 +144,7 @@ type Relay struct {
 	readTimeout          time.Duration
 	discoveryTimeout     time.Duration
 	clock                Clock // the time the relay reads for the trust in its inventory (discovery.go) and for its notifications (subscriptions.go)
-	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
-	resyncMu             sync.Mutex
 	stopped              bool
 	listenerCancel       context.CancelFunc
 	unsubscribeInventory func()
@@ -161,18 +159,21 @@ type Relay struct {
 	instructionsReading atomic.Bool // a snapshot can outlive the discovery that asked for it
 	instructionsText    string      // guarded by mu: the composed instructions
 
+	// builder keeps the tool catalog that the relay publishes: it reads the plugins, the connections and the families, and
+	// the relay projects each of its generations (project).
+	builder *toolcatalog.Builder
+
 	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
 	loaded                bool
 	catalog               []ToolInfo
 	configRevision        uint64
-	toolsRevision         uint64 // orders concurrent callbacks before they read the host and plugin snapshots
+	projected             uint64 // the last generation of the builder that was projected
+	projectedReads        uint64 // the builds of the builder whose read of the connections was taken
 	settingsCtx           context.Context
 	settingsCancel        context.CancelFunc
 	inventoryReady        bool
-	inventoryPartial      bool // the last published discovery could not read every connection input
-	discoveryDirty        bool
-	discoveryRunning      bool
+	inventoryPartial      bool      // the last published discovery could not read every connection input
 	inventoryUntil        time.Time // the instant of the relay's clock after which a request asks for a discovery: the last one is trusted no longer (discovery.go)
 	discoveredConnections map[string][]string
 	configuredConnections map[string][]string
@@ -249,6 +250,10 @@ func New(o Options) *Relay {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
 	r.authority.OnSessionEnd(r.sessionEnded)
+	r.builder = toolcatalog.New(toolcatalog.Options{
+		Context: invocation.HostContext(r.lifecycleCtx), Source: catalogSource{relay: r}, Families: r.hostTools,
+		Timeout: r.discoveryTimeout,
+	})
 	r.instructionsText = hostText()
 	r.instructionSource = o.Instructions
 	if r.instructionSource != nil {
@@ -262,15 +267,16 @@ func New(o Options) *Relay {
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
 	}
-	for _, family := range r.hostTools {
-		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
-	}
 	if o.BorrowedChanged != nil {
-		r.unsubscribeBorrowed = o.BorrowedChanged(r.requestDiscovery)
+		r.unsubscribeBorrowed = o.BorrowedChanged(r.builder.Request)
 	}
 	r.wireProviders()
+	r.builder.Subscribe(func(toolcatalog.Snapshot) { r.project() })
 	return r
 }
+
+// Catalog is the builder of the tool catalog that the relay publishes. The relay owns it and closes it when it stops.
+func (r *Relay) Catalog() *toolcatalog.Builder { return r.builder }
 
 // Start loads the document, registers tools and starts the listener
 // when enabled. It starts nothing that runs on its own: discovery follows the
@@ -291,8 +297,7 @@ func (r *Relay) ServiceShutdown() error {
 	r.stopped = true
 	r.authority.Retire()
 	r.mu.Unlock()
-	r.resyncMu.Lock()
-	r.resyncMu.Unlock()
+	r.builder.Close()
 	if r.unsubscribeInventory != nil {
 		r.unsubscribeInventory()
 	}
@@ -301,9 +306,6 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	if r.unsubscribeInstructions != nil {
 		r.unsubscribeInstructions()
-	}
-	for _, unsubscribe := range r.unsubscribeHost {
-		unsubscribe()
 	}
 	for _, unsubscribe := range r.unsubscribeProviders {
 		unsubscribe()
@@ -674,10 +676,10 @@ func (r *Relay) inventoryPlugins(ctx context.Context) []string {
 // borrower alone (a document from before borrowed connections were decided for their owner), its first owner-scoped row: the
 // restrictions of the old row, and nothing of an allowance. The row is saved once, the first time the inventory sees the loan. A
 // borrowed connection is reached only on an explicit allowance under its owner, so the row opens nothing. Caller holds mu.
-func (r *Relay) carryLegacyLocked(lent []lentConnection) {
+func (r *Relay) carryLegacyLocked(lent []toolcatalog.Loan) {
 	var next *Config
 	for _, loan := range lent {
-		scope := Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}
+		scope := Scope{PluginID: loan.Consumer, OwnerID: loan.Owner, ConnectionID: loan.Connection}
 		if r.cfg.hasRow(scope) {
 			continue
 		}
@@ -728,114 +730,83 @@ func (r *Relay) lentBy(ctx context.Context, consumer, owner string) []lentConnec
 	return out
 }
 
-// requestDiscovery coalesces notifications without blocking their producer.
-func (r *Relay) requestDiscovery() {
-	r.mu.Lock()
-	if !r.loaded || r.stopped {
-		r.mu.Unlock()
-		return
-	}
-	r.discoveryDirty = true
-	if r.discoveryRunning {
-		r.mu.Unlock()
-		return
-	}
-	r.discoveryRunning = true
-	r.resyncMu.Lock()
-	r.mu.Unlock()
-	go r.discoverLoop()
-}
-
-// resync provides synchronous initial discovery and explicit refreshes.
+// resync provides synchronous initial discovery and explicit refreshes: it builds the catalog on this goroutine and
+// publishes it before it returns. While subscribers of the builder are told and another build is under way, it asks for a
+// build instead, which the relay publishes when it ends.
 func (r *Relay) resync() {
+	if !r.ready() {
+		return
+	}
+	r.builder.Build(invocation.HostContext(r.lifecycleCtx))
+	r.project()
+}
+
+// project publishes the last generation of the tool catalog as the relay's catalog, and projects the policy over it. A
+// generation is taken once, and never after a newer one. One that no read of the loaded host is behind publishes nothing.
+// The connections are taken from a generation whose builds read them anew; one that a change of a family published has
+// those that are taken already.
+func (r *Relay) project() {
+	snapshot := r.builder.Snapshot()
+	// Asked before the catalog is made of it, and again when it is published: another publication may run meanwhile.
 	r.mu.Lock()
-	if !r.loaded || r.stopped {
-		r.mu.Unlock()
-		return
-	}
-	r.discoveryDirty = true
-	if r.discoveryRunning {
-		r.mu.Unlock()
-		return
-	}
-	r.discoveryRunning = true
-	r.resyncMu.Lock()
+	wanted := r.wantsLocked(snapshot)
 	r.mu.Unlock()
-	r.discoverLoop()
-}
-
-func (r *Relay) discoverLoop() {
-	for {
-		r.mu.Lock()
-		if r.stopped || !r.discoveryDirty {
-			r.discoveryRunning = false
-			r.resyncMu.Unlock()
-			r.mu.Unlock()
-			return
-		}
-		r.discoveryDirty = false
-		revision := r.configRevision
-		r.mu.Unlock()
-		r.discover(revision)
+	if !wanted {
+		return
 	}
-}
-
-func (r *Relay) discover(revision uint64) {
-	hosted, hostCalls := hostCatalog(r.hostTools)
+	hosted, hostCalls := hostCatalog(snapshot.Families)
+	stampOfferings(hosted, snapshot)
 	refused, refusedErr := r.refusedIDs()
-	catalog := hosted
-	listingCtx := invocation.HostContext(r.lifecycleCtx)
-	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
-	defer discoveryCancel()
-	connected := map[string][]string{}
-	configured := map[string][]string{}
-	complete := true
-	lent := r.grantInventory(listingCtx)
-	if r.connections != nil {
-		inventory := r.readConnections(discoveryCtx)
-		configured, connected, complete = inventory.configured, inventory.connected, inventory.complete
-		catalog = append(catalog, r.resourceGroupCatalog(configured)...)
-		// The actions are read under a bound of their own: a read of the connection states that used the whole of discoveryCtx must not leave the hub's lists to fail on a context that ended.
-		actionCtx, actionCancel := context.WithTimeout(listingCtx, r.discoveryTimeout)
-		catalog = append(catalog, r.agentActionCatalog(actionCtx, connected, configured, lent)...)
-		actionCancel()
-	}
+	catalog := slices.Concat(hosted, r.resourceGroupCatalog(snapshot.Inventory.Configured), r.agentActionCatalog(snapshot.Actions))
 	catalog = withListConnections(catalog)
-
 	finalizeCatalog(catalog)
 	refuseHostCalls(catalog, hostCalls)
-	borrowed := map[string][]string{}
-	for _, loan := range lent {
-		key := lentKey(loan.consumer, loan.owner)
-		borrowed[key] = append(borrowed[key], loan.connection.ID)
-	}
-	r.recomposeInstructions(discoveryCtx)
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stopped || r.discoveryDirty {
+	if !r.wantsLocked(snapshot) {
 		return
 	}
+	r.projected = snapshot.Generation
 	r.quarantineLocked(refused, refusedErr)
-	r.carryLegacyLocked(lent)
-	if r.configRevision != revision {
-		// Discovery is policy-independent, but publication must use a fresh fence.
-		// Keep the inventory and project only the current revision.
-		revision = r.configRevision
+	read := snapshot.Reads > r.projectedReads
+	if read {
+		r.carryLegacyLocked(snapshot.Inventory.Lent)
 	}
 	catalogChanged := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
 	r.hostCalls = hostCalls
-	r.inventoryReady = true
-	r.inventoryPartial = !complete
-	r.discoveredConnections = connected
-	r.configuredConnections = configured
-	r.discoveredBorrowed = borrowed
-	r.inventoryUntil = r.clock.Now().Add(inventoryTrust(complete))
 	if catalogChanged {
 		r.authority.UpdateCatalog(catalog)
 	}
-	r.advanceGenerationLocked()
-	r.projectPolicyLocked(revision, catalogChanged)
+	if read {
+		r.takeInventoryLocked(snapshot)
+		r.advanceGenerationLocked()
+	}
+	r.projectPolicyLocked(r.configRevision, catalogChanged)
+}
+
+// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it and nothing as
+// new is published. Caller holds mu.
+func (r *Relay) wantsLocked(snapshot toolcatalog.Snapshot) bool {
+	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected
+}
+
+// takeInventoryLocked takes the connections and loans that a build read, and how long they are trusted. Caller holds mu.
+func (r *Relay) takeInventoryLocked(snapshot toolcatalog.Snapshot) {
+	inventory := snapshot.Inventory
+	borrowed := map[string][]string{}
+	for _, loan := range inventory.Lent {
+		key := lentKey(loan.Consumer, loan.Owner)
+		borrowed[key] = append(borrowed[key], loan.Connection)
+	}
+	r.projectedReads = snapshot.Reads
+	r.inventoryReady = true
+	r.inventoryPartial = !inventory.Complete
+	r.discoveredConnections = inventory.Connected
+	r.configuredConnections = inventory.Configured
+	r.discoveredBorrowed = borrowed
+	r.inventoryUntil = r.clock.Now().Add(inventoryTrust(inventory.Complete))
 }
 
 // resourceGroupCatalog is the grouped resource tools of every plugin that has
@@ -885,47 +856,6 @@ func withListConnections(catalog []ToolInfo) []ToolInfo {
 		}
 	}
 	return catalog
-}
-
-// toolsChanged publishes the cheap snapshot of the host's own tools before
-// returning. Resource discovery remains coalesced, but removed or replaced
-// tools must not retain callable handlers while an unrelated resource scan
-// runs: the grouped resource tools and the actions of the hub of the last
-// discovery are kept until the next one.
-func (r *Relay) toolsChanged() {
-	r.mu.Lock()
-	r.toolsRevision++
-	revision := r.toolsRevision
-	r.mu.Unlock()
-
-	hosted, hostCalls := hostCatalog(r.hostTools)
-	refused, refusedErr := r.refusedIDs()
-	catalog := hosted
-	r.mu.Lock()
-	if !r.loaded || r.stopped || r.toolsRevision != revision {
-		r.mu.Unlock()
-		return
-	}
-	r.discoveryDirty = true
-	for _, tool := range r.catalog {
-		// The grouped tools and the hub's actions are read by discovery, which this pass does not repeat.
-		if tool.Group != "" || tool.actionPin != nil {
-			catalog = append(catalog, tool)
-		}
-	}
-	catalog = withListConnections(catalog)
-	finalizeCatalog(catalog)
-	refuseHostCalls(catalog, hostCalls)
-	r.quarantineLocked(refused, refusedErr)
-	changed := !sameCatalog(r.catalog, catalog)
-	r.catalog = catalog
-	r.hostCalls = hostCalls
-	if changed {
-		r.authority.UpdateCatalog(catalog)
-	}
-	r.projectPolicyLocked(r.configRevision, changed)
-	r.mu.Unlock()
-	r.requestDiscovery()
 }
 
 // ownerOfLocked is the plugin that owns the tool named mcpName in the catalog now, or "" when no tool has the name.
@@ -1546,7 +1476,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 }
 
 func (r *Relay) inventoryChanged() {
-	r.requestDiscovery()
+	r.builder.Request()
 	r.mu.Lock()
 	active := r.loaded && !r.stopped
 	r.mu.Unlock()
