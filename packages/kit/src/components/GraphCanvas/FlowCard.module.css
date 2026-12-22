@@ -3,7 +3,6 @@
   .item {
     --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
-    --_status: var(--_hue);
     --_mark: var(--ov-fg-muted);
     --_secondary: var(--ov-fg-muted);
     --_mark-tint: var(--ov-bg-popup);
@@ -157,8 +156,13 @@
     min-height: 0;
   }
 
-  .item[data-ov-full-card] .name,
+  /* Not a grid: `text-overflow` does not apply to the text of a grid container, so a long second line would be cut with no ellipsis. */
   .item[data-ov-full-card] .words > .detail {
+    align-self: center;
+    min-width: 0;
+  }
+
+  .item[data-ov-full-card] .name {
     display: grid;
     align-content: center;
     grid-template-columns: minmax(0, 1fr);
@@ -231,6 +235,10 @@
   }
 
   .count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-2);
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-control);
     background-color: var(--_tint);
@@ -429,25 +437,20 @@
     border-color: var(--_mark);
   }
 
-  :is(.cell, .item)[data-ov-activity='healthy'] {
+  .cell[data-ov-activity='healthy'] {
     --_status: var(--ov-status-healthy);
   }
 
-  :is(.cell, .item)[data-ov-activity='progress'] {
+  .cell[data-ov-activity='progress'] {
     --_status: var(--ov-status-progress);
   }
 
-  :is(.cell, .item)[data-ov-activity='attention'] {
+  .cell[data-ov-activity='attention'] {
     --_status: var(--ov-status-attention);
   }
 
-  :is(.cell, .item)[data-ov-activity='error'] {
+  .cell[data-ov-activity='error'] {
     --_status: var(--ov-status-error);
-  }
-
-  .item[data-ov-block] {
-    background-color: var(--_status);
-    border-color: var(--_status);
   }
 
   /* Inset the edge without moving the card's contents or replacing a selection halo. */
@@ -481,6 +484,68 @@
     border-color: var(--ov-status-error);
   }
 
+  /* A block of the overview is filled only by a verdict. Without one it is neutral, so that the hue of a kind never passes for a status, and the kind is a thin edge. Widths are in screen pixels: the camera scales the card. */
+  .item[data-ov-block] {
+    --_px: calc(1px / var(--_zoom, 1));
+
+    background-color: var(--ov-bg-popup);
+  }
+
+  .item[data-ov-block]:not([data-ov-mark]) {
+    border-color: var(--ov-graph-ring);
+    border-width: var(--_px);
+  }
+
+  .item[data-ov-block]:not([data-ov-tone])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-tab);
+    border-left: calc(2 * var(--_px)) solid var(--_hue);
+    pointer-events: none;
+  }
+
+  .item[data-ov-block][data-ov-tone='healthy'] {
+    --_fill: var(--ov-status-healthy);
+  }
+
+  .item[data-ov-block][data-ov-tone='progress'] {
+    --_fill: var(--ov-status-progress);
+  }
+
+  .item[data-ov-block][data-ov-tone='attention'] {
+    --_fill: var(--ov-status-attention);
+  }
+
+  .item[data-ov-block][data-ov-tone='error'] {
+    --_fill: var(--ov-status-error);
+  }
+
+  .item[data-ov-block][data-ov-tone] {
+    background-color: var(--_fill);
+  }
+
+  .item[data-ov-block][data-ov-tone]:not([data-ov-mark]) {
+    border-color: var(--_fill);
+  }
+
+  /* The glyph of a failing or attention block keeps one size on screen, larger than the block if it must be. */
+  .alarm {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: var(--ov-bg-popup);
+    transform: translate(-50%, -50%) scale(calc(1 / var(--_zoom, 1)));
+    pointer-events: none;
+  }
+
   .item[data-ov-dimmed] {
     opacity: 0.58;
   }
@@ -502,5 +567,75 @@
   .item[data-ov-focused] {
     outline: 2px dashed var(--ov-fg);
     outline-offset: 4px;
+  }
+
+  /* The system's colours replace ours. A verdict is then a glyph's shape, and at overview a solid block: the fills are drawn here, because the browser would paint every one of them as the canvas. */
+  @media (forced-colors: active) {
+    /* The system colours of this mode, private so that the token guard on colour properties still holds everywhere else. */
+    .item,
+    .cell,
+    .alarm {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+      --_system-accent: Highlight;
+    }
+
+    /* The mark inside a filled glyph keeps its own paint, which can be the colour of the glyph itself. */
+    .item svg[data-ov-status-glyph] path ~ path {
+      fill: var(--_system-ground);
+    }
+
+    .item[data-ov-block],
+    .item[data-ov-block][data-ov-tone],
+    .cell {
+      forced-color-adjust: none;
+      color: var(--_system-ink);
+      background-color: var(--_system-ground);
+      background-image: none;
+    }
+
+    .cell {
+      border: 1px solid var(--_system-ink);
+    }
+
+    .item[data-ov-block]:not([data-ov-mark]),
+    .item[data-ov-block][data-ov-tone]:not([data-ov-mark]) {
+      border-color: var(--_system-ink);
+    }
+
+    .item[data-ov-block][data-ov-mark] {
+      border-color: var(--_system-ink);
+    }
+
+    .item[data-ov-block]::before {
+      content: none;
+    }
+
+    .item[data-ov-block]:is([data-ov-tone='attention'], [data-ov-tone='error']),
+    .cell[data-ov-activity='error'] {
+      background-color: var(--_system-ink);
+    }
+
+    .cell[data-ov-activity='attention'] {
+      background-image: linear-gradient(135deg, var(--_system-ink) 50%, var(--_system-ground) 50%);
+    }
+
+    .item[data-ov-block][data-ov-selected] {
+      border-color: var(--_system-accent);
+      box-shadow: 0 0 0 calc(3 * var(--_px)) var(--_system-accent);
+    }
+
+    .item[data-ov-block][data-ov-focused] {
+      outline-color: var(--_system-ink);
+    }
+
+    .alarm {
+      border: 1px solid var(--_system-ink);
+      background-color: var(--_system-ground);
+    }
+
+    .item .alarm svg[data-ov-status-glyph] {
+      color: var(--_system-ink);
+    }
   }
 }

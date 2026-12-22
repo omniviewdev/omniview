@@ -335,7 +335,8 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                       </span>
                     )}
                   </th>
-                  <td>{row.kind}</td>
+                  {/* The caller's line stands with what the resource is, as on the card. */}
+                  <td>{row.sublabel === undefined ? row.kind : `${row.kind} · ${row.sublabel}`}</td>
                   {grouped ? <td id={groupId}>{row.group ?? ''}</td> : null}
                   <td>
                     {node.activity === undefined ? row.state : (

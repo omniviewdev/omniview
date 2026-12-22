@@ -26,6 +26,8 @@ export type GraphRow = {
   readonly kind: string;
   /** The caller's `stateLabel`, else the part's words for state and activity, with any current flow status. */
   readonly state: string;
+  /** The caller's `sublabel`, often the reason of a failure, when the state does not already say it. */
+  readonly sublabel?: string | undefined;
   /** The words of a mark of a comparison, if the node has one. */
   readonly mark: string | undefined;
   readonly hidden: number;
@@ -279,11 +281,13 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     const context = failureText === undefined || own === undefined ? failureText ?? own : `${own} · ${failureText}`;
     const reduction = rollup === undefined ? placed.reduction : `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`;
     const facts = isFlow ? nodeDetails(node) : NO_DETAILS;
+    const words = label === undefined || label === '' ? state ?? WORDS.state[node.state] : state === undefined || state === label ? label : `${state} · ${label}`;
     rows.push({
       node,
       centre: placed.centre ?? node === model.centre,
       kind: kindLabel(kinds, node),
-      state: label === undefined || label === '' ? state ?? WORDS.state[node.state] : state === undefined || state === label ? label : `${state} · ${label}`,
+      state: words,
+      ...(node.sublabel === undefined || node.sublabel === '' || words.split(' · ').includes(node.sublabel) ? undefined : { sublabel: node.sublabel }),
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
       slots: notes.get(node.id) ?? [],
@@ -324,6 +328,10 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
   }
 
   const sentences = [head.join(', ')];
+  if (row.sublabel !== undefined) {
+    sentences.push(row.sublabel);
+  }
+
   if (row.waiting) {
     sentences.push(words.listWaiting);
   }

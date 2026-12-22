@@ -337,3 +337,23 @@ describe('GraphCanvas live status', () => {
     }
   });
 });
+
+describe('the frame on a card’s second line', () => {
+  it('is left to the header of the drawn frame, a deeper frame included', () => {
+    const groups = [{ id: 'outer', label: 'Outer' }, { id: 'middle', label: 'Middle', parentId: 'outer' }, { id: 'deep', label: 'Deep', parentId: 'middle' }];
+    const nodes: CanvasNode[] = [['near', 'middle'], ['far', 'deep']].map(([id, groupId]) => ({ id: id!, groupId, kind: 'application', label: id!, step: 1, state: 'present' }));
+    const { container } = render(<GraphCanvas {...FLOW} nodes={nodes} edges={[]} groups={groups} onSelect={vi.fn()} />);
+    expect(container.textContent).toContain('Middle / Deep');
+    for (const name of [/near/, /far/]) {
+      expect(screen.getByRole('img', { name }).textContent).not.toMatch(/Middle|Deep/);
+    }
+  });
+});
+
+describe('the caller’s sublabel in the list', () => {
+  it('stands with the kind of its row', () => {
+    const nodes: CanvasNode[] = [{ id: 'store', kind: 'application', label: 'store', step: 1, state: 'present', activity: 'error', sublabel: 'Cannot reach replica' }];
+    render(<GraphCanvas {...FLOW} view="list" onViewChange={vi.fn()} nodes={nodes} edges={[]} onSelect={vi.fn()} />);
+    expect(screen.getByRole('cell', { name: 'Application · Cannot reach replica' })).toBeTruthy();
+  });
+});

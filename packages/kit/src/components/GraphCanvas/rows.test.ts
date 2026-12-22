@@ -396,3 +396,18 @@ it('names the boundaries of an original that waits for room, though its set has 
   expect(rows.find(({ node }) => node.id === 'queued-a')).toMatchObject({ waiting: true, context: 'Parent: room-0 · Boundary: Queue' });
   expect(context('queued-b')).toBe('Parent: room-0');
 });
+
+describe('the caller’s sublabel in rows', () => {
+  it('is in the row and its spoken sentences, and not repeated when the state already says it', () => {
+    const nodes: CanvasNode[] = [
+      { ...member('store'), activity: 'error', sublabel: 'Cannot reach replica' },
+      { ...member('echo'), stateLabel: 'Ready', sublabel: 'Ready' },
+    ];
+    const rows = graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] });
+    const store = rows.find(({ node }) => node.id === 'store')!;
+    expect(store.sublabel).toBe('Cannot reach replica');
+    expect(describeRow(store, wordsFor(SAMPLE_NOUNS), false)).toMatch(/error\. Cannot reach replica\./i);
+    expect(rows.find(({ node }) => node.id === 'echo')!.sublabel).toBeUndefined();
+  });
+
+});

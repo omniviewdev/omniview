@@ -2327,7 +2327,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             }}
           />
         ) : (
-          <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom}>
+          /* The overview's blocks keep their edges and glyphs at one size on screen. */
+          <div ref={camera} className={styles.camera} data-ov-camera="true" data-ov-zoom={zoom} style={{ '--_zoom': zoom === 'overview' ? viewport.k : undefined }}>
             <ProgressMotionContext.Provider value={progress}>
               {blank ? null : <GraphSceneView
                 scene={frame.scene}

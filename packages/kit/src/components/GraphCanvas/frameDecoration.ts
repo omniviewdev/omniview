@@ -55,11 +55,13 @@ function controlsFor(labels: FrameLabels, layout: GraphLayout, shaped: ShapedGra
 }
 
 /** Resolve innermost scopes by identity, not by comparing the possibly repeated or shortened labels in the drawing. */
-function scopesFor(nodes: readonly CanvasNode[], names: FrameLabels['names']): ReadonlyMap<string, string> {
+function scopesFor(nodes: readonly CanvasNode[], { names, groups }: Pick<FrameLabels, 'names' | 'groups'>): ReadonlyMap<string, string> {
   const scopes = new Map<string, string>();
   if (names.size > 0) {
+    // A drawn frame's header already says where its cards are.
+    const drawn = new Set(groups.map((frame) => frame.id));
     for (const { id, groupId } of nodes) {
-      const name = groupId === undefined ? undefined : names.get(groupId);
+      const name = groupId === undefined || drawn.has(groupId) ? undefined : names.get(groupId);
       if (name !== undefined) {
         scopes.set(id, name);
       }
@@ -79,7 +81,7 @@ export function useFrameDecoration({ layout, model, groups, lanes, shaped, direc
     }
 
     const result = frameLabels(drawing, model, groups ?? [], lanes, shaped);
-    return { ...result, scopes: scopesFor(shaped?.nodes ?? model.nodes, result.names) };
+    return { ...result, scopes: scopesFor(shaped?.nodes ?? model.nodes, result) };
   }, [drawing, model, groups, lanes, shaped]);
   const interactive = onCollapse !== undefined;
   const controls = useMemo(() => interactive && labels !== undefined && drawing !== undefined ? controlsFor(labels, drawing, shaped) : NO_CONTROLS, [interactive, labels, drawing, shaped]);

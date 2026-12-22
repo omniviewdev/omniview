@@ -1955,6 +1955,7 @@ export type GraphRow = {
     readonly centre: boolean;
     readonly kind: string;
     readonly state: string;
+    readonly sublabel?: string | undefined;
     readonly mark: string | undefined;
     readonly hidden: number;
     readonly slots: readonly string[];

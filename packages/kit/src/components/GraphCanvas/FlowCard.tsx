@@ -4,6 +4,7 @@ import { Badge } from '../Badge';
 import { Icon } from '../Icon';
 import { KindTile } from '../KindTile';
 import { MiddleEllipsis } from '../MiddleEllipsis';
+import { worstStatusRole, type StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import { nodeDetails } from './describe';
@@ -36,6 +37,18 @@ type Observation = Pick<CanvasNode, 'state' | 'stateLabel' | 'activity' | 'mark'
 const PRIORITY: Readonly<Record<Activity, number>> = { healthy: 0, progress: 1, attention: 2, error: 3 };
 const SIGNS: Readonly<Record<GraphMark, string>> = { added: '+', removed: '−', changed: '≠' };
 const GRID_LIMIT = 8 * 3;
+
+/** What a block of the overview may be filled with. A thing that only runs, is stopped or informs has no verdict to colour, so it stays neutral, as one without a status does. */
+function blockTone(activity: Activity | undefined, role: StatusRole | undefined): Activity | undefined {
+  const verdicts: Activity[] = [];
+  for (const each of [activity, role]) {
+    if (each === 'healthy' || each === 'progress' || each === 'attention' || each === 'error') {
+      verdicts.push(each);
+    }
+  }
+
+  return worstStatusRole(verdicts) as Activity | undefined;
+}
 
 /** A missing observation is not a verdict. The 24 visible squares are only a sample, never the basis of the totals. */
 function totals(members: readonly CanvasNode[]) {
@@ -222,8 +235,6 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const name = node.fullLabel ?? node.label;
   const stack = form === 'stack' && rollup !== undefined;
   const title = stack && node.kindLabel !== undefined && node.kindLabel.trim() !== '' ? node.kindLabel : name;
-  const detail = rollup === undefined ? [node.kindLabel, node.scope, node.fullSublabel ?? node.sublabel].filter(Boolean).join(' · ') : '';
-  const description = rollup?.report ?? detail;
   const full = zoom === 'full';
   const small = form === 'pill';
   const hasDock = docked !== undefined && docked.length > 0;
@@ -240,10 +251,16 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const role = aggregate?.role ?? status?.role;
   const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
   const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
+  // The caller's own line is often the reason of a failure, so it leads: the kind repeats the icon and the line may be cut. A status that already says the same word does not say it twice.
+  const sublabel = node.fullSublabel ?? node.sublabel;
+  const detail = rollup === undefined ? [sublabel === word ? undefined : sublabel, node.kindLabel, node.scope].filter(Boolean).join(' · ') : '';
+  const description = rollup?.report ?? detail;
+  const tone = zoom === 'overview' ? blockTone(activity, role) : undefined;
+  const alarm = tone === 'attention' || tone === 'error' ? tone : undefined;
   const spoken = [title, description, describe(node, activity), statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
-  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} />;
-  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(detail))}>{detail}</span> : null;
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} quiet={hover && full} />;
+  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(hover ? undefined : detail))}>{detail}</span> : null;
   return (
     <>
       <Item
@@ -268,9 +285,14 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
         data-ov-muted={muted ? 'true' : undefined}
         data-ov-dimmed={node.dimmed ? 'true' : undefined}
         data-ov-block={zoom === 'overview' ? 'true' : undefined}
+        data-ov-tone={tone}
         data-ov-has-dock={full && hasDock ? 'true' : undefined}
       >
-        {zoom === 'overview' ? null : (
+        {zoom === 'overview' ? alarm === undefined ? null : (
+          <span className={statusPaintClass(styles.alarm, alarm)} data-ov-part="alarm" data-ov-role={alarm}>
+            <StatusGlyph role={alarm} size={12} />
+          </span>
+        ) : (
           <>
             <span className={styles.line}>
               <Art icon={node.icon} node={node} small={small} inGap={inGap} onImageError={onImageError} />
@@ -282,8 +304,15 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               </span>
               {!full || small ? observation : null}
               {aggregate !== undefined && (stack || !full) ? (
-                <span className={styles.count} data-ov-part="status-rollup" {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total)))}>
-                  {`${String(aggregate.affected)}/${String(aggregate.total)}`}
+                // With nothing affected a ratio would read as "none ready": the plain count says how many there are.
+                <span
+                  className={aggregate.affected === 0 ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
+                  data-ov-part="status-rollup"
+                  data-ov-role={aggregate.affected === 0 ? undefined : aggregate.role}
+                  {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total)))}
+                >
+                  {aggregate.affected === 0 ? null : <StatusGlyph role={aggregate.role} size={12} />}
+                  {String(aggregate.affected === 0 ? aggregate.total : aggregate.affected)}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
