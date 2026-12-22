@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -114,7 +115,7 @@ type typeActionReader interface {
 }
 
 // errNoResourceHost says that the relay has no host to read resource types of yet: a later pass may.
-var errNoResourceHost = resourcev2.NewError("UNAVAILABLE", "No resource host is ready.")
+var errNoResourceHost = resourcev2.NewError(codeUnavailable, "No resource host is ready.")
 
 // TypeActions reads the actions of one resource type with the hub's index read. A connections service without one has no
 // actions to index.
@@ -127,7 +128,16 @@ func (s catalogSource) TypeActions(ctx context.Context, pluginID, connectionID, 
 	if !ok {
 		return nil, resourcev2.NewError(codeUnsupported, "Actions are not indexed for this host.")
 	}
-	return reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
+	list, err := reader.IndexActions(ctx, pluginID, resourcev2.AccessRoute{Connection: connectionID}, typ, catalog)
+	if err != nil {
+		// What the transport timed out, ended or lost says nothing of the type. Its class is the resource lanes' own: a
+		// plugin's transport answers in gRPC statuses, which carry no resource code.
+		switch code := apperror.ForResource(err, "").Code; code {
+		case codeTimeout, codeUnavailable, "CANCELLED":
+			return nil, resourcev2.NewError(code, "The read of the type's actions may succeed later.")
+		}
+	}
+	return list, err
 }
 
 // BorrowAllowed is the person's decision about a loan.

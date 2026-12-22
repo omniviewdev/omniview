@@ -679,6 +679,409 @@ func TestTheFillSendsNothingWhileABuildIsUnderWay(t *testing.T) {
 	})
 }
 
+// A read that may succeed later ends its connection's reads for the pass, and every other connection is read all the same.
+func TestReadsThatKeepFailingStarveNoOtherConnection(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"a", "b"}, resourceType("t0"), resourceType("t1"), resourceType("t2"), resourceType("t3"))
+	source.onTypeActions = func(_ context.Context, route, _ string) error {
+		if route == "fixture-plugin/a" {
+			return resourcev2.NewError("UNAVAILABLE", "no")
+		}
+		return nil
+	}
+	b := newBuilder(t, source)
+	held(t, b)
+
+	_, actions := source.reads()
+	ofA := 0
+	for _, read := range actions {
+		if strings.HasPrefix(read, "fixture-plugin/a/") {
+			ofA++
+		}
+	}
+	assert.LessOrEqual(t, ofA, fillReads)
+	for i := range 4 {
+		assert.Contains(t, actions, fmt.Sprintf("fixture-plugin/b/t%d", i))
+	}
+}
+
+// What failed goes last in the next pass, so that types that keep failing do not keep the others from being read.
+func TestTypesThatFailedAreReadLast(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("t0"), resourceType("t1"), resourceType("t2"), resourceType("t3"))
+	source.onTypeActions = func(_ context.Context, _, typ string) error {
+		if typ == "t0" || typ == "t1" {
+			return resourcev2.NewError("UNAVAILABLE", "no")
+		}
+		return nil
+	}
+	b := newBuilder(t, source)
+	held(t, b)
+	for range 3 {
+		b.Request()
+		b.Wait()
+	}
+
+	for _, typ := range []string{"t2", "t3"} {
+		assert.True(t, byID(t, b.Snapshot(), "fixture-plugin/op/"+typ+"/get").Resource.ActionsIndexed, typ)
+	}
+}
+
+// A connection whose reads hang holds up no other connection, whose entries are published when its last read ends.
+func TestAHungConnectionHoldsUpNoOther(t *testing.T) {
+	for name, hang := range map[string]func(*fakeSource, chan struct{}){
+		"its types": func(s *fakeSource, release chan struct{}) {
+			s.onTypes = func(_ context.Context, route string) error {
+				if route == "fixture-plugin/a" {
+					<-release
+				}
+				return nil
+			}
+		},
+		"its actions": func(s *fakeSource, release chan struct{}) {
+			s.onTypeActions = func(_ context.Context, route, _ string) error {
+				if route == "fixture-plugin/a" {
+					<-release
+				}
+				return nil
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				source := newFakeSource()
+				source.connect(fixturePlugin, []string{"a"}, resourceType("x"), resourceType("y"))
+				source.connect("other-plugin", []string{"b"}, resourceType("z"), resourceType("w"))
+				release := make(chan struct{})
+				hang(source, release)
+				b := New(Options{Source: source})
+				defer b.Close()
+				b.Build(t.Context())
+				b.HoldResources()
+				synctest.Wait()
+
+				assert.Contains(t, resourceEntries(b.Snapshot()), "other-plugin/action/z/check")
+				assert.Contains(t, resourceEntries(b.Snapshot()), "other-plugin/action/w/check")
+				close(release)
+				b.Wait()
+			})
+		})
+	}
+}
+
+// Connections take turns, from the one after the last that was read, and one whose types could not be read goes last.
+func TestConnectionsTakeTurns(t *testing.T) {
+	a, b, c := resourceRoute{"p", "a"}, resourceRoute{"p", "b"}, resourceRoute{"p", "c"}
+	routes := []resourceRoute{a, b, c}
+	assert.Equal(t, []resourceRoute{a, b, c}, turnOrder(routes, resourceRoute{}, nil))
+	assert.Equal(t, []resourceRoute{c, a, b}, turnOrder(routes, b, nil))
+	assert.Equal(t, []resourceRoute{b, c, a}, turnOrder(routes, c, map[resourceRoute]bool{a: true}))
+}
+
+// Readiness that is kept after a read that may pass is for the relay's own list: the fill reads only what the last build
+// read as connected.
+func TestTheFillReadsOnlyConnectionsReadAsConnected(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	source.forgetReads()
+	source.mu.Lock()
+	source.inventory.Connected, source.inventory.Complete, source.inventory.Transient = nil, false, true
+	source.mu.Unlock()
+	b.Build(t.Context())
+	b.Wait()
+
+	types, _ := source.reads()
+	assert.Empty(t, types)
+	assert.Equal(t, []string{"c1"}, b.Snapshot().Inventory.Connected[fixturePlugin], "the list keeps the readiness")
+	assert.Empty(t, byID(t, b.Snapshot(), "fixture-plugin/op/widgets/get").Connections)
+}
+
+// A release that a new hold overtook leaves no entry of the released one behind, and takes nothing of the new one's.
+func TestANewHoldPublishesWhatItReads(t *testing.T) {
+	source := newFakeSource()
+	bare := resourceType("widgets")
+	bare.Capabilities = bare.Capabilities[:2] // no action: one change of what was read
+	source.connect(fixturePlugin, []string{"c1"}, bare)
+	b := newBuilder(t, source)
+	held(t, b)
+	other := resourceType("gears")
+	other.Capabilities = bare.Capabilities
+	source.mu.Lock()
+	source.types["fixture-plugin/c1"] = typesOf("2", other)
+	source.mu.Unlock()
+	// What a release and a hold between its two steps come to: the new hold's fill starts over with nothing dropped yet.
+	b.mu.Lock()
+	released := b.holdEpoch
+	b.holdEpoch++
+	b.wakeFillLocked(true)
+	b.mu.Unlock()
+	b.Wait()
+
+	require.Equal(t, []string{"fixture-plugin/op/gears/enumerate", "fixture-plugin/op/gears/get"}, resourceEntries(b.Snapshot()))
+	b.dropResources(released)
+	require.NotEmpty(t, resourceEntries(b.Snapshot()), "the release drops what was its own")
+}
+
+// What a retirement marked is in no publication until it is read again.
+func TestMarkedActionsAreLeftOutUntilReadAgain(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	source.onTypes = func(context.Context, string) error { return resourcev2.NewError("UNAVAILABLE", "no") }
+
+	b.Invalidate(fixturePlugin, "c1")
+	b.Wait()
+
+	assert.Equal(t, []string{"fixture-plugin/op/widgets/enumerate", "fixture-plugin/op/widgets/get"}, resourceEntries(b.Snapshot()))
+	assert.False(t, byID(t, b.Snapshot(), "fixture-plugin/op/widgets/get").Resource.ActionsIndexed)
+	b.Build(t.Context())
+	assert.Len(t, resourceEntries(b.Snapshot()), 2, "nor in a build's")
+}
+
+// An action declared alike on a type that two connections describe otherwise is two entries, each with its own words and
+// its own completeness.
+func TestActionsOfTypesDescribedOtherwiseStayApart(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("gears"))
+	renamed := resourceType("gears")
+	renamed.DisplayName = "Cog"
+	source.types["fixture-plugin/c2"] = typesOf("1", renamed)
+	b := newBuilder(t, source)
+	held(t, b)
+
+	kinds := map[string][]string{}
+	for _, entry := range b.Snapshot().Entries {
+		if entry.Lane == LaneAction {
+			kinds[entry.Resource.Kind] = entry.Connections
+		}
+	}
+	assert.Equal(t, map[string][]string{"Widget": {"c1"}, "Cog": {"c2"}}, kinds)
+
+	source.onTypeActions = func(_ context.Context, route, _ string) error {
+		if route == "fixture-plugin/c2" {
+			return resourcev2.NewError("INVALID_RESPONSE", "no")
+		}
+		return nil
+	}
+	b.Invalidate(fixturePlugin, "")
+	b.Wait()
+	indexed := map[string]bool{}
+	for _, entry := range b.Snapshot().Entries {
+		if entry.Lane == LaneOp && entry.Name == "get" {
+			indexed[entry.Resource.Kind] = entry.Resource.ActionsIndexed
+		}
+	}
+	assert.Equal(t, map[string]bool{"Widget": true, "Cog": false}, indexed)
+}
+
+// What has no entry is counted once for each thing left out, over the connections.
+func TestOmittedCountsEachThingLeftOut(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	source.types["fixture-plugin/c1"] = typesOf("1", resourceType("widgets"), resourceType("a\u200b"), resourceType("both\u200b"))
+	source.types["fixture-plugin/c2"] = typesOf("1", resourceType("widgets"), resourceType("b\u200b"), resourceType("both\u200b"))
+	b := newBuilder(t, source)
+	held(t, b)
+
+	assert.Equal(t, 3, b.Snapshot().Omitted[fixturePlugin])
+}
+
+// A capability declared twice is one operation, and what it leaves out is counted once.
+func TestARepeatedCapabilityIsReadOnce(t *testing.T) {
+	declared := resourceType("widgets")
+	var hidden resourcev2.NativeQueryDescriptor
+	hidden.Language, hidden.InputSchema = "bad\u200blang", *closedSchema()
+	declared.NativeQueries = []resourcev2.NativeQueryDescriptor{hidden}
+	query := resourcev2.Capability{Operation: resourcev2.OperationNativeQuery}
+	declared.Capabilities = append(declared.Capabilities, query, query, query)
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, declared)
+	b := newBuilder(t, source)
+	held(t, b)
+
+	assert.Equal(t, 1, b.Snapshot().Omitted[fixturePlugin])
+}
+
+// The plugin's room bounds what the fill keeps of the actions of all its types.
+func TestTheRoomOfAPluginBoundsTheActionsKept(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("a"), resourceType("b"), resourceType("c"))
+	for route := range source.typeActions {
+		source.typeActions[route] = []sdkaction.Descriptor{resourceAction("x"), resourceAction("y"), resourceAction("z")}
+	}
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 3
+	held(t, b)
+
+	b.publish.Lock()
+	var kept []string
+	for _, state := range b.fill.routes {
+		for _, typ := range state.types {
+			for _, action := range typ.actions {
+				kept = append(kept, action.id)
+			}
+		}
+	}
+	b.publish.Unlock()
+	slices.Sort(kept)
+	assert.Equal(t, []string{"fixture-plugin/action/a/x", "fixture-plugin/action/a/y", "fixture-plugin/action/a/z"}, kept)
+	assert.Equal(t, []string{"fixture-plugin/action/a/x", "fixture-plugin/action/a/y", "fixture-plugin/action/a/z"}, resourceEntries(b.Snapshot()))
+	assert.Equal(t, 12, b.Snapshot().Omitted[fixturePlugin], "six operations and six actions")
+}
+
+// A query language is exact in the entry's id and redacted in its words.
+func TestAQueryLanguageIsRedactedInProse(t *testing.T) {
+	const language = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	declared := resourceType("widgets")
+	var query resourcev2.NativeQueryDescriptor
+	query.Language, query.InputSchema = language, *closedSchema()
+	declared.NativeQueries = []resourcev2.NativeQueryDescriptor{query}
+	declared.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationNativeQuery}}
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, declared)
+	b := newBuilder(t, source)
+	held(t, b)
+
+	entry := byID(t, b.Snapshot(), "fixture-plugin/op/widgets/query."+language)
+	assert.NotContains(t, entry.Summary, language)
+	assert.NotContains(t, entry.Title, language)
+}
+
+// A read that ended with its context says nothing of the type, and is made again.
+func TestAReadEndedByItsContextIsMadeAgain(t *testing.T) {
+	for name, failure := range map[string]error{
+		"deadline": context.DeadlineExceeded, "cancelled": context.Canceled,
+		"TIMEOUT": resourcev2.NewError("TIMEOUT", "no"), "CANCELLED": resourcev2.NewError("CANCELLED", "no"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newFakeSource()
+			source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+			var reads atomic.Int32
+			source.onTypeActions = func(context.Context, string, string) error {
+				if reads.Add(1) == 1 {
+					return failure
+				}
+				return nil
+			}
+			b := newBuilder(t, source)
+			held(t, b)
+			b.Request()
+			b.Wait()
+
+			assert.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/check")
+		})
+	}
+}
+
+// A synchronous build, which is no signal, ends the pass too: a read it overtook is not kept.
+func TestABuildThatOvertookAReadDropsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newFakeSource()
+		source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+		release := make(chan struct{})
+		var reads atomic.Int32
+		source.onTypeActions = func(context.Context, string, string) error {
+			if reads.Add(1) == 1 {
+				<-release
+			}
+			return nil
+		}
+		b := New(Options{Source: source})
+		defer b.Close()
+		b.Build(t.Context())
+		b.HoldResources()
+		synctest.Wait()
+		source.mu.Lock()
+		source.inventory.Connected = map[string][]string{}
+		source.mu.Unlock()
+		b.Build(t.Context())
+		close(release)
+		b.Wait()
+		source.mu.Lock()
+		source.inventory.Connected = map[string][]string{fixturePlugin: {"c1"}}
+		source.mu.Unlock()
+		b.Build(t.Context())
+		b.Wait()
+
+		assert.Equal(t, int32(2), reads.Load(), "read again once connected")
+	})
+}
+
+// signalling is a failure that says, when it is asked what it is, that something moved.
+type signalling struct{ moved func() }
+
+func (signalling) Error() string { return "no" }
+
+func (s signalling) Is(error) bool {
+	s.moved()
+	return false
+}
+
+// A signal that arrives between a read's end and the keeping of it drops it.
+func TestASignalBeforeAnAnswerIsKeptDropsIt(t *testing.T) {
+	t.Run("its actions", func(t *testing.T) {
+		source := newFakeSource()
+		source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+		b := newBuilder(t, source)
+		var once sync.Once
+		source.onTypeActions = func(context.Context, string, string) error {
+			var failure error
+			once.Do(func() { failure = signalling{moved: b.Request} })
+			return failure
+		}
+		held(t, b)
+
+		assert.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/check")
+	})
+	t.Run("its types", func(t *testing.T) {
+		source := newFakeSource()
+		source.connect(fixturePlugin, []string{"c1"}, resourceType("gears"))
+		b := newBuilder(t, source)
+		var shown []string
+		b.Subscribe(func(s Snapshot) { shown = append(shown, resourceEntries(s)...) })
+		var once sync.Once
+		route := source.types["fixture-plugin/c1"]
+		route.Metrics = func(string) bool {
+			once.Do(func() {
+				source.mu.Lock()
+				source.types["fixture-plugin/c1"] = typesOf("2", resourceType("widgets"))
+				source.mu.Unlock()
+				b.Request()
+			})
+			return false
+		}
+		source.types["fixture-plugin/c1"] = route
+		held(t, b)
+
+		assert.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/op/widgets/get")
+		assert.NotContains(t, shown, "fixture-plugin/op/gears/get")
+	})
+}
+
+// A plugin that stopped takes what was read of it: once it runs again it is read again.
+func TestAStoppedPluginIsReadAgain(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	build := func(edit func()) {
+		source.mu.Lock()
+		edit()
+		source.mu.Unlock()
+		b.Build(t.Context())
+		b.Wait()
+	}
+	build(func() { delete(source.plugins, fixturePlugin) })
+	source.forgetReads()
+	build(func() { source.plugins[fixturePlugin] = fixturePlugin })
+
+	_, actions := source.reads()
+	assert.Equal(t, []string{"fixture-plugin/c1/widgets"}, actions)
+}
+
 // A build before the host is ready has no inventory to fill from.
 func TestAHoldBeforeTheFirstBuildReadsNothing(t *testing.T) {
 	source := newFakeSource()

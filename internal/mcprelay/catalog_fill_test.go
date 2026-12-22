@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -105,8 +104,8 @@ func TestTheFillReadsOverTheControllerOnlyWhileHeld(t *testing.T) {
 		"alpha/action/opaque/items/calculate", "alpha/op/opaque/items/delete", "alpha/op/opaque/items/enumerate",
 		"alpha/op/opaque/items/query.fixture.filter.v1",
 	}, ops)
-	assert.Positive(t, service.typeReads.Load())
-	assert.Positive(t, service.actionReads.Load())
+	assert.EqualValues(t, 1, service.typeReads.Load())
+	assert.EqualValues(t, 1, service.actionReads.Load())
 	assert.Equal(t, started, provider.starts.Load(), "the fill starts no connection")
 	assert.Equal(t, builds, builder.Snapshot().Reads, "a read of the fill asks for no build")
 	release()
@@ -222,8 +221,15 @@ func fillOver(t *testing.T, relay *Relay, connections ...string) *toolcatalog.Bu
 type parityService struct {
 	*laneService
 	index typeActionReader
-	// one keeps the index reads apart: the generated provider counts its calls with no lock of its own.
+	// one keeps the reads apart: the generated provider counts its calls with no lock of its own, and the fill reads two
+	// connections at once.
 	one *sync.Mutex
+}
+
+func (s parityService) Catalog(ctx context.Context, plugin string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	s.one.Lock()
+	defer s.one.Unlock()
+	return s.laneService.Catalog(ctx, plugin, request)
 }
 
 func (s parityService) Features(context.Context, string) (resourcev2.FeatureSet, error) {
@@ -313,6 +319,9 @@ type heldCatalog struct {
 	*generatedNativeSource
 	armed         atomic.Bool
 	entered, hold chan struct{}
+	// competing is the count of reads, once set, after which one read waits too: reading says it does, until resume.
+	competing       atomic.Int32
+	reading, resume chan struct{}
 }
 
 func (p *heldCatalog) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -320,19 +329,24 @@ func (p *heldCatalog) Catalog(ctx context.Context, request resourcev2.CatalogReq
 	if p.armed.CompareAndSwap(true, false) {
 		close(p.entered)
 		<-p.hold
+	} else if p.competing.Add(-1) == 0 {
+		close(p.reading)
+		<-p.resume
 	}
 	return catalog, err
 }
 
 // Just after a connect the fill can read a catalog before the route has a binding, and that read retires what the registry
-// holds of the route. A run observed meanwhile fails closed or runs, and a run observed after runs.
+// is acquiring for the route. A cold acquisition that is under way then fails closed, and the next one succeeds.
 func TestARunObservedWhileTheFillReadsFailsClosedAtWorst(t *testing.T) {
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
+	reading, finish := make(chan struct{}), make(chan struct{})
 	provider := &heldCatalog{
 		generatedNativeSource: &generatedNativeSource{epoch: epoch, revision: "one", actions: true},
 		entered:               make(chan struct{}), hold: make(chan struct{}),
+		reading: reading, resume: finish,
 	}
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })))
 	ctrl.Run(context.Background())
@@ -343,6 +357,8 @@ func TestARunObservedWhileTheFillReadsFailsClosedAtWorst(t *testing.T) {
 		require.NoError(t, ctrl.OnPluginStop("fixture", config.PluginMeta{}))
 		require.NoError(t, shutdown.ServiceShutdown())
 	})
+	hub, ok := ctrl.(typeObserver)
+	require.True(t, ok)
 	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: ctrl, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
@@ -350,24 +366,33 @@ func TestARunObservedWhileTheFillReadsFailsClosedAtWorst(t *testing.T) {
 	builder := fillOver(t, relay, "route-a")
 	<-provider.entered
 
-	observed := generatedTools(t, ctrl)
+	// The fill has its catalog and has not been admitted yet. An acquisition of the route's actions starts and is held.
+	observe := func() error {
+		_, _, observeErr := hub.ObserveActions(invocation.HostContext(t.Context()), "fixture", resourcev2.AccessRoute{Connection: "route-a"}, "opaque/items")
+		return observeErr
+	}
+	provider.competing.Store(1)
+	observed := make(chan error, 1)
+	go func() { observed <- observe() }()
+	<-reading
 	close(provider.hold)
 	builder.Wait()
+	close(finish)
 
-	run := func(tools []ToolInfo) error {
-		_, runErr := DispatchResource(invocation.HostContext(t.Context()), ctrl, findGenerated(t, tools, "route-a", opResourceAction),
-			json.RawMessage(`{"input":{"kind":"map","value":{"amount":{"kind":"int64","value":"7"}}}}`))
-		return runErr
-	}
-	if err = run(observed); err != nil {
-		require.Equal(t, "RESET_REQUIRED", apperror.ForResource(err, "").Code, err.Error())
-	}
-	require.NoError(t, run(generatedTools(t, ctrl)))
-	var actions []string
+	err = <-observed
+	require.Error(t, err)
+	require.Equal(t, "RESET_REQUIRED", apperror.ForResource(err, "").Code, err.Error())
+	require.NoError(t, observe())
+	var indexed []string
 	for _, entry := range builder.Snapshot().Entries {
 		if strings.HasPrefix(entry.ID, "fixture/action/") {
-			actions = append(actions, entry.ID)
+			indexed = append(indexed, entry.ID)
 		}
 	}
-	require.Equal(t, []string{"fixture/action/opaque/items/calculate"}, actions)
+	require.Equal(t, []string{"fixture/action/opaque/items/calculate"}, indexed)
+}
+
+// typeObserver observes the actions of a type as a run does.
+type typeObserver interface {
+	ObserveActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, actions.ActionObservation, error)
 }

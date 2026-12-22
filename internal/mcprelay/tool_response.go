@@ -13,6 +13,7 @@ import (
 const (
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
 	codeTimeout          = "TIMEOUT"
+	codeUnavailable      = "UNAVAILABLE"
 	codeUnsupported      = "UNSUPPORTED"
 	codeUnavailable      = "UNAVAILABLE"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."

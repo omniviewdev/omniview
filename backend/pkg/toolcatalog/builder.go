@@ -132,7 +132,11 @@ type Builder struct {
 	inventory   Inventory
 	actions     map[string][][]sdkaction.Descriptor
 	fill        fillState               // what the fill has read under the hold (fill.go)
+	fillVersion uint64                  // counts the changes of what the fill read, across holds
 	resources   map[string]resourcePart // the resource entries of each plugin, made of it
+	// confirmed are the connections that the last build read as connected: the fill reads no other, where the relay's
+	// projection keeps the last readiness.
+	confirmed map[string][]string
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -158,6 +162,7 @@ type Builder struct {
 	// filling says that the fill's goroutine runs, fillDirty that it is asked for a pass, and fillAll that the pass is over
 	// every connected connection.
 	filling, fillDirty, fillAll bool
+	cursor                      resourceRoute // the connection whose read was taken last
 }
 
 // New makes a builder and subscribes to the families. It reads nothing until [Builder.Request], [Builder.Build] or a change
@@ -347,7 +352,7 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	resources := b.resourceParts(read.inventory, read.names, plugins, number)
+	resources := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
 	return generation{
@@ -372,7 +377,7 @@ func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool
 	b.plugins, b.names = next.plugins, next.read.names
 	b.host, b.hostApplied, b.hostRead = next.host, next.hostApplied, next.families
 	b.reads, b.inventory, b.actions = next.snapshot.Reads, next.snapshot.Inventory, next.snapshot.Actions
-	b.resources = next.resources
+	b.resources, b.confirmed = next.resources, next.read.confirmed
 	b.prune(next.read.inventory, next.read.names)
 	b.publishLocked(next.snapshot)
 	b.commits, b.readAt = b.commits+1, seen
@@ -390,7 +395,8 @@ func (b *Builder) prune(inventory Inventory, names map[string]string) {
 		_, running := names[route.plugin]
 		if !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection) {
 			delete(b.fill.routes, route)
-			b.fill.changed(route.plugin)
+			delete(b.fill.failed, route)
+			b.changed(route.plugin)
 		}
 	}
 }
@@ -412,6 +418,7 @@ type reading struct {
 	names     map[string]string
 	actions   map[string]selection
 	connected map[string][]string
+	confirmed map[string][]string // connected as the source read it
 	partial   bool
 	// inventory and lists are what the source answered, for the snapshot.
 	inventory Inventory
@@ -438,12 +445,15 @@ func (b *Builder) read(ctx context.Context, seen uint64) reading {
 	inventoryCtx, cancel := b.bound(ctx)
 	defer cancel()
 	inventory := b.source.Inventory(inventoryCtx)
-	connected := inventory.Connected
+	connected, confirmed := inventory.Connected, inventory.Connected
 	if !inventory.Complete && inventory.Transient && !b.partial {
 		connected = retainedIDs(b.readiness, inventory.Configured)
 	}
 	inventory.Connected = connected
-	out := reading{names: nil, actions: nil, connected: connected, partial: !inventory.Complete, inventory: inventory, lists: nil}
+	out := reading{
+		names: nil, actions: nil, connected: connected, confirmed: confirmed, partial: !inventory.Complete, inventory: inventory,
+		lists: nil,
+	}
 
 	// The actions are read under a bound of their own: a read of the connections that used the whole of its time must not
 	// leave the lists to fail on a context that ended.
@@ -680,7 +690,7 @@ func (b *Builder) publishResources() {
 // entries as they are now. publish is held.
 func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
 	number := b.snapshot.Generation + 1
-	resources := b.resourceParts(b.inventory, b.names, b.plugins, number)
+	resources := b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, number)
 	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
 	b.mu.Lock()
@@ -717,6 +727,12 @@ func (b *Builder) deliver() {
 	}
 	b.delivering = false
 	b.mu.Unlock()
+}
+
+// confirmedOnly is inventory with only the connections that were read as connected.
+func confirmedOnly(inventory Inventory, confirmed map[string][]string) Inventory {
+	inventory.Connected = confirmed
+	return inventory
 }
 
 // compose makes the snapshot of the parts. publish is held.

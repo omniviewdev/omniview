@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -50,8 +51,8 @@ type routeState struct {
 	provider, revision string
 	// types are the admitted types, in the order of their ids.
 	types []*typeState
-	// omitted counts the types and query languages that have no entry.
-	omitted     int
+	// omitted are the types and query languages that have no entry.
+	omitted     omissions
 	scopeValues bool
 	// seen is the last mark that was taken into account.
 	seen uint64
@@ -65,41 +66,90 @@ type typeState struct {
 	// facet is what the type's entries say of it, with ActionsIndexed set.
 	facet    *ResourceFacet
 	keywords []string
+	// face is the digest of what the entries say of the type, apart from whether its actions are indexed.
+	face string
 	// within says that the type is one of the first maxIndexedTypes. pending says that its actions are to be read, and
 	// indexed that nothing of them is missing.
 	within, pending, indexed bool
 	actions                  []actionFact
-	// left counts the actions that cannot be shown.
-	left int
+	// left are the actions that have no entry.
+	left omissions
+	// failed orders the types whose last read may succeed later: 0 for one that did not fail so.
+	failed uint64
+}
+
+// maxOmitted bounds the things left out that are told apart, for one connection or one type. Past it each is counted
+// alone, so a count over several connections may then count one thing twice.
+const maxOmitted = 4096
+
+// omissions are the things that have no entry, told apart by digest so that several connections count one once.
+type omissions struct {
+	keys map[[sha256.Size]byte]struct{}
+	more int
+}
+
+func (o *omissions) add(parts ...string) {
+	o.addKey(sha256.Sum256([]byte(strings.Join(parts, "\x00"))))
+}
+
+func (o *omissions) addKey(key [sha256.Size]byte) {
+	if _, known := o.keys[key]; known {
+		return
+	}
+	if len(o.keys) >= maxOmitted {
+		o.more++
+		return
+	}
+	if o.keys == nil {
+		o.keys = map[[sha256.Size]byte]struct{}{}
+	}
+	o.keys[key] = struct{}{}
+}
+
+func (o omissions) clone() omissions { return omissions{keys: maps.Clone(o.keys), more: o.more} }
+
+func (o omissions) equal(other omissions) bool {
+	return o.more == other.more && maps.Equal(o.keys, other.keys)
 }
 
 func compareTypeID(t *typeState, id string) int { return cmp.Compare(t.id, id) }
 
+// cmpStrings orders pairs of strings.
+func cmpStrings(a, a2, b, b2 string) int { return cmp.Or(cmp.Compare(a, b), cmp.Compare(a2, b2)) }
+
+// compareFailed orders what did not fail first, and then what failed longest ago.
+func compareFailed(a, b uint64) int { return cmp.Compare(a, b) }
+
 // opFact is one operation of a type.
 type opFact struct{ name, id, digest string }
 
-// actionFact is the entry of one action of a type.
+// actionFact is what an entry of one action of a type is made of. The entry is made only for what the plugin's room keeps.
 type actionFact struct {
-	id, digest string
-	entry      *Entry
+	id string
+	// digest is the descriptor's, and variant tells apart what the entries of one id say: the descriptor and the type.
+	digest, variant      string
+	name, title, summary string
+	keywords             []string
+	effect               sdkaction.Effect
+	hints                Hints
+	scope                sdkaction.Scope
 }
 
 // admitTypes is what of a connection's types the index has: each admitted type with its operations.
 func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 	out := &routeState{
-		provider: answer.Catalog.Provider, revision: answer.Catalog.Revision, types: nil, omitted: 0, scopeValues: false, seen: 0,
+		provider: answer.Catalog.Provider, revision: answer.Catalog.Revision, types: nil, omitted: omissions{keys: nil, more: 0},
+		scopeValues: false, seen: 0,
 	}
 	declared := answer.Catalog.Types
 	admitted := make(map[string]bool, min(len(declared), l.types))
 	first := firstIDs{limit: l.types, kept: nil}
 	shown := make([]bool, len(declared))
-	total := 0
 	for i := range declared {
 		if shown[i] = ShowableType(&declared[i], answer.Catalog.Provider); !shown[i] {
-			out.omitted++
+			out.omitted.add("type", declared[i].Type)
 			continue
 		}
-		total++
 		first.add(declared[i].Type)
 	}
 	ids := first.sorted()
@@ -110,19 +160,18 @@ func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 			continue
 		}
 		if _, kept := slices.BinarySearch(ids, t.Type); !kept {
+			out.omitted.add("type", t.Type)
 			continue
 		}
 		admitted[t.Type] = true
-		state, unshown, ok := admitType(plugin, t, answer)
-		out.omitted += unshown
+		state, ok := admitType(plugin, t, answer, &out.omitted)
 		if !ok {
-			out.omitted++
+			out.omitted.add("type", t.Type)
 			continue
 		}
 		out.types = append(out.types, state)
 		out.scopeValues = out.scopeValues || answer.Features.Has(resourcev2.FeatureScopeValues) && len(t.QueryDimensions) > 0
 	}
-	out.omitted += max(total-l.types, 0)
 	slices.SortFunc(out.types, func(a, b *typeState) int { return cmp.Compare(a.id, b.id) })
 	for i, state := range out.types {
 		state.within = i < l.indexed
@@ -147,11 +196,11 @@ func (t *typeState) setIndexed(indexed bool) {
 // the digest only tells whether the declaration moved.
 type declaredType resourcev2.ResourceType
 
-// admitType is one type with its operations, and how many of its query languages cannot be shown.
-func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes) (*typeState, int, bool) {
+// admitType is one type with its operations; the query languages that cannot be shown are added to left.
+func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, left *omissions) (*typeState, bool) {
 	encoded, err := json.Marshal((*declaredType)(t))
 	if err != nil {
-		return nil, 0, false
+		return nil, false
 	}
 	var group string
 	if t.Presentation != nil {
@@ -163,12 +212,12 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes) 
 		ActionsIndexed: true,
 	}
 	state := &typeState{
-		id: t.Type, digest: sha256.Sum256(encoded), ops: nil, facet: facet, keywords: keywordList(t.Keywords),
-		within: false, pending: false, indexed: true, actions: nil, left: 0,
+		id: t.Type, digest: sha256.Sum256(encoded), ops: nil, facet: facet, keywords: keywordList(t.Keywords), face: "",
+		within: false, pending: false, indexed: true, actions: nil, left: omissions{keys: nil, more: 0}, failed: 0,
 	}
 	var names []string
 	var get, actionable bool
-	var unshown int
+	var queried bool
 	for _, capability := range t.Capabilities {
 		switch capability.Operation {
 		case resourcev2.OperationGet:
@@ -177,13 +226,10 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes) 
 		case resourcev2.OperationEnumerate:
 			names = append(names, "enumerate")
 		case resourcev2.OperationNativeQuery:
-			for i := range t.NativeQueries {
-				language := &t.NativeQueries[i]
-				if !agentout.ShownAsIs(language.Language, agentout.LabelBytes) || !ShowableSchema(&language.InputSchema) {
-					unshown++
-					continue
-				}
-				names = append(names, opQuery+language.Language)
+			// The languages are the type's, not the capability's: one that is declared again adds nothing.
+			if !queried {
+				queried = true
+				names = append(names, queryNames(t, left)...)
 			}
 		case resourcev2.OperationCreate:
 			names = append(names, "create")
@@ -211,13 +257,28 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes) 
 	said := strings.Join(slices.Concat(
 		[]string{facet.Type, facet.Kind, facet.Group}, facet.ShortNames, []string{""}, facet.Categories, []string{""}, state.keywords,
 	), "\x00")
+	state.face = contentDigest(said)
 	state.ops = make([]opFact, 0, len(names))
 	for _, name := range names {
 		state.ops = append(state.ops, opFact{name: name, id: resourceID(plugin, LaneOp, t.Type, name), digest: contentDigest(name, said)})
 	}
 	// pending and indexed are what they are within the bound: admitTypes drops them past it.
 	state.pending, state.indexed = actionable, !actionable
-	return state, unshown, true
+	return state, true
+}
+
+// queryNames are the operations of the query languages of t that can be shown; the others are added to left.
+func queryNames(t *resourcev2.ResourceType, left *omissions) []string {
+	var names []string
+	for i := range t.NativeQueries {
+		language := &t.NativeQueries[i]
+		if !agentout.ShownAsIs(language.Language, agentout.LabelBytes) || !ShowableSchema(&language.InputSchema) {
+			left.add("language", t.Type, language.Language)
+			continue
+		}
+		names = append(names, opQuery+language.Language)
+	}
+	return names
 }
 
 func contentDigest(parts ...string) string {
@@ -225,42 +286,62 @@ func contentDigest(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// admitActions are the entries of the actions of a type that an agent is offered, at most limit of them, and how many cannot
-// be shown or are past the limit.
-func admitActions(plugin string, facet *ResourceFacet, list []sdkaction.Descriptor, limit int) ([]actionFact, int) {
-	out := make([]actionFact, 0, min(len(list), limit))
-	seen := make(map[string]bool, min(len(list), limit))
-	var left int
+// admitActions are what the entries of the actions of a type that an agent is offered are made of, the first limit of them
+// by id, and what of them has no entry.
+func admitActions(plugin string, t *typeState, list []sdkaction.Descriptor, limit int) ([]actionFact, omissions) {
+	var left omissions
+	eligible := make([]*sdkaction.Descriptor, 0, len(list))
 	for i := range list {
 		d := &list[i]
 		if !EligibleResourceAction(d) {
 			continue
 		}
-		if !agentout.ShownAsIs(d.ID, agentout.LabelBytes) || !ShowableSchema(d.ParamsSchema) || len(out) == limit {
-			left++
+		if !agentout.ShownAsIs(d.ID, agentout.LabelBytes) || !ShowableSchema(d.ParamsSchema) {
+			left.add("action", t.id, d.ID)
+			continue
+		}
+		eligible = append(eligible, d)
+	}
+	slices.SortStableFunc(eligible, func(x, y *sdkaction.Descriptor) int { return cmp.Compare(x.ID, y.ID) })
+	out := make([]actionFact, 0, min(len(eligible), limit))
+	for i, d := range eligible {
+		if i > 0 && d.ID == eligible[i-1].ID {
+			continue
+		}
+		if len(out) >= limit {
+			left.add("action", t.id, d.ID)
 			continue
 		}
 		digest, err := sdkaction.DescriptorDigest(*d)
-		if err != nil || seen[d.ID] {
+		if err != nil {
 			continue
 		}
-		seen[d.ID] = true
 		title := titleText(d.Label)
 		if title == "" {
 			title = titleText(d.ID)
 		}
-		out = append(out, actionFact{id: resourceID(plugin, LaneAction, facet.Type, d.ID), digest: digest, entry: &Entry{
-			ID: "", Plugin: plugin, Lane: LaneAction, Name: d.ID, Title: title, Summary: summaryText(d.Description),
-			Keywords: keywordList(d.Keywords), Resource: facet, Effect: d.Effect,
-			Hints: Hints{
+		out = append(out, actionFact{
+			id: resourceID(plugin, LaneAction, t.id, d.ID), digest: digest, variant: contentDigest(digest, t.face),
+			name: d.ID, title: title, summary: summaryText(d.Description), keywords: keywordList(d.Keywords), effect: d.Effect,
+			hints: Hints{
 				ReadOnly: d.Effect == sdkaction.EffectRead, Destructive: d.Effect == sdkaction.EffectDestructive,
 				Idempotent: d.Idempotent, OpenWorld: d.OpenWorld,
 			},
-			TrustedRead: trustedRead(LaneAction, d.ID, d.Effect), Scope: d.Scope, Owner: "", Connections: nil, MoreConnections: 0,
-			PolicyKey: policyKey(LaneAction, plugin, d.ID), Digest: digest, Generation: 0, descriptor: nil, mcpName: "",
-		}})
+			scope: d.Scope,
+		})
 	}
 	return out, left
+}
+
+// newActionEntry is the entry of the action that fact was read from.
+func newActionEntry(plugin string, fact *actionFact, facet *ResourceFacet) *Entry {
+	return &Entry{
+		ID: "", Plugin: plugin, Lane: LaneAction, Name: fact.name, Title: fact.title, Summary: fact.summary,
+		Keywords: fact.keywords, Resource: facet, Effect: fact.effect, Hints: fact.hints,
+		TrustedRead: trustedRead(LaneAction, fact.name, fact.effect), Scope: fact.scope, Owner: "", Connections: nil,
+		MoreConnections: 0, PolicyKey: policyKey(LaneAction, plugin, fact.name), Digest: fact.digest, Generation: 0,
+		descriptor: nil, mcpName: "", variant: fact.variant,
+	}
 }
 
 // newOpEntry is the entry of an operation of a type. Its words are the host's, but for the type's own cleaned ones.
@@ -293,7 +374,8 @@ func newOpEntry(plugin, name, digest string, facet *ResourceFacet, keywords []st
 	case opScopeValues:
 		summary, scope = "List the values of a query dimension.", sdkaction.ScopeConnection
 	default:
-		summary, scope = "Query "+kind+" resources with "+strings.TrimPrefix(name, opQuery)+".", sdkaction.ScopeType
+		// The entry's name holds the language exactly; its words are redacted as any text of a plugin.
+		summary, scope = "Query "+kind+" resources with "+titleText(strings.TrimPrefix(name, opQuery))+".", sdkaction.ScopeType
 	}
 	// An operation is a read, or it may change anything: as the relay's own hints say it.
 	read := trustedRead(LaneOp, name, effect)
@@ -302,7 +384,7 @@ func newOpEntry(plugin, name, digest string, facet *ResourceFacet, keywords []st
 		Summary: cutRunes(summary, sdkaction.MaxFirstSentenceRunes), Keywords: keywords, Resource: facet, Effect: effect,
 		Hints:       Hints{ReadOnly: read, Destructive: !read, Idempotent: read, OpenWorld: true},
 		TrustedRead: read, Scope: scope, Owner: "", Connections: nil, MoreConnections: 0,
-		PolicyKey: policyKey(LaneOp, plugin, name), Digest: digest, Generation: 0, descriptor: nil, mcpName: "",
+		PolicyKey: policyKey(LaneOp, plugin, name), Digest: digest, Generation: 0, descriptor: nil, mcpName: "", variant: "",
 	}
 }
 
