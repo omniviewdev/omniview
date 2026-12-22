@@ -113,7 +113,8 @@ type graphPicture struct {
 	identity [sha256.Size]byte
 	// answerVersion counts the answers: it moves when the answer differs from the one before.
 	answerVersion uint64
-	// epoch counts the first pages of a feed, and the answers that the hub withdrew. A view that has told another epoch is built again, as a new generation.
+	// epoch counts the first pages of a feed, the answers that the hub withdrew, and those that stand while the walk beside them moved. A view that has told another epoch is built again, as
+	// a new generation.
 	epoch uint64
 	// deltas are the deltas of a feed since its first page, in order, as a window is told them. They are only added to within an epoch, so a view reads the ones it has not told from a copy
 	// of the slice.
@@ -121,6 +122,10 @@ type graphPicture struct {
 	state  viewdata.DataState
 	// stateVersion counts the states: it moves when the state differs from the one before, the time it was confirmed apart.
 	stateVersion uint64
+	// walk is what the walk beside the answer said of the live index when the readers were last told, for a changes answer that crosses the weak links.
+	walk *walkSignal
+	// signalled is the epoch that began because that walk moved while the answer did not, and zero before one has.
+	signalled uint64
 }
 
 // graphEncoded is an answer as it is told: its JSON, and the digest of what it is compared by.
@@ -161,6 +166,8 @@ type graphUpstream struct {
 	// resetOwed says that the hub told the feed to read again (a delta that says reset): the first page that is read for it is told as a view built again, though it says what the readers hold, since a
 	// reset says that what they follow may be stale in ways the first page does not hold, and a reader that is not told would never read again.
 	resetOwed bool
+	// asked says that a reader asked for the read that is due, which compares the stubs too.
+	asked bool
 	// redeliver says that the next answer is told though it equals the last: a read failed since. A reader that saw the state leave ready has no other way to know that what it holds is current again. While nothing of
 	// the kind happened (a refresh in steady state included) an equal answer is told to nobody.
 	redeliver bool
@@ -195,7 +202,7 @@ func newGraphUpstream(
 	ctx, cancel := context.WithCancel(context.WithoutCancel(reader))
 	u := &graphUpstream{
 		arm: arm, owner: owner, key: key, binding: b, verb: verb, read: read, targets: read.targets(), feed: read.feed(), fixed: read.fixed(), detail: detail, ctx: ctx, cancel: cancel,
-		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, redeliver: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
+		mu: sync.Mutex{}, views: make(map[string]*graphView), closed: false, reading: false, owed: false, needFirst: false, resetOwed: false, asked: false, redeliver: false, heard: 0, stateNudged: false, states: nil, unwatched: false, current: read,
 		refreshedAt: time.Time{}, watch: noWatch(), shed: "", answered: false, unavailable: false, readAt: time.Time{}, first: noMarks(), since: noMarks(), code: "", reason: "",
 		deltaBytes: 0, pic: emptyPicture(),
 	}
@@ -479,7 +486,7 @@ func (u *graphUpstream) refresh() {
 	u.unwatched = false
 	u.current = u.read
 	u.needFirst = u.needFirst || u.feed
-	u.owed = true
+	u.asked, u.owed = true, true
 	u.startLocked()
 }
 
@@ -503,32 +510,67 @@ func (u *graphUpstream) step() {
 
 // readAnswer reads the answer, or the first page of a feed, and tells the readers what is new.
 func (u *graphUpstream) readAnswer(first bool) {
+	u.mu.Lock()
+	asked := u.asked
+	u.asked = false
+	u.mu.Unlock()
 	encoded, err := u.readHub()
 	changes, isChanges := u.read.(changesRead)
 	// A changes answer that crosses the weak links holds no link of the live index, so the walk is read before the answer is compared.
-	unfed := isChanges && !changes.feed()
+	var walk *walkSignal
 	var linked []graphquery.WatchConnection
 	var walkErr error
-	if err == nil && unfed {
-		var walk graphquery.Neighbourhood
-		var walked bool
-		if walk, walked, walkErr = u.walkOf(changes); walked && walkErr == nil {
-			linked = linkedConnections(walk, changes.request.Target)
-			encoded.identity, walkErr = identityWithLinks(encoded.identity, walk)
+	if err == nil && isChanges && !changes.feed() {
+		walk, linked, walkErr = u.signalWalk(changes)
+		if walk != nil {
+			u.pin(&encoded.answer, walk)
 		}
 	}
-	u.record(encoded, err, first)
+	// An answer whose walk could not be read is told when it is another. One that says what the readers hold is left as it is: they are told of the failure and no more.
+	if walkErr == nil || u.unlike(encoded) {
+		u.record(encoded, err, first, walk, asked)
+	}
 	switch {
 	case err != nil:
 	case walkErr != nil:
 		u.fail(walkErr)
-	case unfed:
-		u.followLinks(linked)
-	case isChanges:
+	case !isChanges:
+		u.followLinks(encoded.answer.linked)
+	case changes.feed():
 		u.followChanges(changes)
 	default:
-		u.followLinks(encoded.answer.linked)
+		u.followLinks(linked)
 	}
+}
+
+// unlike says that an answer is not the one the readers hold.
+func (u *graphUpstream) unlike(encoded graphEncoded) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.pic.answer == nil || encoded.identity != u.pic.identity
+}
+
+// pin adds to what the delivery of an answer is held to the connections that the walk beside it was read from: those of this walk, and those of the walk the readers were told that the
+// reader may still read. A signal is that the two differ, so a reader that loses one of them before it is handed the answer is told nothing; one that had lost it before this read is told
+// what is left.
+func (u *graphUpstream) pin(answer *graphAnswer, walk *walkSignal) {
+	u.mu.Lock()
+	var held graphDisclosures
+	if u.pic.walk != nil {
+		held = u.pic.walk.far
+	}
+	u.mu.Unlock()
+	far := make(graphDisclosures, len(answer.far)+len(walk.far)+len(held))
+	maps.Copy(far, answer.far)
+	maps.Copy(far, walk.far)
+	if v := u.anyView(); v != nil {
+		for key := range held {
+			if u.arm.permitsConnection(v.ctx, v.opener, u.verb.operation, key) {
+				far[key] = struct{}{}
+			}
+		}
+	}
+	answer.far = far
 }
 
 // ensureWatch holds a watch of the hub when the read is one that a watch follows and the hub gives one. The watch is taken before the read, so that a change that comes after the read began
@@ -616,41 +658,59 @@ func (u *graphUpstream) release(w graphWatch) {
 	}
 }
 
-// A changes page says nothing of a link that predates its window. Ask for the current walk as the same window, in its own read slot, only when there is a watch to extend: it says false
-// when there is none to ask for.
-func (u *graphUpstream) walkOf(read changesRead) (graphquery.Neighbourhood, bool, error) {
-	var walk graphquery.Neighbourhood
+// A changes page says nothing of a link that predates its window. Ask for the current walk as the same window, in its own read slot, only when there is a watch to extend, and hand it to use
+// before the slot and the deadline are let go of. It is no read a person makes, so it asks for no type to be listed again; with stubs, the host's own window is told the links to what it
+// may not read, as the neighbourhood it draws is.
+func (u *graphUpstream) walk(read changesRead, stubs bool, use func(*graphquery.Neighbourhood) error) error {
 	if !followsLinks(read.request.Links) || read.request.Up == 0 && read.request.Down == 0 {
-		return walk, false, nil
+		return nil
 	}
 	u.mu.Lock()
 	followed := !u.closed && u.watch.token != ""
 	u.mu.Unlock()
 	if !followed {
-		return walk, false, nil
+		return nil
 	}
 	q := u.arm.queries
-	err := q.serve(u.ctx, graphquery.OperationNeighbourhood, read.request.Target, nil, q.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
-		// What the window's own page draws has the stubs of what it may not read, as the neighbourhood it reads has.
+	return q.serve(u.ctx, graphquery.OperationNeighbourhood, read.request.Target, nil, q.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error {
 		var options []graphquery.Option
-		if u.detail == graphquery.DetailFull && q.ownWindow(ctx) {
-			options = append(options, graphquery.WithPerson(), graphquery.WithStubs())
+		if stubs && u.detail == graphquery.DetailFull && q.ownWindow(ctx) {
+			options = append(options, graphquery.WithStubs())
 		}
-		var err error
-		walk, err = read.currentWalk(ctx, q, options...)
-		return err
+		walk, err := read.currentWalk(ctx, q, options...)
+		if err != nil {
+			return err
+		}
+		return use(&walk)
 	})
-	return walk, true, err
+}
+
+// signalWalk reads what the walk beside an answer says of the live index, and the connections that its links reach. Both are nil when there is no walk to read.
+func (u *graphUpstream) signalWalk(read changesRead) (*walkSignal, []graphquery.WatchConnection, error) {
+	var signal *walkSignal
+	var linked []graphquery.WatchConnection
+	err := u.walk(read, true, func(walk *graphquery.Neighbourhood) error {
+		held, err := signalOf(read.request.Target, walk)
+		if err != nil {
+			return err
+		}
+		signal, linked = &held, linkedConnections(*walk, read.request.Target)
+		return nil
+	})
+	return signal, linked, err
 }
 
 func (u *graphUpstream) followChanges(read changesRead) {
-	walk, walked, err := u.walkOf(read)
-	switch {
-	case err != nil:
+	var linked []graphquery.WatchConnection
+	err := u.walk(read, false, func(walk *graphquery.Neighbourhood) error {
+		linked = linkedConnections(*walk, read.request.Target)
+		return nil
+	})
+	if err != nil {
 		u.fail(err)
-	case walked:
-		u.followLinks(linkedConnections(walk, read.request.Target))
+		return
 	}
+	u.followLinks(linked)
 }
 
 // followLinks names, in the watch, the connections that the links of the last answer reach: a link opens or closes when keys change at either end, and the hub tells a watch only of the
@@ -901,13 +961,15 @@ func (u *graphUpstream) viewListLocked() []*graphView { return slices.Collect(ma
 
 // record puts what a read gave in the picture, and tells the readers what is new. An answer that is the last is told to nobody; a different one is told to every reader, whatever the state
 // says; an error keeps the answer the readers hold and changes the state, except that of a reader the host refuses and of a subject that is gone: what they held is no longer theirs to hold.
-func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
+func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk *walkSignal, asked bool) {
 	u.mu.Lock()
 	if u.closed {
 		u.mu.Unlock()
 		return
 	}
 	changed := false
+	// The walk beside the answer says other links than the one the readers were told with.
+	moved := u.pic.walk.moved(walk, asked)
 	if err != nil {
 		u.code, u.reason = graphReadFailure(err)
 		u.redeliver = true
@@ -927,7 +989,12 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.pic.answerVersion++
 			u.pic.epoch++
 			u.needFirst, u.resetOwed, changed = false, false, true
-		case u.pic.answer == nil || encoded.identity != u.pic.identity || u.redeliver:
+		case u.pic.answer == nil || encoded.identity != u.pic.identity || u.redeliver || moved:
+			if moved && encoded.identity == u.pic.identity {
+				// The answer says what it said, and a reader that is given it again keeps what it holds: it is told as a view built again.
+				u.pic.epoch++
+				u.pic.signalled = u.pic.epoch
+			}
 			u.pic.answer, u.pic.identity = encoded.raw, encoded.identity
 			u.first = marks
 			u.pic.answerVersion++
@@ -936,6 +1003,9 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool) {
 			u.first = marks
 		}
 		u.redeliver = false
+		if walk != nil && (changed || u.pic.walk == nil) {
+			u.pic.walk = walk
+		}
 	}
 	if changed && (u.pic.admission.notice != encoded.answer.notice || len(u.pic.admission.badges) != 0 || len(encoded.answer.badges) != 0 || !maps.Equal(u.pic.admission.far, encoded.answer.far)) {
 		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}

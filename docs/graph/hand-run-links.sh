@@ -330,7 +330,7 @@ cat <<'EOF'
    S7  a second press at once: "Refresh available at <time>", neutral, and it goes when the next answer comes
    S8  "Points elsewhere" for the references that match nothing; nothing named
    S9  a resource the window may not read: one "Not readable" row with its kind (when your setup has one)
-   S10 Settings, Probable links on resource pages: on shows "Probable as read" and marks Probable rows; off removes them at once
+    S10 Settings, Probable links on resource pages: on keeps "Live" and marks Probable rows; off removes them at once
    S11 the AWS connection not recorded: the same rows, from the live index
    S12 a second connection to the same cluster reads the same rows
    S13 the Graph page, Links: Sure, then Sure and probable

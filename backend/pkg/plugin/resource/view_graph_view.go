@@ -217,7 +217,13 @@ func (v *graphView) next() (viewdata.Item, bool) {
 				// was told nothing of the generation holds nothing to build again.
 				event := v.eventLocked(viewdata.KindReset)
 				event.Reset = &viewdata.HostSourceViewReset{Reason: graphResetReason, Message: "The view is built again."}
-				return v.itemLocked(event, 0), true
+				var bytes int
+				if pic.epoch == pic.signalled {
+					// That the view is built again is itself what moved: with the state it is no bare control, and is held to the admission of the picture as the answer is.
+					state := pic.state
+					event.State, bytes = &state, viewdata.StateBytes
+				}
+				return v.itemLocked(event, bytes), true
 			}
 		}
 	}
