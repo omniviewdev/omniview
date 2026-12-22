@@ -23,6 +23,8 @@
 
   .view td > [data-ov-role] > svg {
     margin-inline-end: var(--ov-spacing-4);
+    /* In an inline box the glyph's own baseline offset makes Chromium's 16 px line 16.27 px: the row grew past the 24 px the table windows by, so End stopped short of the last row. */
+    vertical-align: top;
   }
 
   /* The Source is a fixed column, which does not clip its cells (the table clips a flexible column's). A name wider than its column is cut here with an ellipsis, in a box that carries the clip marker, so
