@@ -429,8 +429,18 @@ func TestASessionThatNeverLetsGoKeepsItsPlaceUntilItDoes(t *testing.T) {
 	})
 }
 
-func TestASessionThatCannotBeMadeToLetGoKeepsItsPlace(t *testing.T) {
-	for name, owned := range map[string]bool{"a provider with no transport": false, "a transport that does not free it": true} {
+// The SDK's client answers a canceled open at once while it goes on waiting for the plugin, so the provider is not canceled: the holder is answered, and the place is kept
+// until the provider has answered.
+func TestAnOpenThatIsGivenUpKeepsItsPlaceUntilTheProviderAnswers(t *testing.T) {
+	for name, c := range map[string]struct {
+		give func(context.CancelFunc)
+		want error
+		took time.Duration
+	}{
+		"the caller cancels": {func(cancel context.CancelFunc) { cancel() }, context.Canceled, 0},
+		"its time is out":    {func(context.CancelFunc) { advance(hub.OpenDeadline) }, hub.NewError(hub.ClassDeadline), hub.OpenDeadline},
+		"the plugin retires": {func(context.CancelFunc) {}, hub.NewError(hub.ClassUnavailable), 0},
+	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				l := newLive(t)
