@@ -18,8 +18,9 @@ var errRefusedInput = &resourcev2.ResourceOperationError{
 	Code: "INVALID_INPUT", Message: "The input was not accepted.", Fields: map[string]string{"/name": "Use\x00 lower case."},
 }
 
-// A provider's field map leaves the binding only for the person who gave the input: an action preview, a finite run of a window,
-// and a page's run (its apply included). Every other lane answers the same refusal without it.
+// A provider's field map leaves the binding only for the person who gave the input of a plugin's action: its preview, a finite
+// run of a window and a page's run. Every other lane, and the host's apply, answers the same refusal without it (the apply's
+// lanes through the host's adapter of the provider: plugin/resource, TestTheApplyCarriesNoFieldMapOnAnyLane).
 func TestOnlyPreviewAndRunLanesCarryAProvidersFieldMap(t *testing.T) {
 	carried := map[string]string{"/name": "Use lower case."}
 	// A hub whose provider refuses a finite action of the given effect, or a stream before it is ready.
@@ -67,7 +68,7 @@ func TestOnlyPreviewAndRunLanesCarryAProvidersFieldMap(t *testing.T) {
 	}{
 		{name: "a window's finite run", lane: laneUnary, effect: sdkaction.EffectRead, want: carried},
 		{name: "a page's run", lane: laneRun, effect: sdkaction.EffectWrite, want: carried},
-		{name: "a page's apply", lane: laneRun, effect: sdkaction.EffectWrite, encoded: func(*testing.T, resourcev2.ActionRequest) string { return pageApply }, want: carried},
+		{name: "a page's apply", lane: laneRun, effect: sdkaction.EffectWrite, encoded: func(*testing.T, resourcev2.ActionRequest) string { return pageApply }},
 		{name: "a page's quiet read", lane: laneRead, effect: sdkaction.EffectRead},
 		{name: "a stream refused before it is ready", lane: laneStream, effect: sdkaction.EffectRead, streaming: true},
 		{name: "a tracked admission", lane: laneTracked, effect: sdkaction.EffectWrite, streaming: true, encoded: func(t *testing.T, request resourcev2.ActionRequest) string {

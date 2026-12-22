@@ -248,16 +248,10 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead)
 	}
-	// A provider's field map is asked for here and in Preview, and nowhere else: a finite run of the window and a page's run
-	// (its apply included) answer the person who gave the input.
 	switch lane {
-	case laneUnary:
-		return withFields(s.runAction(ctx, pluginID, lane, encoded))
-	case laneStream:
+	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
-	case laneRun:
-		return withFields(s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded))
-	case laneRead:
+	case laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
 		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
@@ -282,9 +276,14 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	}
 }
 
-// withFields answers a run with the provider's field map on its refusal ([apperror.WithFields]).
-func withFields(result RunResult, err error) (RunResult, error) {
-	return result, apperror.WithFields(err)
+// withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
+// by Preview, a finite run of a window and a page's run, and nowhere else: they answer the person who gave the input. An action of
+// the host (the apply) answers with the host's sentence only.
+func withPluginFields(action string, err error) error {
+	if inHostNamespace(action) {
+		return err
+	}
+	return apperror.WithFields(err)
 }
 
 // Preview asks what an action would change and carries the answer as JSON text:
@@ -312,7 +311,7 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	}
 	preview, _, err := s.controller.Preview(ctx, pluginID, request)
 	if err != nil {
-		return "", apperror.WithFields(classifyRunError(err, false))
+		return "", withPluginFields(request.Action, classifyRunError(err, false))
 	}
 	return encodeActionDescriptors(preview)
 }
@@ -371,7 +370,7 @@ func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string)
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, withPluginFields(request.Action, err)
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
 }

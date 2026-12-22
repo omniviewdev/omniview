@@ -147,6 +147,25 @@ it('takes the marks of an earlier preview away when the same input is previewed 
   expect(within(form()).getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
+it('keeps no mark of an earlier preview once the answer for the same input, edited while it ran, is accepted', async () => {
+  const answered = Promise.withResolvers<unknown>();
+  native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.' })).mockReturnValueOnce(answered.promise);
+  const { user, form } = await open(resize);
+  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+  await user.click(within(form()).getByRole('button', { name: 'Preview' }));
+  await user.click(within(form()).getByRole('button', { name: 'Preview' }));
+
+  // The space changes nothing that is sent, so the question still stands.
+  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), ' ');
+  await act(async () => {
+    answered.resolve({ changes: [], warnings: [], blockers: [] });
+  });
+
+  expect(native.previewAction).toHaveBeenCalledTimes(2);
+  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).queryByText(/was not accepted/)).toBeNull();
+});
+
 it('says the run failed, as before, when the refusal names no field', async () => {
   native.callHostAction.mockRejectedValueOnce(refused({}));
   const { user, form } = await open(lookup);

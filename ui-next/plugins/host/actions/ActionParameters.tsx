@@ -201,6 +201,8 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
           return;
         }
 
+        // The accepted answer replaces the last one, and with it the fields that one marked: an edit that changed nothing sent may have restored them.
+        setProblem(undefined);
         if (answer === 'unknown') {
           (stopped.current ??= new Map()).set(key, { step: { status: 'unknown', restored: true } });
           setStep({ status: 'unknown' });

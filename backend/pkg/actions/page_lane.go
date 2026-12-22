@@ -173,6 +173,9 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		if errors.As(err, &refused) {
 			return RunResult{}, readLaneRefusal()
 		}
+		if lane == laneRun {
+			err = withPluginFields(request.Action, err)
+		}
 		return RunResult{}, err
 	}
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil

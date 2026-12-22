@@ -43,7 +43,7 @@ export interface AppError {
    */
   providerAccess?: AppErrorProviderAccess;
   /**
-   * What a plugin said is wrong with the input of an action or a mutation: a JSON Pointer into it (`/spec/replicas`), and one sentence the plugin wrote,
+   * What a plugin said is wrong with the input of its action: a JSON Pointer into it (`/spec/replicas`), and one sentence the plugin wrote,
    * cleaned and at most 200 characters. At most 32 places. It is plugin text: show it at its place in a form, attributed to the plugin, as text. Only the refusal of
    * an action preview, a window's finite run or a page's `runAction` has it.
    */

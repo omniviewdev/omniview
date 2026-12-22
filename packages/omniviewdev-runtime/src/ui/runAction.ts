@@ -11,8 +11,8 @@ export type RunActionOptions = CallActionOptions;
  *
  * - `ok`: the action ran, and `value` is what it answered.
  * - `error`: the action was asked for and did not succeed. `code` is the host's class for the failure (`NOT_FOUND`, `CONFLICT`, `TIMEOUT`…) and `message` is the host's public sentence for it. A run that was
- *   sent may have changed something before it failed: the outcome does not say that the action did not run. `fields` is there when the page's plugin named what is wrong with the input: a JSON Pointer into
- *   the action's input (into the record, for the apply) and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin.
+ *   sent may have changed something before it failed: the outcome does not say that the action did not run. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
+ *   Pointer into the action's input and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin. The apply has no `fields`.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it.
  * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
