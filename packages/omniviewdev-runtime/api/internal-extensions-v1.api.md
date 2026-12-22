@@ -4,11 +4,34 @@
 
 ```ts
 
+// Warning: (ae-forgotten-export) The symbol "MenuActionItemV1" needs to be exported by the entry point wire.d.ts
+//
+// @public (undocumented)
+type Action = {
+    readonly kind: 'info';
+} | {
+    readonly kind: 'openView';
+    readonly point: string;
+    readonly offer: string;
+} | {
+    readonly kind: 'command';
+    readonly confirm?: ExtensionConfirm;
+} | MenuActionItemV1;
+
 // @public
 export type ActionKind = 'info' | 'openView' | 'command' | 'action';
 
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
+
+// @public (undocumented)
+type Comparison = {
+    readonly field: string;
+    readonly equals: string | number;
+} | {
+    readonly field: string;
+    readonly includes: string;
+};
 
 // @public
 export function decodeExtensionManifest(installedId: string, json: string): ExtensionManifest;
@@ -100,6 +123,13 @@ export interface ExtensionRootProof {
 export function extensionRootProof(root: ExtensionRootV1): ExtensionRootProof | undefined;
 
 // @public
+class ExtensionRootV1 {
+}
+
+// @public (undocumented)
+type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
+
+// @public
 export const HOST_GENERATION = "1c4204412c6a7bf5";
 
 // @public
@@ -163,11 +193,47 @@ export function isPlacementOf<K extends PlacementKind>(kind: K, value: unknown):
 // @public
 export function isReservedOwner(owner: string): boolean;
 
+// @public
+type Item = {
+    readonly kind: 'item';
+    readonly fields?: never;
+    readonly optional?: never;
+    readonly schema?: never;
+    readonly read?: never;
+};
+
+// @public (undocumented)
+type Locator = {
+    readonly package: string;
+    readonly version: string;
+    readonly export: string;
+};
+
 // @public (undocumented)
 export const MAX_LIST_ITEM = 256;
 
 // @public
 export const MAX_LIST_ITEMS = 64;
+
+// @public (undocumented)
+type Menu = {
+    readonly kind: 'menu';
+    readonly fields: Fields;
+    readonly optional?: readonly string[];
+};
+
+// @public
+type MenuActionItemV1 = {
+    readonly kind: 'action';
+    readonly id: string;
+};
+
+// @public (undocumented)
+type Named = {
+    readonly id: string;
+    readonly label: string;
+    readonly protocol: string;
+};
 
 // @public
 export const OFFER_ORDER: Readonly<{
@@ -429,6 +495,58 @@ export type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLIS
 // @public
 export function publishedProtocol(id: string): PublishedProtocol | undefined;
 
+// @public (undocumented)
+type Read = {
+    readonly id: string;
+    readonly row: Row;
+};
+
+// @public (undocumented)
+interface ResourceAddress {
+    // (undocumented)
+    authority: string;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    provider: string;
+    // Warning: (ae-forgotten-export) The symbol "ScopeEntry" needs to be exported by the entry point wire.d.ts
+    //
+    // (undocumented)
+    scope: readonly ScopeEntry[];
+    // (undocumented)
+    type: string;
+}
+
+// @public (undocumented)
+type RootReference = {
+    readonly address: Readonly<Omit<ResourceAddress, 'scope'>> & {
+        readonly scope: readonly Readonly<ScopeEntry>[];
+    };
+    readonly incarnation: string;
+};
+
+// @public (undocumented)
+type Row = Readonly<Record<string, 'string' | 'number'>>;
+
+// @public (undocumented)
+interface ScopeEntry {
+    // (undocumented)
+    dimension: string;
+    // (undocumented)
+    value: string;
+}
+
+// @public (undocumented)
+type Section = {
+    readonly kind: 'section';
+    readonly fields: Fields;
+    readonly optional?: readonly string[];
+    readonly schema: {
+        readonly label: 'string';
+        readonly value: 'string';
+    };
+};
+
 // @public
 export const SETTINGS_EDITOR_V2_POINT_ID = "omniview/settings/editor@2";
 
@@ -438,8 +556,20 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 // @public (undocumented)
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
 
+// @public (undocumented)
+type View = {
+    readonly kind: 'view';
+    readonly fields: Fields;
+    readonly optional?: readonly string[];
+    readonly read?: Read;
+};
+
 // Warnings were encountered during analysis:
 //
+// dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:13:5 - (ae-forgotten-export) The symbol "Row" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:26:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:33:5 - (ae-forgotten-export) The symbol "Read" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:54:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:82:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:104:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
