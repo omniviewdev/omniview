@@ -27,10 +27,10 @@ import (
 
 const (
 	defaultSourceMaxFrameBytes = resourcev2.MaxSourceFrameBytes
-	// Full managedFields measurements: the 16 largest observed Pods plus
-	// encoder scratch used ~195 MB of the 256 MiB transient pool; 32 used
-	// ~260 MB. This is headroom, not a guarantee for arbitrary observations.
-	defaultSourceMaxBatchItems = 16
+	// The SDK bounds a frame of several records by its bytes, not their count:
+	// 256 KiB of the densest observed Pods use half of the 256 MiB transient
+	// pool as changes, and less in a snapshot.
+	defaultSourceMaxBatchItems = resourcev2.MaxSourceBatchItems
 	maxSourceSessionMembers    = 65536
 	defaultSourceStagingBytes  = 128 << 20
 	maxSourceSessionBytes      = 256 << 20
