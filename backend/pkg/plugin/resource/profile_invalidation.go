@@ -66,9 +66,12 @@ func (c *controller) retireSourceRoutesLocked(ctx context.Context, pluginID stri
 		c.pluginsMu.Lock()
 	}
 	err = c.finishSourceRetirementLocked(pluginID, generation, routes, removeConnections, recoverBinding, err)
-	// Told once the retirement fence is open again, so that a subscriber does not read into it.
-	for connection := range routes {
-		c.queueCatalogRetirement(pluginID, connection)
+	// Told once the retirement fence is open again, so that a subscriber does not read into it. A stop closes the route
+	// again, and tells when it opens it (fenceStoppedRoute).
+	if notify {
+		for connection := range routes {
+			c.queueCatalogRetirement(pluginID, connection)
+		}
 	}
 	return err
 }

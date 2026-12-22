@@ -3,11 +3,17 @@ package resource
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -101,6 +107,192 @@ func TestARetirementSubscriberHoldsNoControllerLock(t *testing.T) {
 
 	require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta()))
 	<-done
+}
+
+// A subscriber that does not return holds up its own signals and no one else's.
+func TestABlockedRetirementSubscriberStallsNoOther(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	blocked := make(chan struct{}, 8)
+	stop := ctrl.OnCatalogRetired(func(string, string) { blocked <- struct{}{}; <-release })
+	t.Cleanup(stop)
+	ctrl.queueCatalogRetirement("p1", "conn-0")
+	<-blocked
+	told, _ := retirementsOf(t, ctrl)
+
+	for _, connection := range []string{"conn-1", "conn-2"} {
+		ctrl.queueCatalogRetirement("p1", connection)
+		require.Equal(t, authorityConnection{"p1", connection}, <-told)
+	}
+}
+
+// A backlog that would pass its bound becomes one signal that names no plugin: everything may have changed.
+func TestARetirementBacklogCollapsesToOneSignalForEverything(t *testing.T) {
+	const backlog = 64
+	ctrl, _ := newTestControllerWithEmitter(t)
+	release := make(chan struct{})
+	told := make(chan authorityConnection, 2*backlog)
+	stop := ctrl.OnCatalogRetired(func(plugin, connection string) {
+		told <- authorityConnection{plugin, connection}
+		<-release
+	})
+	t.Cleanup(stop)
+	ctrl.queueCatalogRetirement("p1", "held")
+	require.Equal(t, authorityConnection{"p1", "held"}, <-told)
+
+	for i := range backlog + 10 {
+		ctrl.queueCatalogRetirement("p1", "conn-"+strconv.Itoa(i))
+	}
+	close(release)
+	require.Equal(t, authorityConnection{"", ""}, <-told)
+	ctrl.queueCatalogRetirement("p1", "after")
+	require.Equal(t, authorityConnection{"p1", "after"}, <-told, "nothing of the collapsed backlog is told as well")
+}
+
+// A subscriber that panics is told the next signal as before, and what it panicked with is not logged.
+func TestAPanickingRetirementSubscriberIsContained(t *testing.T) {
+	ctrl, sink := newLoggedController(t)
+	survived := make(chan struct{})
+	stop := ctrl.OnCatalogRetired(func(_, connection string) {
+		if connection == "conn-1" {
+			panic("secret-value")
+		}
+		close(survived)
+	})
+	t.Cleanup(stop)
+
+	ctrl.queueCatalogRetirement("p1", "conn-1")
+	ctrl.queueCatalogRetirement("p1", "conn-2")
+	<-survived
+
+	logged := strings.Join(loggedLines(sink), "\n")
+	require.Contains(t, logged, "catalog retirement subscriber panicked")
+	require.NotContains(t, logged, "secret-value")
+}
+
+// A subscriber is told of the retirements made after it subscribed, and of none that was already waiting.
+func TestASubscriberIsNotToldAnEarlierRetirement(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	release := make(chan struct{})
+	held := make(chan struct{}, 8)
+	stop := ctrl.OnCatalogRetired(func(string, string) { held <- struct{}{}; <-release })
+	t.Cleanup(stop)
+	ctrl.queueCatalogRetirement("p1", "running")
+	<-held
+	ctrl.queueCatalogRetirement("p1", "waiting")
+
+	late, _ := retirementsOf(t, ctrl)
+	close(release)
+	ctrl.queueCatalogRetirement("p1", "later")
+	require.Equal(t, authorityConnection{"p1", "later"}, <-late)
+}
+
+// Closing drops what waits, and returns once the delivery that runs has returned, or its context has ended.
+func TestClosingTheRetirementsDropsTheBacklogAndJoinsTheDelivery(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var told []authorityConnection
+		ctrl.OnCatalogRetired(func(plugin, connection string) {
+			told = append(told, authorityConnection{plugin, connection})
+			<-release
+		})
+		ctrl.queueCatalogRetirement("p1", "running")
+		ctrl.queueCatalogRetirement("p1", "waiting")
+		synctest.Wait()
+
+		ended, cancel := context.WithCancel(t.Context())
+		cancel()
+		ctrl.catalogRetired.close(ended)
+		closed := make(chan struct{})
+		go func() {
+			ctrl.catalogRetired.close(t.Context())
+			close(closed)
+		}()
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("close returned while a delivery runs")
+		default:
+		}
+		close(release)
+		<-closed
+
+		ctrl.queueCatalogRetirement("p1", "after")
+		synctest.Wait()
+		require.Equal(t, []authorityConnection{{"p1", "running"}}, told)
+	})
+}
+
+func TestAShutDownControllerTellsNoRetirement(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var told atomic.Int32
+	stop := ctrl.OnCatalogRetired(func(string, string) { told.Add(1) })
+	t.Cleanup(stop)
+	require.NoError(t, ctrl.ServiceShutdown())
+
+	synctest.Test(t, func(t *testing.T) {
+		ctrl.queueCatalogRetirement("p1", "")
+		synctest.Wait()
+		require.Zero(t, told.Load())
+	})
+}
+
+// A stop holds its route closed until the plugin has answered it. The retirement is told once the route is open again, so
+// that a subscriber can read it: a signal told earlier would be the only one, and its read would be refused.
+func TestAStopTellsItsRetirementWhenItsFenceIsReleased(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	told := make(chan authorityConnection, 8)
+	reads := make(chan error, 8)
+	stop := ctrl.OnCatalogRetired(func(plugin, connection string) {
+		if connection != "marker" {
+			_, _, _, cleanup, err := ctrl.operationGeneration(testInvocationContext(), plugin, resourcev2.AccessRoute{Connection: connection})
+			if err == nil {
+				cleanup()
+			}
+			reads <- err
+		}
+		told <- authorityConnection{plugin, connection}
+	})
+	t.Cleanup(stop)
+
+	release, err := ctrl.fenceStoppedRoute(nil, "p1", "conn-1", nil)
+	require.NoError(t, err)
+	// Signals are told in order: had the stop told its own already, it would come before this one.
+	ctrl.queueCatalogRetirement("p1", "marker")
+	require.Equal(t, authorityConnection{"p1", "marker"}, <-told)
+	release()
+	require.Equal(t, authorityConnection{"p1", "conn-1"}, <-told)
+	require.NoError(t, <-reads)
+}
+
+// A connection with no binding keeps no state that a catalog change would move, so the listing is held to the revision
+// itself: actions read across a change of catalog are not answered.
+func TestAnIndexReadIsRefusedWhenTheCatalogChangedUnderIt(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	before, after := bindingTestCatalog(t, epoch, "before", "backing"), bindingTestCatalog(t, epoch, "after", "backing")
+	catalog := before
+	provider := newActionAuthorityProvider(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return catalog, nil
+	})
+	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+		catalog = after
+		return []sdkaction.Descriptor{{ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	ctx := testInvocationContext()
+	route := resourcev2.AccessRoute{Connection: "unbound"}
+	read, err := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err)
+
+	list, err := ctrl.IndexActions(ctx, "p1", route, "objects", read)
+	var refused *apperror.AppError
+	require.ErrorAs(t, err, &refused)
+	require.Equal(t, scopeCodeResetRequired, refused.Code)
+	require.Empty(t, list)
 }
 
 func TestAStoppedRetirementSubscriberIsNotTold(t *testing.T) {

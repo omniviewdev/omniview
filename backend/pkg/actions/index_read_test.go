@@ -141,6 +141,24 @@ func TestAnIndexReadChecksTheProvidersAnswer(t *testing.T) {
 	require.Equal(t, calls, provider.calls.Load(), "a refused request asks the provider nothing")
 }
 
+// A type is a plugin's or a cluster's text: the span of an index read does not carry it.
+func TestAnIndexReadSpanCarriesNoResourceType(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, _ := newPipelineGuardHub(t, fixture, nil)
+	recorder := captureActionSpans(t, hub)
+	typ := fixture.catalog.Resource.Types[0].Type
+
+	_, err := hub.IndexActions(invocation.HostContext(t.Context()), pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, typ, fixture.catalog.Resource)
+	require.NoError(t, err)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	require.Equal(t, "resource.GetActions", spans[0].Name())
+	for _, attr := range spans[0].Attributes() {
+		require.NotEqual(t, typ, attr.Value.AsString(), "attribute %s", attr.Key)
+	}
+}
+
 // Only the host's own call reads for the index, whatever the policy admits.
 func TestOnlyTheHostMayReadTheIndex(t *testing.T) {
 	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })

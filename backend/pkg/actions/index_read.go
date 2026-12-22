@@ -8,11 +8,21 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// catalogReader is the provider's own catalog read, which an index read repeats to hold its answer to one catalog.
+type catalogReader interface {
+	Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error)
+}
+
 // IndexActions lists the actions of one resource type of a connection for the host's index, under a catalog that the caller
-// already read with the Catalog read the windows use. It is a read with no side effect: the registry keeps no catalog,
-// descriptor, evidence or flight of it, so no number of these reads evicts or retires what another caller holds, and its
-// answer carries no observation, so it can admit no run. The host alone may make it.
+// already read with the Catalog read the windows use. It writes nothing: the registry keeps no catalog, descriptor,
+// evidence or flight of it, so no number of these reads evicts or retires what another caller holds, and its answer
+// carries no observation, so it can admit no run. The Catalog read it depends on is not as quiet: for a connection with no
+// binding yet, that read retires the registry's entries of the route (Registry.Invalidate). The host alone may make it.
+//
+// The answer is of the caller's catalog or there is none: a catalog that changed by the time the actions are listed
+// answers RESET_REQUIRED, and the caller reads the catalog again.
 func (h *Hub) IndexActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+	// The type is not on the span: nothing has admitted its text.
 	ctx, end, err := h.admitListing(ctx, pluginID, route, typ)
 	defer end(&err)
 	if err != nil {
@@ -50,7 +60,8 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	}
 	defer cleanup()
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
-	if !advertised {
+	reader, reads := source.Provider.(catalogReader)
+	if !advertised || !reads {
 		return nil, actionRegistryUnsupported()
 	}
 	stamp, err := actionCatalogStamp(source.Context, source, route)
@@ -64,6 +75,15 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 		Catalog{Resource: header, Authorities: nil, Stamp: stamp, Digest: [32]byte{}})
 	if err != nil {
 		return nil, err
+	}
+	// The stamp does not move when the catalog of a connection with no binding changes, and a provider need not hold a
+	// listing to the revision it was asked under. So the catalog is read once more, after the listing.
+	current, err := reader.Catalog(source.Context, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return nil, err
+	}
+	if current.Revision != catalog.Revision {
+		return nil, errRegistryChanged
 	}
 	// As a retained discovery: nothing here proves that an action that borrows a connection could run.
 	return withoutBorrowing(cloneDescriptors(list)), nil

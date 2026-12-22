@@ -34,9 +34,8 @@ func (c *controller) retireConnectionCalls(pluginID, connectionID string) {
 	}
 }
 
-// routeRetirements are source retirements that a listener has not been told of yet. A retirement is made under pluginsMu, and
-// the listener never runs under a resource lock, so the routes are queued and one goroutine at a time tells it, in order.
-// Each listener has a queue of its own.
+// routeRetirements are source retirements that the change hook has not been told of yet. A retirement is made under pluginsMu, and
+// the hook never runs under a resource lock, so the routes are queued and one goroutine at a time tells the hook, in order.
 type routeRetirements struct {
 	mu       sync.Mutex
 	pending  []authorityConnection
@@ -49,33 +48,28 @@ func (c *controller) queueRouteRetirement(pluginID, connection string) {
 	if c.connectionRetireHook == nil {
 		return
 	}
-	c.retirements.tell(authorityConnection{pluginID, connection}, c.retireConnectionCalls)
-}
-
-// tell queues route for deliver, which runs on another goroutine with no lock held. A queue has one deliver.
-func (q *routeRetirements) tell(route authorityConnection, deliver func(pluginID, connectionID string)) {
-	q.mu.Lock()
-	q.pending = append(q.pending, route)
-	start := !q.draining
-	q.draining = true
-	q.mu.Unlock()
+	c.retirements.mu.Lock()
+	c.retirements.pending = append(c.retirements.pending, authorityConnection{pluginID, connection})
+	start := !c.retirements.draining
+	c.retirements.draining = true
+	c.retirements.mu.Unlock()
 	if start {
-		go q.drain(deliver)
+		go c.drainRouteRetirements()
 	}
 }
 
-func (q *routeRetirements) drain(deliver func(pluginID, connectionID string)) {
+func (c *controller) drainRouteRetirements() {
 	for {
-		q.mu.Lock()
-		if len(q.pending) == 0 {
-			q.draining = false
-			q.mu.Unlock()
+		c.retirements.mu.Lock()
+		if len(c.retirements.pending) == 0 {
+			c.retirements.draining = false
+			c.retirements.mu.Unlock()
 			return
 		}
-		next := q.pending[0]
-		q.pending = q.pending[1:]
-		q.mu.Unlock()
-		deliver(next.plugin, next.connection)
+		next := c.retirements.pending[0]
+		c.retirements.pending = c.retirements.pending[1:]
+		c.retirements.mu.Unlock()
+		c.retireConnectionCalls(next.plugin, next.connection)
 	}
 }
 

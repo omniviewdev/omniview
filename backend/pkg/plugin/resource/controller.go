@@ -406,6 +406,7 @@ func (c *controller) ServiceShutdown() error {
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
 	err := c.ShutdownActions(ctx)
+	c.catalogRetired.close(ctx)
 	cancel()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
