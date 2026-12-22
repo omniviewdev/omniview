@@ -6,7 +6,7 @@
 // React's development build and everything else from the production build; both are built into the shard's shared BUILD_CACHE (the engine sets it), so the probe does not read PROBE_DIST.
 //
 // THE SECONDS ARE ABOUT TWICE THE LAPTOP'S, ROUNDED UP, and nothing has run on the runner yet: the probe took 64 s in Chromium and 71 s in WebKit (136 s for both, 1440 x 900, 1280 x 800 and 800 x 600, a load of 6 to 10), the seven controls
-// of the counts 4 to 32 s each (about 66 s with the build shared: the render loop takes the overall wait of 30 s), the sixteen of the page 2 to 19 s each (about 66 s, a load of 12): listed at 240, 120 and 120. The summary of the first shard that runs a unit prints the real seconds and says what to put in `seconds`
+// of the counts 4 to 32 s each (about 66 s with the build shared: the render loop takes the overall wait of 30 s), the seventeen of the page 2 to 19 s each (about 66 s, a load of 12): listed at 240, 120 and 120. The summary of the first shard that runs a unit prints the real seconds and says what to put in `seconds`
 // (the seconds the shard summary prints, the runner's 95th percentile, after the first CI runs). A unit that is faster than its seconds by more than the margin only warns; one that is slower fails its shard.
 
 export const units = [
@@ -33,7 +33,7 @@ export const units = [
   },
 
   // The negative controls of the page: rows a third of a row high and a region that cannot scroll (the rows mounted and the last row reached), a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px
-  // down, an error dot in the warning's colour, a count in another colour, an ellipsis taken from every cell, the cut taken from the fixed columns, a Columns command 4 px out of its place in the column of tools (`geometry.rail`), a table wider than its room (`layout.fit`),
+  // down, an error dot in the warning's colour, a count in another colour, an ellipsis taken from every cell, the cut taken from the fixed columns, a pinned column with no cover, a Columns command 4 px out of its place in the column of tools (`geometry.rail`), a table wider than its room (`layout.fit`),
   // long words in one column only (the premise of the layout), a button with no name, buttons that are no Tab stop, a row that opens twice, a shift-click that opens another subject, and a scene that throws (an error of the scene is no
   // detection by the assertion the scene is for).
   {
@@ -41,7 +41,7 @@ export const units = [
     name: 'Probe that the Problems and Operations probe sees a page that is wrong',
     script: 'ui-next/shell/probes/problems-operations-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'dot-tone', 'count-colour', 'clip-off', 'spill', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
+    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'dot-tone', 'count-colour', 'clip-off', 'spill', 'clear-cover', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
     plants: 'page',
     seconds: 120,
   },

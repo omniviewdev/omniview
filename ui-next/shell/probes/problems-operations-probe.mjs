@@ -41,7 +41,9 @@
 //   layout.fit       with the column of tools the table of each tool still fits the room it has at the sizes of the window (1440 x 900 and 1280 x 800, decision A15): the table's region does not scroll sideways. At 800 x 600, which is no size
 //                    of the window, the Operations table is wider than its room and scrolls with its identity column pinned, as it did before the column; the scene says so in the report and asserts nothing there
 //   layout.clip      a word that does not fit its cell is cut WITH an ellipsis (a cell says "..." where it cuts), at 1440 x 900, 1280 x 800 and 800 x 600, in every column of both tools
-//   layout.overlap   no cell's content is under another cell (the mock's Progress text ran under Started), and no two cells of a row overlap: the count of overlapping pairs is 0
+//   layout.overlap   no cell's content is under another cell (the mock's Progress text ran under Started), and no two cells of a row overlap: the count of overlapping pairs is 0. The one overlap that is meant is a pinned column of a table
+//                    that scrolls sideways (the identity at the start, the commands at the end: DataTable.module.css): one cell of the pair is sticky and pinned, its region really overflows, it paints an opaque cover and is on top where
+//                    the two meet; and with the region scrolled to its end no end-pinned cell covers another, so that what it covered can be seen
 //   layout.premise   the scene did what it says: words that are longer than their cell were in the table, in EACH column the premise names (the Condition, Source and Target of Problems; the Operation, Source, Target and Progress of
 //                    Operations), counted in the cells of the body, a header is none: a column with no long word in it is a column where a clipping defect would not be seen
 //   a11y             axe-core on the panel: no violation (the violations axe RETURNS; a scene that could not run axe is a failure of `scene`) with rows, with nothing to list, and with the dot of a failure nobody read (the tab's name carries the count and the dot's words)
@@ -170,8 +172,8 @@ const PERTURBATIONS = {
   'hidden-mounted': { sections: ['hidden'], stage: 'hidden', page: () => { window.__po.keepHidden('problems'); window.__po.keepHidden('operations'); }, expected: /^hidden\.cost\b/ },
   'leaky-model': { sections: ['subscribers'], query: 'leaky-model', expected: /^unmount\.heard\b/ },
   'no-detach': { sections: ['subscribers'], query: 'no-detach', expected: /^unmount\.held\b/ },
-  // The table's window and its keys: rows a third of a row high, and a region that cannot scroll.
-  'tiny-rows': { sections: ['virtual'], css: ':root { --ov-row-height: 3px !important; --ov-lh-16: 1px !important; --ov-row-pad: 1px !important; }', expected: /^virtual\.rows\b/ },
+  // The table's window and its keys: rows a third of a row high, and a region that cannot scroll. The cells' contents go too, so that the rows are as high as the table is told: rows that grow as they mount also stop End short (virtual.last).
+  'tiny-rows': { sections: ['virtual'], css: ':root { --ov-row-height: 3px !important; --ov-lh-16: 1px !important; --ov-row-pad: 1px !important; } td > * { display: none !important; } td { font-size: 0 !important; }', expected: /^virtual\.rows\b/ },
   'no-scroll': { sections: ['virtual'], css: '[role="region"] { overflow: hidden !important; }', expected: /^virtual\.last\b/ },
   // The boxes: a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px down, an error dot in the warning's colour, a count in another colour.
   'tall-rows': { sections: ['geometry'], css: 'tbody > tr > td { block-size: 28px !important; }', expected: /^geometry\.row\b/ },
@@ -183,6 +185,8 @@ const PERTURBATIONS = {
   // The words of a cell: an ellipsis taken away from every cell that draws one, and the cut of the fixed columns taken away (their words run under the next cell).
   'clip-off': { sections: ['layout'], css: 'td, td * { text-overflow: clip !important; }', expected: /^layout\.clip\b/ },
   'spill': { sections: ['layout'], css: 'td:not([data-ov-flexible]) > span, td:not([data-ov-flexible]) [data-ov-clip] { overflow: visible !important; }', expected: /^layout\.overlap\b/ },
+  // A pinned column with no cover: the words that pass under it show through. Only at 800 x 600 is the Operations table wider than its room, so that its commands lie over other cells.
+  'clear-cover': { sections: ['layout'], viewports: ['800x600'], css: 'td[data-ov-pin="end"] { background: transparent !important; }', expected: /^layout\.overlap\b/ },
   // The column of tools: a command 4 px out of its place (the toolbar moved), and a table with more columns than its room (a table too wide for the window).
   'rail-moved': { sections: ['rail'], css: '[role="toolbar"][aria-label$=" tools"] { transform: translate(4px, 4px); }', expected: /^geometry\.rail\b/ },
   'fit-overflow': { sections: ['rail'], css: '[role="region"] > table { min-width: 2400px !important; }', expected: /^layout\.fit\b/ },
@@ -209,7 +213,7 @@ if (process.env.CONTROLS === '1') {
 const perturb = CONTROL === '' ? undefined : PERTURBATIONS[CONTROL];
 const wants = (section) => (CONTROL === '' ? names('SECTIONS', SECTION_NAMES).includes(section) : perturb.sections.includes(section));
 const engineNames = names('ENGINES', CONTROL === '' ? Object.keys(ENGINES) : ['chromium']);
-const viewportNames = names('VIEWPORTS', CONTROL === '' ? Object.keys(VIEWPORTS) : ['1440x900']);
+const viewportNames = names('VIEWPORTS', CONTROL === '' ? Object.keys(VIEWPORTS) : perturb.viewports ?? ['1440x900']);
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The pages.
@@ -957,6 +961,38 @@ const READ_LAYOUT = () => {
     }
   };
   const table = document.querySelector('[data-shell-part="panelDeck"] table');
+  const region = table.parentElement;
+  const opaque = (element) => {
+    const style = getComputedStyle(element);
+    const alpha = style.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+)\)$/);
+    return style.opacity === '1' && (alpha === null || Number(alpha[1] ?? alpha[2]) === 1);
+  };
+  /** Whether `cell`, lying over `other`, is a pinned column doing its work. A row that is mounted and scrolled out of the region cannot be hit, so it is not asked what is on top (the rows on screen are). */
+  const covers = (cell, other, atEnd) => {
+    const pin = cell.getAttribute('data-ov-pin');
+    if (pin === null || other.hasAttribute('data-ov-pin') || (atEnd && pin === 'end')) return false;
+    if (getComputedStyle(cell).position !== 'sticky' || region.scrollWidth <= region.clientWidth + 1 || !opaque(cell)) return false;
+    const a = boxOf(cell);
+    const b = boxOf(other);
+    const view = boxOf(region);
+    const x = (Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2;
+    const y = a.top + a.height / 2;
+    const top = table.tHead.getBoundingClientRect().bottom;
+    return y <= top || y >= view.top + region.clientTop + region.clientHeight || cell.contains(document.elementFromPoint(x, y));
+  };
+  const overlapsOf = (atEnd) => {
+    for (const [rowIndex, row] of [...table.querySelectorAll('tbody > tr:not([aria-hidden])')].entries()) {
+      const cells = [...row.children];
+      for (let a = 0; a < cells.length; a += 1) {
+        for (let b = a + 1; b < cells.length; b += 1) {
+          const first = boxOf(cells[a]);
+          const second = boxOf(cells[b]);
+          const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+          if (width > EPS && !covers(cells[a], cells[b], atEnd) && !covers(cells[b], cells[a], atEnd)) out.overlaps.push({ row: rowIndex, a, b, by: round2(width), atEnd });
+        }
+      }
+    }
+  };
   const heads = [...table.querySelectorAll('thead th')];
   out.heads = heads.map((cell) => (cell.textContent ?? '').trim());
   out.long = heads.map(() => 0);
@@ -966,18 +1002,13 @@ const READ_LAYOUT = () => {
     out.rows += 1;
     const cells = [...row.children];
     cells.forEach((cell, index) => read(cell, `row ${String(rowIndex)} cell ${String(index)}`, index));
-    for (let a = 0; a < cells.length; a += 1) {
-      for (let b = a + 1; b < cells.length; b += 1) {
-        const first = boxOf(cells[a]);
-        const second = boxOf(cells[b]);
-        const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
-        if (width > EPS) out.overlaps.push({ row: rowIndex, a, b, by: round2(width) });
-      }
-    }
   }
 
-  const region = table.parentElement;
   out.region = { client: region.clientWidth, scroll: region.scrollWidth, left: region.scrollLeft };
+  overlapsOf(false);
+  region.scrollLeft = region.scrollWidth;
+  overlapsOf(true);
+  region.scrollLeft = out.region.left;
   return out;
 };
 
@@ -1010,7 +1041,7 @@ async function layoutSection({ browser, engine, vpName, viewport, production }) 
         const lacking = named.filter((column) => longIn(column) === 0);
         check('layout.premise', where, lacking.length === 0 && read.rows >= 5, () => `${kind}: the cells of the body with a word longer than their cell, by column: ${named.map((column) => `${column} ${String(longIn(column))}`).join(', ')} (in ${String(read.rows)} rows), wanted at least one in each${lacking.length === 0 ? '' : ` (none in ${lacking.join(', ')})`} and 5 rows: the long words are not in each of those columns, so a clipping defect there would not be seen`);
         check('layout.clip', where, read.cutNoEllipsis.length === 0, () => `${kind}: ${String(read.cutNoEllipsis.length)} words are cut with no ellipsis: ${read.cutNoEllipsis.slice(0, 3).map((entry) => `${entry.where} "${entry.text}" cut by ${entry.cutBy} (text-overflow ${entry.textOverflow}${entry.inline ? '' : ', the word is not in the cutter\'s own line'})`).join('; ')}`);
-        check('layout.overlap', where, read.spills.length === 0 && read.overlaps.length === 0, () => `${kind}: ${String(read.overlaps.length)} pairs of cells overlap and ${String(read.spills.length)} contents are outside their cell: ${[...read.overlaps.slice(0, 2).map((entry) => `row ${String(entry.row)} cells ${String(entry.a)} and ${String(entry.b)} by ${String(entry.by)} px`), ...read.spills.slice(0, 3).map((entry) => `${entry.where} ${entry.text === undefined ? entry.element : `"${entry.text}"`} by ${String(entry.by)} px`)].join('; ')}`);
+        check('layout.overlap', where, read.spills.length === 0 && read.overlaps.length === 0, () => `${kind}: ${String(read.overlaps.length)} pairs of cells overlap and ${String(read.spills.length)} contents are outside their cell: ${[...read.overlaps.slice(0, 2).map((entry) => `row ${String(entry.row)} cells ${String(entry.a)} and ${String(entry.b)} by ${String(entry.by)} px${entry.atEnd ? ' with the region scrolled to its end' : ''}`), ...read.spills.slice(0, 3).map((entry) => `${entry.where} ${entry.text === undefined ? entry.element : `"${entry.text}"`} by ${String(entry.by)} px`)].join('; ')}`);
       },
     });
   }
