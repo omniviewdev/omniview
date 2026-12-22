@@ -785,11 +785,12 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	return pm.tracedReload(id, started, end)
 }
 
-// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A plugin
-// with no record cannot be reloaded: its recovery, which loads it from what it saved, goes on. The caller holds the
-// plugin's lifecycle lock, which a recovery holds while it makes an attempt.
+// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload
+// that is refused before it changes anything takes no place: the plugin has no record to reload, or an archive
+// replacement is still pending. The recovery then goes on, as the plugin's one owner. The caller holds the plugin's
+// lifecycle lock, which a recovery holds while it makes an attempt.
 func (pm *pluginManager) endWaitingRecovery(id string) {
-	if pm.healthChecker != nil && pm.holds(id) {
+	if pm.healthChecker != nil && pm.holds(id) && pm.guardArchiveRecovery(id) == nil {
 		pm.healthChecker.CancelRecovery(id)
 	}
 }
@@ -863,10 +864,9 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	return info, err
 }
 
-// RetryFailedPlugin resets the crash budget and reloads the plugin.
-// Use this for user-initiated retries (e.g. the UI "Retry Plugin" button)
-// so the plugin gets fresh recovery attempts. Do NOT use for automated
-// crash recovery — use ReloadPlugin instead.
+// RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button). Like ReloadPlugin it ends
+// a waiting crash recovery and resets the crash budget; it does so before it waits for the plugin's lock, whether or not
+// the reload can run. Automated crash recovery uses recoveryReload, which keeps the budget.
 func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
 	_, endRetry := pm.lifecycleScope("plugin.Retry", id)
 	defer func() { endRetry(resultErr) }()

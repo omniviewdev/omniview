@@ -172,6 +172,38 @@ func TestARefusedReloadLeavesTheRecoveryOfAPluginWithNoRecord(t *testing.T) {
 	})
 }
 
+// An archive replacement that is still pending refuses a reload before it changes anything. The recovery then stays the
+// plugin's owner, or nothing would move it out of Recovering.
+func TestAReloadThatAPendingArchiveRefusesLeavesTheRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pm, controller := signalsManager(t)
+		pm.ctx = t.Context()
+		pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+		first, _ := newSignalsProcess()
+		next, provider := newSignalsProcess()
+		servedBy(pm, first, next)
+		_, err := pm.LoadPlugin("fixture-plugin", nil)
+		require.NoError(t, err)
+
+		recovered := make(chan struct{})
+		go func() {
+			defer close(recovered)
+			pm.HandlePluginCrash("fixture-plugin", first)
+		}()
+		synctest.Wait() // The recovery is in its backoff.
+		marker := archiveRecoveryName("fixture-plugin")
+		require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
+		_, err = pm.ReloadPlugin("fixture-plugin")
+		require.Error(t, err)
+		require.NoError(t, pm.stateRoot.Remove(marker))
+		<-recovered
+
+		found, ok := controller.Provider("fixture-plugin")
+		require.True(t, ok, "the recovery starts the plugin once nothing refuses it")
+		assert.Same(t, provider, found)
+	})
+}
+
 // A preference write republishes a copy of the plugin's record. The recovery that waits out its backoff is of the same
 // load, and goes on.
 func TestARecoveryGoesOnWhenItsRecordIsRepublishedDuringTheBackoff(t *testing.T) {
