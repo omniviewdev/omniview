@@ -159,9 +159,10 @@ func (c *controller) heldVerdictLocked(record *routeHints, connection resourceca
 }
 
 // currentAnswer is the catalog to hand out for one that was read as numbered: an answer that a later read has replaced is
-// not handed out, the route's own catalog is, with what was found of it.
+// not handed out, the route's own catalog is, with what was found of it. A retired route holds none. The revision says
+// nothing here: a type may be described otherwise under it, and the window of the older answer was told of no verdict.
 func (r *routeHints) currentAnswer(connection resourcecatalog.ConnectionKey, read uint64, catalog resourcev2.Catalog) resourcev2.Catalog {
-	if r.connection != connection || read >= r.order || r.catalog.Revision == catalog.Revision {
+	if r.connection != connection || read >= r.order || r.retired {
 		return catalog
 	}
 	current := r.catalog

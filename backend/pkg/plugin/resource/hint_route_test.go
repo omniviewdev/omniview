@@ -282,6 +282,32 @@ func TestALateCatalogAnswerIsTheRoutesCurrentOne(t *testing.T) {
 	})
 }
 
+// The late window missed the notice of the newer verdict: an unchanged revision is not an unchanged type.
+func TestALateCatalogAnswerFollowsATypeChangedUnderItsRevision(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := judged(t, "widgets")
+		parked, release := f.parkNextCatalog()
+		other := &hintWindow{id: 2}
+		late := make(chan resource.Catalog, 1)
+		go func() {
+			ctx := context.WithValue(context.Background(), application.WindowKey, application.Window(other))
+			answer, err := f.wrapper.Catalog(ctx, "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "conn-1"}})
+			assert.NoError(t, err)
+			late <- answer.Catalog
+		}()
+		<-parked
+		f.declared = []resource.ResourceType{presentedType("widgets", declaredPresentation(column("other", "spec", "size")))}
+		f.catalog(t)
+		f.readSchema(t, "widgets")
+		current := presentationOf(t, f.catalog(t), "widgets").Columns
+		require.NotEmpty(t, current)
+
+		close(release)
+
+		assert.Equal(t, current, presentationOf(t, <-late, "widgets").Columns)
+	})
+}
+
 // A reading of a schema that is judged after its route moved on installs nothing.
 func TestAnObsoletePublicationInstallsNoVerdict(t *testing.T) {
 	for name, move := range map[string]func(t *testing.T, f *presentationFixture){
