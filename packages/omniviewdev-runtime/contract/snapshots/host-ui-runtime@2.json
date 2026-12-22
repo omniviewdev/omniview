@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 14,
+  "revision": 15,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -137,15 +137,15 @@
     },
     {
       "key": "export:ColumnCellKind",
-      "since": 14
+      "since": 15
     },
     {
       "key": "export:ColumnHint",
-      "since": 14
+      "since": 15
     },
     {
       "key": "export:ConditionsHint",
-      "since": 14
+      "since": 15
     },
     {
       "key": "export:Connection",
@@ -257,7 +257,7 @@
     },
     {
       "key": "export:FieldPath",
-      "since": 14
+      "since": 15
     },
     {
       "key": "export:GraphActionRun",
@@ -1073,7 +1073,7 @@
     },
     {
       "key": "export:TypePresentation",
-      "since": 14
+      "since": 15
     },
     {
       "key": "export:UnobservedPopulations",
@@ -1929,51 +1929,51 @@
     },
     {
       "key": "member:ColumnHint.cell",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ColumnHint.description",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ColumnHint.id",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ColumnHint.path",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ColumnHint.priority",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ColumnHint.title",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.message",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.path",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.reason",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.status",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.time",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ConditionsHint.type",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:Connection.Client",
@@ -5201,7 +5201,7 @@
     },
     {
       "key": "member:ResourceType.presentation",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:ResourceType.queryDimensions",
@@ -5845,35 +5845,35 @@
     },
     {
       "key": "member:TypePresentation.columns",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.conditionsField",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.createdField",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.group",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.list",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.readOnlyPaths",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.statusField",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:TypePresentation.statusRoles",
-      "since": 14
+      "since": 15
     },
     {
       "key": "member:UnobservedPopulations.holds",
