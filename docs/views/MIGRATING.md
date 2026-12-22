@@ -9,7 +9,7 @@ Changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` an
 - The key is ASCII. The provider is letters, digits, `.`, `_` and `-`; the type is one or more such parts, which may also hold `:`, joined by `/`. No part is empty or dots only.
 - A page id is ASCII letters and digits in parts joined by one of `.`, `_`, `-` or `/`, at most 128 characters. Admission refuses every other id.
 - A page id that begins `omniview.`, in any case, is the host's. Admission refuses a bundle that has one in its `pages`. The host's schema pages will use these ids.
-- `pages`, `home` and `landing`, and each page, its definition and the definition's `identity` and `list`, are plain data: plain objects with no accessor and no inherited member. The host reads them once into its own copy, so a change a bundle makes to them after it loads is not read. `admit` of `@omniviewdev/runtime/ui/testing` answers with that copy, not with the bundle's own object.
+- `pages`, `home` and `landing`, and each page, its definition and the definition's `identity` and `list`, are plain data: plain objects with no accessor and no inherited member. The host reads them once into its own copy, so a change a bundle makes to them after it loads is not read. `admit` of `@omniviewdev/runtime/ui/testing` answers with that copy, not with the bundle's own object. The copy has no prototype, and a member of the contribution that is inherited is refused.
 - The refusal the person sees ends with the first problem that names a page.
 
 | Before | After |

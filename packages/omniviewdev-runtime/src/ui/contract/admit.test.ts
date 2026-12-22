@@ -469,6 +469,42 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     expect(reads).toBe(0);
   });
 
+  it('hands the host a copy that inherits nothing of the bundle\'s: a member that was absent at admission stays absent', () => {
+    let reads = 0;
+    const later = (above: object, name: string) => Object.defineProperty(above, name, { configurable: true, get: () => { reads += 1; return 'widgets'; } });
+    const above = {};
+    const value = Object.assign(Object.create(above) as Loose, contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ list: undefined }) }) } }));
+    const admission = admit(exportsOf(value));
+    if (!admission.ok) {
+      throw new Error(admission.problems.join('; '));
+    }
+
+    later(above, 'landing');
+
+    const read = admission.contribution;
+    expect(read.landing).toBeUndefined();
+    expect(reads).toBe(0);
+    // Every member that routes are made from is the copy's own, whether the bundle had it or not.
+    const widgets: object = read.pages.widgets ?? {};
+    const widget: Loose = { ...read.pages.widget };
+    const definitionOf: Loose = { ...(widget.definition as Loose) };
+    const owned: ReadonlyArray<readonly [object, readonly string[]]> = [
+      [read, ['pages', 'home', 'landing']],
+      [widgets, ['kind', 'scope', 'subject', 'resourceType', 'definition']],
+      [widget.definition as object, ['identity', 'list']],
+      [definitionOf.identity as object, ['name', 'facets']],
+    ];
+    for (const [held, members] of owned) {
+      expect(members.filter((name) => !Object.hasOwn(held, name))).toEqual([]);
+    }
+  });
+
+  it('refuses a member of the contribution that is inherited: the host\'s copy would not hold it', () => {
+    const value = Object.assign(Object.create({ palette: {} }) as Loose, contribution());
+
+    expect(problemsOf(value)).toEqual(['palette is inherited: a member of the contribution is its own']);
+  });
+
   it('treats a page that is not enumerable as every other page: it is checked, and it is admitted', () => {
     const hidden = (widget: Loose) => contribution({ pages: Object.defineProperty({ widgets: page() }, 'widget', { value: widget }) });
 

@@ -13,7 +13,8 @@ import { isVisualKey } from './visualRef.js';
 // nothing useful and its component throws: the sidebar's boundary contains it); that a hook behaves (the boundary around the page); that the types the
 // plugin was compiled against are the types it runs with (the API report, strategy R11).
 //
-// What routes are made from (`pages`, `home`, `landing`) is read ONCE, as data, into the host's own copy: no getter runs and no member is inherited. The checks read the copy, and so does everything after admission.
+// What routes are made from (`pages`, `home`, `landing`) is read ONCE, as data, into the host's own copy: no getter runs and no member is inherited. The copy inherits nothing from the bundle's objects, and holds every member routes are made from as its own,
+// an absent one as `undefined`, so nothing the bundle defines later is read in its place. The checks read the copy, and so does everything after admission.
 
 /** The export of contract v1 in a bundle. */
 export const CONTRIBUTION_EXPORT_V1 = 'contributionV1';
@@ -40,8 +41,11 @@ const PAGE_ID_LIMIT = 128;
 /** The prefix of the page ids that are the host's, in any case. */
 const HOST_PAGE_PREFIX = 'omniview.';
 
-/** The members of a contribution that routes are made from. */
+/** The members that routes are made from, of the contribution and of what it holds: the host's copy has each as its own. */
 const ROUTED = ['pages', 'home', 'landing'] as const;
+const ROUTED_OF_PAGE = ['kind', 'scope', 'subject', 'resourceType', 'definition'] as const;
+const ROUTED_OF_DEFINITION = ['identity', 'list'] as const;
+const ROUTED_OF_HELD = { identity: ['name', 'facets'], list: ['page', 'label'] } as const;
 
 /** A page id that a message can say as it is. */
 const PLAIN_ID = /^[\w.$:/-]{1,64}$/;
@@ -70,10 +74,10 @@ type Problems = string[];
 type Members = Record<string, unknown>;
 
 /**
- * The host's copy of a plain object whose members are all data, each read once through its descriptor, one that is not enumerable as every other. `undefined` for an object that has an accessor, or that has more above it than the root of its realm, from
- * which it would inherit.
+ * The host's copy of a plain object whose members are all data, each read once through its descriptor, one that is not enumerable as every other. A member of `routed` that the object does not have is the copy's own `undefined`. `undefined` for an object that
+ * has an accessor, or that has more above it than the root of its realm, from which it would inherit.
  */
-function copyOf(value: object): Members | undefined {
+function copyOf(value: object, routed: readonly string[]): Members | undefined {
   const above: object | null = Object.getPrototypeOf(value) as object | null;
   if (above !== null && Object.getPrototypeOf(above) !== null) {
     return undefined;
@@ -87,6 +91,12 @@ function copyOf(value: object): Members | undefined {
     }
 
     Object.defineProperty(copy, key, { value: member.value as unknown, enumerable: true, writable: true, configurable: true });
+  }
+
+  for (const name of routed) {
+    if (!Object.hasOwn(copy, name)) {
+      copy[name] = undefined;
+    }
   }
 
   return copy;
@@ -110,23 +120,23 @@ function itemsOf(list: readonly unknown[]): readonly unknown[] {
 
 /** The host's copy of a page, of its definition, and of the definition's identity and list, which routes are made from. `undefined` when one of them is not plain data. */
 function pageCopy(page: object): Members | undefined {
-  const copy = copyOf(page);
+  const copy = copyOf(page, ROUTED_OF_PAGE);
   if (copy === undefined || !isRecord(copy.definition)) {
     return copy && Object.freeze(copy);
   }
 
-  const definition = copyOf(copy.definition);
+  const definition = copyOf(copy.definition, ROUTED_OF_DEFINITION);
   if (definition === undefined) {
     return undefined;
   }
 
-  for (const name of ['identity', 'list'] as const) {
+  for (const name of ROUTED_OF_DEFINITION) {
     const held = definition[name];
     if (!isRecord(held)) {
       continue;
     }
 
-    const own = copyOf(held);
+    const own = copyOf(held, ROUTED_OF_HELD[name]);
     if (own === undefined) {
       return undefined;
     }
@@ -165,14 +175,21 @@ function pagesCopy(pages: Readonly<Members>, problems: Problems): Readonly<Membe
   return Object.freeze(copy);
 }
 
-/** The contribution the host reads: the bundle's own members, but for the ones routes are made from, which are the host's copy. */
+/** The contribution the host reads: an object with no prototype that holds the bundle's own members, the ones routes are made from as the host's copy of them. */
 function routedCopy(value: Readonly<Members>, problems: Problems): Readonly<Members> {
   const members: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(value);
   for (const name of ROUTED) {
     const member = members[name];
     if (member === undefined ? name in value : !('value' in member)) {
       problems.push(`${name} is not a plain data member`);
-      members[name] = { value: undefined, enumerable: true };
+    }
+
+    members[name] = { value: member !== undefined && 'value' in member ? (member.value as unknown) : undefined, enumerable: true };
+  }
+
+  for (const name in value) {
+    if (!Object.hasOwn(members, name)) {
+      problems.push(`${shownId(name)} is inherited: a member of the contribution is its own`);
     }
   }
 
@@ -181,7 +198,7 @@ function routedCopy(value: Readonly<Members>, problems: Problems): Readonly<Memb
     members.pages = { value: pagesCopy(pages, problems), enumerable: true };
   }
 
-  return Object.create(Object.getPrototypeOf(value) as object | null, members) as Members;
+  return Object.create(null, members) as Members;
 }
 
 /**
