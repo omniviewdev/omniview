@@ -135,73 +135,89 @@ func TestAReloadEndsARecoveryThatIsWaiting(t *testing.T) {
 	}
 }
 
+// personReloads are the reloads that a person asks for.
+func personReloads() map[string]func(*pluginManager, string) (plugintypes.PluginInfo, error) {
+	return map[string]func(*pluginManager, string) (plugintypes.PluginInfo, error){
+		"a reload": (*pluginManager).ReloadPlugin,
+		"a retry":  (*pluginManager).RetryFailedPlugin,
+	}
+}
+
 // A recovery whose attempt left no record loads the plugin from what it saved. A reload has nothing to reload then, and
 // leaves that recovery to go on.
 func TestARefusedReloadLeavesTheRecoveryOfAPluginWithNoRecord(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		pm, controller := signalsManager(t)
-		pm.ctx = t.Context()
-		pm.healthChecker = NewHealthChecker(testLogger(t), pm)
-		first, _ := newSignalsProcess()
-		next, provider := newSignalsProcess()
-		servedBy(pm, first, next)
-		_, err := pm.LoadPlugin("fixture-plugin", nil)
-		require.NoError(t, err)
+	for name, reload := range personReloads() {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pm, controller := signalsManager(t)
+				pm.ctx = t.Context()
+				pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+				first, _ := newSignalsProcess()
+				next, provider := newSignalsProcess()
+				servedBy(pm, first, next)
+				_, err := pm.LoadPlugin("fixture-plugin", nil)
+				require.NoError(t, err)
 
-		recovered := make(chan struct{})
-		go func() {
-			defer close(recovered)
-			pm.HandlePluginCrash("fixture-plugin", first)
-		}()
-		synctest.Wait() // The first backoff.
-		// An uninstall marker that cannot be read refuses the load before a record is stored.
-		marker := uninstallRecoveryName("fixture-plugin")
-		require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
-		time.Sleep(initialCrashBackoff)
-		synctest.Wait() // The first attempt has been refused, and the second backoff runs.
-		require.False(t, pm.holds("fixture-plugin"), "the premise: the attempt left no record")
-		require.NoError(t, pm.stateRoot.Remove(marker))
+				recovered := make(chan struct{})
+				go func() {
+					defer close(recovered)
+					pm.HandlePluginCrash("fixture-plugin", first)
+				}()
+				synctest.Wait() // The first backoff.
+				// An uninstall marker that cannot be read refuses the load before a record is stored.
+				marker := uninstallRecoveryName("fixture-plugin")
+				require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
+				time.Sleep(initialCrashBackoff)
+				synctest.Wait() // The first attempt has been refused, and the second backoff runs.
+				require.False(t, pm.holds("fixture-plugin"), "the premise: the attempt left no record")
+				require.NoError(t, pm.stateRoot.Remove(marker))
 
-		_, err = pm.ReloadPlugin("fixture-plugin")
-		require.Error(t, err)
-		<-recovered
+				_, err = reload(pm, "fixture-plugin")
+				require.Error(t, err)
+				<-recovered
 
-		found, ok := controller.Provider("fixture-plugin")
-		require.True(t, ok, "the plugin is started again")
-		assert.Same(t, provider, found)
-	})
+				found, ok := controller.Provider("fixture-plugin")
+				require.True(t, ok, "the plugin is started again")
+				assert.Same(t, provider, found)
+			})
+		})
+	}
 }
 
 // An archive replacement that is still pending refuses a reload before it changes anything. The recovery then stays the
 // plugin's owner, or nothing would move it out of Recovering.
 func TestAReloadThatAPendingArchiveRefusesLeavesTheRecovery(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		pm, controller := signalsManager(t)
-		pm.ctx = t.Context()
-		pm.healthChecker = NewHealthChecker(testLogger(t), pm)
-		first, _ := newSignalsProcess()
-		next, provider := newSignalsProcess()
-		servedBy(pm, first, next)
-		_, err := pm.LoadPlugin("fixture-plugin", nil)
-		require.NoError(t, err)
+	for name, reload := range personReloads() {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pm, controller := signalsManager(t)
+				pm.ctx = t.Context()
+				pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+				first, _ := newSignalsProcess()
+				next, provider := newSignalsProcess()
+				servedBy(pm, first, next)
+				_, err := pm.LoadPlugin("fixture-plugin", nil)
+				require.NoError(t, err)
 
-		recovered := make(chan struct{})
-		go func() {
-			defer close(recovered)
-			pm.HandlePluginCrash("fixture-plugin", first)
-		}()
-		synctest.Wait() // The recovery is in its backoff.
-		marker := archiveRecoveryName("fixture-plugin")
-		require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
-		_, err = pm.ReloadPlugin("fixture-plugin")
-		require.Error(t, err)
-		require.NoError(t, pm.stateRoot.Remove(marker))
-		<-recovered
+				recovered := make(chan struct{})
+				go func() {
+					defer close(recovered)
+					pm.HandlePluginCrash("fixture-plugin", first)
+				}()
+				synctest.Wait() // The recovery is in its backoff.
+				marker := archiveRecoveryName("fixture-plugin")
+				require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
+				_, err = reload(pm, "fixture-plugin")
+				require.Error(t, err)
+				require.NoError(t, pm.stateRoot.Remove(marker))
+				<-recovered
 
-		found, ok := controller.Provider("fixture-plugin")
-		require.True(t, ok, "the recovery starts the plugin once nothing refuses it")
-		assert.Same(t, provider, found)
-	})
+				found, ok := controller.Provider("fixture-plugin")
+				require.True(t, ok, "the recovery starts the plugin once nothing refuses it")
+				assert.Same(t, provider, found)
+			})
+		})
+	}
 }
 
 // A preference write republishes a copy of the plugin's record. The recovery that waits out its backoff is of the same

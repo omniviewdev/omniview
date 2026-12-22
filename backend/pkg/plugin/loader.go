@@ -864,15 +864,12 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	return info, err
 }
 
-// RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button). Like ReloadPlugin it ends
-// a waiting crash recovery and resets the crash budget; it does so before it waits for the plugin's lock, whether or not
-// the reload can run. Automated crash recovery uses recoveryReload, which keeps the budget.
+// RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
+// retry's span. A retry that runs ends a waiting crash recovery and resets the crash budget, and one that is refused
+// leaves both (endWaitingRecovery). Automated crash recovery uses recoveryReload, which keeps the budget.
 func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
 	_, endRetry := pm.lifecycleScope("plugin.Retry", id)
 	defer func() { endRetry(resultErr) }()
-	if pm.healthChecker != nil {
-		pm.healthChecker.CancelRecovery(id)
-	}
 	return pm.ReloadPlugin(id)
 }
 
