@@ -101,6 +101,11 @@ export type {
   ScopeEntry,
   SourcePage,
   TypeActionTarget,
+  TypePresentation,
+  CellKind,
+  ColumnHint,
+  ConditionsHint,
+  FieldPath,
   Value,
 } from '../resource/v2/domain';
 export type {

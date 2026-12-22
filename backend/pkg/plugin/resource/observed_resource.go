@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -435,6 +436,12 @@ func observedPublicPointer(path string) ([]string, error) {
 func privateMember(name string, depth int) bool {
 	normalized := normalizedMemberName(name)
 	return sensitiveMemberName(normalized) || payloadMemberName(normalized, depth)
+}
+
+// secretMemberName says that a member name names a secret by either of the host's rules: its public projections'
+// (privateMember) and its logs'.
+func secretMemberName(name string, depth int) bool {
+	return privateMember(name, depth) || agentout.SecretKey(name)
 }
 
 func normalizedMemberName(name string) string {

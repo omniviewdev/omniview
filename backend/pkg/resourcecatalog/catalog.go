@@ -97,6 +97,11 @@ type Entry struct {
 	held                                         *Document
 	latest                                       string
 	latestAt                                     time.Time
+
+	// known and schema are what the last resolution said of the target's schema, at any age: that it is schema (which
+	// holds held), or, with a nil schema, that the target has none. Held answers from them.
+	known  bool
+	schema *Schema
 }
 
 type resolutionFlight struct {
@@ -242,6 +247,24 @@ func (c *Catalog) retireEntryLocked(e *Entry) {
 		c.store.release(e.held)
 		e.held = nil
 	}
+	e.known, e.schema = false, nil
+}
+
+// Held is what the catalog already holds of the schema of one representation of a type, and makes no call of the
+// provider. The boolean says that a resolution of this connection answered: with the schema, or with a nil schema when
+// the type has none. The answer is the last resolution's, however old: a reader that must have a current one resolves.
+func (c *Catalog) Held(key ConnectionKey, resourceType string, representation resourcev2.Representation) (*Schema, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.connections[connectionSlot{key.PluginID, key.Connection}]
+	if s == nil || s.key != key {
+		return nil, false
+	}
+	e := s.entries[[2]string{resourceType, representation.ID}]
+	if e == nil || e.RepresentationRevision != representation.Revision || !e.known {
+		return nil, false
+	}
+	return e.schema, true
 }
 
 func (c *Catalog) retireLocked(s *Snapshot) {
@@ -566,6 +589,8 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 		if result.Schema != nil {
 			e.held = result.Schema.Document
 		}
+		e.schema = result.Schema
+		e.known = err == nil && (result.Schema != nil || result.Binding.State == schemaStateAbsent)
 		// Binding states are observations; transient provider/capacity errors are not.
 		if err == nil || result.Binding.State == schemaStateUnavailable || isDeterministic(err) {
 			e.outcome = &resolutionOutcome{version: flight.version, result: result, err: err, observed: time.Now()}

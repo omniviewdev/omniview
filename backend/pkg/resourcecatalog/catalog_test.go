@@ -385,6 +385,32 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
+func TestHeldAnswersAtAnyAgeForTheSameConnectionAndRevisionOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCatalog(DefaultPolicy())
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+		representation := resourcev2.Representation{ID: "r0", Revision: "rep/1"}
+		if _, known := c.Held(key("a"), "widgets", representation); known {
+			t.Fatal("nothing has been resolved")
+		}
+		schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
+		time.Sleep(2 * Freshness)
+		if held, known := c.Held(key("a"), "widgets", representation); !known || held != schema {
+			t.Fatalf("the resolved schema is held past its freshness: %v %v", held, known)
+		}
+		if _, known := c.Held(key("b"), "widgets", representation); known {
+			t.Fatal("another connection holds nothing")
+		}
+		if _, known := c.Held(key("a"), "widgets", resourcev2.Representation{ID: "r0", Revision: "rep/2"}); known {
+			t.Fatal("another revision of the representation holds nothing")
+		}
+		c.DropConnection("plugin", "a")
+		if _, known := c.Held(key("a"), "widgets", representation); known {
+			t.Fatal("a dropped connection holds nothing")
+		}
+	})
+}
+
 func TestSchemaViewRevisionDuringResolution(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCatalog(DefaultPolicy())

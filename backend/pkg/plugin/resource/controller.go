@@ -215,6 +215,9 @@ type controller struct {
 	settingsProvider pkgsettings.Provider
 	emitter          EventEmitter
 
+	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
+	presentationNotices sync.Map
+
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
 	// across cancellation, action delivery retirement, or graph cleanup.

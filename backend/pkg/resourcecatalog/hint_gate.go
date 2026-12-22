@@ -33,6 +33,10 @@ func (n *normalizer) withholdsHints(tree any) bool {
 	return n.gateValue(tree, n.rootContext(), true, true)
 }
 
+// WithholdsHints says that the schema's document fails the hint gate: it serves no default or examples, and no other hint about its values
+// is followed.
+func (s *Schema) WithholdsHints() bool { return s.Document.hintsWithheld }
+
 // unmodelledScope says that a schema of the document uses a keyword the scope does not model: the privacy of no pointer of it is known. A
 // sensitivity signal alone does not close it; the scope reads signals.
 func (n *normalizer) unmodelledScope(tree any) bool {
