@@ -131,8 +131,8 @@ func (h *Hub) Diagnostics() Diagnostics {
 	return d
 }
 
-// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when it is done with the providers' sessions: each
-// within [CloseDeadline], and within three times that for one that has to be made to let go. It is safe to call more than once, and must not be called from a sink.
+// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when it is done with the providers' sessions, each
+// within [CloseDeadline]: it does not wait longer for one that has not let go. It is safe to call more than once, and must not be called from a sink.
 func (h *Hub) Close() {
 	for _, l := range h.shut() {
 		l.sink.End(EndClosed)
@@ -150,6 +150,8 @@ func (h *Hub) shut() []*Live {
 		if h.endLocked(l, EndClosed, byHost) {
 			told = append(told, l)
 		}
+		// A provider that is still being asked is canceled now, so that Close waits for no answer that may not come.
+		l.cancel(nil)
 	}
 	for r := range h.readers {
 		h.retireReaderLocked(r, EndClosed)

@@ -91,16 +91,19 @@ type Live struct {
 	// origin is the connection of the subject and source the connection of the provider, which are the same for a native source. Both are asked about.
 	origin, source access.Key
 	sink           LiveSink
-	// cancel ends the context that the provider's Open was given, which is the context of the session.
+	// cancel ends the context that the provider's Open was given, which is the context of the session. It is not called while the provider is being asked: see askProvider.
 	cancel context.CancelCauseFunc
-	// transport ends the stream of a session that does not let go of it, and is nil for a provider that owns none.
-	transport transport
 	// admission belongs to whoever has the turn to deliver.
 	admission streamAdmission
+	// wake is closed when the provider has answered, or before that when the host has ended the session: what the waiting Open waits for.
+	wake chan struct{}
 
 	// The rest is guarded by hub.mu.
 	session signals.Session
-	cause   EndCause // Empty while the session is live.
+	openErr error
+	// answered is true once the provider's Open has returned.
+	answered bool
+	cause    EndCause // Empty while the session is live.
 	// overtaken is the first end that the host brought to a session that was still opening, whatever had ended it before. It is what Open answers with.
 	overtaken EndCause
 	opened    bool
@@ -110,15 +113,14 @@ type Live struct {
 	unbind func() bool
 }
 
-// transport is a provider that owns the stream that its sessions run on, as the SDK's client does. Its Close ends the stream and every session on it, and the SDK's client
-// opens no session after it: the plugin serves live sessions again when it is started again.
-type transport interface{ Close(context.Context) error }
-
 // Open opens a session of live logs or events for a caller of the host or of a window. The source is chosen as a read chooses it, and must serve the signal live. The caller
 // needs the origin's connection and the provider's, which are asked before the provider is opened, after it answers, before each delivery and on each call of the session.
 // The session belongs to the hub from before the provider is asked, so a retirement or a close that comes while it opens refuses it, and what the provider made is closed.
 // ctx is the session's and not the open's alone: its end ends the session and the provider's, as Close does, so a holder passes a context that lives as long as it wants
 // the session. A session that its provider ended while it opened is returned, ended, unless the host ended it too.
+//
+// A holder that gives up while the provider is asked, by ctx or [OpenDeadline] or because the host ends the session, is answered at once. The provider is told when it has
+// answered, and the session keeps its place until then.
 func (h *Hub) Open(ctx context.Context, caller invocation.Principal, request LiveRequest, sink LiveSink) (*Live, error) {
 	// No attribute of the request, which is not bounded yet: the span of the reach names the plugin and the connection.
 	ctx, end := startOp(ctx, "signals.live.open")
@@ -158,12 +160,11 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	}
 	// The provider receives its own connection, as a read does, and admission restores the origin's route.
 	ask.Connection, ask.Origin.Subject.Route.Connection = source.Connection, source.Connection
-	sessionCtx, cancel := context.WithCancelCause(ctx)
-	owner, _ := r.serving[source].(transport)
+	sessionCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	l := &Live{
-		hub: h, caller: caller, origin: origin, source: source, sink: sink, cancel: cancel, transport: owner,
+		hub: h, caller: caller, origin: origin, source: source, sink: sink, cancel: cancel, wake: make(chan struct{}),
 		admission: newStreamAdmission(chosen.desc, request.Origin.PluginID, origin, source),
-		session:   nil, cause: "", overtaken: "", opened: false, busy: false, owesEnd: false, unbind: nil,
+		session:   nil, openErr: nil, answered: false, cause: "", overtaken: "", opened: false, busy: false, owesEnd: false, unbind: nil,
 	}
 	// Registered while the reader still is: a retirement since the source was chosen has aborted the reader, and one from here on finds the session.
 	if err = h.register(ctx, r, l); err != nil {
@@ -223,24 +224,17 @@ func (h *Hub) releaseLiveLocked(l *Live) {
 	}
 }
 
-// start asks the provider for the session. sessionCtx is what the provider's session lives under, which ends with ctx, and with the deadline of the open while it waits.
+// start has the provider asked for the session, and waits for the answer for as long as the holder, the host and [OpenDeadline] let it. The provider is asked on a goroutine
+// of its own, so that a holder that gives up is answered while the provider still holds the place.
 func (h *Hub) start(
 	ctx, sessionCtx context.Context, l *Live, streamer signals.Streamer, ask signals.OpenRequest,
 ) (*Live, error) {
-	openCtx, done := context.WithTimeout(ctx, OpenDeadline)
+	waiting, done := context.WithTimeout(ctx, OpenDeadline)
 	defer done()
-	stop := context.AfterFunc(openCtx, func() { l.cancel(context.Cause(openCtx)) })
-	var session signals.Session
-	var openErr error
-	switch {
-	case !l.permitted():
-		l.end(EndDenied, byHost)
-	case !l.ended():
-		session, openErr = streamer.Open(sessionCtx, ask, providerSink{l})
-	}
-	inTime := stop()
-	if session != nil && !l.permitted() {
-		l.end(EndDenied, byHost)
+	go h.askProvider(sessionCtx, l, streamer, ask)
+	select {
+	case <-l.wake:
+	case <-waiting.Done():
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -252,30 +246,56 @@ func (h *Hub) start(
 		err = NewError(ClassUnavailable)
 	case ctx.Err() != nil:
 		err = ctx.Err()
-	case !inTime:
+	case !l.answered:
 		err = NewError(ClassDeadline)
-	case openErr != nil:
-		err = NewError(ProviderClassOf(openErr))
-	case session == nil:
+	case l.openErr != nil:
+		err = NewError(ProviderClassOf(l.openErr))
+	case l.session == nil:
 		err = NewError(ClassFailed)
 	default:
 		l.opened = true
+		return l, nil
 	}
-	if err != nil {
-		h.endLocked(l, EndFailed, byHolder)
+	h.endLocked(l, EndFailed, byHolder)
+	return nil, err
+}
+
+// askProvider opens the provider's session and settles what came of it, whether or not anyone still waits. ctx is what the session lives under, and nothing ends it while the
+// provider is asked: the SDK's client answers a canceled open at once and goes on waiting for the plugin, which would hold what the hub had given back.
+func (h *Hub) askProvider(ctx context.Context, l *Live, streamer signals.Streamer, ask signals.OpenRequest) {
+	var session signals.Session
+	var err error
+	switch {
+	case !l.permitted():
+		l.end(EndDenied, byHost)
+	case !l.ended():
+		session, err = streamer.Open(ctx, ask, providerSink{l})
 	}
-	l.session = session
+	if session != nil && !l.permitted() {
+		l.end(EndDenied, byHost)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l.session, l.openErr, l.answered = session, err, true
 	switch {
 	case session == nil:
+		l.cancel(nil)
 		h.releaseLiveLocked(l)
 		h.liveWork.Done()
 	case l.cause != "":
+		l.cancel(nil)
 		go h.closeLive(l, session) //nolint:gosec // The close has a time of its own, which no end of a caller cancels.
 	}
-	if err != nil {
-		return nil, err
+	l.wakeLocked()
+}
+
+// wakeLocked wakes the Open that waits for the session, once.
+func (l *Live) wakeLocked() {
+	select {
+	case <-l.wake:
+	default:
+		close(l.wake)
 	}
-	return l, nil
 }
 
 // endLocked ends a session once: nothing more of it is delivered, its context ends and its provider's session is closed. It returns true when the caller is to tell the
@@ -283,14 +303,17 @@ func (h *Hub) start(
 func (h *Hub) endLocked(l *Live, cause EndCause, by endedBy) bool {
 	if by == byHost && !l.opened && l.overtaken == "" {
 		l.overtaken = cause
+		l.wakeLocked()
 	}
 	if l.cause != "" {
 		return false
 	}
 	l.cause = cause
 	l.unbind()
-	l.cancel(nil)
-	// A session that is still being opened has nothing to close yet: the open closes what the provider answers with.
+	// A session that is still being opened has nothing to end yet: askProvider ends what the provider answers with.
+	if l.answered {
+		l.cancel(nil)
+	}
 	if l.session != nil {
 		go h.closeLive(l, l.session)
 	}
@@ -315,35 +338,26 @@ func (h *Hub) endMatchingLocked(matches func(access.Key) bool, cause EndCause) [
 	return told
 }
 
-// closeLive closes a provider's session on its own time, which neither the holder's context nor a retirement waits for. The hub's close does. A session that has not let
-// go when its time is out is made to, by ending the stream that it runs on, and the close is joined. One that still holds then keeps its place, as the provider holds it.
+// closeLive closes a provider's session on its own time, which neither the holder's context nor a retirement waits for. The hub's close waits [CloseDeadline] for it. A
+// session that has not let go by then keeps its place, as the provider holds it, and is waited for until it does. The stream that it runs on is every session's of its
+// plugin, so it is not ended for one: the plugin's stop ends it.
 func (h *Hub) closeLive(l *Live, session signals.Session) {
-	defer h.liveWork.Done()
 	ctx, end := startOp(context.Background(), "signals.live.close", attribute.String("signals.plugin", l.source.Plugin))
-	held, err := closeSession(ctx, session)
-	if held && l.transport != nil {
-		stopCtx, cancel := context.WithTimeout(ctx, CloseDeadline)
-		stopErr := l.transport.Close(stopCtx)
-		cancel()
-		var joinErr error
-		held, joinErr = closeSession(ctx, session)
-		err = errors.Join(err, stopErr, joinErr)
-	}
+	ctx, cancel := context.WithTimeout(ctx, CloseDeadline)
+	err := session.Close(ctx)
+	held := err != nil && ctx.Err() != nil
+	cancel()
 	end(&err)
 	if held {
-		return
+		h.liveWork.Done()
+		_ = session.Close(context.Background()) // It returns when the provider has let go.
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.releaseLiveLocked(l)
-}
-
-// closeSession closes a session within [CloseDeadline], and says whether the provider still holds it, which one that has not let go when the time is out does.
-func closeSession(ctx context.Context, session signals.Session) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, CloseDeadline)
-	defer cancel()
-	err := session.Close(ctx)
-	return err != nil && ctx.Err() != nil, err
+	h.mu.Unlock()
+	if !held {
+		h.liveWork.Done()
+	}
 }
 
 func (l *Live) end(cause EndCause, by endedBy) {

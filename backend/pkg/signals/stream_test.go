@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -255,7 +257,9 @@ func TestASessionThatEndsWhileItIsOpenedIsReturnedEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLive(t)
 		l.alpha.OnOpen(func(_ context.Context, s *hubtest.Session) error {
-			require.NoError(t, send(t, s, "all of it"))
+			if err := send(t, s, "all of it"); err != nil {
+				return err
+			}
 			return report(t, s, endedBy(signals.EndCompleted))
 		})
 
@@ -285,9 +289,9 @@ func TestAProvidersEndDoesNotHideWhatTheHostDidDuringTheOpen(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				l, who := newLive(t), window()
 				l.alpha.OnOpen(func(_ context.Context, s *hubtest.Session) error {
-					require.NoError(t, report(t, s, endedBy(signals.EndCompleted)))
+					err := report(t, s, endedBy(signals.EndCompleted))
 					c.host(&l, who)
-					return nil
+					return err
 				})
 
 				session, err := l.hub.Open(t.Context(), who, liveLogs(connection), &recorder{})
@@ -339,47 +343,89 @@ func TestARuleThatChangesWhileAFrameIsAdmittedKeepsItBack(t *testing.T) {
 	})
 }
 
-// ownedStream is a streaming provider that owns the stream of its sessions, as the SDK's client does.
+// ownedStream is a streaming provider that owns the stream of its sessions, as the SDK's client does. The stream is every session's of the plugin.
 type ownedStream struct {
 	*hubtest.StreamFake
-	ended chan struct{}
+	closed *atomic.Bool
 }
 
 func (o ownedStream) Close(context.Context) error {
-	close(o.ended)
+	o.closed.Store(true)
 	return nil
 }
 
-func TestACloseThatRunsOutOfTimeEndsTheTransportAndIsJoined(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		owner := ownedStream{StreamFake: streamer(hubtest.Alpha), ended: make(chan struct{})}
-		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: owner}, Policy: &rules{}})
-		session, err := h.Open(t.Context(), window(), liveLogs(connection), &recorder{})
-		require.NoError(t, err)
-		joined := false
-		// The provider's session lets go only when its stream has ended.
-		owner.Sessions()[0].OnClose = func(ctx context.Context) error {
-			select {
-			case <-owner.ended:
-				joined = true
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-
-		session.Close()
-		advance(hub.CloseDeadline - time.Nanosecond)
-		require.Equal(t, 1, h.Diagnostics().LiveSessions)
-		advance(time.Nanosecond)
-
+// holds scripts a close that does not let go until the channel is closed, or its time is out.
+func holds(letGo <-chan struct{}) func(context.Context) error {
+	return func(ctx context.Context) error {
 		select {
-		case <-owner.ended:
-		default:
-			t.Fatal("the transport was not ended")
+		case <-letGo:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		require.True(t, joined, "the close is joined before the place is free")
-		require.Zero(t, h.Diagnostics().LiveSessions)
+	}
+}
+
+// One session that hangs takes nothing from the plugin's others: the stream is theirs too.
+func TestACloseThatRunsOutOfTimeKeepsThePlaceAndLeavesTheTransport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := ownedStream{StreamFake: streamer(hubtest.Alpha), closed: new(atomic.Bool)}
+		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: owner}, Policy: &rules{}})
+		hung, err := h.Open(t.Context(), window(), liveLogs(connection), &recorder{})
+		require.NoError(t, err)
+		other := &recorder{}
+		_, err = h.Open(t.Context(), window(), liveLogs(connection), other)
+		require.NoError(t, err)
+		letGo := make(chan struct{})
+		at := owner.Sessions()[0]
+		at.OnClose = holds(letGo)
+
+		hung.Close()
+		advance(hub.CloseDeadline)
+
+		require.False(t, owner.closed.Load(), "the stream of the plugin is not the hung session's to end")
+		require.Empty(t, other.ended())
+		require.NoError(t, send(t, owner.Sessions()[1], "still streaming"))
+		require.Equal(t, 2, h.Diagnostics().LiveSessions)
+		require.Equal(t, 2, at.Closes(), "one more close waits, with no time of its own")
+		advance(time.Hour)
+		require.Equal(t, 2, at.Closes())
+		require.Equal(t, 2, h.Diagnostics().LiveSessions)
+
+		close(letGo)
+		synctest.Wait()
+
+		require.Equal(t, 1, h.Diagnostics().LiveSessions)
+		h.Close()
+	})
+}
+
+func TestASessionThatNeverLetsGoKeepsItsPlaceUntilItDoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, who := newLive(t), window()
+		letGo := make(chan struct{})
+		var sessions []*hub.Live
+		for range hub.MaxPrincipalLiveSessions {
+			session, _, at := l.open(t, who, connection)
+			at.OnClose = holds(letGo)
+			sessions = append(sessions, session)
+		}
+		for _, session := range sessions {
+			session.Close()
+		}
+		advance(hub.CloseDeadline)
+
+		_, err := l.hub.Open(t.Context(), who, liveLogs(connection), &recorder{})
+		require.ErrorIs(t, err, hub.NewError(hub.ClassTooLarge), "the places are taken while the provider holds them")
+		started := time.Now()
+		l.hub.Close()
+		require.Zero(t, time.Since(started), "the hub's close has given up on them")
+		require.Equal(t, hub.MaxPrincipalLiveSessions, l.hub.Diagnostics().LiveSessions)
+
+		close(letGo) // The plugin stops and its client is closed, which ends every session of its stream.
+		synctest.Wait()
+
+		require.Zero(t, l.hub.Diagnostics().LiveSessions)
 	})
 }
 
@@ -387,23 +433,45 @@ func TestASessionThatCannotBeMadeToLetGoKeepsItsPlace(t *testing.T) {
 	for name, owned := range map[string]bool{"a provider with no transport": false, "a transport that does not free it": true} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				fake := streamer(hubtest.Alpha)
-				var provider signals.Provider = fake
-				if owned {
-					provider = ownedStream{StreamFake: fake, ended: make(chan struct{})}
-				}
-				h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: provider}, Policy: &rules{}})
-				session, err := h.Open(t.Context(), window(), liveLogs(connection), &recorder{})
-				require.NoError(t, err)
-				fake.Sessions()[0].OnClose = func(ctx context.Context) error {
-					<-ctx.Done()
-					return ctx.Err()
-				}
+				l := newLive(t)
+				warm(t, l.hub)
+				reply := make(chan struct{})
+				l.alpha.OnOpen(func(ctx context.Context, s *hubtest.Session) error {
+					select {
+					case <-reply:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					at := s.Sink.Next()
+					frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), at, s.Request.Origin, "s", "late")
+					assert.ErrorIs(t, s.Sink.Send(context.Background(), frame), signals.ErrSessionEnded)
+					return nil
+				})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				sink, answer := &recorder{}, make(chan error, 1)
+				started := time.Now()
+				go func() {
+					_, err := l.hub.Open(ctx, window(), liveLogs(connection), sink)
+					answer <- err
+				}()
+				synctest.Wait()
 
-				session.Close()
-				h.Close() // It gives up as the close does, and does not wait for ever.
+				c.give(cancel)
+				if name == "the plugin retires" {
+					l.hub.Retire(hubtest.Alpha, "")
+				}
+				require.ErrorIs(t, <-answer, c.want)
+				require.Equal(t, c.took, time.Since(started))
+				advance(time.Hour)
+				require.Equal(t, 1, l.hub.Diagnostics().LiveSessions, "the provider still holds the place")
 
-				require.Equal(t, 1, h.Diagnostics().LiveSessions)
+				close(reply)
+				synctest.Wait()
+
+				require.Equal(t, 1, l.alpha.Sessions()[0].Closes(), "what comes late is closed at once")
+				require.Zero(t, l.hub.Diagnostics().LiveSessions)
+				require.Empty(t, sink.got)
 			})
 		})
 	}
@@ -882,24 +950,6 @@ func TestARetirementWhileTheSourceIsChosenOpensNothing(t *testing.T) {
 		require.ErrorIs(t, err, hub.NewError(hub.ClassUnavailable))
 		require.Empty(t, alpha.Sessions())
 		require.Empty(t, beta.Sessions())
-	})
-}
-
-func TestAnOpenHasADeadline(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		l := newLive(t)
-		l.alpha.OnOpen(func(ctx context.Context, _ *hubtest.Session) error {
-			<-ctx.Done()
-			return context.Cause(ctx)
-		})
-		warm(t, l.hub)
-		started := time.Now()
-
-		_, err := l.hub.Open(t.Context(), window(), liveLogs(connection), &recorder{})
-
-		require.ErrorIs(t, err, hub.NewError(hub.ClassDeadline))
-		require.Equal(t, hub.OpenDeadline, time.Since(started))
-		require.Zero(t, l.hub.Diagnostics().LiveSessions)
 	})
 }
 
