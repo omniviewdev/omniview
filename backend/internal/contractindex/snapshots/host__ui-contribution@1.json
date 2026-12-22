@@ -1,0 +1,3764 @@
+{
+  "id": "host/ui-contribution@1",
+  "native": "@omniviewdev/runtime/ui/pages/v1",
+  "revision": 0,
+  "kind": [
+    "ts"
+  ],
+  "direction": "produced",
+  "digest": "sha256:ab1041570f30b12fdd35f541ceaae48bbe048cd19117868a27a09ca51fa9ed48",
+  "items": [
+    {
+      "key": "export:ColumnLayoutSnapshotV1",
+      "since": 0
+    },
+    {
+      "key": "export:ColumnLayoutsHostV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionBusyV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionOpenOptionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionOpenResultV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionSettingV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionSettingValueV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionSettingsResetV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionSettingsResultV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionSettingsV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionStateV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionVerbResultV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionsHostV1",
+      "since": 0
+    },
+    {
+      "key": "export:ConnectionsViewV1",
+      "since": 0
+    },
+    {
+      "key": "export:ContextV1",
+      "since": 0
+    },
+    {
+      "key": "export:ContributionV1",
+      "since": 0
+    },
+    {
+      "key": "export:CustomPageContextV1",
+      "since": 0
+    },
+    {
+      "key": "export:CustomPageV1",
+      "since": 0
+    },
+    {
+      "key": "export:DetailBarSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailChartSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailDonutSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailIdentity",
+      "since": 0
+    },
+    {
+      "key": "export:DetailKvRow",
+      "since": 0
+    },
+    {
+      "key": "export:DetailKvSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailListRow",
+      "since": 0
+    },
+    {
+      "key": "export:DetailListSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailOutlet",
+      "since": 0
+    },
+    {
+      "key": "export:DetailPageDefinition",
+      "since": 0
+    },
+    {
+      "key": "export:DetailPageV1",
+      "since": 0
+    },
+    {
+      "key": "export:DetailPageViewV1",
+      "since": 0
+    },
+    {
+      "key": "export:DetailPlacement",
+      "since": 0
+    },
+    {
+      "key": "export:DetailSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailSectionBase",
+      "since": 0
+    },
+    {
+      "key": "export:DetailSource",
+      "since": 0
+    },
+    {
+      "key": "export:DetailState",
+      "since": 0
+    },
+    {
+      "key": "export:DetailStatsSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailTab",
+      "since": 0
+    },
+    {
+      "key": "export:DetailTabContent",
+      "since": 0
+    },
+    {
+      "key": "export:DetailTableColumn",
+      "since": 0
+    },
+    {
+      "key": "export:DetailTableSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailTagsSection",
+      "since": 0
+    },
+    {
+      "key": "export:DetailView",
+      "since": 0
+    },
+    {
+      "key": "export:FilterListPageV1",
+      "since": 0
+    },
+    {
+      "key": "export:FrameV1",
+      "since": 0
+    },
+    {
+      "key": "export:InspectRecordV1",
+      "since": 0
+    },
+    {
+      "key": "export:InspectRowV1",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterCatalog",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterDefinition",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterField",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterLabel",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterPageViewV1",
+      "since": 0
+    },
+    {
+      "key": "export:ListFilterSource",
+      "since": 0
+    },
+    {
+      "key": "export:ListPageDefinition",
+      "since": 0
+    },
+    {
+      "key": "export:ListPageV1",
+      "since": 0
+    },
+    {
+      "key": "export:ListPageViewV1",
+      "since": 0
+    },
+    {
+      "key": "export:ListQuickFilter",
+      "since": 0
+    },
+    {
+      "key": "export:ListQuickFilters",
+      "since": 0
+    },
+    {
+      "key": "export:ListSelectionActionV1",
+      "since": 0
+    },
+    {
+      "key": "export:ListSource",
+      "since": 0
+    },
+    {
+      "key": "export:ListSourceState",
+      "since": 0
+    },
+    {
+      "key": "export:ListSummaryV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFacetV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFacetValuePageV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFacetValueV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedDimensionV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedOptionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedSnapshotV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedSourceV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedSourcesV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedStalledV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedSummaryV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogFeedV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogOpenOptionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSelectionResultV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSessionV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourceFilterV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourcePageV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourceQueryV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourceRowV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourceRuleV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogSourceSelectionV1",
+      "since": 0
+    },
+    {
+      "key": "export:LogTargetV1",
+      "since": 0
+    },
+    {
+      "key": "export:MenuActionItemV1",
+      "since": 0
+    },
+    {
+      "key": "export:MenuOutlet",
+      "since": 0
+    },
+    {
+      "key": "export:OpenPageOptionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:OpenPageTargetV1",
+      "since": 0
+    },
+    {
+      "key": "export:OverviewPageDefinition",
+      "since": 0
+    },
+    {
+      "key": "export:OverviewPageV1",
+      "since": 0
+    },
+    {
+      "key": "export:PageV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteAnswerV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteChipV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteCommandContextV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteCommandResultV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteCommandV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteJsonV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteMatchProviderV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteProviderBaseV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteProviderV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteResourceAddressV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteRowV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteScopeV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteSearchProviderV1",
+      "since": 0
+    },
+    {
+      "key": "export:PaletteV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelBodyPropsV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelCardActionV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelCardV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelHostV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelSessionOpenV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelSessionStateV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelSessionV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelSessionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelToolV1",
+      "since": 0
+    },
+    {
+      "key": "export:PanelV1",
+      "since": 0
+    },
+    {
+      "key": "export:PortForwardErrorCodeV1",
+      "since": 0
+    },
+    {
+      "key": "export:PortForwardErrorV1",
+      "since": 0
+    },
+    {
+      "key": "export:PortForwardRequestV1",
+      "since": 0
+    },
+    {
+      "key": "export:PortForwardSessionV1",
+      "since": 0
+    },
+    {
+      "key": "export:RailV1",
+      "since": 0
+    },
+    {
+      "key": "export:ResourceDeleteTargetV1",
+      "since": 0
+    },
+    {
+      "key": "export:ResourceShellRequestV1",
+      "since": 0
+    },
+    {
+      "key": "export:RouteV1",
+      "since": 0
+    },
+    {
+      "key": "export:RowDetail",
+      "since": 0
+    },
+    {
+      "key": "export:ScopeDimensionV1",
+      "since": 0
+    },
+    {
+      "key": "export:ScopeSelectionV1",
+      "since": 0
+    },
+    {
+      "key": "export:SetParamsOptionsV1",
+      "since": 0
+    },
+    {
+      "key": "export:ShellAccent",
+      "since": 0
+    },
+    {
+      "key": "export:ShellApproximateCount",
+      "since": 0
+    },
+    {
+      "key": "export:ShellCount",
+      "since": 0
+    },
+    {
+      "key": "export:ShellRowStatus",
+      "since": 0
+    },
+    {
+      "key": "export:ShellScopeFace",
+      "since": 0
+    },
+    {
+      "key": "export:ShellTreeNode",
+      "since": 0
+    },
+    {
+      "key": "export:SidebarContextV1",
+      "since": 0
+    },
+    {
+      "key": "export:SidebarNodeV1",
+      "since": 0
+    },
+    {
+      "key": "export:SidebarPluginScopeV1",
+      "since": 0
+    },
+    {
+      "key": "export:SidebarV1",
+      "since": 0
+    },
+    {
+      "key": "export:TerminalMenuOriginV1",
+      "since": 0
+    },
+    {
+      "key": "export:TerminalMenuOutletV1",
+      "since": 0
+    },
+    {
+      "key": "export:TerminalSessionsV1",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutSnapshotV1.layout",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutSnapshotV1.writable",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutsHostV1.snapshot",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutsHostV1.subscribe",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutsHostV1.unreadable",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutsHostV1.waiting",
+      "since": 0
+    },
+    {
+      "key": "member:ColumnLayoutsHostV1.writer",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionOpenOptionsV1.newTab",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionOpenOptionsV1.newWindow",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionOpenResultV1.ok",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionOpenResultV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingV1.inherited",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingV1.type",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingV1.value",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResetV1.ok",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResetV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.inSync",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.ok",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.running",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.settings",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsResultV1.withheld",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.read",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.resetAll",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.subscribe",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.write",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.write.(1).clear",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.write.(1).clearAll",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionSettingsV1.write.(1).set",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.busy",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.credentialRefused",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.description",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.key",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.labels",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.name",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.role",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.sourceName",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionV1.word",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionVerbResultV1.cancelled",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionVerbResultV1.ok",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionVerbResultV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.check",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.connect",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.disconnect",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.getSnapshot",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.open",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.openCredentials",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.refresh",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.remove",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.rename",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.subscribe",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsViewV1.connections",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsViewV1.failed",
+      "since": 0
+    },
+    {
+      "key": "member:ConnectionsViewV1.loaded",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.deleteResources",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.history",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.panel",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.settings",
+      "since": 0
+    },
+    {
+      "key": "member:ContextV1.settings.connection",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.home",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.landing",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.pages",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.palette",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.panel",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.plugin.accent",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.plugin.name",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.rail",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.scopes",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.sidebar",
+      "since": 0
+    },
+    {
+      "key": "member:ContributionV1.statusRefinements",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.columns",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.connections",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.deleteResources",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.extensions",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.extensions.menu",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.history",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.inspector",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.inspector.hasRoom",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.inspector.show",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.openPage",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.panel",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.setParams",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.settings",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.settings.open",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.Body",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.Body.context",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.layout",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.subject",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:CustomPageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.legend",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.max",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.parts",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailBarSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.format",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.height",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.max",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.min",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.range",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.range.endMs",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.range.startMs",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.series",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.thresholds",
+      "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.center",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.centerNote",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.legend",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.parts",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailDonutSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailIdentity.facets",
+      "since": 0
+    },
+    {
+      "key": "member:DetailIdentity.name",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvRow.cell",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvRow.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvRow.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvRow.wide",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.columns",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.labelWidth",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.rows",
+      "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.detail",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.lead",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.meta",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.removed",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tip",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListRow.to",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.rows",
+      "since": 0
+    },
+    {
+      "key": "member:DetailListSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailOutlet.context",
+      "since": 0
+    },
+    {
+      "key": "member:DetailOutlet.point",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.identity",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.list",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.list.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.list.page",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tabPoints",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tabs",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tile",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tile.icon",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tile.tone",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageDefinition.tile.type",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageV1.definition",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageV1.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageV1.usePage",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.deleteGeneration",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.deleteTarget",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.record",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.resourceReference",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.source",
+      "since": 0
+    },
+    {
+      "key": "member:DetailPageViewV1.unsaved",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.center",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.centerNote",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.columns",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.format",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.getRowKey",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.groupStart",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.height",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.items",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.labelWidth",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.legend",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.lines",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.max",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.min",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.parts",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.range",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.rows",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.series",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.thresholds",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSection.visible",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.action.icon",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.action.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.action.onSelect",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSectionBase.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSource.refresh",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSource.refreshing",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSource.state",
+      "since": 0
+    },
+    {
+      "key": "member:DetailSource.view",
+      "since": 0
+    },
+    {
+      "key": "member:DetailState.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailState.message",
+      "since": 0
+    },
+    {
+      "key": "member:DetailState.retry",
+      "since": 0
+    },
+    {
+      "key": "member:DetailState.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailState.traceId",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.columns",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.items",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailStatsSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTab.icon",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTab.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTab.label",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.content",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.fill",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.outlets",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.sections",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.align",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.cell",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.header",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.keepEnd",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableColumn.width",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.columns",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.getRowKey",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.groupStart",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.lines",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.rows",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTableSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.action",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.count",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.id",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.items",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.kind",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.placement",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.priority",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.title",
+      "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.visible",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.commands",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.counts",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.extensionRoot",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.extensionScopeKey",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.extraTabs",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.facts",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.headerMenuOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.layer",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.operation",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.state",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs",
+      "since": 0
+    },
+    {
+      "key": "member:DetailView.visual",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListPageV1.definition",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListPageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListPageV1.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListPageV1.usePage",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListPageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.path",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.tab",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.tab.icon",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.tab.title",
+      "since": 0
+    },
+    {
+      "key": "member:FrameV1.tab.visual",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.menu",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.menu.id",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.menu.key",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.meta",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.notice",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.notice.message",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.notice.title",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.notice.tone",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.onClose",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.primary",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.primary.busy",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.primary.disabled",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.primary.label",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.primary.onSelect",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.rows",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.status",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRecordV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRowV1.copy",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRowV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRowV1.mono",
+      "since": 0
+    },
+    {
+      "key": "member:InspectRowV1.value",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.fields",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.legacy",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.legacy.field",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.legacy.value",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.pinned",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterCatalog.primary",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.columns",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.commands",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.defaultSort",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.filters",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.getRowKey",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.lines",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.nouns",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.quickFilters",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.refreshNotice",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowDetail",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowGlyph",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowLabel",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.searchText",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.tile",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.title",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.aliases",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.description",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.id",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.keyMode",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.keys",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.keys.().complete",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.keys.().names",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.options",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.options.value",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.read",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.suggest",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterField.visual",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterLabel.description",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterLabel.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterLabel.visual",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.delete",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.frame",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.headerMenuOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.record",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.selectionActions",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.source",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.summary",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.typeTarget",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.complete",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.filtering",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.filtering.access",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.filtering.contextKey",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.filtering.enumeration",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.filtering.received",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.refresh",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.refreshing",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.rows",
+      "since": 0
+    },
+    {
+      "key": "member:ListFilterSource.state",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.columns",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.commands",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.defaultSort",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.getRowKey",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.lines",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.nouns",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.nouns.one",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.nouns.other",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.quickFilters",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.refreshNotice",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowDetail",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowGlyph",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowLabel",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowMenu",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.rowOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.searchText",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.tile",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.tile.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.tile.tone",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.tile.type",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.title",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageV1.definition",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageV1.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageV1.usePage",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.delete",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.frame",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.headerMenuOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.record",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.selectionActions",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.source",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.summary",
+      "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.typeTarget",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilter.id",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilter.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilter.test",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilter.tone",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilters.filters",
+      "since": 0
+    },
+    {
+      "key": "member:ListQuickFilters.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.busy",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.disabledReason",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListSelectionActionV1.onSelect",
+      "since": 0
+    },
+    {
+      "key": "member:ListSource.complete",
+      "since": 0
+    },
+    {
+      "key": "member:ListSource.refresh",
+      "since": 0
+    },
+    {
+      "key": "member:ListSource.refreshing",
+      "since": 0
+    },
+    {
+      "key": "member:ListSource.rows",
+      "since": 0
+    },
+    {
+      "key": "member:ListSource.state",
+      "since": 0
+    },
+    {
+      "key": "member:ListSourceState.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ListSourceState.message",
+      "since": 0
+    },
+    {
+      "key": "member:ListSourceState.retry",
+      "since": 0
+    },
+    {
+      "key": "member:ListSourceState.traceId",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.bar",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.bar.label",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.bar.legend",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.bar.max",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.bar.parts",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.columns",
+      "since": 0
+    },
+    {
+      "key": "member:ListSummaryV1.stats",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetV1.key",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetV1.more",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetV1.values",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetValuePageV1.next",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetValuePageV1.values",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetValueV1.count",
+      "since": 0
+    },
+    {
+      "key": "member:LogFacetValueV1.value",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedDimensionV1.key",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedDimensionV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.previous",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.previous.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.since",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.since.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.tail",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedOptionsV1.tail.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.dimensions",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.endMessage",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.options",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.sources",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.stalled",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.summary",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.code",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.labels",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.message",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.pinned",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.replay",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.selected",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.visual",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourceV1.waitingReason",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourcesV1.facetValues",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourcesV1.list",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSourcesV1.select",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedStalledV1.failed",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedStalledV1.failureClass",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedStalledV1.message",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.catalogStopped",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.ceiling",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.failed",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.failureClass",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.limit",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.pending",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.revision",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.selected",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.streaming",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.total",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedSummaryV1.waiting",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.close",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.getSnapshot",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.pause",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.read",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.resume",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.sources",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.stats",
+      "since": 0
+    },
+    {
+      "key": "member:LogFeedV1.subscribe",
+      "since": 0
+    },
+    {
+      "key": "member:LogOpenOptionsV1.limit",
+      "since": 0
+    },
+    {
+      "key": "member:LogOpenOptionsV1.previous",
+      "since": 0
+    },
+    {
+      "key": "member:LogOpenOptionsV1.selection",
+      "since": 0
+    },
+    {
+      "key": "member:LogOpenOptionsV1.since",
+      "since": 0
+    },
+    {
+      "key": "member:LogSelectionResultV1.limit",
+      "since": 0
+    },
+    {
+      "key": "member:LogSelectionResultV1.revision",
+      "since": 0
+    },
+    {
+      "key": "member:LogSessionV1.close",
+      "since": 0
+    },
+    {
+      "key": "member:LogSessionV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceFilterV1.key",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceFilterV1.not",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceFilterV1.values",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.facets",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.matching",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.next",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.revision",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.sources",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourcePageV1.total",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceQueryV1.limit",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceQueryV1.states",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceQueryV1.text",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceQueryV1.where",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.code",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.default",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.labels",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.message",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.pinned",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.selected",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRowV1.waitingReason",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRuleV1.defaultsOnly",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRuleV1.text",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceRuleV1.where",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceSelectionV1.exclude",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceSelectionV1.include",
+      "since": 0
+    },
+    {
+      "key": "member:LogSourceSelectionV1.rules",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.open",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.addressKey",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.icon",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.kind",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.label",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.route",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.type",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.type.provider",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.resource.type.type",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:LogTargetV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:MenuOutlet.context",
+      "since": 0
+    },
+    {
+      "key": "member:MenuOutlet.point",
+      "since": 0
+    },
+    {
+      "key": "member:OpenPageOptionsV1.newTab",
+      "since": 0
+    },
+    {
+      "key": "member:OpenPageTargetV1.page",
+      "since": 0
+    },
+    {
+      "key": "member:OpenPageTargetV1.params",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageDefinition.tabs",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageDefinition.tile",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageDefinition.title",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageV1.definition",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageV1.usePage",
+      "since": 0
+    },
+    {
+      "key": "member:OverviewPageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.Body",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.definition",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.layout",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.resourceType",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.subject",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.usePage",
+      "since": 0
+    },
+    {
+      "key": "member:PageV1.usePrefetch",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteAnswerV1.limited",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteAnswerV1.message",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteAnswerV1.partial",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteAnswerV1.rows",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteChipV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteChipV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteChipV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteCommandContextV1.panel",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteCommandContextV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteCommandResultV1.ok",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteCommandResultV1.reason",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteCommandV1.run",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteMatchProviderV1.filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteMatchProviderV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteMatchProviderV1.match",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteMatchProviderV1.section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteMatchProviderV1.supports",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderBaseV1.filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderBaseV1.section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderBaseV1.supports",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.match",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.search",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteProviderV1.supports",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteResourceAddressV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteResourceAddressV1.provider",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteResourceAddressV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteResourceAddressV1.type",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.command",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.command.arg",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.command.id",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.keywords",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.secondary",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteRowV1.subject",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteScopeV1.chips",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteScopeV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteScopeV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteSearchProviderV1.filter",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteSearchProviderV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteSearchProviderV1.search",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteSearchProviderV1.section",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteSearchProviderV1.supports",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.commands",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.providers",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.resourcePriorities",
+      "since": 0
+    },
+    {
+      "key": "member:PaletteV1.resourceTarget",
+      "since": 0
+    },
+    {
+      "key": "member:PanelBodyPropsV1.session",
+      "since": 0
+    },
+    {
+      "key": "member:PanelBodyPropsV1.visible",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardActionV1.disabledReason",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardActionV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardActionV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardActionV1.onSelect",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.actions",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.facts",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.resource",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.resource.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.resource.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.resource.label",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.resource.route",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.state.label",
+      "since": 0
+    },
+    {
+      "key": "member:PanelCardV1.state.reason",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.logs",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.logs.open",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.ports",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.ports.forward",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.terminal",
+      "since": 0
+    },
+    {
+      "key": "member:PanelHostV1.terminal.open",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionOpenV1.cause",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionOpenV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionOpenV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionOpenV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionOpenV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.cause",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.since",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.state",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionV1.tool",
+      "since": 0
+    },
+    {
+      "key": "member:PanelSessionsV1.card",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.Body",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.card",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.newSession",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.newSession.label",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.newSession.open",
+      "since": 0
+    },
+    {
+      "key": "member:PanelToolV1.order",
+      "since": 0
+    },
+    {
+      "key": "member:PanelV1.sessions",
+      "since": 0
+    },
+    {
+      "key": "member:PanelV1.sessions.logs",
+      "since": 0
+    },
+    {
+      "key": "member:PanelV1.sessions.logs.useMenuOutlet",
+      "since": 0
+    },
+    {
+      "key": "member:PanelV1.sessions.terminal",
+      "since": 0
+    },
+    {
+      "key": "member:PanelV1.tools",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardErrorV1.cause",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardErrorV1.code",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardErrorV1.limit",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardErrorV1.name",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.localPort",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.protocol",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.reference",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.remotePort",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.resourceData",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.resourceId",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardRequestV1.resourceKey",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardSessionV1.localHost",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardSessionV1.localPort",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardSessionV1.sessionId",
+      "since": 0
+    },
+    {
+      "key": "member:PortForwardSessionV1.stop",
+      "since": 0
+    },
+    {
+      "key": "member:RailV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:RailV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:RailV1.order",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceDeleteTargetV1.expectedRevision",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceDeleteTargetV1.kind",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceDeleteTargetV1.name",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceDeleteTargetV1.reference",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceDeleteTargetV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceShellRequestV1.params",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceShellRequestV1.record",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceShellRequestV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:ResourceShellRequestV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:RouteV1.connection",
+      "since": 0
+    },
+    {
+      "key": "member:RouteV1.page",
+      "since": 0
+    },
+    {
+      "key": "member:RouteV1.params",
+      "since": 0
+    },
+    {
+      "key": "member:RowDetail.key",
+      "since": 0
+    },
+    {
+      "key": "member:RowDetail.page",
+      "since": 0
+    },
+    {
+      "key": "member:RowDetail.params",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.dimension",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.select",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.words",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.words.all",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.words.empty",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.words.other",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeDimensionV1.words.search",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeSelectionV1.dimension",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeSelectionV1.match",
+      "since": 0
+    },
+    {
+      "key": "member:ScopeSelectionV1.values",
+      "since": 0
+    },
+    {
+      "key": "member:SetParamsOptionsV1.history",
+      "since": 0
+    },
+    {
+      "key": "member:ShellApproximateCount.approximate",
+      "since": 0
+    },
+    {
+      "key": "member:ShellApproximateCount.value",
+      "since": 0
+    },
+    {
+      "key": "member:ShellCount.approximate",
+      "since": 0
+    },
+    {
+      "key": "member:ShellCount.value",
+      "since": 0
+    },
+    {
+      "key": "member:ShellRowStatus.label",
+      "since": 0
+    },
+    {
+      "key": "member:ShellRowStatus.role",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.cue",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.dimension",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.label",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.role",
+      "since": 0
+    },
+    {
+      "key": "member:ShellScopeFace.text",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.children",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.count",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.expanded",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.id",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.label",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.status",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.tone",
+      "since": 0
+    },
+    {
+      "key": "member:ShellTreeNode.visual",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.connections",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.deleteResources",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.history",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.open",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.panel",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.plugin",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.scope",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarContextV1.settings",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.children",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.connection",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.count",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.expanded",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.icon",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.id",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.keywords",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.page",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.params",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.status",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.tone",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarNodeV1.visual",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarPluginScopeV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarPluginScopeV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.label",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.nodes",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.outlet",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.pluginScope",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.title",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.useNodes",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarV1.useOutletContext",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOriginV1.connection",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOriginV1.extensionScopeKey",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOriginV1.route",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOriginV1.surface",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOutletV1.extensionRoot",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOutletV1.extensionScopeKey",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOutletV1.outlet",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOutletV1.outlet.context",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalMenuOutletV1.outlet.point",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalSessionsV1.card",
+      "since": 0
+    },
+    {
+      "key": "member:TerminalSessionsV1.useMenuOutlet",
+      "since": 0
+    }
+  ]
+}

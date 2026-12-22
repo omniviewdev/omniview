@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approvedRemovals, runtimeSurface, type OwnerApprovedRemoval, type RuntimeSurface } from './surface.ts';
+import { generate, repository, surfaces } from './contract-index.ts';
+import { approvedRemovals, contractSurface, typescriptItems, type OwnerApprovedRemoval, type Snapshot } from './surface.ts';
+
+const identity = surfaces.find(({ id }) => id === 'host/ui-runtime@2') as (typeof surfaces)[number];
+const runtimeSurface = (text: string, previous?: Snapshot, removals?: readonly OwnerApprovedRemoval[]): Snapshot =>
+  contractSurface(identity, typescriptItems(text, 'the report'), previous, removals);
 
 function report(declarations: string): string {
   return `## API Report File for "@omniviewdev/runtime"\n\n\`\`\`ts\n${declarations}\n\`\`\`\n`;
@@ -9,8 +14,8 @@ function report(declarations: string): string {
 
 describe('the published UI runtime contract', () => {
   const api = readFileSync(new URL('../api/ui-v2.api.md', import.meta.url), 'utf8');
-  const snapshot = new URL('../contract/snapshots/host-ui-runtime@2.json', import.meta.url);
-  const committed: RuntimeSurface = JSON.parse(readFileSync(snapshot, 'utf8'));
+  const snapshot = new URL('../../../backend/internal/contractindex/snapshots/host__ui-runtime@2.json', import.meta.url);
+  const committed: Snapshot = JSON.parse(readFileSync(snapshot, 'utf8'));
 
   it('regenerates the committed snapshot from the complete API report', () => {
     expect(runtimeSurface(api, committed)).toStrictEqual(committed);
@@ -27,7 +32,7 @@ describe('the published UI runtime contract', () => {
   describe('the real approved list against the revision-12 snapshot', () => {
     const named = ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'];
     const similar = ['useResourcesX', 'AcquiredResourcePageInfo'];
-    const before: RuntimeSurface = {
+    const before: Snapshot = {
       ...committed,
       revision: 12,
       items: [
@@ -99,8 +104,9 @@ describe('runtime surface items', () => {
       id: 'host/ui-runtime@2',
       native: '@omniviewdev/runtime/ui/v2',
       direction: 'provided',
-      kind: ['ts'],
+      kind: ['ts', 'shared-module'],
       revision: 0,
+      digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
       items: [
         'export:Mode',
         'export:Reader',
@@ -113,6 +119,7 @@ describe('runtime surface items', () => {
         'member:Reader.id',
         'member:Reader.read',
         'member:Result.data',
+        'member:Result.data.value',
         'member:Result.error',
         'member:Result.id',
         'member:Result.ok',
@@ -172,6 +179,32 @@ describe('runtime surface items', () => {
   });
 });
 
+describe('every reachable shape', () => {
+  const nested = report(`
+    interface Hidden { kept: { deep: string }; }
+    export function use(options: { wide?: boolean }): Promise<{ rows: readonly { id: string }[]; next(): Hidden }>;
+  `);
+
+  it('lists the members of unexported types, parameters, results and objects inside them', () => {
+    expect(runtimeSurface(nested).items.map(({ key }) => key)).toStrictEqual([
+      'export:use',
+      'member:Hidden.kept',
+      'member:Hidden.kept.deep',
+      'member:use.().next',
+      'member:use.().rows',
+      'member:use.().rows.id',
+      'member:use.(0).wide',
+    ]);
+  });
+
+  it.each([
+    ['member:Hidden.kept.deep', 'deep: string', 'other?: never'],
+    ['member:use.().rows.id', 'id: string', ''],
+  ])('rejects the removal of %s', (key, from, to) => {
+    expect(() => runtimeSurface(report(nested.split('```ts\n')[1].split('\n```')[0].replace(from, to)), runtimeSurface(nested), [])).toThrow(key);
+  });
+});
+
 describe('owner-approved removals', () => {
   const withoutRow = report('export interface Row { id: string; label?: string; }');
   const previous = runtimeSurface(report('export interface Row { id: string; label?: string; } export const row: Row;'));
@@ -201,7 +234,7 @@ describe('owner-approved removals', () => {
     const exists = report('export interface Row { id: string; label?: string; } export const row: Row;');
     expect(() => runtimeSurface(exists, previous, [approval])).toThrow('row');
     expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, exports: ['row', 'never'] }])).toThrow('never');
-    expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, surface: 'host/other@2' }])).toThrow('host/other@2');
+    expect(() => generate(repository, [{ ...approval, surface: 'host/other@2' }])).toThrow('host/other@2');
     expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, revision: approval.revision + 1 }])).toThrow('revision');
     const spent = runtimeSurface(withoutRow, previous, [approval]);
     expect(() => runtimeSurface(exists, spent, [approval])).toThrow('row');
@@ -209,7 +242,7 @@ describe('owner-approved removals', () => {
 
   it('records every entry with the surface, its exports, a pull request and a reason', () => {
     for (const entry of approvedRemovals) {
-      expect(entry.surface).toBe('host/ui-runtime@2');
+      expect(surfaces.map(({ id }) => id)).toContain(entry.surface);
       expect(entry.exports.length).toBeGreaterThan(0);
       expect(Number.isSafeInteger(entry.pr) && entry.pr > 0).toBe(true);
       expect(entry.reason).toMatch(/^[^\n]+$/);

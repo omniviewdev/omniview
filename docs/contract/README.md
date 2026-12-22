@@ -2,7 +2,7 @@
 
 What a plugin may depend on, how each dependency is numbered, and how a break is made. The rule is **one major per contract, no shims**: the host offers exactly one major of each surface it owns, a break is a new major with the old one deleted, and a plugin that does not fit is refused with the exact reason.
 
-**Status.** K0, K1 and K2 landed. K0 lays down the model, the migration log, the support list and the three format schemas. K1 and K2 are in the plugin SDK: one manifest type and one id rule, and `plugin-sdk/pkg/contract` with the table of wire versions, the SDK's contract index and snapshots, the change-control test and the tier 1 checker. The host's index, the `ov plugin pack`, `verify` and `describe` commands, and the install and load gates arrive in later phases (K3 to K10). Until they land, the host enforces nothing in this folder.
+**Status.** K0, K1 and K2 landed. K0 lays down the model, the migration log, the support list and the three format schemas. K1 and K2 are in the plugin SDK: one manifest type and one id rule, and `plugin-sdk/pkg/contract` with the table of wire versions, the SDK's contract index and snapshots, the change-control test and the tier 1 checker. The host's index holds its TypeScript entries, the kit, the React modules and the extension manifest (`backend/internal/contractindex/`); its CSS tokens and role modules follow in K3. The `ov plugin pack`, `verify` and `describe` commands and the install and load gates arrive in later phases (K4 to K10). Until they land, the host refuses no plugin because of this folder.
 
 Files:
 
@@ -63,7 +63,7 @@ Field notes:
 - **Facts `uses[].required`** equals the highest `since` of the listed items in the index. The schema tests check this over the examples.
 - **Facts `uses[].digest`** is optional and **reserved for permissions Z2**, which adds the access scopes to the facts as a `host/access@1` entry in `uses`: the requested scopes are its `scope:` items and `digest` is the digest of that scope set. Nothing writes it before Z2.
 
-A surface's committed snapshot lives next to its source (`contract/snapshots/<surface>.json`). A reviewer sees every contract change as a diff of these files, and a test fails when the generated file differs from the committed one.
+The committed snapshots live next to the index: `pkg/contract/snapshots/` in the SDK and `backend/internal/contractindex/snapshots/` in the host, one file per surface (`host__kit@0.json`). A reviewer sees every contract change as a diff of these files, and a test fails when the generated file differs from the committed one. The host's files hold its own surfaces only; `contractindex.Index()` adds the SDK's rows. To regenerate them, run `api:update` for the package whose API changed, then `pnpm --filter @omniviewdev/runtime run contract:update`. The generator refuses a removed item, and a new required member on a type that plugins produce.
 
 ### Where facts come from
 
