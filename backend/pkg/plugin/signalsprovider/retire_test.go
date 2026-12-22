@@ -97,21 +97,21 @@ func TestStopCrashRestartAndRollbackRetireTheHub(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				controller := signalsprovider.NewController(logging.NewNop())
-				reads := newReads(t, controller)
-				wrapped := signalsprovider.Retiring(controller, reads.hub.Retire)
+				window := newReads(t, controller)
+				wrapped := signalsprovider.Retiring(controller, window.hub.Retire)
 				first := answering(1)
 				require.NoError(t, wrapped.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, serving(first)))
-				require.InDelta(t, 1, reads.value("a"), 0)
-				require.InDelta(t, 1, reads.value("a"), 0)
+				require.InDelta(t, 1, window.value("a"), 0)
+				require.InDelta(t, 1, window.value("a"), 0)
 				require.Len(t, first.Queries(), 1, "the second read is served by what the hub kept")
 
 				require.NoError(t, path(wrapped))
 				if name != "restart" {
-					assert.Zero(t, reads.value("a"), "a stopped plugin answers nothing")
+					assert.Zero(t, window.value("a"), "a stopped plugin answers nothing")
 					require.NoError(t, controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, serving(answering(2))))
 				}
 
-				require.InDelta(t, 2, reads.value("a"), 0, "the answer of the process before is not served")
+				require.InDelta(t, 2, window.value("a"), 0, "the answer of the process before is not served")
 			})
 		})
 	}
@@ -146,17 +146,17 @@ func TestRetireRunsWhenTheControllersStopFails(t *testing.T) {
 func TestAConnectionChangeRetiresThatConnectionOnly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		controller := signalsprovider.NewController(logging.NewNop())
-		reads := newReads(t, controller)
+		window := newReads(t, controller)
 		provider := answering(1)
 		require.NoError(t, controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, serving(provider)))
 		var fenced []string
 		hook := signalsprovider.RetiringConnection(func(plugin, connection string) func() {
 			fenced = append(fenced, "begin "+plugin+"/"+connection)
 			return func() { fenced = append(fenced, "release "+plugin+"/"+connection) }
-		}, reads.hub.Retire)
+		}, window.hub.Retire)
 		queried := func(connection string) int {
 			before := len(provider.Queries())
-			reads.value(connection)
+			window.value(connection)
 			return len(provider.Queries()) - before
 		}
 		require.Equal(t, 1, queried("a"))
@@ -172,9 +172,9 @@ func TestAConnectionChangeRetiresThatConnectionOnly(t *testing.T) {
 		assert.Equal(t, []string{"begin alpha/a", "release alpha/a"}, fenced)
 
 		// A hook that has nothing to release is still retired on release.
-		without := signalsprovider.RetiringConnection(func(string, string) func() { return nil }, reads.hub.Retire)
+		without := signalsprovider.RetiringConnection(func(string, string) func() { return nil }, window.hub.Retire)
 		release = without(hubtest.Alpha, "a")
-		reads.value("a")
+		window.value("a")
 		release()
 		assert.Equal(t, 1, queried("a"))
 	})

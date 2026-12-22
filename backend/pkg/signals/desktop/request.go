@@ -102,7 +102,7 @@ func decodeCapped[T any](data []byte, limit int, out *[]T) error {
 			return resourcev2.NewError("RESOURCE_LIMIT", "The list is over its limit.")
 		}
 		var element T
-		if err := decoder.Decode(&element); err != nil {
+		if err = decoder.Decode(&element); err != nil {
 			return err
 		}
 		*out = append(*out, element)
@@ -141,9 +141,10 @@ func (s subjectRequest) valid() error {
 	return nil
 }
 
-func (q queryRequest) hub(subjects []signals.QuerySubject) (hub.QueryRequest, error) {
-	window, err := q.Window.sdk()
-	return hub.QueryRequest{Subjects: subjects, Signals: q.Signals, Window: window}, err
+// query is the hub's request for the admitted subjects, the signal ids and the window.
+func (w windowRequest) query(subjects []signals.QuerySubject, ids []string) (hub.QueryRequest, error) {
+	window, err := w.sdk()
+	return hub.QueryRequest{Subjects: subjects, Signals: ids, Window: window}, err
 }
 
 func (w windowRequest) sdk() (signals.ReadWindow, error) {

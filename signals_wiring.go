@@ -55,6 +55,8 @@ func newHostSignals(
 			Queued: int64(sample.QueuedJobs), Inflight: int64(sample.RunningJobs),
 			CacheEntries: int64(sample.CacheEntries), CacheBytes: int64(sample.CacheBytes),
 			Observations: int64(sample.Pollers),
+			// The hub counts no catalog reads apart from its jobs and keeps no snapshot.
+			CatalogInflight: 0, CatalogWaiters: 0, SnapshotBytes: 0,
 		}
 	})
 	return hostSignals{

@@ -32,10 +32,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
-var update = flag.Bool("update", false, "write the golden files again")
-
-// at is the instant that the reads of these tests ask about, in microseconds.
-const at = int64(946_684_800_000_000)
+var update = flag.Bool("update", false, "write the golden files again") //nolint:gochecknoglobals // a test flag
 
 const (
 	// subjectOne is a resource of the fixture as a page writes it.
@@ -535,7 +532,7 @@ func TestNoBoundMethodReturnsAProvider(t *testing.T) {
 		for _, port := range ports {
 			assert.False(t, kind.Implements(port) || reflect.PointerTo(kind).Implements(port), "%s is a %s", path, port)
 		}
-		switch kind.Kind() {
+		switch kind.Kind() { //nolint:exhaustive // every other kind holds no value of another type
 		case reflect.Interface, reflect.Func, reflect.Chan, reflect.UnsafePointer:
 			assert.Fail(t, "a result can hold anything", "%s is %s", path, kind)
 		case reflect.Pointer, reflect.Slice, reflect.Array:

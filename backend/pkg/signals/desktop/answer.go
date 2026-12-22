@@ -186,10 +186,10 @@ func readAnswer(answer hub.ReadAnswer) (*ReadAnswer, error) {
 	}
 	for i := range answer.Summaries {
 		summary := &answer.Summaries[i]
-		header := signals.Frame{Meta: summary.Meta}
-		encoded, err := encodeFrame(&header)
-		if err != nil {
-			return nil, err
+		header := signals.Frame{Meta: summary.Meta, Rows: 0, Fields: nil}
+		encoded, encodeErr := encodeFrame(&header)
+		if encodeErr != nil {
+			return nil, encodeErr
 		}
 		labels := make([][]string, 0, len(summary.Labels))
 		for _, label := range summary.Labels {

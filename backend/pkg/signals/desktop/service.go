@@ -78,7 +78,7 @@ func (s *Service) Query(ctx context.Context, request string) (*QueryAnswer, erro
 	if err != nil {
 		return nil, err
 	}
-	query, err := in.hub(subjects)
+	query, err := in.Window.query(subjects, in.Signals)
 	if err != nil {
 		return nil, err
 	}
@@ -103,12 +103,12 @@ func (s *Service) Read(ctx context.Context, request string) (*ReadAnswer, error)
 	if err != nil {
 		return nil, err
 	}
-	query, err := queryRequest{Signals: in.Signals, Window: in.Window}.hub(subjects)
+	query, err := in.Window.query(subjects, in.Signals)
 	if err != nil {
 		return nil, err
 	}
 	answer, err := s.config.Hub.Read(ctx, caller, hub.ReadRequest{
-		QueryRequest: query, MaxRows: in.MaxRows, Cursor: in.Cursor, Mode: in.Mode,
+		QueryRequest: query, MaxBytes: 0, MaxRows: in.MaxRows, Cursor: in.Cursor, Mode: in.Mode,
 	})
 	if err != nil {
 		return nil, appError(err)
@@ -129,7 +129,7 @@ func (s *Service) admit(ctx context.Context, requested []subjectRequest) (invoca
 	caller = scope.Principal()
 	// Every subject is checked before the first is admitted: an admission calls a plugin.
 	for i := range requested {
-		if err := requested[i].valid(); err != nil {
+		if err = requested[i].valid(); err != nil {
 			return caller, nil, err
 		}
 	}
@@ -138,7 +138,7 @@ func (s *Service) admit(ctx context.Context, requested []subjectRequest) (invoca
 	for i := range requested {
 		subject := requested[i].query()
 		if reference := subject.Subject.Reference; reference != nil {
-			if _, err := s.config.Admit(batch, admitOperation, subject.PluginID, subject.Subject.Route, *reference); err != nil {
+			if _, err = s.config.Admit(batch, admitOperation, subject.PluginID, subject.Subject.Route, *reference); err != nil {
 				return caller, nil, admissionError(err)
 			}
 		}
