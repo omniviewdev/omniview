@@ -1,14 +1,15 @@
 package desktop
 
 import (
-	"cmp"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// Events are not batched by time. While one payload of them waits, what follows it goes into it, as one version of each id.
+// Events are not batched by time. While one payload of them waits, what follows it goes into it, and of the events that wait between two reports there is one version of
+// each id.
 
 // The places of the columns of an events frame.
 const (
@@ -23,65 +24,143 @@ const (
 	eventOrigin
 )
 
-// mergedEvents is the events of several frames that wait: the newest version of each id, and the table entries of all of them.
+// eventBytesBeyondText is what an event costs on the wire beyond its texts: its times, its numbers and what stands between them.
+const eventBytesBeyondText = 80
+
+// identified says whether every event of a frame has an id that reaches a window as it is. Ids that are not UTF-8 would be written with the same replacement and be one
+// there, and the SDK takes them, so the queue refuses their frame.
+func identified(frame *signals.Frame) bool {
+	if frame.Meta.Kind != signals.KindEvents || frame.Rows == 0 || len(frame.Fields) <= eventID {
+		return true
+	}
+	ids := &frame.Fields[eventID]
+	for i := range frame.Rows {
+		if !utf8.Valid(ids.Bytes(i)) {
+			return false
+		}
+	}
+	return true
+}
+
+// mergedEvents is the events of several frames that wait, one version of each id, and the table entries of all of them.
 type mergedEvents struct {
 	emptiedRows
 
 	// at is where each id stands in events.
 	at     map[string]int
 	events []signals.Event
-	// bytes is what the events cost against the bounds on bytes.
-	bytes int
+	// size is what the events cost against the bounds on bytes.
+	size int
 }
 
 // eventsLocked adds an events frame: into the payload of events that waits last, or as a payload of its own, which goes as it came.
 func (q *Queue) eventsLocked(next *item) {
-	next.bytes = next.frames[0].Size() + rowOverhead*next.rows
-	if n := len(q.items); n > 0 && next.rows > 0 && q.items[n-1].takesEvents(next) {
-		last := q.items[n-1]
-		q.countLocked(last, -1)
-		last.mergeEvents(next, q.limits.MergedRows, q.limits.MergedBytes)
-		q.countLocked(last, 1)
+	if next.rows == 0 {
+		q.pushLocked(next)
 		return
 	}
-	q.pushLocked(next)
+	var target *item
+	if n := len(q.items); n > 0 && q.items[n-1].takesEvents(next, &q.limits) {
+		target = q.items[n-1]
+	}
+	q.supersedeLocked(&next.frames[0], target)
+	if target == nil {
+		q.pushLocked(next)
+		return
+	}
+	q.countLocked(target, -1)
+	target.mergeEvents(next)
+	q.countLocked(target, 1)
 }
 
-// takesEvents says whether the events of next can be made one with the item: it holds events, and its table stays within what one frame brings.
-func (it *item) takesEvents(next *item) bool {
-	if it.kind != itemRows || it.rows == 0 {
-		return false
-	}
-	var held int
-	switch {
-	case it.merged != nil:
-		held = len(it.merged.subjects)
-	case it.frames[0].Meta.Kind == signals.KindEvents:
-		held = len(it.frames[0].Meta.Subjects)
-	default:
-		return false
-	}
-	// The events and the entries of the merged frame stay within the caps of one frame, so that the builder leaves nothing out of it.
-	return held+len(next.frames[0].Meta.Subjects) <= signals.MaxTableEntries && it.tableBytes+next.tableBytes <= maxMergedTableBytes
+// holdsEvents says whether the item has events that wait.
+func (it *item) holdsEvents() bool {
+	return it.kind == itemRows && it.rows > 0 && (it.merged != nil || it.frames[0].Meta.Kind == signals.KindEvents)
 }
 
-// mergeEvents takes the events of next into the item, and drops the oldest, counted by subject, when they are past what a frame holds.
-func (it *item) mergeEvents(next *item, rows, bytes int) {
+// takesEvents says whether the events of next can be made one with the item, so that the frame of both stays within its caps. It is asked before anything is copied.
+func (it *item) takesEvents(next *item, limits *queueLimits) bool {
+	if !it.holdsEvents() {
+		return false
+	}
+	return it.rows+next.rows <= limits.MergedRows && it.size+next.size <= limits.MergedBytes &&
+		it.tableBytes+next.tableBytes <= limits.MergedTableBytes && it.entries+next.entries <= signals.MaxTableEntries
+}
+
+// supersedeLocked takes out of the payloads that wait since the last report, other than target, the events that the frame brings a newer version of.
+func (q *Queue) supersedeLocked(frame *signals.Frame, target *item) {
+	var ids map[string]struct{}
+	for i := len(q.items) - 1; i >= 0 && !q.items[i].report(); i-- {
+		it := q.items[i]
+		if it == target || !it.holdsEvents() {
+			continue
+		}
+		if ids == nil {
+			ids = make(map[string]struct{}, frame.Rows)
+			for row := range frame.Rows {
+				ids[string(frame.Fields[eventID].Bytes(row))] = struct{}{}
+			}
+		}
+		if !it.holdsAny(ids) {
+			continue
+		}
+		q.countLocked(it, -1)
+		it.without(ids)
+		q.countLocked(it, 1)
+		q.joinLocked(i + 1)
+		q.joinLocked(i)
+	}
+}
+
+// holdsAny says whether the item has an event of one of the ids.
+func (it *item) holdsAny(ids map[string]struct{}) bool {
+	if m := it.merged; m != nil {
+		return slices.ContainsFunc(m.events, func(e signals.Event) bool { _, ok := ids[e.ID]; return ok })
+	}
+	for row := range it.frames[0].Rows {
+		if _, ok := ids[string(it.frames[0].Fields[eventID].Bytes(row))]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// without takes the events of the ids out of the item. One that is left with no event keeps its tables.
+func (it *item) without(ids map[string]struct{}) {
+	m := it.merge()
+	kept := m.events[:0]
+	clear(m.at)
+	for i := range m.events {
+		if _, gone := ids[m.events[i].ID]; gone {
+			m.size -= eventBytes(&m.events[i])
+			continue
+		}
+		m.at[m.events[i].ID] = len(kept)
+		kept = append(kept, m.events[i])
+	}
+	clear(m.events[len(kept):])
+	m.events = kept
+	it.rows, it.size = len(kept), bareBytes+m.size
+	it.compact()
+}
+
+// merge makes the events of an item ones that can be changed. They are copied: the frame is not.
+func (it *item) merge() *mergedEvents {
 	if it.merged == nil {
-		it.merged = &mergedEvents{emptiedRows: noRows(), at: make(map[string]int), events: nil, bytes: 0}
+		it.merged = &mergedEvents{emptiedRows: noRows(), at: make(map[string]int), events: nil, size: 0}
 		it.merged.add(&it.frames[0])
 		it.frames = nil
 	}
-	m := it.merged
+	return it.merged
+}
+
+// mergeEvents takes the events of next into the item.
+func (it *item) mergeEvents(next *item) {
+	m := it.merge()
 	m.add(&next.frames[0])
 	it.entries, it.tableBytes = it.entries+next.entries, it.tableBytes+next.tableBytes
-	for _, gone := range m.trim(rows, bytes) {
-		if it.dropped == nil {
-			it.dropped = make(map[uint32]int)
-		}
-		it.dropped[gone.Subject]++
-	}
-	it.rows, it.bytes = len(m.events), it.tableBytes+m.bytes
+	// The columns of the one frame cost what a frame with no row does.
+	it.rows, it.size = len(m.events), bareBytes+m.size
 }
 
 // add takes in the events of a frame, which it copies: the frame is not changed.
@@ -104,53 +183,19 @@ func (m *mergedEvents) add(frame *signals.Frame) {
 			event.Count = fields[eventCount].Ints[i]
 		}
 		if at, again := m.at[event.ID]; again {
-			m.bytes -= eventBytes(&m.events[at])
+			m.size -= eventBytes(&m.events[at])
 			m.events[at] = event
 		} else {
 			m.at[event.ID] = len(m.events)
 			m.events = append(m.events, event)
 		}
-		m.bytes += eventBytes(&event)
+		m.size += eventBytes(&event)
 	}
 }
 
+// eventBytes is what an event costs on the wire, or more.
 func eventBytes(e *signals.Event) int {
-	return rowOverhead + len(e.ID) + len(e.Reason) + len(e.Message) + len(e.Origin)
-}
-
-// happened is the time that an event is ordered by: when it last happened.
-func happened(e *signals.Event) int64 {
-	if e.Last != 0 {
-		return e.Last
-	}
-	return e.Time
-}
-
-// trim drops the oldest events once there are more than rows of them, or more than bytes of them, and returns what it dropped. It leaves a quarter of the room free, so that
-// it does not sort again at every frame.
-func (m *mergedEvents) trim(rows, bytes int) []signals.Event {
-	if len(m.events) <= rows && m.bytes <= bytes {
-		return nil
-	}
-	slices.SortStableFunc(m.events, func(a, b signals.Event) int { return cmp.Compare(happened(&b), happened(&a)) })
-	const kept, of = 3, 4
-	keep, size := 0, 0
-	for keep < min(len(m.events), max(rows*kept/of, 1)) {
-		next := eventBytes(&m.events[keep])
-		if size+next > bytes*kept/of && keep > 0 {
-			break
-		}
-		size += next
-		keep++
-	}
-	gone := slices.Clone(m.events[keep:])
-	clear(m.events[keep:])
-	m.events, m.bytes = m.events[:keep], size
-	clear(m.at)
-	for i := range m.events {
-		m.at[m.events[i].ID] = i
-	}
-	return gone
+	return eventBytesBeyondText + textLen(e.ID) + textLen(e.Reason) + textLen(e.Message) + textLen(e.Origin)
 }
 
 // frame makes the one frame of the events that wait, newest first.

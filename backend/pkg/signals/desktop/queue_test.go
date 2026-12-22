@@ -381,7 +381,7 @@ func TestTheBytesThatAreNotAcknowledgedAreBoundedToo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &feed{}
 		first := f.logs(t, 1, ln{0, "0123456789"}, ln{0, "0123456789"})
-		cost := first.Size() + 2*64
+		cost := encoded(t, first)
 		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) {
 			l.BatchRows, l.Bytes, l.ReportBytesKept = 2, cost*3/2, 0
 		})
@@ -393,8 +393,7 @@ func TestTheBytesThatAreNotAcknowledgedAreBoundedToo(t *testing.T) {
 		assert.Equal(t, []string{"0123456789", "0123456789"}, window.column("body"),
 			"a second payload with lines would take the unacknowledged bytes over the bound")
 
-		queue.Ack(1)
-		synctest.Wait()
+		drain(queue, window)
 
 		assert.Equal(t, []string{"0123456789", "0123456789", "third_____", "fourth____"}, window.column("body"))
 		assert.Equal(t, map[string]int{"0": 2}, window.dropped())
@@ -493,8 +492,8 @@ func TestARetiredEntryIsForwardedAfterItsRows(t *testing.T) {
 		close(window.gate)
 		synctest.Wait()
 
-		assert.Equal(t, []string{"rows", "retired", "rows"}, window.labels())
-		assert.Equal(t, []uint32{0, 1}, window.payloads()[1].Event.Retired.Sources, "retirements that follow each other are one")
+		require.Equal(t, []string{"rows", "rows", "retired", "rows"}, window.labels())
+		assert.Equal(t, []uint32{0, 1}, window.payloads()[2].Event.Retired.Sources, "retirements that follow each other are one")
 		assert.Equal(t, []string{"zero", "one", "two"}, window.column("body"), "the window reads every line with the source it names")
 	})
 }
@@ -682,10 +681,13 @@ func TestPastTheBoundOnTableEntriesTheSessionEnds(t *testing.T) {
 		assert.False(t, queue.Frame(f.logs(t, 1, ln{7, "d"})), "the caller is told to end the session at the provider")
 		synctest.Wait()
 
-		assert.Equal(t, []string{"rows", "ended"}, window.labels())
-		assert.Equal(t, "failed", window.last().Event.Cause)
-		assert.Zero(t, queue.HeldEntries())
 		assert.False(t, queue.Frame(f.line(t, "e")))
+		drain(queue, window)
+		assert.Equal(t, []string{"rows", "rows", "ended"}, window.labels(), "what was taken is delivered before the end")
+		assert.Equal(t, "failed", window.last().Event.Cause)
+		assert.Equal(t, map[string]int{"1": 1, "4": 1}, window.dropped())
+		assert.Zero(t, queue.HeldEntries())
+		window.read()
 	})
 }
 
@@ -694,7 +696,7 @@ func TestPastTheBoundOnTheBytesOfTableEntriesTheSessionEnds(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		f := &feed{}
 		frame := f.logs(t, 1, ln{0, "a"})
-		queue.Limits().TableBytes = frame.Meta.Subjects[0].Size()
+		queue.Limits().KeptBytes = frame.Meta.Subjects[0].Size()
 
 		assert.False(t, queue.Frame(frame))
 		synctest.Wait()
@@ -716,15 +718,18 @@ func TestPastTheBoundOnReportsTheSessionEnds(t *testing.T) {
 				require.True(t, queue.Report(caughtUp("first")))
 				synctest.Wait() // Both places are taken: what follows waits.
 
+				accepted := []string{"ready", "caughtUp"}
 				taken := true
 				for i := 0; i < 4 && taken; i++ {
 					taken = queue.Report(sourceState(strings.Repeat("s", 60)+strconv.Itoa(i), signals.StateStreaming))
+					if taken {
+						accepted = append(accepted, "source")
+					}
 				}
 				assert.False(t, taken)
-				queue.Ack(2)
-				synctest.Wait()
+				drain(queue, window)
 
-				assert.Equal(t, []string{"ready", "caughtUp", "ended"}, window.labels())
+				assert.Equal(t, append(accepted, "ended"), window.labels())
 				assert.Equal(t, "failed", window.last().Event.Cause)
 			})
 		})

@@ -17,6 +17,7 @@ import (
 func TestThePayloadsMatchTheirGoldens(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 1, 100)
+		queue.Limits().BatchRows = 2
 		f := &feed{}
 		total, selected := 3, 2
 		require.True(t, queue.Frame(f.logs(t, 2, ln{0, "one <line> \"quoted\""}, ln{1, "two\tcolumns"})))

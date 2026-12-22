@@ -86,38 +86,21 @@ func TestAnEventThatIsSentAsItCameIsNotRebuilt(t *testing.T) {
 	})
 }
 
-// The events that a window is behind with are bounded as a frame is: the oldest are dropped and counted by subject.
-func TestEventsBehindPastAFrameAreDroppedOldestFirstAndCounted(t *testing.T) {
+// Events that a window has no room for are dropped as lines are: the oldest payload, each event counted by its subject.
+func TestEventsBehindPastThePlacesAreDroppedOldestFirstAndCounted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedRows = 8 })
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedRows, l.Payloads, l.ReportPlaces = 8, 3, 1 })
 		f := &feed{}
 		for i := range 20 {
 			require.True(t, queue.Frame(f.events(t, ev{"e" + strconv.Itoa(i), int64(i + 1), "once"})))
 		}
 		close(window.gate)
-		synctest.Wait()
+		drain(queue, window)
 
 		ids := window.column("id")
 		assert.LessOrEqual(t, len(ids), 8)
-		assert.Equal(t, "e19", ids[0])
+		assert.Contains(t, ids, "e19")
 		assert.Equal(t, 20, len(ids)+window.dropped()["0"], "every event that is not sent is counted")
-	})
-}
-
-func TestEventsBehindPastTheirBytesAreDroppedAndCounted(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedBytes = 600 })
-		f := &feed{}
-		for i := range 20 {
-			require.True(t, queue.Frame(f.events(t, ev{"e" + strconv.Itoa(i), int64(i + 1), "a message of some length"})))
-		}
-		close(window.gate)
-		synctest.Wait()
-
-		ids := window.column("id")
-		assert.Less(t, len(ids), 8)
-		assert.Equal(t, "e19", ids[0])
-		assert.Equal(t, 20, len(ids)+window.dropped()["0"])
 	})
 }
 

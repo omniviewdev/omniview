@@ -5,6 +5,34 @@ import "github.com/omniviewdev/plugin-sdk/pkg/signals"
 // QueueLimits are the bounds of one queue, which a test makes small.
 type QueueLimits = queueLimits
 
+// BeforeEncoding makes the queue call f, under no lock, before it writes each payload. A test sets it before it gives the queue anything.
+func (q *Queue) BeforeEncoding(f func()) { q.encoding = f }
+
+// HeldMerged and HeldEmptied are where the merged events that wait, and the tables of the payloads that lost their rows, stand in memory.
+func (q *Queue) HeldMerged() []*emptiedRows {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []*emptiedRows
+	for _, it := range q.items {
+		if it.merged != nil {
+			out = append(out, &it.merged.emptiedRows)
+		}
+	}
+	return out
+}
+
+func (q *Queue) HeldEmptied() []*emptiedRows {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []*emptiedRows
+	for _, it := range q.items {
+		if it.emptied != nil {
+			out = append(out, it.emptied)
+		}
+	}
+	return out
+}
+
 // Limits are the bounds of the queue. A test changes them before it gives the queue anything.
 func (q *Queue) Limits() *QueueLimits { return &q.limits }
 

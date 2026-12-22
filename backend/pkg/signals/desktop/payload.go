@@ -3,6 +3,8 @@ package desktop
 import (
 	"encoding/json"
 	"strconv"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -15,8 +17,9 @@ import (
 //	{"seq":3,"type":"event","event":{"kind":"…",…}}
 //
 // A frame is the window JSON of the SDK's pkg/signals. The frames of rows are those of a live session: each brings the table entries that are new to the session ahead of
-// the rows that name them, and may have no row. dropped is left out when nothing was: it counts the lines of logs that were dropped by the number of their source, and the
-// events by the number of their subject. An answer holds the whole of a poll, with the members of a QueryAnswer.
+// the rows that name them, and may have no row. A frame past what one payload holds is sent as several, which keep its number. dropped is left out when nothing was: it
+// counts the lines of logs that were dropped by the number of their source, and the events by the number of their subject. An answer holds the whole of a poll, with the
+// members of a QueryAnswer.
 //
 // An event is a report of the session or its end. kind says which member it has:
 //
@@ -113,20 +116,110 @@ func reportOf(event *signals.SessionEvent) reportJSON {
 	return out
 }
 
-// reportSize is what a report costs against the bound on the bytes of those that wait.
-func reportSize(event *signals.SessionEvent) int {
-	const fixed, numberBytes = 64, 4
-	s := &event.Source
-	size := fixed + len(event.SourceID) + len(event.Summary.FailureClass) +
-		len(s.ID) + len(s.Kind) + len(s.Label) + len(s.FailureCode) + len(s.FailureMessage) + len(s.EndedMessage) +
-		numberBytes*(len(event.Retired.Subjects)+len(event.Retired.Sources))
-	for _, label := range s.Labels {
-		size += len(label.Key) + len(label.Value)
-	}
-	return size
+// retiredSize is what a retirement costs on the wire, or more.
+func retiredSize(r *signals.Retirement) int {
+	const fixed, numberBytes = 80, 11
+	return fixed + numberBytes*(len(r.Subjects)+len(r.Sources))
 }
 
-// wire is the frames that an item of rows, of an answer or of a frame of no data is sent with.
+// jsonLen is the bytes of the window JSON of a frame. It is written into a buffer that is used again.
+func jsonLen(frame *signals.Frame) (int, error) {
+	const keep = 64 << 10
+	buffer, _ := scratch.Get().(*[]byte)
+	out, err := frame.AppendJSON((*buffer)[:0])
+	n := len(out)
+	if cap(out) <= keep {
+		*buffer = out
+		scratch.Put(buffer)
+	}
+	return n, err
+}
+
+var scratch = sync.Pool{New: func() any { return new([]byte) }} //nolint:gochecknoglobals // buffers that hold nothing between uses
+
+// measure is the bytes of a frame on the wire, and after it those of its table entries among them.
+func measure(frame *signals.Frame) (int, int, error) {
+	size, err := jsonLen(frame)
+	if err != nil {
+		return 0, 0, err
+	}
+	meta := &frame.Meta
+	if len(meta.Subjects) == 0 && len(meta.Sources) == 0 {
+		return size, 0, nil
+	}
+	return size, entryBytes(meta.Kind, meta.Subjects, meta.Sources), nil
+}
+
+// entryBytes is what table entries cost on the wire in a frame of the kind.
+func entryBytes(kind signals.Kind, subjects []signals.SubjectEntry, sources []signals.SourceEntry) int {
+	var frame signals.Frame
+	frame.Meta.Kind = kind
+	without, _ := jsonLen(&frame)
+	frame.Meta.Subjects, frame.Meta.Sources = subjects, sources
+	with, _ := jsonLen(&frame)
+	return max(with-without, 0)
+}
+
+// textLen is the bytes of a text as a string of the window JSON: quoted, with the escapes of the frame's encoder, and with U+FFFD for each byte that is no UTF-8.
+func textLen[S ~string | ~[]byte](text S) int {
+	const quotes, short, long, replaced = 2, 2, 6, 3
+	n := quotes
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b >= utf8.RuneSelf {
+			r, size := utf8.DecodeRuneInString(string(text[i:min(len(text), i+utf8.UTFMax)]))
+			if r == utf8.RuneError && size == 1 {
+				n += replaced
+			} else {
+				n += size
+			}
+			i += size
+			continue
+		}
+		switch {
+		case b == '"' || b == '\\' || b == '\b' || b == '\t' || b == '\n' || b == '\f' || b == '\r':
+			n += short
+		case b < ' ':
+			n += long
+		default:
+			n++
+		}
+		i++
+	}
+	return n
+}
+
+// appendFrames appends the frames of a list, without what stands around them.
+func appendFrames(out []byte, frames []signals.Frame) ([]byte, error) {
+	var err error
+	for i := range frames {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		if out, err = frames[i].AppendJSON(out); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// answerBody is the members of an answer's payload, written when the answer is given.
+func answerBody(frames []signals.Frame, noData []NoData) ([]byte, error) {
+	out, err := appendFrames([]byte(`"frames":[`), frames)
+	if err != nil {
+		return nil, err
+	}
+	if noData == nil {
+		noData = []NoData{}
+	}
+	encoded, err := json.Marshal(noData)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(out, `],"noData":`...), encoded...), nil
+}
+
+// wire is the frames that an item of rows is sent with.
 func (it *item) wire() ([]signals.Frame, error) {
 	switch {
 	case it.emptied != nil:
@@ -138,43 +231,39 @@ func (it *item) wire() ([]signals.Frame, error) {
 	return it.frames, nil
 }
 
-// encodePayload writes the payload of an item with its number. A frame is written once, into the payload itself.
+// encodePayload writes the payload of an item with its number.
 func encodePayload(seq uint64, it *item) (string, error) {
 	const around = 128
-	out := make([]byte, 0, it.bytes+around)
+	out := make([]byte, 0, it.charge()+around)
 	out = append(out, `{"seq":`...)
 	out = strconv.AppendUint(out, seq, decimal)
-	if it.kind == itemReport || it.kind == itemEnd {
+	switch {
+	case it.kind == itemEnd:
 		report := bareReport(signals.SessionEnded)
 		report.Cause = it.cause
-		if it.kind == itemReport {
-			report = reportOf(&it.event)
-		}
 		return closePayload(append(out, `,"type":"event"`...), "event", report)
-	}
-	if it.kind == itemAnswer {
-		out = append(out, `,"type":"answer","frames":[`...)
-	} else {
-		out = append(out, `,"type":"rows","frames":[`...)
-	}
-	frames, err := it.wire()
-	if err != nil {
-		return "", err
-	}
-	for i := range frames {
-		if i > 0 {
-			out = append(out, ',')
-		}
-		if out, err = frames[i].AppendJSON(out); err != nil {
+	case it.kind == itemReport && it.body == nil:
+		var retired signals.SessionEvent
+		retired.Kind, retired.Retired = signals.SessionRetired, it.retired
+		return closePayload(append(out, `,"type":"event"`...), "event", reportOf(&retired))
+	case it.kind == itemReport:
+		out = append(append(out, `,"type":"event","event":`...), it.body...)
+	case it.kind == itemAnswer:
+		out = append(append(out, `,"type":"answer",`...), it.body...)
+	case it.kind == itemStatus:
+		out = append(append(append(out, `,"type":"rows","frames":[`...), it.body...), ']')
+	default:
+		frames, err := it.wire()
+		if err != nil {
 			return "", err
 		}
-	}
-	out = append(out, ']')
-	switch {
-	case it.kind == itemAnswer:
-		return closePayload(out, "noData", append([]NoData{}, it.noData...))
-	case len(it.dropped) > 0:
-		return closePayload(out, "dropped", it.dropped)
+		if out, err = appendFrames(append(out, `,"type":"rows","frames":[`...), frames); err != nil {
+			return "", err
+		}
+		out = append(out, ']')
+		if len(it.dropped) > 0 {
+			return closePayload(out, "dropped", it.dropped)
+		}
 	}
 	return string(append(out, '}')), nil
 }
