@@ -1,0 +1,6244 @@
+{
+  "format": "omniview.contract-index/v1",
+  "build": {
+    "owner": "host",
+    "version": "dev"
+  },
+  "surfaces": [
+    {
+      "id": "host/ui-runtime@2",
+      "native": "@omniviewdev/runtime/ui/v2",
+      "revision": 19,
+      "kind": [
+        "ts",
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:c2929505a518a4f9b9b4ea7f4507d981c291173f15aa7e184a56e73b0b861cf0",
+      "items": [
+        {
+          "key": "export:AccessRoute",
+          "since": 0
+        },
+        {
+          "key": "export:ActionAvailability",
+          "since": 0
+        },
+        {
+          "key": "export:ActionCancellation",
+          "since": 0
+        },
+        {
+          "key": "export:ActionCondition",
+          "since": 0
+        },
+        {
+          "key": "export:ActionConfirmation",
+          "since": 0
+        },
+        {
+          "key": "export:ActionDescriptor",
+          "since": 0
+        },
+        {
+          "key": "export:ActionEffect",
+          "since": 0
+        },
+        {
+          "key": "export:ActionOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:ActionOutcome",
+          "since": 10
+        },
+        {
+          "key": "export:ActionPresentation",
+          "since": 0
+        },
+        {
+          "key": "export:ActionPreviewMode",
+          "since": 8
+        },
+        {
+          "key": "export:ActionProviderAccess",
+          "since": 11
+        },
+        {
+          "key": "export:ActionRequest",
+          "since": 0
+        },
+        {
+          "key": "export:ActionScalar",
+          "since": 0
+        },
+        {
+          "key": "export:ActionScope",
+          "since": 0
+        },
+        {
+          "key": "export:AppError",
+          "since": 0
+        },
+        {
+          "key": "export:AppErrorAction",
+          "since": 0
+        },
+        {
+          "key": "export:AppErrorProviderAccess",
+          "since": 11
+        },
+        {
+          "key": "export:AppErrorShellAttempt",
+          "since": 0
+        },
+        {
+          "key": "export:AppErrorShellReason",
+          "since": 0
+        },
+        {
+          "key": "export:AppErrorShellSource",
+          "since": 0
+        },
+        {
+          "key": "export:AuthorityDisclosure",
+          "since": 0
+        },
+        {
+          "key": "export:AuxiliarySchemaTarget",
+          "since": 0
+        },
+        {
+          "key": "export:Binding",
+          "since": 0
+        },
+        {
+          "key": "export:BindingData",
+          "since": 0
+        },
+        {
+          "key": "export:BindingDetailState",
+          "since": 0
+        },
+        {
+          "key": "export:BindingListState",
+          "since": 0
+        },
+        {
+          "key": "export:BindingProjection",
+          "since": 0
+        },
+        {
+          "key": "export:BindingResult",
+          "since": 0
+        },
+        {
+          "key": "export:BranchCondition",
+          "since": 0
+        },
+        {
+          "key": "export:CallActionOptions",
+          "since": 0
+        },
+        {
+          "key": "export:ChangesTail",
+          "since": 0
+        },
+        {
+          "key": "export:ColumnCellKind",
+          "since": 15
+        },
+        {
+          "key": "export:ColumnHint",
+          "since": 15
+        },
+        {
+          "key": "export:ConditionsHint",
+          "since": 15
+        },
+        {
+          "key": "export:Connection",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionAutoConnect",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionAutoConnectRetry",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionAutoConnectTrigger",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionLifecycle",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionMetadataEntry",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionMetadataError",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionMetadataSnapshot",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionMetadataState",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionMetadataValue",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionReadiness",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionReadinessPhase",
+          "since": 0
+        },
+        {
+          "key": "export:Count",
+          "since": 0
+        },
+        {
+          "key": "export:Coverage",
+          "since": 0
+        },
+        {
+          "key": "export:DataCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:DataFreshness",
+          "since": 0
+        },
+        {
+          "key": "export:DataPhase",
+          "since": 0
+        },
+        {
+          "key": "export:DataState",
+          "since": 0
+        },
+        {
+          "key": "export:DataTruncation",
+          "since": 0
+        },
+        {
+          "key": "export:Dimension",
+          "since": 0
+        },
+        {
+          "key": "export:EditorSchemaDocument",
+          "since": 0
+        },
+        {
+          "key": "export:EditorSchemaResult",
+          "since": 0
+        },
+        {
+          "key": "export:EditorSchemaStatus",
+          "since": 0
+        },
+        {
+          "key": "export:EnumerateRequest",
+          "since": 0
+        },
+        {
+          "key": "export:ErrorTypes",
+          "since": 0
+        },
+        {
+          "key": "export:ExtensionRootV1",
+          "since": 0
+        },
+        {
+          "key": "export:FieldInfo",
+          "since": 0
+        },
+        {
+          "key": "export:FieldPath",
+          "since": 15
+        },
+        {
+          "key": "export:GraphActionRun",
+          "since": 0
+        },
+        {
+          "key": "export:GraphActionRunsResult",
+          "since": 0
+        },
+        {
+          "key": "export:GraphAnswers",
+          "since": 7
+        },
+        {
+          "key": "export:GraphChipFormat",
+          "since": 2
+        },
+        {
+          "key": "export:GraphChipHint",
+          "since": 2
+        },
+        {
+          "key": "export:GraphGroupBy",
+          "since": 1
+        },
+        {
+          "key": "export:GraphHints",
+          "since": 2
+        },
+        {
+          "key": "export:GraphHistoryBuildReason",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryCause",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryChangeKind",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryChanges",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryCoverageResult",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryCoveredConnection",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryDetails",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryEdge",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryEdgeChange",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryEndReason",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryGap",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryInstant",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryMatch",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryMatches",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryNeighbourhood",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryNode",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryNodeChange",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryNodeState",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryOlderDetails",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryOlderDetailsState",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryPopulation",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryPopulationCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryReason",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryRecordedType",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryRecording",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryRemovalFailure",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryResource",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistorySense",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryTruncation",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryTypeState",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryUnit",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryUnread",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryUnreadReason",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryVersion",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryVersions",
+          "since": 0
+        },
+        {
+          "key": "export:GraphHistoryVia",
+          "since": 0
+        },
+        {
+          "key": "export:GraphKit",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLens",
+          "since": 1
+        },
+        {
+          "key": "export:GraphProjection",
+          "since": 4
+        },
+        {
+          "key": "export:GraphProjectionEdge",
+          "since": 4
+        },
+        {
+          "key": "export:GraphProjectionOptions",
+          "since": 4
+        },
+        {
+          "key": "export:GraphRelationHint",
+          "since": 2
+        },
+        {
+          "key": "export:GraphRequests",
+          "since": 7
+        },
+        {
+          "key": "export:GraphSelector",
+          "since": 2
+        },
+        {
+          "key": "export:GraphSignalDemand",
+          "since": 4
+        },
+        {
+          "key": "export:GraphSignalSubject",
+          "since": 4
+        },
+        {
+          "key": "export:GraphTypeHint",
+          "since": 2
+        },
+        {
+          "key": "export:HistoryChangeV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryChangesRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryCoverageRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryDouble",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryDoubleRead",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryFindRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryHostV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryInfoV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryNeighbourhoodRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryOperation",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryOperations",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryReadOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryShowRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryShowResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryVersionsRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:HostEnumerateRequest",
+          "since": 0
+        },
+        {
+          "key": "export:HostEvaluation",
+          "since": 0
+        },
+        {
+          "key": "export:HostFactValue",
+          "since": 0
+        },
+        {
+          "key": "export:HostRecord",
+          "since": 0
+        },
+        {
+          "key": "export:HostRecordVisuals",
+          "since": 0
+        },
+        {
+          "key": "export:HostSourcePage",
+          "since": 0
+        },
+        {
+          "key": "export:HostSourceStatus",
+          "since": 0
+        },
+        {
+          "key": "export:ListConnectionsOptions",
+          "since": 0
+        },
+        {
+          "key": "export:LogBatch",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacet",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacetValue",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacetValuePage",
+          "since": 0
+        },
+        {
+          "key": "export:LogLine",
+          "since": 0
+        },
+        {
+          "key": "export:LogLineLevel",
+          "since": 0
+        },
+        {
+          "key": "export:LogLineOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:LogSelectionResult",
+          "since": 0
+        },
+        {
+          "key": "export:LogSession",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionBatch",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionCatalog",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionCause",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionDimension",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionOpenOptions",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionOpenRequest",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionOption",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionSnapshot",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionSource",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionSourceState",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionStalled",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionSummary",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionSupportedOptions",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionWaitingReason",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceFilter",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourcePage",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceQuery",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceReplay",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceRow",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceRule",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceSelection",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceVisual",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceVisualInput",
+          "since": 0
+        },
+        {
+          "key": "export:LogStreamState",
+          "since": 0
+        },
+        {
+          "key": "export:LogStreamStats",
+          "since": 0
+        },
+        {
+          "key": "export:MetricCatalog",
+          "since": 0
+        },
+        {
+          "key": "export:MetricDescriptor",
+          "since": 0
+        },
+        {
+          "key": "export:MetricObservation",
+          "since": 0
+        },
+        {
+          "key": "export:MetricSource",
+          "since": 0
+        },
+        {
+          "key": "export:MetricTarget",
+          "since": 0
+        },
+        {
+          "key": "export:MetricTargetReference",
+          "since": 0
+        },
+        {
+          "key": "export:NamedResource",
+          "since": 0
+        },
+        {
+          "key": "export:NativeAuthorityHint",
+          "since": 0
+        },
+        {
+          "key": "export:NativeQueryDescriptor",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectBinding",
+          "since": 0
+        },
+        {
+          "key": "export:OpenedResource",
+          "since": 0
+        },
+        {
+          "key": "export:Operation",
+          "since": 0
+        },
+        {
+          "key": "export:PathSegment",
+          "since": 0
+        },
+        {
+          "key": "export:PathSegmentKind",
+          "since": 0
+        },
+        {
+          "key": "export:PluginData",
+          "since": 0
+        },
+        {
+          "key": "export:PluginDataOptions",
+          "since": 0
+        },
+        {
+          "key": "export:PluginDataPhase",
+          "since": 0
+        },
+        {
+          "key": "export:PluginDataSnapshot",
+          "since": 0
+        },
+        {
+          "key": "export:PluginDataSwap",
+          "since": 0
+        },
+        {
+          "key": "export:PluginGraphBinding",
+          "since": 6
+        },
+        {
+          "key": "export:PluginGraphRead",
+          "since": 6
+        },
+        {
+          "key": "export:PluginTelemetry",
+          "since": 0
+        },
+        {
+          "key": "export:PluginTelemetryAttrs",
+          "since": 0
+        },
+        {
+          "key": "export:PluginTelemetrySpan",
+          "since": 0
+        },
+        {
+          "key": "export:PluginTelemetryValue",
+          "since": 0
+        },
+        {
+          "key": "export:PreparedMetricPoint",
+          "since": 0
+        },
+        {
+          "key": "export:PreparedMetricReference",
+          "since": 0
+        },
+        {
+          "key": "export:PreparedMetricResult",
+          "since": 0
+        },
+        {
+          "key": "export:PreparedMetricUnit",
+          "since": 0
+        },
+        {
+          "key": "export:QueryScope",
+          "since": 0
+        },
+        {
+          "key": "export:ReadActionTarget",
+          "since": 0
+        },
+        {
+          "key": "export:ReadBinding",
+          "since": 0
+        },
+        {
+          "key": "export:ReadChange",
+          "since": 0
+        },
+        {
+          "key": "export:ReadChanges",
+          "since": 0
+        },
+        {
+          "key": "export:ReadCoverageResult",
+          "since": 0
+        },
+        {
+          "key": "export:ReadDetails",
+          "since": 0
+        },
+        {
+          "key": "export:ReadEdge",
+          "since": 0
+        },
+        {
+          "key": "export:ReadEndReason",
+          "since": 0
+        },
+        {
+          "key": "export:ReadGap",
+          "since": 0
+        },
+        {
+          "key": "export:ReadNeighbourhood",
+          "since": 0
+        },
+        {
+          "key": "export:ReadNode",
+          "since": 0
+        },
+        {
+          "key": "export:ReadNodeState",
+          "since": 0
+        },
+        {
+          "key": "export:ReadPopulation",
+          "since": 0
+        },
+        {
+          "key": "export:ReadReference",
+          "since": 0
+        },
+        {
+          "key": "export:ReadResource",
+          "since": 0
+        },
+        {
+          "key": "export:ReadTarget",
+          "since": 0
+        },
+        {
+          "key": "export:ReadVersion",
+          "since": 0
+        },
+        {
+          "key": "export:RecordedFact",
+          "since": 0
+        },
+        {
+          "key": "export:RecordedVersion",
+          "since": 0
+        },
+        {
+          "key": "export:RecordedWhen",
+          "since": 0
+        },
+        {
+          "key": "export:RemovalEntry",
+          "since": 0
+        },
+        {
+          "key": "export:Representation",
+          "since": 0
+        },
+        {
+          "key": "export:ResolveTargetRequest",
+          "since": 0
+        },
+        {
+          "key": "export:ResolvedResourceTarget",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceAddress",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceCapability",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceRecord",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceReference",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceType",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceView",
+          "since": 0
+        },
+        {
+          "key": "export:ResourcesBinding",
+          "since": 0
+        },
+        {
+          "key": "export:RunActionOptions",
+          "since": 10
+        },
+        {
+          "key": "export:Scene",
+          "since": 0
+        },
+        {
+          "key": "export:SceneEdge",
+          "since": 0
+        },
+        {
+          "key": "export:SceneGhost",
+          "since": 0
+        },
+        {
+          "key": "export:SceneKindFacet",
+          "since": 0
+        },
+        {
+          "key": "export:SceneNode",
+          "since": 0
+        },
+        {
+          "key": "export:SceneOptions",
+          "since": 0
+        },
+        {
+          "key": "export:SceneRelationshipFacet",
+          "since": 0
+        },
+        {
+          "key": "export:SceneStub",
+          "since": 9
+        },
+        {
+          "key": "export:SceneWords",
+          "since": 0
+        },
+        {
+          "key": "export:Schema",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaAnswer",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaBinding",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaConstraint",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFieldType",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaProperty",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaTarget",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaType",
+          "since": 0
+        },
+        {
+          "key": "export:ScopeConstraint",
+          "since": 0
+        },
+        {
+          "key": "export:ScopeEntry",
+          "since": 0
+        },
+        {
+          "key": "export:SourceContinuity",
+          "since": 0
+        },
+        {
+          "key": "export:SourceCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:SourceMode",
+          "since": 0
+        },
+        {
+          "key": "export:SourcePage",
+          "since": 0
+        },
+        {
+          "key": "export:SourceSessionState",
+          "since": 0
+        },
+        {
+          "key": "export:TableMetricObservation",
+          "since": 0
+        },
+        {
+          "key": "export:TypeActionTarget",
+          "since": 0
+        },
+        {
+          "key": "export:TypeOverlay",
+          "since": 0
+        },
+        {
+          "key": "export:TypePresentation",
+          "since": 15
+        },
+        {
+          "key": "export:UnobservedPopulations",
+          "since": 0
+        },
+        {
+          "key": "export:UseConnectionMetadataOptions",
+          "since": 0
+        },
+        {
+          "key": "export:UseConnectionReadinessOptions",
+          "since": 0
+        },
+        {
+          "key": "export:UseConnectionsOptions",
+          "since": 0
+        },
+        {
+          "key": "export:UseMetricCatalogOptions",
+          "since": 0
+        },
+        {
+          "key": "export:UseMetricObservationOptions",
+          "since": 0
+        },
+        {
+          "key": "export:UseTableMetricObservationOptions",
+          "since": 0
+        },
+        {
+          "key": "export:Value",
+          "since": 0
+        },
+        {
+          "key": "export:VersionCause",
+          "since": 0
+        },
+        {
+          "key": "export:VersionCompare",
+          "since": 0
+        },
+        {
+          "key": "export:VersionDetail",
+          "since": 0
+        },
+        {
+          "key": "export:VersionEntry",
+          "since": 0
+        },
+        {
+          "key": "export:VersionRowEntry",
+          "since": 0
+        },
+        {
+          "key": "export:VersionRows",
+          "since": 0
+        },
+        {
+          "key": "export:VersionWords",
+          "since": 0
+        },
+        {
+          "key": "export:VisualKey",
+          "since": 0
+        },
+        {
+          "key": "export:VisualMode",
+          "since": 0
+        },
+        {
+          "key": "export:VisualReader",
+          "since": 0
+        },
+        {
+          "key": "export:VisualStyle",
+          "since": 0
+        },
+        {
+          "key": "export:VisualTone",
+          "since": 0
+        },
+        {
+          "key": "export:addressKey",
+          "since": 0
+        },
+        {
+          "key": "export:axisChangesOf",
+          "since": 0
+        },
+        {
+          "key": "export:callAction",
+          "since": 0
+        },
+        {
+          "key": "export:connectionVisualKey",
+          "since": 0
+        },
+        {
+          "key": "export:coverageUnitsOf",
+          "since": 0
+        },
+        {
+          "key": "export:createHistoryDouble",
+          "since": 0
+        },
+        {
+          "key": "export:defaultVersionRow",
+          "since": 0
+        },
+        {
+          "key": "export:detailStateOf",
+          "since": 0
+        },
+        {
+          "key": "export:extensionRootOf",
+          "since": 0
+        },
+        {
+          "key": "export:folderVisualKey",
+          "since": 0
+        },
+        {
+          "key": "export:gapSpansOf",
+          "since": 0
+        },
+        {
+          "key": "export:ghostOf",
+          "since": 0
+        },
+        {
+          "key": "export:graphAttributes",
+          "since": 1
+        },
+        {
+          "key": "export:graphHintAttributes",
+          "since": 2
+        },
+        {
+          "key": "export:graphLensChoices",
+          "since": 2
+        },
+        {
+          "key": "export:graphLenses",
+          "since": 1
+        },
+        {
+          "key": "export:hueOf",
+          "since": 0
+        },
+        {
+          "key": "export:idOfEdge",
+          "since": 0
+        },
+        {
+          "key": "export:instantOfVersionRow",
+          "since": 0
+        },
+        {
+          "key": "export:isCancelledError",
+          "since": 0
+        },
+        {
+          "key": "export:joinTail",
+          "since": 0
+        },
+        {
+          "key": "export:joinVersions",
+          "since": 0
+        },
+        {
+          "key": "export:jsonToValue",
+          "since": 0
+        },
+        {
+          "key": "export:listConnections",
+          "since": 0
+        },
+        {
+          "key": "export:listSourceStateOf",
+          "since": 0
+        },
+        {
+          "key": "export:membersOf",
+          "since": 0
+        },
+        {
+          "key": "export:notedGroups",
+          "since": 0
+        },
+        {
+          "key": "export:offeredGraphLenses",
+          "since": 4
+        },
+        {
+          "key": "export:openLogSession",
+          "since": 0
+        },
+        {
+          "key": "export:openResource",
+          "since": 0
+        },
+        {
+          "key": "export:parseAppError",
+          "since": 0
+        },
+        {
+          "key": "export:pluginData",
+          "since": 0
+        },
+        {
+          "key": "export:populationOf",
+          "since": 0
+        },
+        {
+          "key": "export:projectGraph",
+          "since": 4
+        },
+        {
+          "key": "export:recordedOfVersion",
+          "since": 0
+        },
+        {
+          "key": "export:resourceVisualKey",
+          "since": 0
+        },
+        {
+          "key": "export:roleOf",
+          "since": 1
+        },
+        {
+          "key": "export:runAction",
+          "since": 10
+        },
+        {
+          "key": "export:sameNeighbourhood",
+          "since": 0
+        },
+        {
+          "key": "export:sceneOf",
+          "since": 0
+        },
+        {
+          "key": "export:scopeKeyOf",
+          "since": 0
+        },
+        {
+          "key": "export:settledMillis",
+          "since": 0
+        },
+        {
+          "key": "export:sortedScope",
+          "since": 0
+        },
+        {
+          "key": "export:telemetry",
+          "since": 0
+        },
+        {
+          "key": "export:typeVisualKey",
+          "since": 0
+        },
+        {
+          "key": "export:unobservedSet",
+          "since": 0
+        },
+        {
+          "key": "export:useBinding",
+          "since": 0
+        },
+        {
+          "key": "export:useConnectionMetadata",
+          "since": 0
+        },
+        {
+          "key": "export:useConnectionReadiness",
+          "since": 0
+        },
+        {
+          "key": "export:useConnections",
+          "since": 0
+        },
+        {
+          "key": "export:useGraphSignalDemand",
+          "since": 4
+        },
+        {
+          "key": "export:useMetricCatalog",
+          "since": 0
+        },
+        {
+          "key": "export:useMetricObservation",
+          "since": 0
+        },
+        {
+          "key": "export:useResolvedResourceTarget",
+          "since": 0
+        },
+        {
+          "key": "export:useResourceTypes",
+          "since": 0
+        },
+        {
+          "key": "export:useTableMetricObservation",
+          "since": 0
+        },
+        {
+          "key": "export:useVisual",
+          "since": 0
+        },
+        {
+          "key": "export:useWatchedVisual",
+          "since": 0
+        },
+        {
+          "key": "export:valueToJSON",
+          "since": 0
+        },
+        {
+          "key": "export:versionAt",
+          "since": 0
+        },
+        {
+          "key": "export:versionDetailOf",
+          "since": 0
+        },
+        {
+          "key": "export:versionRowsOf",
+          "since": 0
+        },
+        {
+          "key": "export:versionsCompare",
+          "since": 0
+        },
+        {
+          "key": "export:visualOf",
+          "since": 0
+        },
+        {
+          "key": "export:visualSource",
+          "since": 0
+        },
+        {
+          "key": "export:withGhost",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/ui-contribution@1",
+      "native": "@omniviewdev/runtime/ui/pages/v1",
+      "revision": 0,
+      "kind": [
+        "ts"
+      ],
+      "direction": "produced",
+      "digest": "sha256:55f78dc49ae70109804231990a748dec585aa2b1680c5d41d2dd411faae8a65e",
+      "items": [
+        {
+          "key": "export:ColumnLayoutSnapshotV1",
+          "since": 0
+        },
+        {
+          "key": "export:ColumnLayoutsHostV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionBusyV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionOpenOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionOpenResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionSettingV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionSettingValueV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionSettingsResetV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionSettingsResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionSettingsV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionStateV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionVerbResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionsHostV1",
+          "since": 0
+        },
+        {
+          "key": "export:ConnectionsViewV1",
+          "since": 0
+        },
+        {
+          "key": "export:ContextV1",
+          "since": 0
+        },
+        {
+          "key": "export:ContributionV1",
+          "since": 0
+        },
+        {
+          "key": "export:CustomPageContextV1",
+          "since": 0
+        },
+        {
+          "key": "export:CustomPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:DetailBarSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailChartSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailDonutSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailIdentity",
+          "since": 0
+        },
+        {
+          "key": "export:DetailKvRow",
+          "since": 0
+        },
+        {
+          "key": "export:DetailKvSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailListRow",
+          "since": 0
+        },
+        {
+          "key": "export:DetailListSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailOutlet",
+          "since": 0
+        },
+        {
+          "key": "export:DetailPageDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:DetailPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:DetailPageViewV1",
+          "since": 0
+        },
+        {
+          "key": "export:DetailPlacement",
+          "since": 0
+        },
+        {
+          "key": "export:DetailSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailSectionBase",
+          "since": 0
+        },
+        {
+          "key": "export:DetailSource",
+          "since": 0
+        },
+        {
+          "key": "export:DetailState",
+          "since": 0
+        },
+        {
+          "key": "export:DetailStatsSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailTab",
+          "since": 0
+        },
+        {
+          "key": "export:DetailTabContent",
+          "since": 0
+        },
+        {
+          "key": "export:DetailTableColumn",
+          "since": 0
+        },
+        {
+          "key": "export:DetailTableSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailTagsSection",
+          "since": 0
+        },
+        {
+          "key": "export:DetailView",
+          "since": 0
+        },
+        {
+          "key": "export:FilterListPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:FrameV1",
+          "since": 0
+        },
+        {
+          "key": "export:InspectRecordV1",
+          "since": 0
+        },
+        {
+          "key": "export:InspectRowV1",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterCatalog",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterField",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterLabel",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterPageViewV1",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterSource",
+          "since": 0
+        },
+        {
+          "key": "export:ListPageDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:ListPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:ListPageViewV1",
+          "since": 0
+        },
+        {
+          "key": "export:ListQuickFilter",
+          "since": 0
+        },
+        {
+          "key": "export:ListQuickFilters",
+          "since": 0
+        },
+        {
+          "key": "export:ListSelectionActionV1",
+          "since": 0
+        },
+        {
+          "key": "export:ListSource",
+          "since": 0
+        },
+        {
+          "key": "export:ListSourceState",
+          "since": 0
+        },
+        {
+          "key": "export:ListSummaryV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacetV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacetValuePageV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFacetValueV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedDimensionV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSnapshotV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSourceV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSourcesV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedStalledV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSummaryV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogOpenOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSelectionResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSessionV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceFilterV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourcePageV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceQueryV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceRowV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceRuleV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceSelectionV1",
+          "since": 0
+        },
+        {
+          "key": "export:LogTargetV1",
+          "since": 0
+        },
+        {
+          "key": "export:MenuActionItemV1",
+          "since": 0
+        },
+        {
+          "key": "export:MenuOutlet",
+          "since": 0
+        },
+        {
+          "key": "export:OpenPageOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:OpenPageTargetV1",
+          "since": 0
+        },
+        {
+          "key": "export:OverviewPageDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:OverviewPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:PageV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteAnswerV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteChipV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteCommandContextV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteCommandResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteCommandV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteJsonV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteMatchProviderV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteProviderBaseV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteProviderV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteResourceAddressV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteRowV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteScopeV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteSearchProviderV1",
+          "since": 0
+        },
+        {
+          "key": "export:PaletteV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelBodyPropsV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelCardActionV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelCardV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelHostV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelSessionOpenV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelSessionStateV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelSessionV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelSessionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelToolV1",
+          "since": 0
+        },
+        {
+          "key": "export:PanelV1",
+          "since": 0
+        },
+        {
+          "key": "export:PortForwardErrorCodeV1",
+          "since": 0
+        },
+        {
+          "key": "export:PortForwardErrorV1",
+          "since": 0
+        },
+        {
+          "key": "export:PortForwardRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:PortForwardSessionV1",
+          "since": 0
+        },
+        {
+          "key": "export:RailV1",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceDeleteTargetV1",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceShellRequestV1",
+          "since": 0
+        },
+        {
+          "key": "export:RouteV1",
+          "since": 0
+        },
+        {
+          "key": "export:RowDetail",
+          "since": 0
+        },
+        {
+          "key": "export:ScopeDimensionV1",
+          "since": 0
+        },
+        {
+          "key": "export:ScopeSelectionV1",
+          "since": 0
+        },
+        {
+          "key": "export:SetParamsOptionsV1",
+          "since": 0
+        },
+        {
+          "key": "export:ShellAccent",
+          "since": 0
+        },
+        {
+          "key": "export:ShellApproximateCount",
+          "since": 0
+        },
+        {
+          "key": "export:ShellCount",
+          "since": 0
+        },
+        {
+          "key": "export:ShellRowStatus",
+          "since": 0
+        },
+        {
+          "key": "export:ShellScopeFace",
+          "since": 0
+        },
+        {
+          "key": "export:ShellTreeNode",
+          "since": 0
+        },
+        {
+          "key": "export:SidebarContextV1",
+          "since": 0
+        },
+        {
+          "key": "export:SidebarNodeV1",
+          "since": 0
+        },
+        {
+          "key": "export:SidebarPluginScopeV1",
+          "since": 0
+        },
+        {
+          "key": "export:SidebarV1",
+          "since": 0
+        },
+        {
+          "key": "export:TerminalMenuOriginV1",
+          "since": 0
+        },
+        {
+          "key": "export:TerminalMenuOutletV1",
+          "since": 0
+        },
+        {
+          "key": "export:TerminalSessionsV1",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/ui-extensions@1",
+      "native": "@omniviewdev/runtime/ui/extensions/v1",
+      "revision": 0,
+      "kind": [
+        "ts",
+        "protocol"
+      ],
+      "direction": "provided",
+      "digest": "sha256:656c542921d33d44344ac7145fe73b02cf8e6be26e552dbdde9817151547d0d6",
+      "items": [
+        {
+          "key": "export:CommandConfirmV1",
+          "since": 0
+        },
+        {
+          "key": "export:CommandContextV1",
+          "since": 0
+        },
+        {
+          "key": "export:CommandResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:ItemCommandV1",
+          "since": 0
+        },
+        {
+          "key": "export:ItemV1",
+          "since": 0
+        },
+        {
+          "key": "export:ItemWatchV1",
+          "since": 0
+        },
+        {
+          "key": "export:MenuActionItemV1",
+          "since": 0
+        },
+        {
+          "key": "export:OfferInput",
+          "since": 0
+        },
+        {
+          "key": "export:OfferResult",
+          "since": 0
+        },
+        {
+          "key": "export:PointContext",
+          "since": 0
+        },
+        {
+          "key": "export:PointRef",
+          "since": 0
+        },
+        {
+          "key": "export:Protocol",
+          "since": 0
+        },
+        {
+          "key": "export:ScopedSetResultV1",
+          "since": 0
+        },
+        {
+          "key": "export:ScopedSettingReadV1",
+          "since": 0
+        },
+        {
+          "key": "export:ScopedSettingsV1",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsEditorMetadataV2",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsEditorPropsV2",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsEditorV2",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsFocusTarget",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsPagePropsV1",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsPageV1",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsViewComponent",
+          "since": 0
+        },
+        {
+          "key": "export:SidebarFacts",
+          "since": 0
+        },
+        {
+          "key": "export:TopItemV1",
+          "since": 0
+        },
+        {
+          "key": "export:ViewProps",
+          "since": 0
+        },
+        {
+          "key": "export:defineItemOffer",
+          "since": 0
+        },
+        {
+          "key": "export:defineMenuOffer",
+          "since": 0
+        },
+        {
+          "key": "export:defineOffer",
+          "since": 0
+        },
+        {
+          "key": "export:definePlugin",
+          "since": 0
+        },
+        {
+          "key": "export:definePoint",
+          "since": 0
+        },
+        {
+          "key": "export:defineProtocol",
+          "since": 0
+        },
+        {
+          "key": "export:defineRead",
+          "since": 0
+        },
+        {
+          "key": "export:defineViewOffer",
+          "since": 0
+        },
+        {
+          "key": "export:hostPoints",
+          "since": 0
+        },
+        {
+          "key": "export:menuOutlet",
+          "since": 0
+        },
+        {
+          "key": "export:outlet",
+          "since": 0
+        },
+        {
+          "key": "export:tabOutlet",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/kit@0",
+      "native": "@omniviewdev/kit",
+      "revision": 0,
+      "kind": [
+        "ts",
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:d1073813524c050c435a8a84162d64b366049a896b05c912db8c83cd4ec4c188",
+      "items": [
+        {
+          "key": "export:AccessChip",
+          "since": 0
+        },
+        {
+          "key": "export:AccessChipProps",
+          "since": 0
+        },
+        {
+          "key": "export:AccessMode",
+          "since": 0
+        },
+        {
+          "key": "export:AgeCell",
+          "since": 0
+        },
+        {
+          "key": "export:AgeFormatter",
+          "since": 0
+        },
+        {
+          "key": "export:AgeLabel",
+          "since": 0
+        },
+        {
+          "key": "export:Avatar",
+          "since": 0
+        },
+        {
+          "key": "export:AvatarProps",
+          "since": 0
+        },
+        {
+          "key": "export:AvatarShape",
+          "since": 0
+        },
+        {
+          "key": "export:AvatarSize",
+          "since": 0
+        },
+        {
+          "key": "export:AxisChange",
+          "since": 0
+        },
+        {
+          "key": "export:AxisChangePage",
+          "since": 0
+        },
+        {
+          "key": "export:AxisCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:BRAND_MARK_IDS",
+          "since": 0
+        },
+        {
+          "key": "export:Badge",
+          "since": 0
+        },
+        {
+          "key": "export:BadgeProps",
+          "since": 0
+        },
+        {
+          "key": "export:BarList",
+          "since": 0
+        },
+        {
+          "key": "export:BarListPart",
+          "since": 0
+        },
+        {
+          "key": "export:BarListProps",
+          "since": 0
+        },
+        {
+          "key": "export:BarListRow",
+          "since": 0
+        },
+        {
+          "key": "export:BoolCell",
+          "since": 0
+        },
+        {
+          "key": "export:BrandMark",
+          "since": 0
+        },
+        {
+          "key": "export:BrandMarkId",
+          "since": 0
+        },
+        {
+          "key": "export:BrandMarkProps",
+          "since": 0
+        },
+        {
+          "key": "export:Button",
+          "since": 0
+        },
+        {
+          "key": "export:ButtonProps",
+          "since": 0
+        },
+        {
+          "key": "export:ButtonSize",
+          "since": 0
+        },
+        {
+          "key": "export:ButtonTone",
+          "since": 0
+        },
+        {
+          "key": "export:ButtonVariant",
+          "since": 0
+        },
+        {
+          "key": "export:CanvasEdge",
+          "since": 0
+        },
+        {
+          "key": "export:CanvasNode",
+          "since": 0
+        },
+        {
+          "key": "export:CardGrid",
+          "since": 0
+        },
+        {
+          "key": "export:CardGridContent",
+          "since": 0
+        },
+        {
+          "key": "export:CardGridGroup",
+          "since": 0
+        },
+        {
+          "key": "export:CardGridProps",
+          "since": 0
+        },
+        {
+          "key": "export:Cell",
+          "since": 0
+        },
+        {
+          "key": "export:CellKind",
+          "since": 0
+        },
+        {
+          "key": "export:CellTag",
+          "since": 0
+        },
+        {
+          "key": "export:CellView",
+          "since": 0
+        },
+        {
+          "key": "export:CellViewProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeDensity",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeDensityProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeEntry",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeList",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeListProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeListReadyProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeListRow",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeStepper",
+          "since": 0
+        },
+        {
+          "key": "export:ChangeStepperProps",
+          "since": 0
+        },
+        {
+          "key": "export:Checkbox",
+          "since": 0
+        },
+        {
+          "key": "export:CheckboxProps",
+          "since": 0
+        },
+        {
+          "key": "export:Chip",
+          "since": 0
+        },
+        {
+          "key": "export:ChipProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChipRow",
+          "since": 0
+        },
+        {
+          "key": "export:ChipRowItem",
+          "since": 0
+        },
+        {
+          "key": "export:ChipRowProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChipTone",
+          "since": 0
+        },
+        {
+          "key": "export:ChoiceCardGroup",
+          "since": 0
+        },
+        {
+          "key": "export:ChoiceCardOption",
+          "since": 0
+        },
+        {
+          "key": "export:ChoiceCardVisual",
+          "since": 0
+        },
+        {
+          "key": "export:ChoiceCards",
+          "since": 0
+        },
+        {
+          "key": "export:ChoiceCardsProps",
+          "since": 0
+        },
+        {
+          "key": "export:ChooserPanel",
+          "since": 0
+        },
+        {
+          "key": "export:ChooserPanelProps",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditor",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorInitialFold",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorMarker",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorPresentation",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorPresentationMark",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorProps",
+          "since": 0
+        },
+        {
+          "key": "export:CodeEditorSelection",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionCount",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionCountProps",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionFooter",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionFooterAction",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionFooterProps",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionFooterSelection",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionNumber",
+          "since": 0
+        },
+        {
+          "key": "export:CollectionTotal",
+          "since": 0
+        },
+        {
+          "key": "export:ColorRole",
+          "since": 0
+        },
+        {
+          "key": "export:ColumnChooser",
+          "since": 0
+        },
+        {
+          "key": "export:ColumnChooserColumn",
+          "since": 0
+        },
+        {
+          "key": "export:ColumnChooserProps",
+          "since": 0
+        },
+        {
+          "key": "export:CompiledThemeDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:ConfirmDialog",
+          "since": 0
+        },
+        {
+          "key": "export:ConfirmDialogProps",
+          "since": 0
+        },
+        {
+          "key": "export:ConfirmSubject",
+          "since": 0
+        },
+        {
+          "key": "export:Count",
+          "since": 0
+        },
+        {
+          "key": "export:CountProps",
+          "since": 0
+        },
+        {
+          "key": "export:CoverageLegend",
+          "since": 0
+        },
+        {
+          "key": "export:CoverageLegendEntry",
+          "since": 0
+        },
+        {
+          "key": "export:CoverageLegendProps",
+          "since": 0
+        },
+        {
+          "key": "export:CoverageTrack",
+          "since": 0
+        },
+        {
+          "key": "export:CoverageTrackProps",
+          "since": 0
+        },
+        {
+          "key": "export:DATA_COLORS",
+          "since": 0
+        },
+        {
+          "key": "export:DEFAULT_DENSITY",
+          "since": 0
+        },
+        {
+          "key": "export:DEFAULT_LEGEND_ENTRIES",
+          "since": 0
+        },
+        {
+          "key": "export:DEFAULT_RANGE_PRESETS",
+          "since": 0
+        },
+        {
+          "key": "export:DEFAULT_TEXT_SIZE",
+          "since": 0
+        },
+        {
+          "key": "export:DEFAULT_THEME_ID",
+          "since": 0
+        },
+        {
+          "key": "export:DENSITIES",
+          "since": 0
+        },
+        {
+          "key": "export:DataAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:DataColor",
+          "since": 0
+        },
+        {
+          "key": "export:DataTable",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableAlign",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableColumn",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableDirection",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableFit",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableLayout",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableProps",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableSelection",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableSort",
+          "since": 0
+        },
+        {
+          "key": "export:DataTableSortKind",
+          "since": 0
+        },
+        {
+          "key": "export:DataView",
+          "since": 0
+        },
+        {
+          "key": "export:DataViewApplied",
+          "since": 0
+        },
+        {
+          "key": "export:DataViewProps",
+          "since": 0
+        },
+        {
+          "key": "export:DataViewState",
+          "since": 0
+        },
+        {
+          "key": "export:Density",
+          "since": 0
+        },
+        {
+          "key": "export:DiffCell",
+          "since": 0
+        },
+        {
+          "key": "export:DiffCounts",
+          "since": 0
+        },
+        {
+          "key": "export:DiffEditor",
+          "since": 0
+        },
+        {
+          "key": "export:DiffEditorProps",
+          "since": 0
+        },
+        {
+          "key": "export:DiffEnd",
+          "since": 0
+        },
+        {
+          "key": "export:DiffGroup",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRecord",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRecordsOptions",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRecordsResult",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRow",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRowStatus",
+          "since": 0
+        },
+        {
+          "key": "export:DiffRows",
+          "since": 0
+        },
+        {
+          "key": "export:DiffUnchanged",
+          "since": 0
+        },
+        {
+          "key": "export:DiffUnchangedItem",
+          "since": 0
+        },
+        {
+          "key": "export:DiffValue",
+          "since": 0
+        },
+        {
+          "key": "export:DiffView",
+          "since": 0
+        },
+        {
+          "key": "export:DiffViewFailed",
+          "since": 0
+        },
+        {
+          "key": "export:DiffViewLoading",
+          "since": 0
+        },
+        {
+          "key": "export:DiffViewProps",
+          "since": 0
+        },
+        {
+          "key": "export:DiffViewReady",
+          "since": 0
+        },
+        {
+          "key": "export:Disclosure",
+          "since": 0
+        },
+        {
+          "key": "export:DisclosureProps",
+          "since": 0
+        },
+        {
+          "key": "export:Divider",
+          "since": 0
+        },
+        {
+          "key": "export:DividerProps",
+          "since": 0
+        },
+        {
+          "key": "export:Donut",
+          "since": 0
+        },
+        {
+          "key": "export:DonutPart",
+          "since": 0
+        },
+        {
+          "key": "export:DonutProps",
+          "since": 0
+        },
+        {
+          "key": "export:DonutSize",
+          "since": 0
+        },
+        {
+          "key": "export:EditorCompletion",
+          "since": 0
+        },
+        {
+          "key": "export:EditorCompletionItem",
+          "since": 0
+        },
+        {
+          "key": "export:EditorCompletionKind",
+          "since": 0
+        },
+        {
+          "key": "export:EditorCompletionRequest",
+          "since": 0
+        },
+        {
+          "key": "export:EditorLanguage",
+          "since": 0
+        },
+        {
+          "key": "export:EditorLanguageDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:EditorLineTokens",
+          "since": 0
+        },
+        {
+          "key": "export:EditorSchema",
+          "since": 0
+        },
+        {
+          "key": "export:EditorSyntaxRole",
+          "since": 0
+        },
+        {
+          "key": "export:EditorToken",
+          "since": 0
+        },
+        {
+          "key": "export:EditorTokenizer",
+          "since": 0
+        },
+        {
+          "key": "export:EditorView",
+          "since": 0
+        },
+        {
+          "key": "export:EditorViewOption",
+          "since": 0
+        },
+        {
+          "key": "export:EditorWorkspace",
+          "since": 0
+        },
+        {
+          "key": "export:EditorWorkspaceProps",
+          "since": 0
+        },
+        {
+          "key": "export:EffectiveThemeDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:ElapsedCell",
+          "since": 0
+        },
+        {
+          "key": "export:EmptyBody",
+          "since": 0
+        },
+        {
+          "key": "export:EmptyState",
+          "since": 0
+        },
+        {
+          "key": "export:EmptyStateProps",
+          "since": 0
+        },
+        {
+          "key": "export:ErrorBody",
+          "since": 0
+        },
+        {
+          "key": "export:ExpandState",
+          "since": 0
+        },
+        {
+          "key": "export:FIELD_TYPES",
+          "since": 0
+        },
+        {
+          "key": "export:FRAME_KINDS",
+          "since": 0
+        },
+        {
+          "key": "export:FacetLabel",
+          "since": 0
+        },
+        {
+          "key": "export:FacetLabelProps",
+          "since": 0
+        },
+        {
+          "key": "export:FacetVisual",
+          "since": 0
+        },
+        {
+          "key": "export:Field",
+          "since": 0
+        },
+        {
+          "key": "export:FieldColumnOptions",
+          "since": 0
+        },
+        {
+          "key": "export:FieldColumnValue",
+          "since": 0
+        },
+        {
+          "key": "export:FieldContextValue",
+          "since": 0
+        },
+        {
+          "key": "export:FieldLayout",
+          "since": 0
+        },
+        {
+          "key": "export:FieldMessage",
+          "since": 0
+        },
+        {
+          "key": "export:FieldMessageKind",
+          "since": 0
+        },
+        {
+          "key": "export:FieldProps",
+          "since": 0
+        },
+        {
+          "key": "export:FieldType",
+          "since": 0
+        },
+        {
+          "key": "export:FileButton",
+          "since": 0
+        },
+        {
+          "key": "export:FileButtonProps",
+          "since": 0
+        },
+        {
+          "key": "export:FilterList",
+          "since": 0
+        },
+        {
+          "key": "export:FilterListGroup",
+          "since": 0
+        },
+        {
+          "key": "export:FilterListItem",
+          "since": 0
+        },
+        {
+          "key": "export:FilterListProps",
+          "since": 0
+        },
+        {
+          "key": "export:FindingCell",
+          "since": 0
+        },
+        {
+          "key": "export:FollowLive",
+          "since": 0
+        },
+        {
+          "key": "export:FollowLiveProps",
+          "since": 0
+        },
+        {
+          "key": "export:FormAction",
+          "since": 0
+        },
+        {
+          "key": "export:FormActions",
+          "since": 0
+        },
+        {
+          "key": "export:FormActionsProps",
+          "since": 0
+        },
+        {
+          "key": "export:FormCancel",
+          "since": 0
+        },
+        {
+          "key": "export:FormClause",
+          "since": 0
+        },
+        {
+          "key": "export:FormCondition",
+          "since": 0
+        },
+        {
+          "key": "export:FormFieldType",
+          "since": 0
+        },
+        {
+          "key": "export:FormPath",
+          "since": 0
+        },
+        {
+          "key": "export:FormScalar",
+          "since": 0
+        },
+        {
+          "key": "export:FormatUnitOptions",
+          "since": 0
+        },
+        {
+          "key": "export:FrameKind",
+          "since": 0
+        },
+        {
+          "key": "export:Gauge",
+          "since": 0
+        },
+        {
+          "key": "export:GaugeProps",
+          "since": 0
+        },
+        {
+          "key": "export:GaugeSize",
+          "since": 0
+        },
+        {
+          "key": "export:GraphBoundary",
+          "since": 0
+        },
+        {
+          "key": "export:GraphBoundaryKind",
+          "since": 0
+        },
+        {
+          "key": "export:GraphCanvas",
+          "since": 0
+        },
+        {
+          "key": "export:GraphCanvasProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphCanvasReady",
+          "since": 0
+        },
+        {
+          "key": "export:GraphChip",
+          "since": 0
+        },
+        {
+          "key": "export:GraphChoice",
+          "since": 0
+        },
+        {
+          "key": "export:GraphConnectionRow",
+          "since": 0
+        },
+        {
+          "key": "export:GraphControls",
+          "since": 0
+        },
+        {
+          "key": "export:GraphControlsProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphDefs",
+          "since": 0
+        },
+        {
+          "key": "export:GraphDefsProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEdgeLabel",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEdgeRole",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEdgeShape",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEdgeState",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEngine",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEngineFrame",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEngineHost",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEngineInstance",
+          "since": 0
+        },
+        {
+          "key": "export:GraphEngineReport",
+          "since": 0
+        },
+        {
+          "key": "export:GraphFlowDirection",
+          "since": 0
+        },
+        {
+          "key": "export:GraphGroup",
+          "since": 0
+        },
+        {
+          "key": "export:GraphKey",
+          "since": 0
+        },
+        {
+          "key": "export:GraphKeyProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphKind",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLabelSide",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLane",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLayoutKind",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLegend",
+          "since": 0
+        },
+        {
+          "key": "export:GraphLegendEntry",
+          "since": 0
+        },
+        {
+          "key": "export:GraphList",
+          "since": 0
+        },
+        {
+          "key": "export:GraphListProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphMark",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNodeForm",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNodeShape",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNodeShapeProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNodeState",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNoun",
+          "since": 0
+        },
+        {
+          "key": "export:GraphNouns",
+          "since": 0
+        },
+        {
+          "key": "export:GraphOverlayAt",
+          "since": 0
+        },
+        {
+          "key": "export:GraphPalette",
+          "since": 0
+        },
+        {
+          "key": "export:GraphPathKind",
+          "since": 0
+        },
+        {
+          "key": "export:GraphPoint",
+          "since": 0
+        },
+        {
+          "key": "export:GraphRect",
+          "since": 0
+        },
+        {
+          "key": "export:GraphReductions",
+          "since": 0
+        },
+        {
+          "key": "export:GraphRingShape",
+          "since": 0
+        },
+        {
+          "key": "export:GraphRow",
+          "since": 0
+        },
+        {
+          "key": "export:GraphRowsInput",
+          "since": 0
+        },
+        {
+          "key": "export:GraphScene",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneEdge",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneGroup",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneIcon",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneNode",
+          "since": 0
+        },
+        {
+          "key": "export:GraphScenePath",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneRing",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSceneSlot",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSize",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSlot",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSlotShape",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSlotShapeProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphSlotSide",
+          "since": 0
+        },
+        {
+          "key": "export:GraphStructureControls",
+          "since": 0
+        },
+        {
+          "key": "export:GraphTime",
+          "since": 0
+        },
+        {
+          "key": "export:GraphView",
+          "since": 0
+        },
+        {
+          "key": "export:GraphViewToggle",
+          "since": 0
+        },
+        {
+          "key": "export:GraphViewToggleProps",
+          "since": 0
+        },
+        {
+          "key": "export:GraphViewport",
+          "since": 0
+        },
+        {
+          "key": "export:GroupHeader",
+          "since": 0
+        },
+        {
+          "key": "export:GroupHeaderProps",
+          "since": 0
+        },
+        {
+          "key": "export:Guide",
+          "since": 0
+        },
+        {
+          "key": "export:GuideHeading",
+          "since": 0
+        },
+        {
+          "key": "export:GuideNote",
+          "since": 0
+        },
+        {
+          "key": "export:GuideProps",
+          "since": 0
+        },
+        {
+          "key": "export:GuideRow",
+          "since": 0
+        },
+        {
+          "key": "export:GuideRowProps",
+          "since": 0
+        },
+        {
+          "key": "export:HandleLabel",
+          "since": 0
+        },
+        {
+          "key": "export:HandleLabelProps",
+          "since": 0
+        },
+        {
+          "key": "export:HandleLabelTone",
+          "since": 0
+        },
+        {
+          "key": "export:Heatmap",
+          "since": 0
+        },
+        {
+          "key": "export:HeatmapCell",
+          "since": 0
+        },
+        {
+          "key": "export:HeatmapProps",
+          "since": 0
+        },
+        {
+          "key": "export:HeatmapRow",
+          "since": 0
+        },
+        {
+          "key": "export:HeatmapSize",
+          "since": 0
+        },
+        {
+          "key": "export:HeatmapTick",
+          "since": 0
+        },
+        {
+          "key": "export:Highlight",
+          "since": 0
+        },
+        {
+          "key": "export:HighlightProps",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryAction",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryChange",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryChangeKind",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryChip",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryChipTone",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryCompare",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryEmptyReason",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryGap",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryList",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListComparing",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListDensity",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListEmpty",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListFailed",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListFrame",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListLoading",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListProps",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListReady",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryListReadyProps",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryRow",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryStart",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryTruncation",
+          "since": 0
+        },
+        {
+          "key": "export:HistoryVersion",
+          "since": 0
+        },
+        {
+          "key": "export:HoverCardAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:HoverCardContent",
+          "since": 0
+        },
+        {
+          "key": "export:HoverCardHost",
+          "since": 0
+        },
+        {
+          "key": "export:HoverCardHostProps",
+          "since": 0
+        },
+        {
+          "key": "export:IDENTITY_SCOPES",
+          "since": 0
+        },
+        {
+          "key": "export:Icon",
+          "since": 0
+        },
+        {
+          "key": "export:IconButton",
+          "since": 0
+        },
+        {
+          "key": "export:IconButtonProps",
+          "since": 0
+        },
+        {
+          "key": "export:IconButtonSize",
+          "since": 0
+        },
+        {
+          "key": "export:IconName",
+          "since": 0
+        },
+        {
+          "key": "export:IconProps",
+          "since": 0
+        },
+        {
+          "key": "export:IconSize",
+          "since": 0
+        },
+        {
+          "key": "export:IdentityCell",
+          "since": 0
+        },
+        {
+          "key": "export:IdentityCellProps",
+          "since": 0
+        },
+        {
+          "key": "export:IdentityMark",
+          "since": 0
+        },
+        {
+          "key": "export:IdentityScope",
+          "since": 0
+        },
+        {
+          "key": "export:InspectorPanel",
+          "since": 0
+        },
+        {
+          "key": "export:InspectorPanelMenu",
+          "since": 0
+        },
+        {
+          "key": "export:InspectorPanelNotice",
+          "since": 0
+        },
+        {
+          "key": "export:InspectorPanelProps",
+          "since": 0
+        },
+        {
+          "key": "export:InspectorPanelRow",
+          "since": 0
+        },
+        {
+          "key": "export:KeyHint",
+          "since": 0
+        },
+        {
+          "key": "export:KeyHintProps",
+          "since": 0
+        },
+        {
+          "key": "export:KeyValue",
+          "since": 0
+        },
+        {
+          "key": "export:KeyValueProps",
+          "since": 0
+        },
+        {
+          "key": "export:KeyValueRow",
+          "since": 0
+        },
+        {
+          "key": "export:KeyboardPlatform",
+          "since": 0
+        },
+        {
+          "key": "export:KindLabel",
+          "since": 0
+        },
+        {
+          "key": "export:KindLabelProps",
+          "since": 0
+        },
+        {
+          "key": "export:KindTile",
+          "since": 0
+        },
+        {
+          "key": "export:KindTileProps",
+          "since": 0
+        },
+        {
+          "key": "export:KindTileSize",
+          "since": 0
+        },
+        {
+          "key": "export:KindTileTone",
+          "since": 0
+        },
+        {
+          "key": "export:LOG_ORIGINS",
+          "since": 0
+        },
+        {
+          "key": "export:Legend",
+          "since": 0
+        },
+        {
+          "key": "export:LegendItem",
+          "since": 0
+        },
+        {
+          "key": "export:LegendMark",
+          "since": 0
+        },
+        {
+          "key": "export:LegendProps",
+          "since": 0
+        },
+        {
+          "key": "export:LevelMeter",
+          "since": 0
+        },
+        {
+          "key": "export:LevelMeterProps",
+          "since": 0
+        },
+        {
+          "key": "export:Line",
+          "since": 0
+        },
+        {
+          "key": "export:LineChart",
+          "since": 0
+        },
+        {
+          "key": "export:LineChartHeight",
+          "since": 0
+        },
+        {
+          "key": "export:LineChartPoint",
+          "since": 0
+        },
+        {
+          "key": "export:LineChartProps",
+          "since": 0
+        },
+        {
+          "key": "export:LineChartSeries",
+          "since": 0
+        },
+        {
+          "key": "export:LineChartThreshold",
+          "since": 0
+        },
+        {
+          "key": "export:LineElement",
+          "since": 0
+        },
+        {
+          "key": "export:LineProps",
+          "since": 0
+        },
+        {
+          "key": "export:Link",
+          "since": 0
+        },
+        {
+          "key": "export:LinkActivation",
+          "since": 0
+        },
+        {
+          "key": "export:LinkHandler",
+          "since": 0
+        },
+        {
+          "key": "export:LinkProps",
+          "since": 0
+        },
+        {
+          "key": "export:LinkProvider",
+          "since": 0
+        },
+        {
+          "key": "export:LinkProviderProps",
+          "since": 0
+        },
+        {
+          "key": "export:LinkTarget",
+          "since": 0
+        },
+        {
+          "key": "export:LinkedAddress",
+          "since": 0
+        },
+        {
+          "key": "export:LinkedResource",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterBar",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterBarField",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterBarProps",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterBarRule",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterInspector",
+          "since": 0
+        },
+        {
+          "key": "export:ListFilterInspectorProps",
+          "since": 0
+        },
+        {
+          "key": "export:ListRow",
+          "since": 0
+        },
+        {
+          "key": "export:ListRows",
+          "since": 0
+        },
+        {
+          "key": "export:ListRowsProps",
+          "since": 0
+        },
+        {
+          "key": "export:LoadingBody",
+          "since": 0
+        },
+        {
+          "key": "export:LoadingRegion",
+          "since": 0
+        },
+        {
+          "key": "export:LoadingRegionProps",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeed",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedBatch",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedCause",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedDimension",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedLevel",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedLine",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSnapshot",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSource",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSourceReplay",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedSourceState",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedState",
+          "since": 0
+        },
+        {
+          "key": "export:LogFeedStats",
+          "since": 0
+        },
+        {
+          "key": "export:LogLevel",
+          "since": 0
+        },
+        {
+          "key": "export:LogOrigin",
+          "since": 0
+        },
+        {
+          "key": "export:LogSourceCounts",
+          "since": 0
+        },
+        {
+          "key": "export:LogTimestamps",
+          "since": 0
+        },
+        {
+          "key": "export:LogView",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewControls",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewCopy",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewProps",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewRow",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewRows",
+          "since": 0
+        },
+        {
+          "key": "export:LogViewState",
+          "since": 0
+        },
+        {
+          "key": "export:MICROS",
+          "since": 0
+        },
+        {
+          "key": "export:MarkCell",
+          "since": 0
+        },
+        {
+          "key": "export:Markdown",
+          "since": 0
+        },
+        {
+          "key": "export:MarkdownProps",
+          "since": 0
+        },
+        {
+          "key": "export:MatchMode",
+          "since": 0
+        },
+        {
+          "key": "export:MatchRange",
+          "since": 0
+        },
+        {
+          "key": "export:Matcher",
+          "since": 0
+        },
+        {
+          "key": "export:MatcherError",
+          "since": 0
+        },
+        {
+          "key": "export:Matrix",
+          "since": 0
+        },
+        {
+          "key": "export:MatrixHeader",
+          "since": 0
+        },
+        {
+          "key": "export:MatrixMark",
+          "since": 0
+        },
+        {
+          "key": "export:MatrixProps",
+          "since": 0
+        },
+        {
+          "key": "export:MatrixViewport",
+          "since": 0
+        },
+        {
+          "key": "export:MenuAction",
+          "since": 0
+        },
+        {
+          "key": "export:MenuCheckbox",
+          "since": 0
+        },
+        {
+          "key": "export:MenuDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:MenuEntry",
+          "since": 0
+        },
+        {
+          "key": "export:MenuFlyoutTriggerAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:MenuGroup",
+          "since": 0
+        },
+        {
+          "key": "export:MenuHost",
+          "since": 0
+        },
+        {
+          "key": "export:MenuHostProps",
+          "since": 0
+        },
+        {
+          "key": "export:MenuItem",
+          "since": 0
+        },
+        {
+          "key": "export:MenuKeyHint",
+          "since": 0
+        },
+        {
+          "key": "export:MenuMetadata",
+          "since": 0
+        },
+        {
+          "key": "export:MenuRadioGroup",
+          "since": 0
+        },
+        {
+          "key": "export:MenuRadioOption",
+          "since": 0
+        },
+        {
+          "key": "export:MenuRegistry",
+          "since": 0
+        },
+        {
+          "key": "export:MenuSeparator",
+          "since": 0
+        },
+        {
+          "key": "export:MenuSource",
+          "since": 0
+        },
+        {
+          "key": "export:MenuSubmenu",
+          "since": 0
+        },
+        {
+          "key": "export:MenuTriggerAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:MenuTriggerMode",
+          "since": 0
+        },
+        {
+          "key": "export:Meter",
+          "since": 0
+        },
+        {
+          "key": "export:MeterMark",
+          "since": 0
+        },
+        {
+          "key": "export:MeterPart",
+          "since": 0
+        },
+        {
+          "key": "export:MeterProps",
+          "since": 0
+        },
+        {
+          "key": "export:MiddleEllipsis",
+          "since": 0
+        },
+        {
+          "key": "export:MiddleEllipsisProps",
+          "since": 0
+        },
+        {
+          "key": "export:MissingValue",
+          "since": 0
+        },
+        {
+          "key": "export:MissingValueProps",
+          "since": 0
+        },
+        {
+          "key": "export:NavList",
+          "since": 0
+        },
+        {
+          "key": "export:NavListGroup",
+          "since": 0
+        },
+        {
+          "key": "export:NavListItem",
+          "since": 0
+        },
+        {
+          "key": "export:NavListProps",
+          "since": 0
+        },
+        {
+          "key": "export:NoneCell",
+          "since": 0
+        },
+        {
+          "key": "export:Notice",
+          "since": 0
+        },
+        {
+          "key": "export:NoticeDetails",
+          "since": 0
+        },
+        {
+          "key": "export:NoticeDismiss",
+          "since": 0
+        },
+        {
+          "key": "export:NoticeProps",
+          "since": 0
+        },
+        {
+          "key": "export:NoticeTone",
+          "since": 0
+        },
+        {
+          "key": "export:NumberCell",
+          "since": 0
+        },
+        {
+          "key": "export:NumberInput",
+          "since": 0
+        },
+        {
+          "key": "export:NumberInputProps",
+          "since": 0
+        },
+        {
+          "key": "export:OBJECT_TREE_BUDGETS",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectCopy",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectField",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectKind",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectPath",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectTree",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectTreeBudgets",
+          "since": 0
+        },
+        {
+          "key": "export:ObjectTreeProps",
+          "since": 0
+        },
+        {
+          "key": "export:PENDING_DELAY_MS",
+          "since": 0
+        },
+        {
+          "key": "export:PENDING_MIN_VISIBLE_MS",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeader",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderCommand",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderCommands",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderCrumb",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderFact",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderMenuItem",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderProps",
+          "since": 0
+        },
+        {
+          "key": "export:PageHeaderState",
+          "since": 0
+        },
+        {
+          "key": "export:PageLinkTarget",
+          "since": 0
+        },
+        {
+          "key": "export:PageOperation",
+          "since": 0
+        },
+        {
+          "key": "export:PageOperationAction",
+          "since": 0
+        },
+        {
+          "key": "export:PageOperationState",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPicker",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerDimension",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerFacet",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerFacetPage",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerFacetRequest",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerFacetValue",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerFilter",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerLimit",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerPage",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerProps",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerQuery",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerRaise",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerRequest",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerResult",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerRow",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerRule",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerSelection",
+          "since": 0
+        },
+        {
+          "key": "export:PagedPickerState",
+          "since": 0
+        },
+        {
+          "key": "export:PathTree",
+          "since": 0
+        },
+        {
+          "key": "export:PathTreeColumn",
+          "since": 0
+        },
+        {
+          "key": "export:PathTreeProps",
+          "since": 0
+        },
+        {
+          "key": "export:PathTreeRow",
+          "since": 0
+        },
+        {
+          "key": "export:Pending",
+          "since": 0
+        },
+        {
+          "key": "export:PendingProps",
+          "since": 0
+        },
+        {
+          "key": "export:PendingSource",
+          "since": 0
+        },
+        {
+          "key": "export:PendingVisibleOptions",
+          "since": 0
+        },
+        {
+          "key": "export:Pipeline",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineProps",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineSelection",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineStage",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineTree",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineTreeProps",
+          "since": 0
+        },
+        {
+          "key": "export:PipelineTreeRow",
+          "since": 0
+        },
+        {
+          "key": "export:PlaybackStep",
+          "since": 0
+        },
+        {
+          "key": "export:PlaybackStepOptions",
+          "since": 0
+        },
+        {
+          "key": "export:PluginColorRole",
+          "since": 0
+        },
+        {
+          "key": "export:PluginIcon",
+          "since": 0
+        },
+        {
+          "key": "export:PluginIconProps",
+          "since": 0
+        },
+        {
+          "key": "export:PluginIconSize",
+          "since": 0
+        },
+        {
+          "key": "export:PluginIconTone",
+          "since": 0
+        },
+        {
+          "key": "export:PluginRoleOwner",
+          "since": 0
+        },
+        {
+          "key": "export:PluginRoleProvider",
+          "since": 0
+        },
+        {
+          "key": "export:PluginRoleValue",
+          "since": 0
+        },
+        {
+          "key": "export:Popover",
+          "since": 0
+        },
+        {
+          "key": "export:PopoverPanel",
+          "since": 0
+        },
+        {
+          "key": "export:PopoverPanelProps",
+          "since": 0
+        },
+        {
+          "key": "export:PopoverProps",
+          "since": 0
+        },
+        {
+          "key": "export:PopoverWidth",
+          "since": 0
+        },
+        {
+          "key": "export:ProblemList",
+          "since": 0
+        },
+        {
+          "key": "export:ProblemListItem",
+          "since": 0
+        },
+        {
+          "key": "export:ProblemListProps",
+          "since": 0
+        },
+        {
+          "key": "export:ProblemSeverity",
+          "since": 0
+        },
+        {
+          "key": "export:ProgressBar",
+          "since": 0
+        },
+        {
+          "key": "export:ProgressBarProps",
+          "since": 0
+        },
+        {
+          "key": "export:PushLogFeed",
+          "since": 0
+        },
+        {
+          "key": "export:PushLogFeedOptions",
+          "since": 0
+        },
+        {
+          "key": "export:QuantityCell",
+          "since": 0
+        },
+        {
+          "key": "export:QuickFilter",
+          "since": 0
+        },
+        {
+          "key": "export:QuickFilters",
+          "since": 0
+        },
+        {
+          "key": "export:QuickFiltersProps",
+          "since": 0
+        },
+        {
+          "key": "export:RadiusRole",
+          "since": 0
+        },
+        {
+          "key": "export:RailItem",
+          "since": 0
+        },
+        {
+          "key": "export:RailItemProps",
+          "since": 0
+        },
+        {
+          "key": "export:RangePresetOption",
+          "since": 0
+        },
+        {
+          "key": "export:RangePresetValue",
+          "since": 0
+        },
+        {
+          "key": "export:RangePresets",
+          "since": 0
+        },
+        {
+          "key": "export:RangePresetsProps",
+          "since": 0
+        },
+        {
+          "key": "export:Rating",
+          "since": 0
+        },
+        {
+          "key": "export:RatingProps",
+          "since": 0
+        },
+        {
+          "key": "export:RatioCell",
+          "since": 0
+        },
+        {
+          "key": "export:RatioThreshold",
+          "since": 0
+        },
+        {
+          "key": "export:Readout",
+          "since": 0
+        },
+        {
+          "key": "export:ReadoutProps",
+          "since": 0
+        },
+        {
+          "key": "export:ReadoutWidth",
+          "since": 0
+        },
+        {
+          "key": "export:RefCell",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceCard",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceCardMetric",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceCardProps",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceCardTone",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceChip",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceChipProps",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceGlyph",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceGlyphBadge",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceGlyphProps",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceLinkHandler",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceLinkTarget",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceRef",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceRefProps",
+          "since": 0
+        },
+        {
+          "key": "export:ResourceRefState",
+          "since": 0
+        },
+        {
+          "key": "export:RichSelect",
+          "since": 0
+        },
+        {
+          "key": "export:RichSelectOption",
+          "since": 0
+        },
+        {
+          "key": "export:RichSelectProps",
+          "since": 0
+        },
+        {
+          "key": "export:RovingGroup",
+          "since": 0
+        },
+        {
+          "key": "export:RovingGroupKind",
+          "since": 0
+        },
+        {
+          "key": "export:RovingGroupProps",
+          "since": 0
+        },
+        {
+          "key": "export:RunChordScope",
+          "since": 0
+        },
+        {
+          "key": "export:SCHEMA_FORM_BUDGETS",
+          "since": 0
+        },
+        {
+          "key": "export:SEVERITIES",
+          "since": 0
+        },
+        {
+          "key": "export:SEVERITY_PRESENTATION",
+          "since": 0
+        },
+        {
+          "key": "export:SEVERITY_RANK",
+          "since": 0
+        },
+        {
+          "key": "export:SIGNAL_STATUSES",
+          "since": 0
+        },
+        {
+          "key": "export:SLOW_PENDING_MS",
+          "since": 0
+        },
+        {
+          "key": "export:STALE_GRACE_MS",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaForm",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormBudgets",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormChange",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormField",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormItem",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormObject",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormProps",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormSubmission",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormSubmit",
+          "since": 0
+        },
+        {
+          "key": "export:SchemaFormValue",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePicker",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerControl",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerMany",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerModel",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerOption",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerProps",
+          "since": 0
+        },
+        {
+          "key": "export:ScopePickerState",
+          "since": 0
+        },
+        {
+          "key": "export:SearchField",
+          "since": 0
+        },
+        {
+          "key": "export:SearchFieldProps",
+          "since": 0
+        },
+        {
+          "key": "export:SearchShortcutProvider",
+          "since": 0
+        },
+        {
+          "key": "export:SearchShortcutProviderProps",
+          "since": 0
+        },
+        {
+          "key": "export:SecretInput",
+          "since": 0
+        },
+        {
+          "key": "export:SecretInputProps",
+          "since": 0
+        },
+        {
+          "key": "export:SecretInputWidth",
+          "since": 0
+        },
+        {
+          "key": "export:SectionCard",
+          "since": 0
+        },
+        {
+          "key": "export:SectionCardProps",
+          "since": 0
+        },
+        {
+          "key": "export:SectionGrid",
+          "since": 0
+        },
+        {
+          "key": "export:SectionGridProps",
+          "since": 0
+        },
+        {
+          "key": "export:SectionGridSection",
+          "since": 0
+        },
+        {
+          "key": "export:SegmentedControl",
+          "since": 0
+        },
+        {
+          "key": "export:SegmentedControlProps",
+          "since": 0
+        },
+        {
+          "key": "export:SegmentedOption",
+          "since": 0
+        },
+        {
+          "key": "export:Select",
+          "since": 0
+        },
+        {
+          "key": "export:SelectOption",
+          "since": 0
+        },
+        {
+          "key": "export:SelectProps",
+          "since": 0
+        },
+        {
+          "key": "export:SelectWidth",
+          "since": 0
+        },
+        {
+          "key": "export:SensitiveValue",
+          "since": 0
+        },
+        {
+          "key": "export:SensitiveValueEncoding",
+          "since": 0
+        },
+        {
+          "key": "export:SensitiveValueProps",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsRow",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsRowLayout",
+          "since": 0
+        },
+        {
+          "key": "export:SettingsRowProps",
+          "since": 0
+        },
+        {
+          "key": "export:Severity",
+          "since": 0
+        },
+        {
+          "key": "export:SeverityPresentation",
+          "since": 0
+        },
+        {
+          "key": "export:ShapeInput",
+          "since": 0
+        },
+        {
+          "key": "export:ShapedGraph",
+          "since": 0
+        },
+        {
+          "key": "export:Sheet",
+          "since": 0
+        },
+        {
+          "key": "export:SheetProps",
+          "since": 0
+        },
+        {
+          "key": "export:SheetSize",
+          "since": 0
+        },
+        {
+          "key": "export:ShortcutRecorder",
+          "since": 0
+        },
+        {
+          "key": "export:ShortcutRecorderProps",
+          "since": 0
+        },
+        {
+          "key": "export:SignalStatus",
+          "since": 0
+        },
+        {
+          "key": "export:Slider",
+          "since": 0
+        },
+        {
+          "key": "export:SliderProps",
+          "since": 0
+        },
+        {
+          "key": "export:SortableAxis",
+          "since": 0
+        },
+        {
+          "key": "export:SortableItemAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:SortableOptions",
+          "since": 0
+        },
+        {
+          "key": "export:SourceChips",
+          "since": 0
+        },
+        {
+          "key": "export:SourceChipsChange",
+          "since": 0
+        },
+        {
+          "key": "export:SourceChipsProps",
+          "since": 0
+        },
+        {
+          "key": "export:SpacingStep",
+          "since": 0
+        },
+        {
+          "key": "export:Sparkline",
+          "since": 0
+        },
+        {
+          "key": "export:SparklineCell",
+          "since": 0
+        },
+        {
+          "key": "export:SparklineProps",
+          "since": 0
+        },
+        {
+          "key": "export:SparklineScale",
+          "since": 0
+        },
+        {
+          "key": "export:SparklineTone",
+          "since": 0
+        },
+        {
+          "key": "export:SparklineWidth",
+          "since": 0
+        },
+        {
+          "key": "export:Stack",
+          "since": 0
+        },
+        {
+          "key": "export:StackAlign",
+          "since": 0
+        },
+        {
+          "key": "export:StackBar",
+          "since": 0
+        },
+        {
+          "key": "export:StackBarCell",
+          "since": 0
+        },
+        {
+          "key": "export:StackBarCellPart",
+          "since": 0
+        },
+        {
+          "key": "export:StackBarPart",
+          "since": 0
+        },
+        {
+          "key": "export:StackBarProps",
+          "since": 0
+        },
+        {
+          "key": "export:StackDirection",
+          "since": 0
+        },
+        {
+          "key": "export:StackJustify",
+          "since": 0
+        },
+        {
+          "key": "export:StackProps",
+          "since": 0
+        },
+        {
+          "key": "export:StaleIndicator",
+          "since": 0
+        },
+        {
+          "key": "export:StaleIndicatorProps",
+          "since": 0
+        },
+        {
+          "key": "export:Stat",
+          "since": 0
+        },
+        {
+          "key": "export:StatItem",
+          "since": 0
+        },
+        {
+          "key": "export:StatProps",
+          "since": 0
+        },
+        {
+          "key": "export:StatStrip",
+          "since": 0
+        },
+        {
+          "key": "export:StatStripProps",
+          "since": 0
+        },
+        {
+          "key": "export:StatTone",
+          "since": 0
+        },
+        {
+          "key": "export:StatTrend",
+          "since": 0
+        },
+        {
+          "key": "export:Status",
+          "since": 0
+        },
+        {
+          "key": "export:StatusCell",
+          "since": 0
+        },
+        {
+          "key": "export:StatusMark",
+          "since": 0
+        },
+        {
+          "key": "export:StatusMarkProps",
+          "since": 0
+        },
+        {
+          "key": "export:StatusProps",
+          "since": 0
+        },
+        {
+          "key": "export:StatusRefinement",
+          "since": 0
+        },
+        {
+          "key": "export:StatusRole",
+          "since": 0
+        },
+        {
+          "key": "export:StatusSummary",
+          "since": 0
+        },
+        {
+          "key": "export:StatusSummaryItem",
+          "since": 0
+        },
+        {
+          "key": "export:StatusSummaryProps",
+          "since": 0
+        },
+        {
+          "key": "export:StatusSummaryTone",
+          "since": 0
+        },
+        {
+          "key": "export:SwatchOption",
+          "since": 0
+        },
+        {
+          "key": "export:SwatchPicker",
+          "since": 0
+        },
+        {
+          "key": "export:SwatchPickerProps",
+          "since": 0
+        },
+        {
+          "key": "export:TEXT_MATCH_MAX_WORDS",
+          "since": 0
+        },
+        {
+          "key": "export:TEXT_MATCH_PHRASE_BONUS",
+          "since": 0
+        },
+        {
+          "key": "export:TEXT_SIZES",
+          "since": 0
+        },
+        {
+          "key": "export:THEMES",
+          "since": 0
+        },
+        {
+          "key": "export:TRUNCATION_CAUSES",
+          "since": 0
+        },
+        {
+          "key": "export:TabPanel",
+          "since": 0
+        },
+        {
+          "key": "export:TabPanelProps",
+          "since": 0
+        },
+        {
+          "key": "export:TabTooltip",
+          "since": 0
+        },
+        {
+          "key": "export:TabTooltipConnection",
+          "since": 0
+        },
+        {
+          "key": "export:TabTooltipPlugin",
+          "since": 0
+        },
+        {
+          "key": "export:TabTooltipProps",
+          "since": 0
+        },
+        {
+          "key": "export:TabTooltipStatus",
+          "since": 0
+        },
+        {
+          "key": "export:Tabs",
+          "since": 0
+        },
+        {
+          "key": "export:TabsItem",
+          "since": 0
+        },
+        {
+          "key": "export:TabsProps",
+          "since": 0
+        },
+        {
+          "key": "export:TabsVariant",
+          "since": 0
+        },
+        {
+          "key": "export:TagItem",
+          "since": 0
+        },
+        {
+          "key": "export:TagList",
+          "since": 0
+        },
+        {
+          "key": "export:TagListProps",
+          "since": 0
+        },
+        {
+          "key": "export:TagsCell",
+          "since": 0
+        },
+        {
+          "key": "export:Text",
+          "since": 0
+        },
+        {
+          "key": "export:TextArea",
+          "since": 0
+        },
+        {
+          "key": "export:TextAreaProps",
+          "since": 0
+        },
+        {
+          "key": "export:TextAreaWidth",
+          "since": 0
+        },
+        {
+          "key": "export:TextCell",
+          "since": 0
+        },
+        {
+          "key": "export:TextElement",
+          "since": 0
+        },
+        {
+          "key": "export:TextInput",
+          "since": 0
+        },
+        {
+          "key": "export:TextInputProps",
+          "since": 0
+        },
+        {
+          "key": "export:TextInputWidth",
+          "since": 0
+        },
+        {
+          "key": "export:TextMatchFields",
+          "since": 0
+        },
+        {
+          "key": "export:TextMatchPart",
+          "since": 0
+        },
+        {
+          "key": "export:TextMatchRange",
+          "since": 0
+        },
+        {
+          "key": "export:TextProps",
+          "since": 0
+        },
+        {
+          "key": "export:TextRun",
+          "since": 0
+        },
+        {
+          "key": "export:TextSize",
+          "since": 0
+        },
+        {
+          "key": "export:TextTone",
+          "since": 0
+        },
+        {
+          "key": "export:TextVariant",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeAdmissionIssue",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalog",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalogOwnerInput",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalogRefusal",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalogReplacement",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalogTheme",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeCatalogUpdate",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeContrastDiagnostic",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeGallery",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeGalleryDefinition",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeGalleryProps",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeId",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeOwner",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeProvider",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeProviderProps",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeScheme",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeState",
+          "since": 0
+        },
+        {
+          "key": "export:ThemeSummary",
+          "since": 0
+        },
+        {
+          "key": "export:TileBadge",
+          "since": 0
+        },
+        {
+          "key": "export:TileVisual",
+          "since": 0
+        },
+        {
+          "key": "export:TileVisualMode",
+          "since": 0
+        },
+        {
+          "key": "export:TimeAxis",
+          "since": 0
+        },
+        {
+          "key": "export:TimeAxisProps",
+          "since": 0
+        },
+        {
+          "key": "export:TimeBand",
+          "since": 0
+        },
+        {
+          "key": "export:TimeBucket",
+          "since": 0
+        },
+        {
+          "key": "export:TimeCell",
+          "since": 0
+        },
+        {
+          "key": "export:TimeCoverage",
+          "since": 0
+        },
+        {
+          "key": "export:TimeDisabled",
+          "since": 0
+        },
+        {
+          "key": "export:TimeEnd",
+          "since": 0
+        },
+        {
+          "key": "export:TimeInstant",
+          "since": 0
+        },
+        {
+          "key": "export:TimeRange",
+          "since": 0
+        },
+        {
+          "key": "export:TimeRangeProps",
+          "since": 0
+        },
+        {
+          "key": "export:TimeRestRules",
+          "since": 0
+        },
+        {
+          "key": "export:TimeSize",
+          "since": 0
+        },
+        {
+          "key": "export:TimeSpan",
+          "since": 0
+        },
+        {
+          "key": "export:TimeStrip",
+          "since": 0
+        },
+        {
+          "key": "export:TimeStripProps",
+          "since": 0
+        },
+        {
+          "key": "export:TimeStyle",
+          "since": 0
+        },
+        {
+          "key": "export:TimeTicks",
+          "since": 0
+        },
+        {
+          "key": "export:TimeTicksProps",
+          "since": 0
+        },
+        {
+          "key": "export:TimeZoneMode",
+          "since": 0
+        },
+        {
+          "key": "export:Timeline",
+          "since": 0
+        },
+        {
+          "key": "export:TimelineCadence",
+          "since": 0
+        },
+        {
+          "key": "export:TimelineMark",
+          "since": 0
+        },
+        {
+          "key": "export:TimelineProps",
+          "since": 0
+        },
+        {
+          "key": "export:TimelineRow",
+          "since": 0
+        },
+        {
+          "key": "export:TimelineSpan",
+          "since": 0
+        },
+        {
+          "key": "export:TipAttributes",
+          "since": 0
+        },
+        {
+          "key": "export:TipOptions",
+          "since": 0
+        },
+        {
+          "key": "export:TipSide",
+          "since": 0
+        },
+        {
+          "key": "export:Toggle",
+          "since": 0
+        },
+        {
+          "key": "export:ToggleProps",
+          "since": 0
+        },
+        {
+          "key": "export:TokenName",
+          "since": 0
+        },
+        {
+          "key": "export:ToolHeader",
+          "since": 0
+        },
+        {
+          "key": "export:ToolHeaderAction",
+          "since": 0
+        },
+        {
+          "key": "export:ToolHeaderCommand",
+          "since": 0
+        },
+        {
+          "key": "export:ToolHeaderMenu",
+          "since": 0
+        },
+        {
+          "key": "export:ToolHeaderProps",
+          "since": 0
+        },
+        {
+          "key": "export:Toolbar",
+          "since": 0
+        },
+        {
+          "key": "export:ToolbarProps",
+          "since": 0
+        },
+        {
+          "key": "export:ToolbarSeparator",
+          "since": 0
+        },
+        {
+          "key": "export:ToolbarSize",
+          "since": 0
+        },
+        {
+          "key": "export:ToolbarToggle",
+          "since": 0
+        },
+        {
+          "key": "export:ToolbarToggleProps",
+          "since": 0
+        },
+        {
+          "key": "export:TooltipHost",
+          "since": 0
+        },
+        {
+          "key": "export:Tree",
+          "since": 0
+        },
+        {
+          "key": "export:TreeHandle",
+          "since": 0
+        },
+        {
+          "key": "export:TreeNode",
+          "since": 0
+        },
+        {
+          "key": "export:TreeProps",
+          "since": 0
+        },
+        {
+          "key": "export:Treemap",
+          "since": 0
+        },
+        {
+          "key": "export:TreemapGroup",
+          "since": 0
+        },
+        {
+          "key": "export:TreemapProps",
+          "since": 0
+        },
+        {
+          "key": "export:TreemapTile",
+          "since": 0
+        },
+        {
+          "key": "export:TruncationCause",
+          "since": 0
+        },
+        {
+          "key": "export:UNITS",
+          "since": 0
+        },
+        {
+          "key": "export:UNIT_DIMENSIONS",
+          "since": 0
+        },
+        {
+          "key": "export:UnitDimension",
+          "since": 0
+        },
+        {
+          "key": "export:UnitId",
+          "since": 0
+        },
+        {
+          "key": "export:ValuePicker",
+          "since": 0
+        },
+        {
+          "key": "export:ValuePickerOption",
+          "since": 0
+        },
+        {
+          "key": "export:ValuePickerProps",
+          "since": 0
+        },
+        {
+          "key": "export:ViewFrame",
+          "since": 0
+        },
+        {
+          "key": "export:ViewFrameProps",
+          "since": 0
+        },
+        {
+          "key": "export:VisualRef",
+          "since": 0
+        },
+        {
+          "key": "export:VisualSource",
+          "since": 0
+        },
+        {
+          "key": "export:VisualSourceProvider",
+          "since": 0
+        },
+        {
+          "key": "export:VisualSourceProviderProps",
+          "since": 0
+        },
+        {
+          "key": "export:WizardStep",
+          "since": 0
+        },
+        {
+          "key": "export:WizardSteps",
+          "since": 0
+        },
+        {
+          "key": "export:WizardStepsProps",
+          "since": 0
+        },
+        {
+          "key": "export:WorkspaceToolbar",
+          "since": 0
+        },
+        {
+          "key": "export:WorkspaceToolbarProps",
+          "since": 0
+        },
+        {
+          "key": "export:ZoneToggle",
+          "since": 0
+        },
+        {
+          "key": "export:ZoneToggleProps",
+          "since": 0
+        },
+        {
+          "key": "export:adjacentChange",
+          "since": 0
+        },
+        {
+          "key": "export:ageTip",
+          "since": 0
+        },
+        {
+          "key": "export:avatarColorOf",
+          "since": 0
+        },
+        {
+          "key": "export:badgeName",
+          "since": 0
+        },
+        {
+          "key": "export:brandMarkOfIconName",
+          "since": 0
+        },
+        {
+          "key": "export:bucketMinutesFor",
+          "since": 0
+        },
+        {
+          "key": "export:changeDensityOf",
+          "since": 0
+        },
+        {
+          "key": "export:changeTimes",
+          "since": 0
+        },
+        {
+          "key": "export:chipRowRun",
+          "since": 0
+        },
+        {
+          "key": "export:chordGlyphs",
+          "since": 0
+        },
+        {
+          "key": "export:chordKeys",
+          "since": 0
+        },
+        {
+          "key": "export:chordName",
+          "since": 0
+        },
+        {
+          "key": "export:compactAge",
+          "since": 0
+        },
+        {
+          "key": "export:createLogViewControls",
+          "since": 0
+        },
+        {
+          "key": "export:createMatcher",
+          "since": 0
+        },
+        {
+          "key": "export:createPushLogFeed",
+          "since": 0
+        },
+        {
+          "key": "export:dateFromInstant",
+          "since": 0
+        },
+        {
+          "key": "export:diffRecords",
+          "since": 0
+        },
+        {
+          "key": "export:elapsedSince",
+          "since": 0
+        },
+        {
+          "key": "export:fieldColumn",
+          "since": 0
+        },
+        {
+          "key": "export:focusEntry",
+          "since": 0
+        },
+        {
+          "key": "export:focusSearch",
+          "since": 0
+        },
+        {
+          "key": "export:formatElapsed",
+          "since": 0
+        },
+        {
+          "key": "export:formatSeverity",
+          "since": 0
+        },
+        {
+          "key": "export:formatTime",
+          "since": 0
+        },
+        {
+          "key": "export:formatUnit",
+          "since": 0
+        },
+        {
+          "key": "export:graphPathData",
+          "since": 0
+        },
+        {
+          "key": "export:graphRows",
+          "since": 0
+        },
+        {
+          "key": "export:highlightText",
+          "since": 0
+        },
+        {
+          "key": "export:hoverCard",
+          "since": 0
+        },
+        {
+          "key": "export:hoverCardAnchor",
+          "since": 0
+        },
+        {
+          "key": "export:instantFromDate",
+          "since": 0
+        },
+        {
+          "key": "export:instantFromMillis",
+          "since": 0
+        },
+        {
+          "key": "export:instantOf",
+          "since": 0
+        },
+        {
+          "key": "export:isBrandMarkId",
+          "since": 0
+        },
+        {
+          "key": "export:isChipTone",
+          "since": 0
+        },
+        {
+          "key": "export:isIconName",
+          "since": 0
+        },
+        {
+          "key": "export:isKindTileTone",
+          "since": 0
+        },
+        {
+          "key": "export:isRangePresetValue",
+          "since": 0
+        },
+        {
+          "key": "export:isSeverity",
+          "since": 0
+        },
+        {
+          "key": "export:isStatusRefinement",
+          "since": 0
+        },
+        {
+          "key": "export:isStatusRole",
+          "since": 0
+        },
+        {
+          "key": "export:justBefore",
+          "since": 0
+        },
+        {
+          "key": "export:keyboardPlatform",
+          "since": 0
+        },
+        {
+          "key": "export:menuTrigger",
+          "since": 0
+        },
+        {
+          "key": "export:observedBandsOf",
+          "since": 0
+        },
+        {
+          "key": "export:parseInstant",
+          "since": 0
+        },
+        {
+          "key": "export:presetInForce",
+          "since": 0
+        },
+        {
+          "key": "export:presetRange",
+          "since": 0
+        },
+        {
+          "key": "export:presetsForRecord",
+          "since": 0
+        },
+        {
+          "key": "export:requestEntry",
+          "since": 0
+        },
+        {
+          "key": "export:resolveColumns",
+          "since": 0
+        },
+        {
+          "key": "export:runChord",
+          "since": 0
+        },
+        {
+          "key": "export:scoreExactTextMatch",
+          "since": 0
+        },
+        {
+          "key": "export:scoreTextMatch",
+          "since": 0
+        },
+        {
+          "key": "export:searchDomId",
+          "since": 0
+        },
+        {
+          "key": "export:searchWords",
+          "since": 0
+        },
+        {
+          "key": "export:selectionMatchesRow",
+          "since": 0
+        },
+        {
+          "key": "export:shapeGraph",
+          "since": 0
+        },
+        {
+          "key": "export:sortableItem",
+          "since": 0
+        },
+        {
+          "key": "export:sortableStep",
+          "since": 0
+        },
+        {
+          "key": "export:splitMatchedText",
+          "since": 0
+        },
+        {
+          "key": "export:tip",
+          "since": 0
+        },
+        {
+          "key": "export:tokenVar",
+          "since": 0
+        },
+        {
+          "key": "export:undatedChangeTimes",
+          "since": 0
+        },
+        {
+          "key": "export:useAge",
+          "since": 0
+        },
+        {
+          "key": "export:useCatalogThemes",
+          "since": 0
+        },
+        {
+          "key": "export:useField",
+          "since": 0
+        },
+        {
+          "key": "export:useHoverCard",
+          "since": 0
+        },
+        {
+          "key": "export:useMenu",
+          "since": 0
+        },
+        {
+          "key": "export:usePendingVisible",
+          "since": 0
+        },
+        {
+          "key": "export:usePipelineSelection",
+          "since": 0
+        },
+        {
+          "key": "export:usePlaybackStep",
+          "since": 0
+        },
+        {
+          "key": "export:usePluginRole",
+          "since": 0
+        },
+        {
+          "key": "export:useScopePicker",
+          "since": 0
+        },
+        {
+          "key": "export:useSortable",
+          "since": 0
+        },
+        {
+          "key": "export:useTheme",
+          "since": 0
+        },
+        {
+          "key": "export:worstStatusRole",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/react@19",
+      "native": "react",
+      "revision": 0,
+      "kind": [
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:5d3dbf478e3c159f724678fc2f79d8ec4ced6ee07fa1e1ba29d807325e1b5a0f",
+      "items": [
+        {
+          "key": "export:Activity",
+          "since": 0
+        },
+        {
+          "key": "export:Children",
+          "since": 0
+        },
+        {
+          "key": "export:Component",
+          "since": 0
+        },
+        {
+          "key": "export:Fragment",
+          "since": 0
+        },
+        {
+          "key": "export:Profiler",
+          "since": 0
+        },
+        {
+          "key": "export:PureComponent",
+          "since": 0
+        },
+        {
+          "key": "export:StrictMode",
+          "since": 0
+        },
+        {
+          "key": "export:Suspense",
+          "since": 0
+        },
+        {
+          "key": "export:ViewTransition",
+          "since": 0
+        },
+        {
+          "key": "export:__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE",
+          "since": 0
+        },
+        {
+          "key": "export:__COMPILER_RUNTIME",
+          "since": 0
+        },
+        {
+          "key": "export:addTransitionType",
+          "since": 0
+        },
+        {
+          "key": "export:cache",
+          "since": 0
+        },
+        {
+          "key": "export:cacheSignal",
+          "since": 0
+        },
+        {
+          "key": "export:cloneElement",
+          "since": 0
+        },
+        {
+          "key": "export:createContext",
+          "since": 0
+        },
+        {
+          "key": "export:createElement",
+          "since": 0
+        },
+        {
+          "key": "export:createRef",
+          "since": 0
+        },
+        {
+          "key": "export:default",
+          "since": 0
+        },
+        {
+          "key": "export:forwardRef",
+          "since": 0
+        },
+        {
+          "key": "export:isValidElement",
+          "since": 0
+        },
+        {
+          "key": "export:lazy",
+          "since": 0
+        },
+        {
+          "key": "export:memo",
+          "since": 0
+        },
+        {
+          "key": "export:startTransition",
+          "since": 0
+        },
+        {
+          "key": "export:unstable_useCacheRefresh",
+          "since": 0
+        },
+        {
+          "key": "export:use",
+          "since": 0
+        },
+        {
+          "key": "export:useActionState",
+          "since": 0
+        },
+        {
+          "key": "export:useCallback",
+          "since": 0
+        },
+        {
+          "key": "export:useContext",
+          "since": 0
+        },
+        {
+          "key": "export:useDebugValue",
+          "since": 0
+        },
+        {
+          "key": "export:useDeferredValue",
+          "since": 0
+        },
+        {
+          "key": "export:useEffect",
+          "since": 0
+        },
+        {
+          "key": "export:useEffectEvent",
+          "since": 0
+        },
+        {
+          "key": "export:useId",
+          "since": 0
+        },
+        {
+          "key": "export:useImperativeHandle",
+          "since": 0
+        },
+        {
+          "key": "export:useInsertionEffect",
+          "since": 0
+        },
+        {
+          "key": "export:useLayoutEffect",
+          "since": 0
+        },
+        {
+          "key": "export:useMemo",
+          "since": 0
+        },
+        {
+          "key": "export:useOptimistic",
+          "since": 0
+        },
+        {
+          "key": "export:useReducer",
+          "since": 0
+        },
+        {
+          "key": "export:useRef",
+          "since": 0
+        },
+        {
+          "key": "export:useState",
+          "since": 0
+        },
+        {
+          "key": "export:useSyncExternalStore",
+          "since": 0
+        },
+        {
+          "key": "export:useTransition",
+          "since": 0
+        },
+        {
+          "key": "export:version",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/react-jsx-runtime@19",
+      "native": "react/jsx-runtime",
+      "revision": 0,
+      "kind": [
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:6ebbc7b80780df5045bec786cb189a4fe8311381daab689775a82fde2b4b9835",
+      "items": [
+        {
+          "key": "export:Fragment",
+          "since": 0
+        },
+        {
+          "key": "export:default",
+          "since": 0
+        },
+        {
+          "key": "export:jsx",
+          "since": 0
+        },
+        {
+          "key": "export:jsxs",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/react-jsx-dev-runtime@19",
+      "native": "react/jsx-dev-runtime",
+      "revision": 0,
+      "kind": [
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:d4d2901e4cd4fc5ef9e7750c50943584edfc23819476bb4e1370151c0fb88cfb",
+      "items": [
+        {
+          "key": "export:Fragment",
+          "since": 0
+        },
+        {
+          "key": "export:default",
+          "since": 0
+        },
+        {
+          "key": "export:jsxDEV",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/react-compiler-runtime@19",
+      "native": "react/compiler-runtime",
+      "revision": 0,
+      "kind": [
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:670f4296242f7c5b691db72416967ff25b73404dc636dd1e15464ec36a8fd8f4",
+      "items": [
+        {
+          "key": "export:c",
+          "since": 0
+        },
+        {
+          "key": "export:default",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/extension-manifest@1",
+      "native": "extensions.v1.json",
+      "revision": 0,
+      "kind": [
+        "schema"
+      ],
+      "direction": "produced",
+      "digest": "sha256:9379eef1bbefd0913b5bdb9d0f11e3dd59fcda2dc2a3765dafbd862fc1f745c5",
+      "items": [
+        {
+          "key": "key:bindings",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].offer",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].target",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].when",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].equals",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].field",
+          "since": 0
+        },
+        {
+          "key": "key:bindings[].when[].includes",
+          "since": 0
+        },
+        {
+          "key": "key:id",
+          "since": 0
+        },
+        {
+          "key": "key:offers",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.confirm",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.confirm.body",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.confirm.destructive",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.confirm.title",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.confirm.verb",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.id",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.kind",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.offer",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].action.point",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].fields",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].id",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].kind",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].label",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].optional",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].order",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].protocol",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].read",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].read.id",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].read.row",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].requestRead",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].requests",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].schema",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].schema.label",
+          "since": 0
+        },
+        {
+          "key": "key:offers[].schema.value",
+          "since": 0
+        },
+        {
+          "key": "key:points",
+          "since": 0
+        },
+        {
+          "key": "key:points[].contract",
+          "since": 0
+        },
+        {
+          "key": "key:points[].contract.export",
+          "since": 0
+        },
+        {
+          "key": "key:points[].contract.package",
+          "since": 0
+        },
+        {
+          "key": "key:points[].contract.version",
+          "since": 0
+        },
+        {
+          "key": "key:points[].fields",
+          "since": 0
+        },
+        {
+          "key": "key:points[].id",
+          "since": 0
+        },
+        {
+          "key": "key:points[].kind",
+          "since": 0
+        },
+        {
+          "key": "key:points[].label",
+          "since": 0
+        },
+        {
+          "key": "key:points[].optional",
+          "since": 0
+        },
+        {
+          "key": "key:points[].placement",
+          "since": 0
+        },
+        {
+          "key": "key:points[].protocol",
+          "since": 0
+        },
+        {
+          "key": "key:points[].read",
+          "since": 0
+        },
+        {
+          "key": "key:points[].read.id",
+          "since": 0
+        },
+        {
+          "key": "key:points[].read.row",
+          "since": 0
+        },
+        {
+          "key": "key:points[].schema",
+          "since": 0
+        },
+        {
+          "key": "key:points[].schema.label",
+          "since": 0
+        },
+        {
+          "key": "key:points[].schema.value",
+          "since": 0
+        },
+        {
+          "key": "key:schemaVersion",
+          "since": 0
+        }
+      ]
+    }
+  ]
+}

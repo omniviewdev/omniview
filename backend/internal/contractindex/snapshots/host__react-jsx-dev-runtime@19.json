@@ -1,0 +1,24 @@
+{
+  "id": "host/react-jsx-dev-runtime@19",
+  "native": "react/jsx-dev-runtime",
+  "revision": 0,
+  "kind": [
+    "shared-module"
+  ],
+  "direction": "provided",
+  "digest": "sha256:d4d2901e4cd4fc5ef9e7750c50943584edfc23819476bb4e1370151c0fb88cfb",
+  "items": [
+    {
+      "key": "export:Fragment",
+      "since": 0
+    },
+    {
+      "key": "export:default",
+      "since": 0
+    },
+    {
+      "key": "export:jsxDEV",
+      "since": 0
+    }
+  ]
+}
