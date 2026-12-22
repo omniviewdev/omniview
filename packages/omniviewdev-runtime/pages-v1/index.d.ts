@@ -65,7 +65,8 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // a list-only contribution for hosts that, on the feature channel, update together with their plugins.
 //
 // ONE member became required of an existing kind in version 1, against the rule above: `DetailPageV1.resourceType` (decision V5-7), which says what type a detail page shows. The host and the first-party plugins update together, so there is no second export: a bundle with a detail page
-// that names no type is refused at admission, by naming the page. The `resourceType` of a list stays optional. The page ids that begin `omniview.` became the host's in the same change.
+// that names no type is refused at admission, by naming the page. The `resourceType` of a list stays optional. In the same change admission became stricter about what routes are made from. A page id is ASCII letters and digits in parts joined by one of `.`, `_`, `-` or `/`, at most 128
+// characters, and one that begins `omniview.` in any case is the host's. `pages`, `home` and `landing`, and each page, its definition and the definition's `identity` and `list`, are plain data (no accessor, nothing inherited), which the host reads once into its own copy.
 //
 // The rail entry (S2a) is minor on the same terms. `rail` grows from `true` to `true | RailV1`, a new optional shape that names the glyph, the name and the place of the plugin's entry in the
 // window's rail. (1) `true` and an absent `rail` are still accepted and read nothing new: the entry gets the host's own glyph and the plugin's name. (2) Every bundle written before it is
@@ -571,7 +572,8 @@ export type DetailPageViewV1 = {
 export type DetailPageV1 = {
   readonly kind: 'detail';
   /**
-   * The exact `typeVisualKey` of the one native resource type whose object the page shows, at most 1,024 UTF-8 bytes. Required: admission refuses a detail page without it, by naming the page. The provider in the key is the one the plugin's catalog answers with.
+   * The exact `typeVisualKey` of the one native resource type whose object the page shows, at most 1,024 bytes. Required: admission refuses a detail page without it, by naming the page. The provider in the key is the one the plugin's catalog answers with.
+   * The provider is ASCII letters, digits, `.`, `_` and `-`; the type is one or more such parts, which may also hold `:`, joined by `/`. No part is empty or dots only.
    * The host reads nothing by it alone, and a type that the plugin's catalog does not have is the page of no type there.
    */
   readonly resourceType: VisualKey;

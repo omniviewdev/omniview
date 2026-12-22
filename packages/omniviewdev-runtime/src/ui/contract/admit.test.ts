@@ -45,12 +45,14 @@ const problemsOf = (value: Loose): readonly string[] => {
 };
 
 describe('admit', () => {
-  it('admits a good contribution and hands back the plugin\'s own object', () => {
+  it('admits a good contribution and hands back its members, with the host\'s own copy of the pages', () => {
     const value = contribution();
     const admission = admit(exportsOf(value));
 
     expect(admission.ok).toBe(true);
-    expect(admission.ok && admission.contribution).toBe(value);
+    expect(admission.ok && admission.contribution).toEqual(value);
+    expect(admission.ok && admission.contribution.sidebar).toBe(value.sidebar);
+    expect(admission.ok && admission.contribution.pages).not.toBe(value.pages);
   });
 
   it('admits a contribution with the fewest fields: no rail, no accent, no hook', () => {
@@ -305,12 +307,44 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     ['a key with no type', 'type:acme/'],
     ['a key with no provider', 'type:/widgets'],
     ['a key on two lines', 'type:acme/\nwidgets'],
-    ['a key over 1024 bytes', `type:acme/${'台'.repeat(339)}`],
+    ['a key over 1024 bytes', `type:acme/${'w'.repeat(1015)}`],
     ['a number', 7],
+    ['a URL', 'type:https://example.test/widgets'],
+    ['a key with a space', 'type:acme/wid gets'],
+    ['a key with a no-break space', 'type:acme/wid\u00a0gets'],
+    ['a key with a zero-width space', 'type:acme/wid\u200bgets'],
+    ['a key with a direction override', 'type:acme/wid\u202egets'],
+    ['a key with a full-width letter', 'type:acme/\uff57idgets'],
+    ['a key with a parent segment', 'type:acme/../widgets'],
+    ['a key that ends in a dot segment', 'type:acme/widgets/.'],
+    ['a key whose provider is dots', 'type:../widgets'],
+    ['a key with an empty segment', 'type:acme/things//widgets'],
+    ['a key with a trailing slash', 'type:acme/widgets/'],
+    ['a key with a query', 'type:acme/widgets?all'],
+    ['a key with a percent escape', 'type:acme/%2e%2e'],
+    ['a key with a backslash', 'type:acme/things\\widgets'],
   ])('refuses a detail page whose resourceType is %s, and names the page', (_name, resourceType) => {
     const value = contribution({ pages: { widgets: page(), widget: detailPage({ resourceType }) } });
 
     expect(problemsOf(value)).toEqual([unnamed('pages.widget')]);
+  });
+
+  // The type keys the first-party plugins use, and the shapes a native provider's types take.
+  it.each([
+    'type:aws/acm::v1::Certificate',
+    'type:aws/autoscaling::v1::AutoScalingGroup',
+    'type:aws/ec2::v1::Instance',
+    'type:aws/elbv2::v1::TargetGroup',
+    'type:aws/vpc::v1::VPCEndpoint',
+    'type:kubernetes/core::v1::Pod',
+    'type:kubernetes/k8s:/pods',
+    'type:kubernetes/k8s:apps/deployments',
+    'type:kubernetes/k8s:storage.k8s.io/storageclasses',
+    'type:kubernetes/k8s:admissionregistration.k8s.io/validatingadmissionpolicybindings',
+    'type:kubernetes/k8s:cert-manager.io/certificates',
+    'type:fixture-x-owner/fixture::v1::Thing',
+  ])('admits %s as the resourceType of a detail page', (resourceType) => {
+    expect(problemsOf(contribution({ pages: { widgets: page(), widget: detailPage({ resourceType }) } }))).toEqual([]);
   });
 
   it('admits a detail page whose resourceType is a type key of 1024 bytes, with a slash in its type', () => {
@@ -334,14 +368,135 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     expect(problem).toBe(unnamed(`pages."a\\n\\u{202e}b\\u{2028}c${'x'.repeat(58)}…"`));
   });
 
-  it('refuses a page id that begins "omniview.": those ids are the host\'s', () => {
-    for (const id of ['omniview.anything', 'omniview.schema', 'omniview.']) {
+  it('refuses a page id that begins "omniview." in any case: those ids are the host\'s', () => {
+    for (const id of ['omniview.anything', 'omniview.schema', 'Omniview.schema', 'OMNIVIEW.x']) {
       expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } })), id).toEqual([`pages.${id} is reserved: page ids that begin "omniview." are the host's`]);
     }
 
     for (const id of ['omniview', 'omniview-widgets', 'widgets.omniview.all']) {
       expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } })), id).toEqual([]);
     }
+  });
+
+  // The page ids of the first-party plugins and of the host's fixtures, one of each shape they use.
+  it.each(['pods', 'clusterrolebindings', 'connection-settings', 'custom-resource', 'acm/certificate', 'ecr/pullthrough-rule', 'eks/identityproviders', 'Widgets_2', 'a.b'])('admits %s as a page id', (id) => {
+    expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } }))).toEqual([]);
+  });
+
+  it.each([
+    ['an empty id', '', '""'],
+    ['a full-width look-alike of the host\'s prefix', '\uff4fmniview.schema', '"\uff4fmniview.schema"'],
+    ['a zero-width character in the host\'s prefix', 'omni\u200bview.schema', '"omni\\u{200b}view.schema"'],
+    ['a space', 'my widgets', '"my widgets"'],
+    ['a parent segment', 'a/../b', 'a/../b'],
+    ['a trailing slash', 'widgets/', 'widgets/'],
+    ['a leading dot', '.widgets', '.widgets'],
+    ['a colon', 'acme:widgets', 'acme:widgets'],
+    ['more than 128 characters', 'w'.repeat(129), `"${'w'.repeat(64)}…"`],
+  ])('refuses a page id with %s', (_name, id, said) => {
+    expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } }))).toEqual([
+      `pages.${said} is not a page id: ASCII letters and digits, in parts joined by one of ".", "_", "-" or "/", at most 128 characters`,
+    ]);
+  });
+
+  it('cuts and escapes every id it says, wherever the id is', () => {
+    const hostile = `x\n\u202e${'y'.repeat(5000)}`;
+    const node = (patch: Loose): Loose => ({ id: 'widgets', label: 'Widgets', icon: 'box', ...patch });
+    const values = [
+      contribution({ home: hostile }),
+      contribution({ landing: hostile }),
+      contribution({ sidebar: sidebar({ nodes: [node({ id: hostile })] }) }),
+      contribution({ sidebar: sidebar({ nodes: [node({ id: hostile }), node({ id: hostile })] }) }),
+      contribution({ sidebar: sidebar({ nodes: [node({ page: hostile })] }) }),
+      contribution({ pages: { widgets: page({ kind: hostile }) } }),
+      contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ list: { page: hostile, label: 'Widgets' } }) }) } }),
+      contribution({ pages: { widgets: page(), widget: detailPage({ definition: detailDefinition({ tabs: [{ id: hostile, label: 'A' }, { id: hostile, label: 'B' }] }) }) } }),
+      contribution({ palette: { providers: { [hostile]: {} } } }),
+      contribution({ palette: { commands: { [hostile]: {} } } }),
+      contribution({ panel: { tools: { [hostile]: 1 } } }),
+      contribution({ panel: { sessions: { [hostile]: 1 } } }),
+    ];
+
+    values.forEach((value, index) => {
+      const problems = problemsOf(value);
+      expect(problems, String(index)).not.toEqual([]);
+      for (const problem of problems) {
+        expect(problem, String(index)).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]/u);
+        expect(problem.length, problem).toBeLessThan(300);
+      }
+    });
+  });
+
+  it('never runs a getter of a page, and refuses the page that has one', () => {
+    let reads = 0;
+    const getter = <T>(made: T): PropertyDescriptor => ({ enumerable: true, get: () => { reads += 1; return made; } });
+    const withType = Object.defineProperty(detailPage(), 'resourceType', getter('type:acme/widgets'));
+    const withDefinition = Object.defineProperty(detailPage(), 'definition', getter(detailDefinition()));
+    const withList = detailPage({ definition: Object.defineProperty(detailDefinition(), 'list', getter({ page: 'widgets', label: 'Widgets' })) });
+    const withName = detailPage({ definition: detailDefinition({ identity: Object.defineProperty({}, 'name', getter('name')) }) });
+    const pages = Object.defineProperty({ widgets: page() }, 'widget', getter(detailPage()));
+
+    for (const value of [withType, withDefinition, withList, withName].map((widget) => contribution({ pages: { widgets: page(), widget } })).concat(contribution({ pages }))) {
+      expect(problemsOf(value)).toEqual(['pages.widget is not plain data: it and its definition are plain objects, with no accessor and no inherited member']);
+    }
+
+    expect(reads).toBe(0);
+  });
+
+  it('refuses a page or a definition that inherits a member', () => {
+    const inherited = Object.assign(Object.create({ resourceType: 'type:acme/widgets' }) as Loose, detailPage({ resourceType: undefined }));
+    delete inherited.resourceType;
+    const definitionOf = Object.assign(Object.create({ list: { page: 'widgets', label: 'Widgets' } }) as Loose, detailDefinition({ list: undefined }));
+    delete definitionOf.list;
+
+    for (const widget of [inherited, detailPage({ definition: definitionOf })]) {
+      expect(problemsOf(contribution({ pages: { widgets: page(), widget } }))).toEqual(['pages.widget is not plain data: it and its definition are plain objects, with no accessor and no inherited member']);
+    }
+
+    const pages = Object.assign(Object.create({ widget: detailPage() }) as Loose, { widgets: page() });
+    expect(problemsOf(contribution({ pages }))).toEqual(['pages.widget is inherited: a page is a member of pages itself']);
+  });
+
+  it('refuses a home, a landing or a set of pages that is an accessor, and does not run it', () => {
+    let reads = 0;
+    for (const member of ['pages', 'home', 'landing']) {
+      const value = contribution();
+      Object.defineProperty(value, member, { enumerable: true, get: () => { reads += 1; return 'widgets'; } });
+
+      expect(problemsOf(value), member).toContain(`${member} is not a plain data member`);
+    }
+
+    expect(reads).toBe(0);
+  });
+
+  it('treats a page that is not enumerable as every other page: it is checked, and it is admitted', () => {
+    const hidden = (widget: Loose) => contribution({ pages: Object.defineProperty({ widgets: page() }, 'widget', { value: widget }) });
+
+    expect(problemsOf(hidden(detailPage({ resourceType: undefined })))).toEqual([unnamed('pages.widget')]);
+    const admission = admit(exportsOf(hidden(detailPage())));
+    expect(admission.ok && Object.keys(admission.contribution.pages)).toEqual(['widgets', 'widget']);
+  });
+
+  it('hands the host its own copy of the pages: what the bundle changes after admission is not read', () => {
+    const widget = detailPage();
+    const pages: Loose = { widgets: page(), widget };
+    const value = contribution({ pages });
+    const admission = admit(exportsOf(value));
+    if (!admission.ok) {
+      throw new Error(admission.problems.join('; '));
+    }
+
+    widget.resourceType = 'type:acme/gadgets';
+    widget.kind = 'custom';
+    (widget.definition as Loose).list = { page: 'elsewhere', label: 'Elsewhere' };
+    pages.added = page();
+    value.home = 'widget';
+
+    const read = admission.contribution;
+    expect(read.home).toBe('widgets');
+    expect(Object.keys(read.pages)).toEqual(['widgets', 'widget']);
+    expect(read.pages.widget).toMatchObject({ kind: 'detail', resourceType: 'type:acme/widgets', definition: { list: { page: 'widgets', label: 'Widgets' } } });
+    expect(read.pages['constructor']).toBeUndefined();
   });
 
   it('still admits, unchanged, a contribution written before the detail page existed: list pages only, no route parameters, no member this host added', () => {
@@ -356,7 +511,7 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     const admission = admit(exportsOf(before));
 
     expect(admission.ok).toBe(true);
-    expect(admission.ok && admission.contribution).toBe(before);
+    expect(admission.ok && admission.contribution).toEqual(before);
   });
 
   it('names an unsupported page kind when refusing the bundle', () => {
@@ -422,7 +577,7 @@ describe('admit: the filter list', () => {
   it('admits the filter list as home and as the list of its detail page without calling its field reader', () => {
     const value = contribution({ pages: { widgets: filtered({}), widget: detailPage() } });
     const admission = admit(exportsOf(value));
-    expect(admission.ok && admission.contribution).toBe(value);
+    expect(admission.ok && admission.contribution).toEqual(value);
     expect(openable([{ id: 'widgets', label: 'Widgets', icon: 'box' }], value.pages as Loose)).toHaveLength(1);
   });
 
@@ -467,13 +622,13 @@ const overviewDefinition = (patch: Loose = {}): Loose => ({
 const overviewPage = (patch: Loose = {}): Loose => ({ kind: 'overview', definition: overviewDefinition(), usePage: () => ({}), ...patch });
 
 describe('admit: the overview page (a minor addition to version 1)', () => {
-  it('admits a contribution with an overview page beside its list page, and hands back the plugin\'s own object', () => {
+  it('admits a contribution with an overview page beside its list page, and hands back what it says', () => {
     const value = contribution({ pages: { widgets: page(), overview: overviewPage() } });
     // The problems first: a host that does not know the page says, by name, what it does not draw.
     expect(problemsOf(value)).toEqual([]);
 
     const admission = admit(exportsOf(value));
-    expect(admission.ok && admission.contribution).toBe(value);
+    expect(admission.ok && admission.contribution).toEqual(value);
   });
 
   it('admits an overview page as the home of the plugin and as an entry of its sidebar: it needs no object, so the window can open it', () => {
@@ -601,12 +756,12 @@ const Body = (): null => null;
 const customPage = (patch: Loose = {}): Loose => ({ kind: 'custom', scope: 'plugin', title: 'Landing', icon: 'house', Body, ...patch });
 
 describe('admit: the custom page and the landing (a minor addition to version 1)', () => {
-  it('admits a contribution with a custom page of each scope and a landing, and hands back the plugin\'s own object: the problems first, since a host that lacks the kind says them', () => {
+  it('admits a contribution with a custom page of each scope and a landing, and hands back what it says: the problems first, since a host that lacks the kind says them', () => {
     const value = contribution({ pages: { widgets: page(), landing: customPage(), about: customPage({ title: 'Connection settings', subject: 'id' }), settings: customPage({ scope: 'connection', title: 'Settings', layout: 'pane' }) }, landing: 'landing' });
     expect(problemsOf(value)).toEqual([]);
 
     const admission = admit(exportsOf(value));
-    expect(admission.ok && admission.contribution).toBe(value);
+    expect(admission.ok && admission.contribution).toEqual(value);
   });
 
   it('admits a Body that is a component of React\'s own making, not a plain function: a memoised one is an object that draws', () => {
@@ -625,7 +780,7 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
     };
     const admission = admit(exportsOf(before));
 
-    expect(admission.ok && admission.contribution).toBe(before);
+    expect(admission.ok && admission.contribution).toEqual(before);
   });
 
   it.each([
@@ -673,11 +828,11 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
 // The landing's seams (KL7) are minor additions on the terms of the sidebar on a landing (the rule is at the head of `v1.ts`): `pluginScope` is a NEW optional member of the sidebar, and `expanded` of a node. A host that predates them never reads either; this one refuses a malformed `pluginScope` by name
 // and keeps `expanded` on a group of what a hook answers.
 describe('admit: the landing\'s seams (KL7, a minor addition to version 1)', () => {
-  it.each([[{ title: 'Connections', label: 'Acme connections' }], [{ title: 'Connections' }], [{ label: 'Acme connections' }], [{}]])('admits what the sidebar is called on a page that is read in no connection, %j, and hands back the plugin\'s own object', (pluginScope) => {
+  it.each([[{ title: 'Connections', label: 'Acme connections' }], [{ title: 'Connections' }], [{ label: 'Acme connections' }], [{}]])('admits what the sidebar is called on a page that is read in no connection, %j, and hands back what it says', (pluginScope) => {
     const value = contribution({ sidebar: sidebar({ pluginScope }) });
     const admission = admit(exportsOf(value));
 
-    expect(admission.ok && admission.contribution).toBe(value);
+    expect(admission.ok && admission.contribution).toEqual(value);
   });
 
   it.each([
@@ -936,7 +1091,7 @@ describe('admit: the palette providers (a minor addition to version 1)', () => {
     ['a search provider with no search', { providers: { things: search({ search: undefined }) } }, 'palette.providers.things.search is not a function'],
     ['a search provider that also matches', { providers: { things: search({ match: () => [] }) } }, 'palette.providers.things has both match and search: a provider answers one way'],
     ['a provider id with a colon (the palette makes the id it knows a provider by from the plugin\'s id and this one, joined with a colon)', { providers: { 'a:b': match() } }, 'palette.providers.a:b is not a provider id: no colon, not empty, at most 64 characters'],
-    ['a provider id that is too long', { providers: { [`p${'x'.repeat(64)}`]: match() } }, `palette.providers.p${'x'.repeat(64)} is not a provider id: no colon, not empty, at most 64 characters`],
+    ['a provider id that is too long', { providers: { [`p${'x'.repeat(64)}`]: match() } }, `palette.providers."p${'x'.repeat(63)}…" is not a provider id: no colon, not empty, at most 64 characters`],
     ['commands that are a list', { commands: [] }, 'palette.commands is not an object'],
     ['a command that is not an object', { commands: { reset: 3 } }, 'palette.commands.reset is not an object'],
     ['a command that cannot run', { commands: { reset: {} } }, 'palette.commands.reset.run is not a function'],
