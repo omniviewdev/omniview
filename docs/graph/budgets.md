@@ -301,6 +301,45 @@ The pass that sets unrelated lines apart, and the limit on detours ([the decisio
 - About half of an update of 1,000 nodes is this pass. It looks at every line each time, also at those that did not change; keeping groups of them was measured and rejected (the decision).
 - Row 712: 35,465 bytes for the four entries against 32,518 at `535b0100a` (main) by the same command, so **25,745 added, under the 26 kB** that the owner set on 2026-12-22.
 
+#### The page's thread slowed, short tasks (perf8)
+
+Measured on 2026-12-22 on `wip/smart-graph-perf8` against `8ce7882be` (main), in Playwright's Chromium with the page's thread slowed 1, 2 and 4 times (`Emulation.setCPUThrottlingRate`) on the M5 Max. **The figure at 4 times is the verdict**; the others only compare builds. The page and the measure are those of perf7. The two builds took turns sample by sample, a fresh page each, 21 rounds, at one-minute loads of 4 to 44. Longest task on the page's thread, median / p95, ms:
+
+| Row (limit) | Before, 4x | After, 4x | Before, 2x | After, 2x | Before, 1x | After, 1x | Verdict at 4x |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 702: first drawing, 250 cards (8 ms) | 32.3 / 44.7 | 9.1 / 13.0 | 14.8 / 21.6 | 5.4 / 5.8 | 7.4 / 9.2 | 4.1 / 5.0 | **Misses** |
+| 703: update of 20 changes on 250 (4 ms) | 7.6 / 10.7 | 6.5 / 8.7 | 5.4 / 6.2 | 5.4 / 6.0 | 2.4 / 2.8 | 1.9 / 3.6 | **Misses** |
+| 704: update of 20 changes on 1,000 inputs (12 ms) | 8.8 / 11.6 | 7.0 / 9.6 | 5.4 / 8.3 | 5.4 / 7.6 | 2.5 / 8.2 | 2.4 / 9.5 | Holds |
+| 705: first drawing, 4,096 inputs (16 ms) | 37.3 / 49.5 | 11.1 / 15.4 | 18.2 / 22.6 | 6.0 / 9.6 | 8.4 / 9.5 | 4.8 / 5.6 | Holds, by 0.6 ms |
+
+**704 and 705 hold only while the host is not much busier than that.** An earlier run of the same build, 21 rounds at loads of 26 to 67, gave p95 of 15.3, 20.6, 13.6 and 18.8 ms for the four rows at 4x (medians 9.5, 6.5, 7.5 and 10.8), so both were over there. Main took its turns in that run at loads of 16 to 38, so the two are not compared.
+
+Time to the first card and to the last, medians, ms:
+
+| First drawing | First card, 4x | Last card, 4x | First card, 1x | Last card, 1x |
+| --- | --- | --- | --- | --- |
+| 250 cards | 106 → 95 | 359 → 275 | 46 → 47 | 114 → 131 |
+| 4,096 inputs | 158 → 139 | 361 → 321 | 64 → 64 | 131 → 147 |
+
+WebKit, not slowed (it has no such setting), 15 rounds in turns at loads of 11 to 24, longest task, median (highest), before → after: 250 cards 12 (25) → 5 (7), its update 3 (4) → 3 (5), the update on 1,000 inputs 3 (6) → 3 (5), 4,096 inputs 13 (23) → 6 (15).
+
+**Where the time went, before** (one trace with a CPU profile at 4x, which itself adds about half to each task). At 250 cards: the mount 29 ms, of which 13 the first run of `ReadyBody`; the tools 20; reading the answer and making its scene 37 (the copy 8, the scene 22, and of that 14 for the places of the words); the render that draws it 57, of which 18 a style and layout that the fit forced in the commit; each later slice 7 to 18 for 16 cards, because every slice rendered and compared every card and line again. At 4,096 inputs also 23 to write the originals as one string, and 7 for the names of the frames.
+
+**What each step gave** (medians of 5 rounds at 4x, 250 cards / 4,096 inputs; the runs are not paired, so read them as sizes; [what changed](DECISIONS.md#a-flow-keeps-its-tasks-short-on-a-slow-page-proposed-perf8)): transitions, the answer in more tasks, no forced layout and the same elements between slices, 35.6 → 16.3 / 41.1 → 27.7; the words in the worker, the scene from the one before and the originals in parts, 16.9 / 20.6, and the update 10.3 → 7.5; the canvas's code after the mount and the frames after the first cards, 12.4 / 13.4; the frames in slices, 10.9 / 13.9; the commit and the layout of a slice in two tasks, 9.6 / 11.5.
+
+**What is left, and why it is the floor of this design:**
+
+- *702.* The first run of `ReadyBody`, 9 ms at 4x: one function, about half of it the engine parsing and compiling it, which React cannot divide. It is paid once for each page load. Behind it the first SVG text of the page, 6 to 8 ms of layout whether one frame is drawn or six. A minified page did not measure faster (9.3 against 9.1). Only a smaller `ReadyBody` would lower it.
+- *703.* React's scheduler works for 5 ms before it yields, and the browser's own frame for the 20 changes (style, layout, paint) is 6 to 7 ms at 4x. Each is over 4 ms by itself.
+
+**What did not help.** The box of a card in properties that do not inherit: style and layout of 64 cards 1.9 ms against 1.8. One frame in the first slice of frames instead of two: the first text costs the same. Slices limited by time alone: WebKit lays out 200 cards within the time and then paints them in one task (10 → 13 ms at 250 cards), hence at most 64 cards a frame.
+
+**Checked in both engines** against main, light and dark, at 250 cards and 4,096 inputs, at the first fit and zoomed in, plain and with the props of the Graph page: the same DOM in all 32 pictures, the same pixels in WebKit, within 5 of 255 for each channel in Chromium. Arrows, the ring through an update, Tidy, an update that moves no card, with the worker and with its file refused.
+
+**Not measured:** the native WKWebView, WebKitGTK and WebView2. Row 712 is 35,455 bytes for the four entries, 25,735 added, under the 26 kB: no module of the engine changed. The worker's file is 91,376 bytes, 33,933 gzip (32,956 before): the words' places.
+
+The scripts and raw results are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf8` (`pair.mjs`, `pair.json`, `pair-ab.json`, `tasks.mjs`, `pictures.mjs`).
+
 #### First calls after the cold-start work (perf4)
 
 `wip/smart-graph-perf4` (PR #1444), 2026-12-20. Cards are 64 high. The first calls of rows 702 to 705 are over their budgets in a new Worker, and the warm ones are not, so the work cuts what the first call runs for the first time and what a live update redraws. Three changes, and one that was tried and not kept:
