@@ -444,7 +444,7 @@ Hits refresh recency, not the 30 s lifetime or the time through which a range ca
 
 ## The signals provider and the logs port (S2)
 
-The code is plugin-sdk v0.60.0, the version `go.mod` pins. **Every result is Not recorded.** The machine was
+The code is plugin-sdk v0.60.0, the version `go.mod` pinned then. **Every result is Not recorded.** The machine was
 overloaded on 2026-12-22, when these rows were written, and no benchmark of this section was run. A budget is a target
 and no test asserts it.
 
