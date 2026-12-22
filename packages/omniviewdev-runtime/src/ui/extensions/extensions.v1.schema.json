@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "The shape of extensions.v1.json: its members, their types and their bounds. maxLength counts UTF-16 code units, as the window does. `required` says what a window takes; the shape decoders hold types and bounds, and the rules say which members must be there and which words and ids are taken.",
+  "x-grammar": { "maxBytes": 262144, "maxDepth": 5, "maxItems": 1024, "maxMembers": 64 },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "points", "offers", "bindings"],
+  "properties": {
+    "schemaVersion": { "type": "number", "const": 1 },
+    "id": { "type": "string", "maxLength": 128 },
+    "points": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Point" } },
+    "offers": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Offer" } },
+    "bindings": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Binding" } }
+  },
+  "$defs": {
+    "Point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind", "protocol", "fields", "placement", "contract"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 256 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "protocol": { "type": "string", "maxLength": 267 },
+        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
+        "schema": { "$ref": "#/$defs/Schema" },
+        "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
+        "read": { "$ref": "#/$defs/Read" },
+        "placement": { "type": "string", "maxLength": 32 },
+        "contract": { "$ref": "#/$defs/Contract" }
+      }
+    },
+    "Offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind", "protocol", "requests"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 256 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "protocol": { "type": "string", "maxLength": 267 },
+        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
+        "schema": { "$ref": "#/$defs/Schema" },
+        "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
+        "read": { "$ref": "#/$defs/Read" },
+        "requests": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
+        "action": { "$ref": "#/$defs/Action" },
+        "requestRead": { "type": "boolean" },
+        "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
+      }
+    },
+    "Binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offer", "target"],
+      "properties": {
+        "offer": { "type": "string", "maxLength": 128 },
+        "target": { "type": "string", "maxLength": 257 },
+        "when": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/Comparison" } }
+      }
+    },
+    "Comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 128 },
+        "equals": { "type": ["string", "number"], "maxLength": 256 },
+        "includes": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "Contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "version", "export"],
+      "properties": {
+        "package": { "type": "string", "maxLength": 214 },
+        "version": { "type": "string", "maxLength": 128 },
+        "export": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "Read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "row"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 267 },
+        "row": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } }
+      }
+    },
+    "Schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "value"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 32 },
+        "value": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "maxLength": 32 },
+        "point": { "type": "string", "maxLength": 257 },
+        "offer": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string" },
+        "confirm": { "$ref": "#/$defs/Confirm" }
+      }
+    },
+    "Confirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "verb"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 1024 },
+        "verb": { "type": "string", "maxLength": 32 },
+        "destructive": { "type": "boolean" }
+      }
+    }
+  }
+}

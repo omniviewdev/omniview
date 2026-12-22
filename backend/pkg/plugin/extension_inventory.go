@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -23,7 +24,7 @@ const (
 	extensionFeaturesFile  = "extensions.js"
 	extensionViewsFile     = "views.js"
 	extensionPageEntry     = "entry.js"
-	extensionManifestLimit = 256 << 10
+	extensionManifestLimit = extmanifest.MaxBytes
 	extensionModuleLimit   = 1 << 20
 	extensionSegmentLimit  = 128
 	builtinPluginOrigin    = "builtin"

@@ -1,19 +1,17 @@
 package plugin
 
 import (
-	json "encoding/json/v2"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 )
 
 const (
-	extensionListLimit = 1024
-	readFieldLimit     = 64
-	readIDLimit        = 256
-	readEndpointLimit  = extensionSegmentLimit + len("/") + extensionSegmentLimit
-	readFieldString    = "string"
-	readFieldNumber    = "number"
+	readIDLimit       = 256
+	readEndpointLimit = extensionSegmentLimit + len("/") + extensionSegmentLimit
+	readFieldString   = "string"
+	readFieldNumber   = "number"
 )
 
 // declaredRead is the read an owner's point declares: its versioned ID, such as owner/edges@1, and the row it publishes.
@@ -22,22 +20,12 @@ type declaredRead struct {
 	Row map[string]string
 }
 
-// declaredReads indexes the reads an owner's manifest declares, by local point ID. It decodes only points[].{id,read}:
-// the renderer's canonical decoder owns every other rule, and a source it refuses never reaches a read.
+// declaredReads indexes the reads an owner's manifest declares, by local point ID. It reads only points[].{id,read} of a
+// manifest that has its shape: the renderer's canonical decoder owns every other rule, and a source it refuses never
+// reaches a read.
 func declaredReads(manifest []byte) (map[string]declaredRead, error) {
-	if len(manifest) == 0 || len(manifest) > extensionManifestLimit {
-		return nil, errExtensionUnavailable
-	}
-	var document struct {
-		Points []struct {
-			ID   string `json:"id"`
-			Read *struct {
-				ID  string            `json:"id"`
-				Row map[string]string `json:"row"`
-			} `json:"read"`
-		} `json:"points"`
-	}
-	if err := json.Unmarshal(manifest, &document); err != nil || len(document.Points) > extensionListLimit {
+	document, err := extmanifest.Decode(manifest)
+	if err != nil {
 		return nil, errExtensionUnavailable
 	}
 	reads := make(map[string]declaredRead)
@@ -60,7 +48,7 @@ func declaredReads(manifest []byte) (map[string]declaredRead, error) {
 }
 
 func (r declaredRead) valid() bool {
-	if r.ID == "" || len(r.ID) > readIDLimit || len(r.Row) == 0 || len(r.Row) > readFieldLimit {
+	if r.ID == "" || len(r.ID) > readIDLimit || len(r.Row) == 0 {
 		return false
 	}
 	for name, kind := range r.Row {

@@ -1,4 +1,5 @@
-import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
+import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
+import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type PlacementOf, type PublishedProtocol } from './placements.js';
 import type { MenuActionItemV1 } from './v1.js';
 
@@ -138,7 +139,7 @@ function ownerOf(name: string): string { return name.slice(0, name.indexOf('/'))
 
 function scopedId(value: unknown, at: string, versioned: boolean): asserts value is string {
   const expected = versioned ? 'owner/name@major with a positive 1–9 digit major' : 'a non-reserved owner/local-point ID';
-  if (typeof value !== 'string' || value.length > (versioned ? 267 : 257)) fail(at, expected);
+  if (typeof value !== 'string' || value.length > (versioned ? BOUNDS.offer.protocol : BOUNDS.binding.target)) fail(at, expected);
   const slash = value.indexOf('/');
   const end = versioned ? value.indexOf('@', slash + 1) : value.length;
   if (slash < 1 || end <= slash || !isSegment(value.slice(0, slash)) || !isSegment(value.slice(slash + 1, end))) fail(at, expected);
@@ -168,23 +169,23 @@ const STRICT_BINDING_KEYWORDS = new Set((
 ).split(' '));
 
 function registryName(name: unknown): boolean {
-  if (typeof name !== 'string' || name.length > 214 || name === 'node_modules' || name === 'favicon.ico') return false;
+  if (typeof name !== 'string' || name.length > BOUNDS.contract.package || name === 'node_modules' || name === 'favicon.ico') return false;
   if (!name.startsWith('@')) return /^[a-z0-9][a-z0-9._-]*$/.test(name);
   const match = /^@([a-z0-9._-]+)\/([a-z0-9._-]+)$/.exec(name);
   return match !== null && match[1] !== '.' && match[1] !== '..' && match[2] !== '.' && match[2] !== '..';
 }
 
 function exactVersion(version: unknown): boolean {
-  if (typeof version !== 'string' || version.length > 128) return false;
+  if (typeof version !== 'string' || version.length > BOUNDS.contract.version) return false;
   const match = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
   // Numeric prerelease identifiers cannot have leading zeroes. Build metadata has no such restriction.
   return match !== null && !match[1]?.split('.').some(part => /^0[0-9]+$/.test(part));
 }
 
 function locator(value: unknown, at: string): asserts value is Locator {
-  record(value, at, ['package', 'version', 'export']);
-  if (!registryName(value.package)) fail(`${at}.package`, 'a lowercase npm registry package name (at most 214 characters)');
-  if (!exactVersion(value.version)) fail(`${at}.version`, 'an exact SemVer 2.0.0 version (at most 128 ASCII characters)');
+  record(value, at, MEMBERS.contract);
+  if (!registryName(value.package)) fail(`${at}.package`, `a lowercase npm registry package name (at most ${BOUNDS.contract.package} characters)`);
+  if (!exactVersion(value.version)) fail(`${at}.version`, `an exact SemVer 2.0.0 version (at most ${BOUNDS.contract.version} ASCII characters)`);
   const name = value.export;
   if (typeof name !== 'string' || !/^[a-zA-Z_$][a-zA-Z0-9_$]{0,127}$/.test(name) || STRICT_BINDING_KEYWORDS.has(name) || unsafeKey(name)) {
     fail(`${at}.export`, 'a safe, non-default ASCII JS binding identifier (at most 128 characters)');
@@ -205,11 +206,11 @@ function fieldMap<Tag extends string>(value: unknown, at: string, min: number, t
     }
     count++;
   }
-  if (count < min || count > MAX_FIELDS) fail(at, `${min}–${MAX_FIELDS} fields`);
+  if (count < min || count > GRAMMAR.maxMembers) fail(at, `${min}–${GRAMMAR.maxMembers} fields`);
 }
 
 function keyList(value: unknown, at: string, fields: Fields, min: number): asserts value is string[] {
-  list(value, at, min, MAX_FIELDS);
+  list(value, at, min, GRAMMAR.maxMembers);
   if (!value.length) return;
   const seen = new Set<string>();
   for (const key of value) {
@@ -220,7 +221,8 @@ function keyList(value: unknown, at: string, fields: Fields, min: number): asser
 
 function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj & Definition {
   segment(v.id, `${at}.id`);
-  if (typeof v.label !== 'string' || v.label.length > 256 || v.label.trim() === '') fail(`${at}.label`, 'a nonblank label of at most 256 UTF-16 units');
+  const longest = (pointOwner === undefined ? BOUNDS.offer : BOUNDS.point).label;
+  if (typeof v.label !== 'string' || v.label.length > longest || v.label.trim() === '') fail(`${at}.label`, `a nonblank label of at most ${longest} UTF-16 units`);
   scopedId(v.protocol, `${at}.protocol`, true);
   // The catalogue is the definition of what the host publishes: an offer names it and carries none, and a plugin declares no point with it.
   const named = `${pointOwner === undefined ? 'offer' : 'point'} "${v.id}"`;
@@ -244,13 +246,13 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
   if (v.optional !== undefined) keyList(v.optional, `${at}.optional`, v.fields, 1);
   if (v.kind === 'section') {
     omitted(v, at, ['read']);
-    record(v.schema, `${at}.schema`, ['label', 'value']);
+    record(v.schema, `${at}.schema`, MEMBERS.schema);
     if (v.schema.label !== 'string' || v.schema.value !== 'string') fail(`${at}.schema`, 'exactly {label:"string", value:"string"}');
   } else {
     omitted(v, at, ['schema']);
     if (v.read !== undefined) {
       if (v.kind !== 'view') fail(`${at}.read`, 'this member only on a private view');
-      record(v.read, `${at}.read`, ['id', 'row']);
+      record(v.read, `${at}.read`, MEMBERS.read);
       scopedId(v.read.id, `${at}.read.id`, true);
       if (ownerOf(v.read.id) !== owner) fail(`${at}.read.id`, 'a read in the private protocol owner namespace');
       fieldMap(v.read.row, `${at}.read.row`, 1, ROW_TAGS);
@@ -258,12 +260,8 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
   }
 }
 
-const DEFINITION_MEMBERS = ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'read'];
-const POINT_MEMBERS = [...DEFINITION_MEMBERS, 'placement', 'contract'];
-const OFFER_MEMBERS = [...DEFINITION_MEMBERS, 'requests', 'action', 'requestRead', 'order'];
-
 function point(value: unknown, at: string, owner: string): asserts value is Point {
-  record(value, at, POINT_MEMBERS);
+  record(value, at, MEMBERS.point);
   definition(value, at, owner);
   locator(value.contract, `${at}.contract`);
   // What a point of this kind can be placed at is the catalogue's to say, and so is whether the protocol of a point there may declare a read.
@@ -271,17 +269,14 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   if (value.read !== undefined && !PLACEMENTS[value.placement].read) fail(`${at}.placement`, `a read-free view protocol for a ${value.placement}`);
 }
 
-/** The longest each word of a confirmation may be, in UTF-16 units. */
-const CONFIRM_LIMITS = { title: 120, body: 1024, verb: 32 } as const;
-
 /** A command's confirmation is the host's question, in the manifest's words: a message names the offer and the member an author wrote. */
 function confirmation(value: unknown, offerId: string): asserts value is Confirm {
   const of = `the confirmation of offer "${offerId}"`;
-  record(value, of, ['title', 'body', 'verb', 'destructive']);
+  record(value, of, MEMBERS.confirm);
   for (const key of ['title', 'body', 'verb'] as const) {
     const text = value[key];
-    if (typeof text !== 'string' || text.trim() === '' || text.length > CONFIRM_LIMITS[key]) {
-      fail(`${key} of ${of}`, `a nonblank string of at most ${CONFIRM_LIMITS[key]} UTF-16 units`);
+    if (typeof text !== 'string' || text.trim() === '' || text.length > BOUNDS.confirm[key]) {
+      fail(`${key} of ${of}`, `a nonblank string of at most ${BOUNDS.confirm[key]} UTF-16 units`);
     }
   }
 
@@ -323,7 +318,7 @@ function order(value: Obj, offerId: string): void {
 }
 
 function offer(value: unknown, at: string): asserts value is Offer {
-  record(value, at, OFFER_MEMBERS);
+  record(value, at, MEMBERS.offer);
   definition(value, at);
   // An offer of a protocol the host publishes asks only for facts of the point it is published for.
   keyList(value.requests, value.kind === 'item' ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
@@ -373,12 +368,12 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>, 
 
 /** `when` is 1–4 AND-ed tests of requested fields, each with the operator its field's type has: `equals` for a string or number, `includes` for a list. Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
 function comparisons(value: unknown, from: Offer): void {
-  list(value, `conditions of offer "${from.id}"`, 1, 4);
+  list(value, `conditions of offer "${from.id}"`, 1, BOUNDS.binding.when);
   const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
-    record(comparison, test, ['field', 'equals', 'includes']);
+    record(comparison, test, MEMBERS.comparison);
     const key = comparison.field;
     if (!isSegment(key) || !from.requests.includes(key) || seen.has(key)) fail(test, 'a distinct field that the offer requests');
     const named = `condition on "${key}" of offer "${from.id}"`;
@@ -390,8 +385,8 @@ function comparisons(value: unknown, from: Offer): void {
       }
     } else {
       if (includes !== undefined) fail(named, 'equals, not includes, for a string or number field');
-      if (fields[key] === 'string' ? typeof equals !== 'string' || equals.length > 256 : typeof equals !== 'number') {
-        fail(named, 'equals to be the declared scalar type, with strings at most 256 UTF-16 units');
+      if (fields[key] === 'string' ? typeof equals !== 'string' || equals.length > BOUNDS.comparison.equals : typeof equals !== 'number') {
+        fail(named, `equals to be the declared scalar type, with strings at most ${BOUNDS.comparison.equals} UTF-16 units`);
       }
     }
     seen.add(key);
@@ -411,7 +406,7 @@ function bindingTarget(value: unknown, at: string, offerId: string): asserts val
 }
 
 function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>): void {
-  record(value, at, ['offer', 'target', 'when']);
+  record(value, at, MEMBERS.binding);
   segment(value.offer, `${at}.offer`);
   const from = offers.get(value.offer);
   if (!from) fail(`${at}.offer`, 'a declared local offer');
@@ -441,12 +436,12 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
 }
 
 function manifest(value: unknown, installedId: string): asserts value is Manifest {
-  record(value, 'root', ['schemaVersion', 'id', 'points', 'offers', 'bindings']);
+  record(value, 'root', MEMBERS.manifest);
   if (value.schemaVersion !== 1) fail('schemaVersion', '1');
   if (!isExtensionOwnerId(installedId) || value.id !== installedId) fail('id', 'the non-reserved installed source ID');
-  list(value.points, 'points', 0, MAX_DECLARATIONS);
-  list(value.offers, 'offers', 0, MAX_DECLARATIONS);
-  list(value.bindings, 'bindings', 0, MAX_DECLARATIONS);
+  list(value.points, 'points', 0, BOUNDS.manifest.points);
+  list(value.offers, 'offers', 0, BOUNDS.manifest.offers);
+  list(value.bindings, 'bindings', 0, BOUNDS.manifest.bindings);
 
   const protocols = new Map<string, Signature>();
   const reads = new Map<string, Row>();

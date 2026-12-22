@@ -179,7 +179,7 @@ func TestWhatAPluginDefinesIsKeptFromTheHostAndFromItsOwners(t *testing.T) {
 // A sentence prints what a decoder would take as a segment and nothing that a manifest can make it print otherwise: an id that is not one is named by its place.
 func TestARefusalNamesAnOfferThatIsNoSegmentByItsPlace(t *testing.T) {
 	entry := hostPoints(t)[0]
-	for _, id := range []string{"cost\nline", "", "\u202eevil", "a b", strings.Repeat("x", idLimit+1)} {
+	for _, id := range []string{"cost\nline", "", "\u202eevil", "a b", strings.Repeat("x", idLimit-1) + " "} {
 		manifest := manifestAt(t, entry, map[string]any{"id": id, "order": -1}, map[string]any{"offer": id})
 		refusedAs(t, manifest, "order of offers[0]")
 	}
@@ -193,6 +193,8 @@ func TestWhatIsNotAManifestOfHostBindingsIsLeftToTheWindow(t *testing.T) {
 		``, `not json`, `[]`, `{"offers":"cost"}`, `{"points":{"id":"x"}}`, `{"offers":[{"id":"cost","requests":"plugin"}]}`,
 		`{"schemaVersion":1,"id":"peer","points":[],"offers":[],"bindings":[{"offer":"absent","target":"host/status-bar"}]}`,
 		`{"schemaVersion":1,"id":"peer","points":[],"offers":[],"bindings":[]}`,
+		// An id over the schema's bound is no manifest's: the offer it names is not read.
+		`{"offers":[{"id":"` + strings.Repeat("x", idLimit+1) + `","protocol":"peer/tools@1","order":1}]}`,
 	} {
 		require.NoError(t, CheckHostBindings([]byte(manifest)), manifest)
 	}

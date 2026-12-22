@@ -1,12 +1,10 @@
-// Structural limits come from the wire grammar. Check them during parsing, not after building an untrusted tree.
-export const MAX_DECLARATIONS = 1024;
-export const MAX_FIELDS = 64;
+import { GRAMMAR, MANIFEST_SHAPE, type RawManifest, type Shape } from './manifest.gen.js';
+
+// Structural limits come from the schema (`extensions.v1.schema.json`, `manifest.gen.ts`). Check them during parsing, not after building an untrusted tree.
 /** A list fact holds at most this many strings, each at most this many UTF-16 units; a condition's `includes` string has the same bound. */
 export const MAX_LIST_ITEMS = 64;
 export const MAX_LIST_ITEM = 256;
-const MAX_BYTES = 256 * 1024;
 const BYTE_LIMIT_ERROR = 'Extension manifest: expected at most 256 KiB of UTF-8';
-const MAX_DEPTH = 5; // manifest → bindings → binding → when → comparison
 
 export function unsafeKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
@@ -15,7 +13,7 @@ export function unsafeKey(key: string): boolean {
 // No encoding allocation and no silent replacement of an unpaired surrogate by U+FFFD.
 function checkSize(text: string): void {
   if (typeof text !== 'string') throw new Error('Extension manifest: expected UTF-8 JSON text');
-  if (text.length > MAX_BYTES) throw new Error(BYTE_LIMIT_ERROR);
+  if (text.length > GRAMMAR.maxBytes) throw new Error(BYTE_LIMIT_ERROR);
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
@@ -29,7 +27,7 @@ function checkSize(text: string): void {
       }
       bytes += 4;
     }
-    if (bytes > MAX_BYTES) throw new Error(BYTE_LIMIT_ERROR);
+    if (bytes > GRAMMAR.maxBytes) throw new Error(BYTE_LIMIT_ERROR);
   }
 }
 
@@ -72,13 +70,13 @@ export function parseManifestJson(text: string): unknown {
     whitespace();
     switch (text[pos]) {
       case '{': {
-        if (depth >= MAX_DEPTH) fail(`at most ${MAX_DEPTH} nested containers`);
+        if (depth >= GRAMMAR.maxDepth) fail(`at most ${GRAMMAR.maxDepth} nested containers`);
         pos++;
         whitespace();
         const result: Record<string, unknown> = Object.create(null);
         if (text[pos] === '}') { pos++; return result; }
         for (let count = 0; ; count++) {
-          if (count >= MAX_FIELDS) fail(`at most ${MAX_FIELDS} members per object`);
+          if (count >= GRAMMAR.maxMembers) fail(`at most ${GRAMMAR.maxMembers} members per object`);
           if (text[pos] !== '"') fail('a quoted member name');
           const key = string();
           if (unsafeKey(key)) fail('a safe member name');
@@ -94,13 +92,13 @@ export function parseManifestJson(text: string): unknown {
         }
       }
       case '[': {
-        if (depth >= MAX_DEPTH) fail(`at most ${MAX_DEPTH} nested containers`);
+        if (depth >= GRAMMAR.maxDepth) fail(`at most ${GRAMMAR.maxDepth} nested containers`);
         pos++;
         whitespace();
         const result: unknown[] = [];
         if (text[pos] === ']') { pos++; return result; }
         for (;;) {
-          if (result.length >= MAX_DECLARATIONS) fail(`at most ${MAX_DECLARATIONS} items per list`);
+          if (result.length >= GRAMMAR.maxItems) fail(`at most ${GRAMMAR.maxItems} items per list`);
           result.push(value(depth + 1));
           whitespace();
           const end = text[pos++];
@@ -130,4 +128,29 @@ export function parseManifestJson(text: string): unknown {
   whitespace();
   if (pos !== text.length) fail('end of input');
   return root;
+}
+
+function matches(value: unknown, shape: Shape): boolean {
+  switch (shape.kind) {
+    case 'object':
+      return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+        Object.entries(value).every(([key, held]) => Object.hasOwn(shape.members, key) && matches(held, shape.members[key]!));
+    case 'map': {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+      const members = Object.entries(value);
+      return members.length <= shape.max && members.every(([key, held]) => key.length <= shape.key && matches(held, shape.of));
+    }
+    case 'list': return Array.isArray(value) && value.length <= shape.max && value.every((item) => matches(item, shape.of));
+    case 'string': return typeof value === 'string' && value.length <= shape.max;
+    case 'scalar': return typeof value === 'number' || (typeof value === 'string' && value.length <= shape.max);
+    case 'number': return typeof value === 'number' && (shape.equals === undefined || value === shape.equals);
+    case 'boolean': return typeof value === 'boolean';
+    case 'any': return true;
+  }
+  return shape satisfies never;
+}
+
+/** Whether what `parseManifestJson` read has the shape of the schema: the members, their types and their bounds, and no rule. The host's decoder takes the same decision (`backend/pkg/plugin/extmanifest`). */
+export function isManifestShape(value: unknown): value is RawManifest {
+  return matches(value, MANIFEST_SHAPE);
 }
