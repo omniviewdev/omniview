@@ -23,6 +23,71 @@ export function resourcesOpenRequest(pluginID: string, request: HostSourceViewRe
   return { binding: resourcesBindingText(pluginID, request), targetId, expectedProvider: target.provider, expectedAuthority: target.authority };
 }
 
+/** What `dataOf` answers for a value it cannot take: one that holds itself, that holds more than it takes, or that throws as it is read. */
+export const UNREADABLE = Symbol('unreadable');
+
+/** The most members taken of what a caller wrote, and the deepest: far past what the host reads of a binding (16 KiB, and 64 KiB of its params) and of a projection (16 KiB). */
+const MOST_MEMBERS = 65_536;
+const MOST_DEPTH = 128;
+
+/**
+ * What a caller wrote, taken once as data alone: of an object its own enumerable data members, in a record with no prototype, and of a list the elements that are such members; no function. No getter is run, no member of a prototype is read, and
+ * nothing of the caller's is left to answer for the copy when it is hashed or serialised (a `toJSON`), so that what is decided, hashed and sent is the one same value.
+ */
+export function dataOf(value: unknown): unknown {
+  let left = MOST_MEMBERS;
+  let over = false;
+  const take = (held: unknown, depth: number): unknown => {
+    if (typeof held !== 'object' || held === null) return typeof held === 'function' ? undefined : held;
+    const names = Object.keys(held);
+    left -= names.length;
+    over ||= left < 0 || depth >= MOST_DEPTH;
+    if (over) return undefined;
+    const list: unknown[] | undefined = Array.isArray(held) ? [] : undefined;
+    const record = Object.create(null) as Record<string, unknown>;
+    for (const name of names) {
+      // Of a list, its elements alone: any other member of one is nothing it lists.
+      if (list !== undefined && String(Number(name) >>> 0) !== name) continue;
+      const member = Object.getOwnPropertyDescriptor(held, name);
+      if (member === undefined || !('value' in member) || typeof member.value === 'function') continue;
+      const taken = take(member.value, depth + 1);
+      if (list === undefined) record[name] = taken;
+      else list.push(taken);
+    }
+    return list ?? record;
+  };
+  try {
+    const taken = take(value, 0);
+    return over ? UNREADABLE : taken;
+  } catch {
+    // Only a proxy throws as its own members are listed and described.
+    return UNREADABLE;
+  }
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isTextOrAbsent = (value: unknown): boolean => value === undefined || isText(value);
+
+/**
+ * Whether a binding holds what its open and the readiness of its connection read of it (`bindingOpenOf`). A value that a plugin's code wrote may lack any of it, or hold another kind of thing there; what else a binding holds is the host's to
+ * refuse.
+ */
+export function isComplete(binding: Binding): boolean {
+  if (!isText(binding.plugin) || binding.plugin === '') return false;
+  switch (binding.source) {
+    case 'resources':
+    case 'schema':
+      return isText(binding.type) && isText(binding.connection);
+    case 'object':
+      return isText(binding.subject?.route?.connection) && isText(binding.subject.reference?.address?.type);
+    case 'read': {
+      const { target } = binding;
+      return typeof target === 'object' && target !== null && isTextOrAbsent(target.route?.connection)
+        && (!target.reference || isText(target.reference.address?.type)) && isTextOrAbsent(target.typeTarget?.type);
+    }
+  }
+}
+
 /**
  * What the store is asked to open for a binding. A reader of a binding holds no resolved target, so it gives the host no label for its records and no provider and authority to check the host's resolution against:
  * the host resolves the target itself, and answers the one it resolved (`ViewDataOpened.target`). The version of the format is written last, so that a value that came from elsewhere cannot name another.

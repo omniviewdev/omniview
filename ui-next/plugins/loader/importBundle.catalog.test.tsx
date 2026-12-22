@@ -6,7 +6,7 @@ import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearBundle, importBundle } from './importBundle';
 
-// A catalog holds the presentation of every type of a plugin, so a page reads only its own plugin's: the loader binds `useResourceTypes` to the plugin of the bundle, as it binds `callAction` and `useBinding`.
+// A catalog holds the presentation of every type of a plugin, so a page reads only its own plugin's: the loader binds `useResourceTypes` to the plugin of the bundle, as it binds `callAction` and `useBinding` (`importBundle.binding.test.tsx`).
 const transport = vi.hoisted(() => ({ catalog: vi.fn(async () => ({ revision: 'r1', types: [] })) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({ ...await original<Record<string, unknown>>(), Catalog: transport.catalog }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
