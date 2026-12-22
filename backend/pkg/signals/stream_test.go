@@ -417,73 +417,102 @@ func TestASessionThatNeverLetsGoKeepsItsPlaceUntilItDoes(t *testing.T) {
 
 		_, err := l.hub.Open(t.Context(), who, liveLogs(connection), &recorder{})
 		require.ErrorIs(t, err, hub.NewError(hub.ClassTooLarge), "the places are taken while the provider holds them")
-		started := time.Now()
-		l.hub.Close()
-		require.Zero(t, time.Since(started), "the hub's close has given up on them")
-		require.Equal(t, hub.MaxPrincipalLiveSessions, l.hub.Diagnostics().LiveSessions)
 
 		close(letGo) // The plugin stops and its client is closed, which ends every session of its stream.
 		synctest.Wait()
 
 		require.Zero(t, l.hub.Diagnostics().LiveSessions)
+		l.hub.Close()
 	})
 }
 
-// The SDK's client answers a canceled open at once while it goes on waiting for the plugin, so the provider is not canceled: the holder is answered, and the place is kept
-// until the provider has answered.
-func TestAnOpenThatIsGivenUpKeepsItsPlaceUntilTheProviderAnswers(t *testing.T) {
+// No goroutine of the hub outlives its close, also one that waits for a provider that never lets go.
+func TestTheHubsCloseJoinsTheWaitForASessionThatNeverLetsGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, who := newLive(t), window()
+		var waiting atomic.Int32
+		never := func(ctx context.Context) error {
+			waiting.Add(1)
+			defer waiting.Add(-1)
+			return holds(nil)(ctx)
+		}
+		long, _, first := l.open(t, who, connection)
+		first.OnClose = never
+		_, _, second := l.open(t, who, connection)
+		second.OnClose = never
+		long.Close()
+		advance(time.Hour)
+		require.Equal(t, int32(1), waiting.Load())
+		started := time.Now()
+
+		l.hub.Close() // It closes the second, and gives it its time.
+
+		require.Equal(t, hub.CloseDeadline, time.Since(started))
+		require.Zero(t, waiting.Load(), "the hub waits for no close after its own")
+		require.Equal(t, 2, l.hub.Diagnostics().LiveSessions, "the provider holds them still")
+	})
+}
+
+// A holder that gives up cancels what the provider is asked under, so a provider that honours it lets go at once. One that does not keeps the place until it has returned,
+// and what it returns is closed.
+func TestAnOpenThatIsGivenUpCancelsTheProvider(t *testing.T) {
 	for name, c := range map[string]struct {
-		give func(context.CancelFunc)
+		give func(context.CancelFunc, *hub.Hub)
 		want error
 		took time.Duration
 	}{
-		"the caller cancels": {func(cancel context.CancelFunc) { cancel() }, context.Canceled, 0},
-		"its time is out":    {func(context.CancelFunc) { advance(hub.OpenDeadline) }, hub.NewError(hub.ClassDeadline), hub.OpenDeadline},
-		"the plugin retires": {func(context.CancelFunc) {}, hub.NewError(hub.ClassUnavailable), 0},
+		"the caller cancels": {func(cancel context.CancelFunc, _ *hub.Hub) { cancel() }, context.Canceled, 0},
+		"its time is out": {
+			func(context.CancelFunc, *hub.Hub) { advance(hub.OpenDeadline) }, hub.NewError(hub.ClassDeadline), hub.OpenDeadline,
+		},
+		"the plugin retires": {
+			func(_ context.CancelFunc, h *hub.Hub) { h.Retire(hubtest.Alpha, "") }, hub.NewError(hub.ClassUnavailable), 0,
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				l := newLive(t)
-				warm(t, l.hub)
-				reply := make(chan struct{})
-				l.alpha.OnOpen(func(ctx context.Context, s *hubtest.Session) error {
-					select {
-					case <-reply:
-					case <-ctx.Done():
-						return ctx.Err()
+		for provider, honours := range map[string]bool{"a provider that honours it": true, "a provider that does not": false} {
+			t.Run(name+", "+provider, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					l := newLive(t)
+					warm(t, l.hub)
+					reply := make(chan struct{})
+					l.alpha.OnOpen(func(ctx context.Context, s *hubtest.Session) error {
+						if honours {
+							<-ctx.Done()
+							return ctx.Err()
+						}
+						<-reply
+						frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), s.Sink.Next(), s.Request.Origin, "s", "late")
+						assert.ErrorIs(t, s.Sink.Send(context.Background(), frame), signals.ErrSessionEnded)
+						return nil
+					})
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					sink, answer := &recorder{}, make(chan error, 1)
+					started := time.Now()
+					go func() {
+						_, err := l.hub.Open(ctx, window(), liveLogs(connection), sink)
+						answer <- err
+					}()
+					synctest.Wait()
+
+					c.give(cancel, l.hub)
+
+					require.ErrorIs(t, <-answer, c.want)
+					require.Equal(t, c.took, time.Since(started))
+					synctest.Wait()
+					require.Error(t, l.alpha.Sessions()[0].Context.Err(), "the provider is told")
+					if !honours {
+						advance(time.Hour)
+						require.Equal(t, 1, l.hub.Diagnostics().LiveSessions, "the provider still holds the place")
+						close(reply)
+						synctest.Wait()
+						require.Equal(t, 1, l.alpha.Sessions()[0].Closes(), "what comes late is closed at once")
 					}
-					at := s.Sink.Next()
-					frame := hubtest.LogsFrame(hubtest.Source(hubtest.Alpha), at, s.Request.Origin, "s", "late")
-					assert.ErrorIs(t, s.Sink.Send(context.Background(), frame), signals.ErrSessionEnded)
-					return nil
+					require.Zero(t, l.hub.Diagnostics().LiveSessions)
+					require.Empty(t, sink.got)
 				})
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				sink, answer := &recorder{}, make(chan error, 1)
-				started := time.Now()
-				go func() {
-					_, err := l.hub.Open(ctx, window(), liveLogs(connection), sink)
-					answer <- err
-				}()
-				synctest.Wait()
-
-				c.give(cancel)
-				if name == "the plugin retires" {
-					l.hub.Retire(hubtest.Alpha, "")
-				}
-				require.ErrorIs(t, <-answer, c.want)
-				require.Equal(t, c.took, time.Since(started))
-				advance(time.Hour)
-				require.Equal(t, 1, l.hub.Diagnostics().LiveSessions, "the provider still holds the place")
-
-				close(reply)
-				synctest.Wait()
-
-				require.Equal(t, 1, l.alpha.Sessions()[0].Closes(), "what comes late is closed at once")
-				require.Zero(t, l.hub.Diagnostics().LiveSessions)
-				require.Empty(t, sink.got)
 			})
-		})
+		}
 	}
 }
 

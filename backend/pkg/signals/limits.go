@@ -66,7 +66,8 @@ const (
 
 	// MaxLiveSessions bounds the live sessions of the hub, as the SDK bounds those of one plugin's client. A session counts until
 	// its provider has let go of it, also one that was given up while the provider was asked or that has not closed within
-	// CloseDeadline: a provider that never lets go runs out of places, and holds no more.
+	// CloseDeadline: a provider that never lets go runs out of places, and holds no more. The places are all plugins': such a
+	// provider can use them up, which takes [MaxLiveSessions] / [MaxPrincipalLiveSessions] callers at their share.
 	MaxLiveSessions = 256
 	// MaxPrincipalLiveSessions is the share of one caller, the cap on the sessions of one window.
 	MaxPrincipalLiveSessions = 64

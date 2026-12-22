@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -64,6 +65,9 @@ type Hub struct {
 	live       map[*Live]struct{}
 	liveShares map[principalKey]int
 	liveWork   sync.WaitGroup
+	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
+	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
+	endShutdown context.CancelFunc
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -90,6 +94,7 @@ func New(config Config) (*Hub, error) {
 	h.cursors = newCursors()
 	h.live = make(map[*Live]struct{})
 	h.liveShares = make(map[principalKey]int)
+	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
 	return h, nil
 }
 
@@ -131,8 +136,8 @@ func (h *Hub) Diagnostics() Diagnostics {
 	return d
 }
 
-// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when it is done with the providers' sessions, each
-// within [CloseDeadline]: it does not wait longer for one that has not let go. It is safe to call more than once, and must not be called from a sink.
+// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when its goroutines for the providers' sessions
+// have ended: a close is given [CloseDeadline], and one that has had it is waited for no longer. It is safe to call more than once, and must not be called from a sink.
 func (h *Hub) Close() {
 	for _, l := range h.shut() {
 		l.sink.End(EndClosed)
@@ -145,13 +150,12 @@ func (h *Hub) shut() []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
+	h.endShutdown()
 	var told []*Live
 	for l := range h.live {
 		if h.endLocked(l, EndClosed, byHost) {
 			told = append(told, l)
 		}
-		// A provider that is still being asked is canceled now, so that Close waits for no answer that may not come.
-		l.cancel(nil)
 	}
 	for r := range h.readers {
 		h.retireReaderLocked(r, EndClosed)
