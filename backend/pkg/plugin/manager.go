@@ -460,6 +460,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireHostGraph(pluginID)
+	pm.retireSignalsProvider(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
@@ -605,6 +606,19 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	}
 	pm.logger.Infow(pm.ctx, "plugin recovered after crash", "pluginID", pluginID)
 	pm.emitter.Emit(EventRecovered, PluginErrorPayload{PluginID: pluginID})
+}
+
+// retireSignalsProvider takes the provider of a crashed process from the signals controller, so that the hub finds none
+// until the plugin is started again: a recovery that gives up stops no controller.
+func (pm *pluginManager) retireSignalsProvider(pluginID string) {
+	ctrl := pm.connlessControllers[capability.Signals]
+	if ctrl == nil {
+		return
+	}
+	if err := ctrl.OnPluginStop(pluginID, config.PluginMeta{}); err != nil {
+		pm.logger.Warnw(context.Background(), "the signals provider of a crashed plugin did not close",
+			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // registerStateObserver records successful activation and follows subsequent

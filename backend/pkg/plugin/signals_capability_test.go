@@ -85,6 +85,20 @@ func TestTheManagerGivesTheSignalsControllerTheCapabilityItServes(t *testing.T) 
 	assert.Nil(t, pm.controllerFor(capability.Metric), "no controller was given for metrics here, and none is made up")
 }
 
+// A recovery that gives up marks the plugin failed and stops no controller, so the crash itself takes the provider away:
+// the hub finds none until the plugin is started again.
+func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
+	pm := crashingManager(t, "fixture-plugin")
+	controller := &trackingController{}
+	pm.connlessControllers[capability.Signals] = controller
+
+	pm.HandlePluginCrash("fixture-plugin")
+
+	controller.mu.Lock()
+	defer controller.mu.Unlock()
+	assert.Equal(t, []string{"fixture-plugin"}, controller.stopCalls)
+}
+
 // A plugin that does not report the capability is asked for nothing of it, whatever its manifest says.
 func TestSignalsDeclaredButNotReportedStartsNoController(t *testing.T) {
 	controller, active, _ := signalsStart(t, []string{"exec", "signals"}, []string{"exec"})
