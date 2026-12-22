@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -196,6 +197,9 @@ func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) err
 		if !removalFits(match, asked) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
 		}
+		if !graphhistory.ValidText(match.Incarnation) {
+			return resourcev2.NewError("INTERNAL", "Graph history named an object by more than a name of one holds.")
+		}
 		if err := checkFacts(match.Attributes, asked.Attributes); err != nil {
 			return err
 		}
@@ -222,11 +226,21 @@ func removalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool 
 	return err == nil && gap <= removedAt
 }
 
+// drawnText reports whether every character of the text is one that is drawn or a space: it holds no control, format or line
+// separator character. The history holds such text as it was recorded, and no reference carries it to a caller.
+func drawnText(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool { return !unicode.IsGraphic(r) }) < 0
+}
+
 // matchesOf names every match of the answer in the caller's terms and admits each of them again. The cursor is the one a window is given, sealed.
 func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next string, said *trust) (Matches, error) {
 	matches := make([]Match, 0, len(found))
 	for _, match := range found {
-		resource, err := c.resourceOf(ctx, match.Ref, "")
+		incarnation := match.Incarnation
+		if !drawnText(incarnation) {
+			incarnation = ""
+		}
+		resource, err := c.resourceOf(ctx, match.Ref, incarnation)
 		if err != nil {
 			return Matches{}, err
 		}

@@ -1,9 +1,11 @@
 package graphhistorytest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
@@ -199,6 +201,7 @@ func (r *Reference) Linked(ctx context.Context, query graphhistory.LinkedQuery) 
 	read := r.newWalkRead(allow, at, mutLinkedUnboundedScan)
 	roots := make([]graphhistory.LinkedRoot, len(query.Roots))
 	var causes causeSet
+	links := r.linkedLinks(&query)
 	for i, root := range query.Roots {
 		if r.is(mutLinkedSeparateReads) && i != 0 {
 			settled, read.allow, err = r.readLocked(ctx, query.Allow)
@@ -206,21 +209,121 @@ func (r *Reference) Linked(ctx context.Context, query graphhistory.LinkedQuery) 
 				return graphhistory.LinkedResult{}, err
 			}
 		}
-		roots[i], err = r.linkedRootLocked(ctx, &query, &read, root)
+		roots[i], err = r.linkedRootLocked(ctx, &query, &read, links, root)
 		if err != nil {
 			return graphhistory.LinkedResult{}, err
 		}
 		if roots[i].Count.N > len(roots[i].Nodes) {
 			causes |= causeNodes
 		}
+		if links != nil && len(links.report.cuts) > 0 && r.is(mutLinkedFanOutAtLeast) {
+			roots[i].Count.AtLeast = true
+		}
 		if roots[i].Count.AtLeast {
 			causes |= causeScan
 		}
 	}
-	return graphhistory.LinkedResult{Roots: roots, Coverage: r.walkCoverageLocked(&read), Truncation: causes.truncation(), Settled: settled}, nil
+	coverage := r.walkCoverageLocked(&read)
+	if links != nil {
+		causes |= links.report.cause(r)
+		r.linkedStartLocked(&coverage, read.allow, at)
+	}
+	return graphhistory.LinkedResult{Roots: roots, Coverage: coverage, Truncation: causes.truncation(), Settled: settled}, nil
 }
 
-func (r *Reference) linkedRootLocked(ctx context.Context, q *graphhistory.LinkedQuery, read *walkRead, root graphhistory.Ref) (graphhistory.LinkedRoot, error) {
+// linkJoin is what the roots of a linked read that crosses links share: the links of the instant, each joined once, and the holders
+// that the cap on a reference left out.
+type linkJoin struct {
+	cache  *linkCache
+	report *linkReport
+	// kinds is what the query asks for, which only a reference that is broken to apply them before the cap reads.
+	kinds []string
+}
+
+func (r *Reference) linkedLinks(query *graphhistory.LinkedQuery) *linkJoin {
+	if (!query.Links && !r.is(mutLinkedAlwaysLinks)) || r.is(mutLinkedIgnoresLinks) {
+		return nil
+	}
+	return &linkJoin{cache: newLinkCache(query.Weak), report: newLinkReport(), kinds: query.Kinds}
+}
+
+// linkedStartLocked names the latest start of the environments of the list, and says whether the instant of a read that crosses
+// links lies before it, as [Reference.linkStartLocked] says it for a walk.
+func (r *Reference) linkedStartLocked(coverage *graphhistory.Coverage, allow []graphhistory.Population, at int64) {
+	if r.is(mutLinkedStartOfRootOnly) {
+		return
+	}
+	start, reached := r.linkStartLocked(true, allow, 0, at)
+	if held, err := coverage.HistoryStart.Micros(); err == nil && start > held {
+		coverage.HistoryStart = instant(start)
+	}
+	coverage.BeforeHistoryStart = coverage.BeforeHistoryStart || reached
+}
+
+// linkStepsLocked returns the links that keys make from a root in one direction, to resources that the list holds, in the order of
+// the walk.
+func (r *Reference) linkStepsLocked(links *linkJoin, spec *walkSpec, here graphhistory.Ref, sign int) []step {
+	// Every link is joined, of whatever relationship, so that the walk charges the step of one that was not asked for, as it charges
+	// that of such an edge. Only the holders that the cap leaves out of a relationship that was asked for are told of.
+	scope := linkScope{at: spec.at, allow: spec.allow, relationships: nil, told: spec.relationships, report: links.report, beyond: false, sign: sign}
+	if r.is(mutLinkedFreeExcludedLinks) {
+		scope.relationships = spec.relationships
+	}
+	if r.is(mutLinkedKindsBeforeCap) {
+		scope.allow = slices.DeleteFunc(slices.Clone(spec.allow), func(p graphhistory.Population) bool {
+			return p.Type != spec.root.Type && !slices.Contains(links.kinds, p.Type)
+		})
+	}
+	var steps []step
+	for _, e := range r.keyLinksLocked(links.cache, &scope, here) {
+		// A rule of holders and a rule of a pair make a piece for each period: only the one that holds at the instant is a link then.
+		if !e.current(spec.at) && !r.is(mutLinkedChargesEndedLinks) {
+			continue
+		}
+		for _, way := range r.readingsOf(e) {
+			near, far := way.from, way.to
+			if sign < 0 {
+				near, far = way.to, way.from
+			}
+			if near == here && (r.is(mutLeakKeyLinks) || admits(spec.allow, far)) {
+				steps = append(steps, step{far: far, edge: e})
+			}
+		}
+	}
+	slices.SortFunc(steps, func(a, b step) int { return r.compareLinks(a, b) })
+	return steps
+}
+
+// compareLinks orders two links as the walk does, and two that tie by the name of their rule and then by their value.
+func (r *Reference) compareLinks(a, b step) int {
+	if order := compareToTie(a, b); order != 0 {
+		return order
+	}
+	var order int
+	if first, second := a.edge.via, b.edge.via; first != nil && second != nil {
+		order = cmp.Or(strings.Compare(first.Rule, second.Rule), strings.Compare(first.Value, second.Value))
+	}
+	if r.is(mutLinkedGreatestLink) {
+		return -order
+	}
+	return order
+}
+
+// compareToTie orders two steps by the resource at the far end, and then by the relationship, the label, the instant it began, the
+// sense and the resource that holds it.
+func compareToTie(a, b step) int {
+	return cmp.Or(
+		compareRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
+		cmp.Compare(a.edge.from, b.edge.from), cmp.Compare(a.edge.sense, b.edge.sense), compareRefs(a.edge.holder, b.edge.holder),
+	)
+}
+
+// compareLinkToEdge places a link among the declared edges: a declared edge comes before a link that ties with it.
+func compareLinkToEdge(link, declared step) int {
+	return cmp.Or(compareToTie(link, declared), 1)
+}
+
+func (r *Reference) linkedRootLocked(ctx context.Context, q *graphhistory.LinkedQuery, read *walkRead, links *linkJoin, root graphhistory.Ref) (graphhistory.LinkedRoot, error) {
 	answer := graphhistory.LinkedRoot{Found: false, Nodes: []graphhistory.Node{}, Links: []graphhistory.Link{}, Count: graphhistory.Count{N: 0, AtLeast: false}}
 	if !r.countedRootLocked(read, root) {
 		answer.Found = r.is(mutLinkedNoState) && r.graph.resources[root] != nil
@@ -233,6 +336,9 @@ func (r *Reference) linkedRootLocked(ctx context.Context, q *graphhistory.Linked
 		r.graph.remove(populationOfRef(root), &gone, r.tickLocked())
 	}
 	walk := read.walk(root, 1, 1, q.Relationships, q.Kinds)
+	if links != nil {
+		walk.links = func(here graphhistory.Ref, sign int) []step { return r.linkStepsLocked(links, &walk.spec, here, sign) }
+	}
 	switch {
 	case r.is(mutLeakLinkedFar):
 		walk.spec.allow = r.everythingLocked()

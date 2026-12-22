@@ -323,13 +323,14 @@ func (r *Reference) holdsFilters(res *resource, state *version, request *findReq
 // matchLocked says whether a resource is found by a find, and how: as it was at the instant, or as the last state it had when it was
 // removed before the instant and the find asks for the resources that were removed.
 func (r *Reference) matchLocked(res *resource, request *findRequest) (graphhistory.Match, bool) {
-	none := graphhistory.Match{Ref: res.ref, State: "", Removed: false, RemovedAt: "", RemovedGap: "", Attributes: nil}
+	none := graphhistory.Match{Ref: res.ref, State: "", Removed: false, RemovedAt: "", RemovedGap: "", Attributes: nil, Incarnation: ""}
 	if then := res.at(request.at); then != nil {
 		if !r.holdsFilters(res, then, request, false) {
 			return none, false
 		}
 		found := none
 		found.State = standing(res, then)
+		found.Incarnation = r.matchedObject(res, then)
 		if r.is(mutFindLatestFacts) {
 			then = res.live()
 		}
@@ -352,6 +353,17 @@ func (r *Reference) matchLocked(res *resource, request *findRequest) (graphhisto
 	}
 	return graphhistory.Match{
 		Ref: res.ref, State: standing(res, last), Removed: true, RemovedAt: instant(last.to),
-		RemovedGap: instant(r.markLocked(res.population, last.to)), Attributes: r.project(last, request.attributes),
+		RemovedGap: instant(r.markLocked(res.population, last.to)), Attributes: r.project(last, request.attributes), Incarnation: r.matchedObject(res, last),
 	}, true
+}
+
+// matchedObject is the object of the state that a match returns.
+func (r *Reference) matchedObject(res *resource, state *version) string {
+	if r.is(mutFindNoIncarnation) {
+		return ""
+	}
+	if live := res.live(); live != nil && r.is(mutFindLiveIncarnation) {
+		return live.incarnation
+	}
+	return state.incarnation
 }

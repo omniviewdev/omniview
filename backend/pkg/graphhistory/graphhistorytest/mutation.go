@@ -388,6 +388,27 @@ const (
 	mutEdgeAttributesNotSaid
 	mutEdgeAttributesTieIgnored
 	mutEdgeAttributesUnordered
+	mutLinkedIgnoresLinks
+	mutLinkedAlwaysLinks
+	mutLinkedGreatestLink
+	mutLinkedStartOfRootOnly
+	mutLinkedFreeLinks
+	mutLinkedFanOutAtLeast
+	mutStatementRunsProcedures
+	mutStatementRunsExplainedProcedures
+	mutStatementRefusesTheWordCall
+	mutStatementWriteNotTold
+	mutStatementForeachNotAWrite
+	mutStatementIgnoresRest
+	mutStatementStopsAtComment
+	mutFindNoIncarnation
+	mutFindLiveIncarnation
+	mutLinkedChargesEndedLinks
+	mutLinkedFreeExcludedLinks
+	mutLinkedKindsBeforeCap
+	mutStatementReusesPlans
+	mutStatementReadsBeforeRefusing
+	mutStatementWriteBehindProfile
 	mutEdgeAttributesInStatement
 	mutEdgeAttributesNotCounted
 	mutRedactKeepsEdgeAttributes

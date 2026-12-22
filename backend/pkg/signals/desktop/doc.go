@@ -109,4 +109,25 @@
 //
 // A call that the page cancels is CANCELLED. A source that fails a read is not an error: its pairs are answered by
 // frames of no data whose status and message say so, and a catalog lists it in failures.
+//
+// # Sessions and their queue
+//
+// What a session sends a window goes through a [Queue] (payload.go says what is sent). A session that stands on the hub
+// is made and ended in this order:
+//
+//  1. Make the queue and register the session, so that the window's acks and its close find it.
+//  2. Call hub.Observe with a sink that calls [Queue.Answer], or hub.Open with a sink that calls [Queue.Frame],
+//     [Queue.Report] and [Queue.End]. A false return of the first three means: close the interest or the live session.
+//  3. Keep the interest or the live session. When a stop was already asked for, close it now.
+//  4. For a watch: after <-interest.Done(), call queue.End(string(interest.Cause())).
+//  5. When the window closes the session or is retired: unregister it, call queue.Close, then close the interest or the
+//     live session, then queue.Wait where the goroutine must be gone.
+//
+// Nothing in the types holds a caller to these:
+//
+//   - The sink can be called before Observe or Open returns, so there may be nothing to close yet when it gets false.
+//   - Closing the interest before the queue lets step 4 send "ended: closed" to a window that closed the session itself.
+//   - After false, close only the side of the hub. queue.Close there can throw away what was taken and "ended: failed".
+//   - Nothing says when the end was delivered. Keep the session until the window closes it, as logs v2 does.
+//   - [Queue.End] takes any string, and [Queue.Report] of the SDK's ended report does nothing and returns true.
 package desktop

@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approvedRemovals, runtimeSurface, type OwnerApprovedRemoval, type RuntimeSurface } from './surface.ts';
+import { generate, repository, surfaces } from './contract-index.ts';
+import { approvedRemovals, contractSurface, type OwnerApprovedRemoval, type Snapshot } from './surface.ts';
+
+const identity = surfaces.find(({ id }) => id === 'host/ui-runtime@2') as (typeof surfaces)[number];
+/** The runtime's surface as the table reads it, with `text` as its API report. */
+const runtimeSurface = (text: string, previous?: Snapshot, removals?: readonly OwnerApprovedRemoval[]): Snapshot =>
+  contractSurface(identity, identity.items({
+    ...repository,
+    read: (file) => (file === 'packages/omniviewdev-runtime/api/ui-v2.api.md' ? text : repository.read(file)),
+  }), previous, removals);
 
 function report(declarations: string): string {
   return `## API Report File for "@omniviewdev/runtime"\n\n\`\`\`ts\n${declarations}\n\`\`\`\n`;
@@ -9,8 +18,8 @@ function report(declarations: string): string {
 
 describe('the published UI runtime contract', () => {
   const api = readFileSync(new URL('../api/ui-v2.api.md', import.meta.url), 'utf8');
-  const snapshot = new URL('../contract/snapshots/host-ui-runtime@2.json', import.meta.url);
-  const committed: RuntimeSurface = JSON.parse(readFileSync(snapshot, 'utf8'));
+  const snapshot = new URL('../../../backend/internal/contractindex/snapshots/host__ui-runtime@2.json', import.meta.url);
+  const committed: Snapshot = JSON.parse(readFileSync(snapshot, 'utf8'));
 
   it('regenerates the committed snapshot from the complete API report', () => {
     expect(runtimeSurface(api, committed)).toStrictEqual(committed);
@@ -27,7 +36,7 @@ describe('the published UI runtime contract', () => {
   describe('the real approved list against the revision-12 snapshot', () => {
     const named = ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'];
     const similar = ['useResourcesX', 'AcquiredResourcePageInfo'];
-    const before: RuntimeSurface = {
+    const before: Snapshot = {
       ...committed,
       revision: 12,
       items: [
@@ -99,8 +108,9 @@ describe('runtime surface items', () => {
       id: 'host/ui-runtime@2',
       native: '@omniviewdev/runtime/ui/v2',
       direction: 'provided',
-      kind: ['ts'],
+      kind: ['ts', 'shared-module'],
       revision: 0,
+      digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
       items: [
         'export:Mode',
         'export:Reader',
@@ -113,6 +123,7 @@ describe('runtime surface items', () => {
         'member:Reader.id',
         'member:Reader.read',
         'member:Result.data',
+        'member:Result.data.value',
         'member:Result.error',
         'member:Result.id',
         'member:Result.ok',
@@ -172,6 +183,78 @@ describe('runtime surface items', () => {
   });
 });
 
+it('refuses a host-supplied mark that names no type of the surface', () => {
+  const marked = { ...identity, direction: 'produced' as const, hostSupplied: ['Gone'] };
+  expect(() => contractSurface(marked, identity.items(repository))).toThrow('Gone is marked as host-supplied');
+});
+
+describe('every reachable shape', () => {
+  const nested = report(`
+    interface Hidden { kept: { deep: string }; }
+    export function use(options: { wide?: boolean }): Promise<{ rows: readonly { id: string }[]; next(): Hidden }>;
+  `);
+
+  it('lists the members of unexported types, parameters, results and objects inside them', () => {
+    expect(runtimeSurface(nested).items.map(({ key }) => key)).toStrictEqual([
+      'export:use',
+      'member:Hidden.kept',
+      'member:Hidden.kept.deep',
+      'member:use.().next',
+      'member:use.().rows',
+      'member:use.().rows.id',
+      'member:use.(0).wide',
+    ]);
+  });
+
+  it('lists what a utility type gives, and nothing that it leaves out of its input', () => {
+    const projected = report(`
+      export type Kept = Pick<{ keep: { deep: string }; drop: { gone: string } }, 'keep'>;
+      export type Loose = Partial<{ a: { b: string } }>;
+      export type Named = Record<'k', { x: string }>;
+      export type Listed = Readonly<ReadonlyArray<{ id: string }>>;
+      export type Open = Readonly<Record<string, { y: string }>>;
+    `);
+    expect(runtimeSurface(projected).items.map(({ key }) => key).filter((key) => key.startsWith('member:'))).toStrictEqual([
+      'member:Kept.keep',
+      'member:Kept.keep.deep',
+      'member:Listed.id',
+      'member:Loose.a',
+      'member:Loose.a.b',
+      'member:Named.k',
+      'member:Named.k.x',
+      'member:Open.y',
+    ]);
+  });
+
+  it('lists the named keys of a mapped type written inside a member, and the template of one with open keys', () => {
+    const mapped = report(`
+      export type Inline = { head: { readonly [K in 'name' | 'added']: string } };
+      export type Deep = { head: { readonly [K in 'one']?: { x: string } } };
+      export type Open = { head: { readonly [K in string]: { y: string } } };
+      export type Generic<N extends string> = { head: { readonly [K in N]: { z: string } } };
+    `);
+    expect(runtimeSurface(mapped).items.map(({ key }) => key).filter((key) => key.startsWith('member:'))).toStrictEqual([
+      'member:Deep.head',
+      'member:Deep.head.one',
+      'member:Deep.head.one.x',
+      'member:Generic.head',
+      'member:Generic.head.z',
+      'member:Inline.head',
+      'member:Inline.head.added',
+      'member:Inline.head.name',
+      'member:Open.head',
+      'member:Open.head.y',
+    ]);
+  });
+
+  it.each([
+    ['member:Hidden.kept.deep', 'deep: string', 'other?: never'],
+    ['member:use.().rows.id', 'id: string', ''],
+  ])('rejects the removal of %s', (key, from, to) => {
+    expect(() => runtimeSurface(report(nested.split('```ts\n')[1].split('\n```')[0].replace(from, to)), runtimeSurface(nested), [])).toThrow(key);
+  });
+});
+
 describe('owner-approved removals', () => {
   const withoutRow = report('export interface Row { id: string; label?: string; }');
   const previous = runtimeSurface(report('export interface Row { id: string; label?: string; } export const row: Row;'));
@@ -190,6 +273,16 @@ describe('owner-approved removals', () => {
     expect(runtimeSurface(withoutRow, next, [approval])).toStrictEqual(next);
   });
 
+  it('permits one member of an owner that stays, with what is inside it, and nothing beside it', () => {
+    const full = runtimeSurface(report('export interface Row { id: string; label?: { text: string }; }'));
+    const one: OwnerApprovedRemoval = { ...approval, exports: ['Row.label'], revision: full.revision + 1 };
+    const next = runtimeSurface(report('export interface Row { id: string; }'), full, [one]);
+    expect(next.items.map(({ key }) => key)).toStrictEqual(['export:Row', 'member:Row.id']);
+    expect(() => runtimeSurface(report('export interface Row { label?: { text: string }; }'), full, [one])).toThrow('Row.label');
+    expect(() => runtimeSurface(report('export interface Row { x?: number; }'), full, [one])).toThrow();
+    expect(() => runtimeSurface(report('export interface Row { id: string; }'), full, [{ ...one, exports: ['Row.never'] }])).toThrow('Row.never');
+  });
+
   it('refuses a removal that is not listed, even beside a listed one', () => {
     expect(() => runtimeSurface(withoutRow, previous, [])).toThrow('export:row');
     expect(() => runtimeSurface(report('export interface Row { id: string; }'), previous, [approval])).toThrow('member:Row.label');
@@ -201,7 +294,7 @@ describe('owner-approved removals', () => {
     const exists = report('export interface Row { id: string; label?: string; } export const row: Row;');
     expect(() => runtimeSurface(exists, previous, [approval])).toThrow('row');
     expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, exports: ['row', 'never'] }])).toThrow('never');
-    expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, surface: 'host/other@2' }])).toThrow('host/other@2');
+    expect(() => generate(repository, [{ ...approval, surface: 'host/other@2' }])).toThrow('host/other@2');
     expect(() => runtimeSurface(withoutRow, previous, [{ ...approval, revision: approval.revision + 1 }])).toThrow('revision');
     const spent = runtimeSurface(withoutRow, previous, [approval]);
     expect(() => runtimeSurface(exists, spent, [approval])).toThrow('row');
@@ -209,7 +302,7 @@ describe('owner-approved removals', () => {
 
   it('records every entry with the surface, its exports, a pull request and a reason', () => {
     for (const entry of approvedRemovals) {
-      expect(entry.surface).toBe('host/ui-runtime@2');
+      expect(surfaces.map(({ id }) => id)).toContain(entry.surface);
       expect(entry.exports.length).toBeGreaterThan(0);
       expect(Number.isSafeInteger(entry.pr) && entry.pr > 0).toBe(true);
       expect(entry.reason).toMatch(/^[^\n]+$/);

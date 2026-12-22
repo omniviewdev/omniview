@@ -62,7 +62,7 @@ func TestAHostFamilysToolsAreNamedByTheirHostIDs(t *testing.T) {
 		"omniview/graph.action_runs.v1": "omniview_graph_action_runs",
 		"omniview/fixture.echo.v12":     "omniview_fixture_echo",
 	}
-	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(slices.Sorted(maps.Keys(names))...)})
+	catalog, calls := catalogOf([]toolcatalog.HostTools{hostFamilyOf(slices.Sorted(maps.Keys(names))...)})
 
 	require.Len(t, catalog, len(names))
 	for _, info := range catalog {
@@ -88,7 +88,7 @@ func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 		"omniview/Dev.plugins.v1", "omniview/dev.actionRuns.v1", "acme/dev.plugins.v1",
 		"omniview/" + strings.Repeat("a", 60) + ".b.v1", // The name in MCP would pass 64 bytes.
 	}
-	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(refused...)})
+	catalog, calls := catalogOf([]toolcatalog.HostTools{hostFamilyOf(refused...)})
 
 	require.Len(t, catalog, len(refused))
 	for _, info := range catalog {
@@ -150,7 +150,7 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 	_, err = toolcatalog.Admit("alpha", short, toolcatalog.PluginKind)
 	require.NoError(t, err, "the document fits under the MCP name, which has no major")
 
-	catalog, calls := hostCatalog([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{tool}}})
+	catalog, calls := catalogOf([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{tool}}})
 	require.Len(t, catalog, 1)
 	require.Equal(t, StatusInvalidSchema, catalog[0].Status)
 	require.Empty(t, calls)
@@ -158,7 +158,7 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 
 // A name does not say which id it came from. A family that writes one name twice is not offered either tool, so that a call by name never reaches the handler of the other.
 func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
-	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(
+	catalog, calls := catalogOf([]toolcatalog.HostTools{hostFamilyOf(
 		"omniview/fixture.echo.v1", "omniview/fixture.echo.v2", // Two majors of one id.
 		"omniview/fixture_a.b.v1", "omniview/fixture.a_b.v1", // An underscore in two places.
 		"omniview/fixture.alone.v1",
@@ -182,7 +182,7 @@ func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
 
 // A plugin's action cannot take a name of a host tool, whichever way it writes it: the plugin that bears the family's id, or one whose id and action id join to the same name.
 func TestAPluginActionCannotTakeTheNameOfADevTool(t *testing.T) {
-	hosted, _ := hostCatalog([]toolcatalog.HostTools{hostFamilyOf("omniview/dev.plugins.v1")})
+	hosted, _ := catalogOf([]toolcatalog.HostTools{hostFamilyOf("omniview/dev.plugins.v1")})
 	catalog := actionCatalog(map[string][]sdkaction.Descriptor{
 		ident.HostPlugin: {optedIn(hostToolOf("dev_plugins", sdkaction.EffectRead).Descriptor)},
 		"omniview_dev":   {optedIn(hostToolOf("plugins", sdkaction.EffectRead).Descriptor)},
@@ -217,7 +217,7 @@ func TestTheHostCatalogAndTheRelayReadAFamilyAlike(t *testing.T) {
 	}
 	require.Equal(t, []string{"omniview/fixture.echo.v1"}, listed)
 
-	relayCatalog, calls := hostCatalog([]toolcatalog.HostTools{family})
+	relayCatalog, calls := catalogOf([]toolcatalog.HostTools{family})
 	status := map[string]string{}
 	for _, info := range relayCatalog {
 		status[info.Name] = info.Status
@@ -338,7 +338,7 @@ func TestPluginActionActivityUsesItsFullMCPName(t *testing.T) {
 // that advertises an id of the host's namespace before the relay sees it.
 func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 	t.Run("a host family", func(t *testing.T) {
-		catalog, calls := hostCatalog([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{
+		catalog, calls := catalogOf([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
 		}}})
 		status := map[string]string{}

@@ -27,7 +27,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 			<-release
 		}
 	}
-	h.relay.requestDiscovery()
+	h.relay.builder.Request()
 	<-started
 	defer func() {
 		select {
@@ -58,11 +58,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 	require.True(t, failed)
 	require.Equal(t, "tool alpha_ping is disabled in Omniview AI Tools settings", text)
 	close(release)
-	require.Eventually(t, func() bool {
-		h.relay.mu.Lock()
-		defer h.relay.mu.Unlock()
-		return !h.relay.discoveryRunning
-	}, 5*time.Second, time.Millisecond)
+	settle(h.relay)
 	require.NotContains(t, toolNames(t, session), "alpha_ping", "old discovery must not restore old policy")
 	require.EqualValues(t, 1, calls.Load(), "policy changes must not trigger resource rediscovery")
 }
@@ -79,7 +75,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 			<-release
 		}
 	}
-	h.relay.requestDiscovery()
+	h.relay.builder.Request()
 	<-started
 	defer func() {
 		select {
@@ -95,11 +91,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 		h.relay.inventoryChanged()
 	}
 	close(release)
-	require.Eventually(t, func() bool {
-		h.relay.mu.Lock()
-		defer h.relay.mu.Unlock()
-		return !h.relay.discoveryRunning
-	}, 5*time.Second, time.Millisecond)
+	settle(h.relay)
 	require.EqualValues(t, 2, calls.Load(), "burst must request only one follow-up discovery")
 	views, err := h.service.ListTools(Scope{})
 	require.NoError(t, err)
@@ -177,19 +169,15 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 		return ""
 	}
 	replace("intermediate inventory")
-	h.relay.requestDiscovery()
+	h.relay.builder.Request()
 	<-copied // the first pass holds the descriptors as they are declared now
 	replace("current inventory")
-	h.relay.requestDiscovery()
+	h.relay.builder.Request()
 	close(firstRelease)
 	<-secondStarted // the first pass ended with its copy, which is not published; the second has begun
 	require.Equal(t, "pings", description(), "dirty discovery must not publish intermediate descriptors")
 	close(secondRelease)
-	require.Eventually(t, func() bool {
-		h.relay.mu.Lock()
-		defer h.relay.mu.Unlock()
-		return !h.relay.discoveryRunning
-	}, 5*time.Second, time.Millisecond)
+	settle(h.relay)
 	require.Equal(t, "current inventory", description())
 }
 
@@ -216,7 +204,7 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 			<-release
 		}
 	}
-	h.relay.requestDiscovery()
+	h.relay.builder.Request()
 	<-started
 	changed := make(chan struct{})
 	go func() {
@@ -235,10 +223,6 @@ func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 	_, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "never_offered"})
 	require.ErrorContains(t, err, "unknown tool", "the SDK still handles names the relay never offered")
 	close(release)
-	require.Eventually(t, func() bool {
-		h.relay.mu.Lock()
-		defer h.relay.mu.Unlock()
-		return !h.relay.discoveryRunning
-	}, 5*time.Second, time.Millisecond)
+	settle(h.relay)
 	require.NotContains(t, toolNames(t, session), fakeEchoName, "stale discovery must not restore removed tool")
 }

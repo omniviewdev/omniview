@@ -30,6 +30,9 @@ import (
 // the reach. A named connection selects its own environments even with links on. The relationships of the answer that keys made say what joined their ends, in the host's terms, and
 // never the value of a key of a kind that the host stores as a hash. Only the host and the person's own window follow links (see [Hub.FollowsLinks]): the statement of an agent is planned and run with none,
 // whatever its request says.
+//
+// Only the host and a window may call a procedure through a statement: the history is told to refuse it for every other kind of caller
+// (see [graphhistory.StatementQuery.NoProcedures]), whatever a tool checked of the text before.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err
@@ -72,7 +75,9 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 // was asked for first and costs no more than the budget allows. It returns the answer, or the diagnostic of a refusal that may be shown, or the error that tells why there is none.
 func (c *call) explainedThenRun(ctx context.Context, request *StatementRequest, budget StatementBudget) (graphhistory.StatementResult, *Diagnostic, error) {
 	query := graphhistory.StatementQuery{
-		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: c.link != nil, Weak: c.link.weak(), Explain: true, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
+		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: c.link != nil, Weak: c.link.weak(), Explain: true,
+		// The kind of the principal of this call decides it, and no member of a request does.
+		NoProcedures: !windowOrHost(c.principal.Kind()), MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	}
 	plan, diagnostic, err := c.askStatement(ctx, query, request.Text)
 	if err != nil || diagnostic != nil || request.Explain {
