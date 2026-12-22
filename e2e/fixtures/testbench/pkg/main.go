@@ -170,7 +170,7 @@ func (p *provider) diagnostics(ctx context.Context, target resource.ReadTarget) 
 		return resource.Record{}, err
 	}
 	bodyJSON, err := json.Marshal(map[string]any{
-		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.59.0",
+		"testOnly": true, "pluginID": pluginID, "sdkVersion": "v0.61.0",
 		"capabilities": []string{"resource"}, "operations": []string{"enumerate", "get"},
 		"stateIsolationContract": config.StateIsolationCapability,
 		"stateRoot":              root, "pluginRoot": pluginRoot.Name(), "dataRoot": dataRoot.Name(), "storageRoot": storePath,

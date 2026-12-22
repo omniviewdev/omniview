@@ -4,6 +4,8 @@ One entry per breaking change to a surface the host or the plugin SDK owns. A br
 
 Entries are newest first, keyed by surface id. Surfaces with a persisted format also state the data migration step.
 
+A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/plugins/MIGRATING.md#when-a-surface-changes-its-major), not here.
+
 ## Entry template
 
 ```md

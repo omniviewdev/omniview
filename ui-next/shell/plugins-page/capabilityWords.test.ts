@@ -7,6 +7,10 @@ describe('the word for a declared capability', () => {
     expect(capabilityWord('agent')).toBe('Agent guidance');
   });
 
+  it('says what a signals plugin declares in the words of what it serves', () => {
+    expect(capabilityWord('signals')).toBe('Metrics, logs and events');
+  });
+
   it('says a kind this version does not know as its own text, capitalised', () => {
     expect(capabilityWord('gadgets')).toBe('Gadgets');
   });

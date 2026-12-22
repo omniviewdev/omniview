@@ -97,7 +97,7 @@ export function useFrameDecoration({ layout, model, groups, lanes, shaped, direc
   const bands = useMemo(() => drawing === undefined ? NO_BANDS : laneBands(drawing, lanes ?? [], direction), [drawing, lanes, direction]);
   const outlines = useMemo(() => drawing === undefined || model === undefined || boundaries === undefined
     ? NO_BOUNDARIES
-    : boundaryRuns(drawing, boundaries, { model, direction, visibleIds, bands }), [drawing, model, boundaries, direction, visibleIds, bands]);
+    : boundaryRuns(drawing, boundaries, { model, direction, visibleIds, bands, docked: shaped?.docked }), [drawing, model, boundaries, direction, visibleIds, bands, shaped]);
   return useMemo(() => labels === undefined || drawing === undefined ? undefined : {
     ...labels, ...outlines, bands, direction, crossings, controls, onCollapse,
   }, [labels, drawing, outlines, bands, direction, crossings, controls, onCollapse]);

@@ -446,23 +446,24 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		return
 	}
-	if !s.admitPointOpen(attempt, request.Generation) {
-		return
-	}
-	// The last check before the plugin is asked: a catalog committed since the session read its own may have changed how its object reads.
-	if !s.objectReadCurrent() {
-		s.retireObjectRead(request.Generation)
-		return
-	}
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
-	openCtx, openSpan := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
-	openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
-	stream, err := opener.OpenSourceStream(openCtx, request)
+	// The plugin is asked only as the last check of who reads the session, and of how its object is read, allows.
+	stream, made, err := s.admitOpen(ctx, request.Generation, func(admitted context.Context) (resourcev2.SourceStream, error) {
+		openCtx, openSpan := startSourceSpan(admitted, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
+		openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
+		opened, openErr := opener.OpenSourceStream(openCtx, request)
+		code := ""
+		if openErr != nil {
+			code = sourceTraceError(openErr)
+		}
+		endSourceSpan(openSpan, code)
+		return opened, openErr
+	})
+	if !made {
+		return
+	}
 	if err != nil {
 		recordFailure(sourceTraceError(err), "open")
-	}
-	endSourceSpan(openSpan, failure)
-	if err != nil {
 		if resourceplugin.IsFatalSourceTransportError(err) {
 			go s.coordinator.ctrl.retireFatalSourceTransport(s.pluginID, expected, err)
 			return

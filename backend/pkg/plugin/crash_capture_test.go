@@ -127,7 +127,7 @@ func TestHandlePluginCrashRecordsReportOnce(t *testing.T) {
 	pm := crashingManager(t, "crashy")
 	writePluginCrashFixture(t, pm, "crashy", "sess1")
 
-	pm.HandlePluginCrash("crashy")
+	pm.reportCrash("crashy")
 	spans := crashSpans(recorder)
 	require.Len(t, spans, 1)
 	attrs := map[string]string{}
@@ -140,8 +140,13 @@ func TestHandlePluginCrashRecordsReportOnce(t *testing.T) {
 	require.Len(t, attrs["omniview.crash.fingerprint"], 16)
 	fingerprint := attrs["omniview.crash.fingerprint"]
 
+	// A second report of the process while the plugin is recovering is the same crash.
+	pm.reportCrash("crashy")
+	require.Len(t, crashSpans(recorder), 1)
+
 	// The same report is not recorded again by the next crash of the plugin, nor by the next start.
-	pm.HandlePluginCrash("crashy")
+	pm.records["crashy"].Phase = lifecycle.PhaseRunning
+	pm.reportCrash("crashy")
 	spans = crashSpans(recorder)
 	require.Len(t, spans, 2)
 	for _, kv := range spans[1].Attributes() {
@@ -158,7 +163,7 @@ func TestHandlePluginCrashWithoutReportKeepsExitStatusClass(t *testing.T) {
 	ring := pm.newStderrRing("old")
 	_, _ = ring.Write([]byte("fatal error: out of memory\n"))
 
-	pm.HandlePluginCrash("old")
+	pm.reportCrash("old")
 
 	spans := crashSpans(recorder)
 	require.Len(t, spans, 1)
@@ -203,7 +208,7 @@ func TestHandlePluginCrashRecordsUncleanSessionOfUnexpectedExit(t *testing.T) {
 	pm := crashingManager(t, "died")
 	writePluginSession(t, pm, "died", "unclean1", "")
 
-	pm.HandlePluginCrash("died")
+	pm.reportCrash("died")
 
 	spans := crashSpans(recorder)
 	require.Len(t, spans, 1)
@@ -222,7 +227,7 @@ func TestHandlePluginCrashRecordsEarlierReportAsEvent(t *testing.T) {
 	writePluginCrashFixture(t, pm, "crashy", "sess1")
 	writePluginCrashFixture(t, pm, "crashy", "sess2")
 
-	pm.HandlePluginCrash("crashy")
+	pm.reportCrash("crashy")
 
 	require.Len(t, crashSpans(recorder), 1)
 	var events int

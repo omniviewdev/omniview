@@ -116,7 +116,7 @@ type Controller interface {
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
-	SetCrashCallback(cb func(pluginID string))
+	SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend))
 	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
 	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
 	// the connection discovery effect asks for.
@@ -286,7 +286,7 @@ type controller struct {
 	graphMetadata sourceMemberLedger
 	graphResults  sourceMemberLedger
 
-	onCrashCallback  func(pluginID string)
+	onCrashCallback  func(pluginID string, backend plugintypes.PluginBackend)
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
 	pluginStoreFn    func(pluginID string) (*appstate.ScopedRoot, error)
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
@@ -367,8 +367,8 @@ func NewController(
 	return c
 }
 
-// SetCrashCallback sets the function called when a plugin crash is detected.
-func (c *controller) SetCrashCallback(cb func(pluginID string)) {
+// SetCrashCallback sets the function called when a plugin crash is detected, with the backend of the process that crashed.
+func (c *controller) SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend)) {
 	c.onCrashCallback = cb
 }
 
@@ -1015,7 +1015,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		trace.WithAttributes(telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInteractive)))
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
-	provider, err := c.getLifecycle(ctx, pluginID)
+	generation, provider, err := c.lifecycleGeneration(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return types.ConnectionStatus{}, err
@@ -1038,7 +1038,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 			"errorClass",
 			telemetryutil.ErrorClass(err),
 		)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return types.ConnectionStatus{}, err
 	}
 	return c.displayedStatus(pluginID, status), nil
@@ -1387,7 +1387,7 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 			if err != nil && ctx.Err() == nil {
 				telemetry.RecordPluginStreamEvent(ctx, pluginID, "watch", "closed_error")
 				c.logger.Warnw(ctx, "connection watch failed", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
-				c.triggerCrashRecovery(pluginID, err, "connection")
+				c.triggerCrashRecovery(pluginID, generation, err, "connection")
 			}
 			return
 		case _, ok := <-connStream:
@@ -1617,24 +1617,23 @@ func isConnectionError(err error) bool {
 	return s.Code() == codes.Unavailable || s.Code() == codes.Internal
 }
 
-// checkConnectionError triggers crash recovery if the error is a connection error.
-func (c *controller) checkConnectionError(pluginID string, err error) {
+// checkConnectionError triggers crash recovery if the error is a connection error. generation is the plugin state that
+// the failed call was made on.
+func (c *controller) checkConnectionError(pluginID string, generation *pluginState, err error) {
 	if isConnectionError(err) {
-		c.triggerCrashRecovery(pluginID, err, "rpc")
+		c.triggerCrashRecovery(pluginID, generation, err, "rpc")
 	}
 }
 
-// triggerCrashRecovery invokes the crash callback once per plugin.
+// triggerCrashRecovery invokes the crash callback once for each generation of a plugin, with the backend of the
+// generation that failed, which may no longer be the one the plugin runs.
 // The "plugin/crash" event is emitted by HandlePluginCrash (the callback)
 // to avoid duplicate notifications when multiple listeners detect the same crash.
-func (c *controller) triggerCrashRecovery(pluginID string, err error, listener string) {
+func (c *controller) triggerCrashRecovery(pluginID string, generation *pluginState, err error, listener string) {
 	c.logger.Errorw(context.Background(), "plugin event stream died — plugin process may have crashed",
 		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err), "listener", listener)
 
-	c.pluginsMu.RLock()
-	ps, ok := c.plugins[pluginID]
-	c.pluginsMu.RUnlock()
-	if ok && c.onCrashCallback != nil {
-		ps.crashOnce.Do(func() { go c.onCrashCallback(pluginID) })
+	if generation != nil && c.onCrashCallback != nil {
+		generation.crashOnce.Do(func() { go c.onCrashCallback(pluginID, generation.backend) })
 	}
 }

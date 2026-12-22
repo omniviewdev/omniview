@@ -7,6 +7,7 @@ const WORDS: Readonly<Record<string, string>> = {
   networker: 'Port forwarding',
   log: 'Logs',
   metric: 'Metrics',
+  signals: 'Metrics, logs and events',
   settings: 'Settings',
   agent: 'Agent guidance',
 };

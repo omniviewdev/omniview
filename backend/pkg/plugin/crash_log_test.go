@@ -46,7 +46,7 @@ func TestPluginCrashContextStaysOutOfErrorLogs(t *testing.T) {
 	hc.recoveryStates["crash-test"] = &CrashRecoveryState{Attempts: maxCrashRetries, NextBackoff: maxCrashBackoff}
 	pm.healthChecker = hc
 
-	pm.HandlePluginCrash("crash-test")
+	pm.reportCrash("crash-test")
 
 	var keptLocally bool
 	for _, record := range sink.Records() {

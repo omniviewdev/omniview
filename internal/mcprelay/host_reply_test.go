@@ -11,9 +11,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout/agentouttest"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
@@ -26,7 +26,7 @@ const (
 // fillFamily is a host family with one read whose answer a test sets, and that says what room the relay gave it.
 type fillFamily struct {
 	mu     sync.Mutex
-	answer func() (*actions.MCPReply, error)
+	answer func() (*toolcatalog.Reply, error)
 	room   int
 	size   int
 }
@@ -34,7 +34,7 @@ type fillFamily struct {
 func (f *fillFamily) ID() string              { return ident.HostPlugin }
 func (f *fillFamily) Name() string            { return "Omniview" }
 func (f *fillFamily) Subscribe(func()) func() { return func() {} }
-func (f *fillFamily) set(answer func() (*actions.MCPReply, error)) {
+func (f *fillFamily) set(answer func() (*toolcatalog.Reply, error)) {
 	f.mu.Lock()
 	f.answer = answer
 	f.mu.Unlock()
@@ -47,23 +47,23 @@ func (f *fillFamily) heard() (int, int) {
 	return f.room, f.size
 }
 
-func (f *fillFamily) Tools() []actions.MCPHostTool {
-	return []actions.MCPHostTool{{
+func (f *fillFamily) Tools() []toolcatalog.HostTool {
+	return []toolcatalog.HostTool{{
 		Descriptor: sdkaction.Descriptor{ID: fillID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		Handler: func(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 			f.mu.Lock()
 			answer := f.answer
 			f.room, f.size = agentout.BodyBytesFrom(ctx), agentout.ResponseBytesFrom(ctx)
 			f.mu.Unlock()
 			result, err := answer()
-			return actions.MCPHostResult{MCPReply: result, Outcome: sdkaction.OutcomeSucceeded}, err
+			return toolcatalog.HostResult{Reply: result, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
 	}}
 }
 
-func jsonAnswer(t testing.TB, v any) func() (*actions.MCPReply, error) {
+func jsonAnswer(t testing.TB, v any) func() (*toolcatalog.Reply, error) {
 	t.Helper()
-	return func() (*actions.MCPReply, error) { return actions.MCPJSONReply(v) }
+	return func() (*toolcatalog.Reply, error) { return toolcatalog.JSONReply(v) }
 }
 
 // callFill calls the family's read and returns the result.
@@ -131,7 +131,7 @@ func TestACredentialThatAControlSplitsDoesNotSurviveTheQuote(t *testing.T) {
 	const split = "AKIAIOS\u202eFODNN7EXAMPLE"
 	body, err := json.Marshal(map[string]string{"line": "built with " + split})
 	require.NoError(t, err)
-	answer := &actions.MCPReply{Content: []actions.MCPText{{Text: string(body)}}, StructuredContent: body}
+	answer := &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body)}}, StructuredContent: body}
 	for name, reply := range map[string]*mcp.CallToolResult{
 		"plugin": mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", answer)),
 		"host":   mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, answer)),
@@ -144,7 +144,7 @@ func TestACredentialThatAControlSplitsDoesNotSurviveTheQuote(t *testing.T) {
 			require.NotContains(t, written, "AKIAIOS", name)
 		}
 	}
-	plain := &actions.MCPReply{Content: []actions.MCPText{{Text: "built with " + split}}}
+	plain := &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: "built with " + split}}}
 	require.NotContains(t, blockText(t, mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", plain)).Content[0]), "FODNN7EXAMPLE")
 	require.NotContains(t, blockText(t, mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, plain)).Content[0]), "FODNN7EXAMPLE")
 }
@@ -155,7 +155,7 @@ func TestAJSONLogLineHasItsCredentialsRemoved(t *testing.T) {
 	for _, line := range lines {
 		body, err := json.Marshal(map[string]any{"entries": []map[string]string{{"message": line}}})
 		require.NoError(t, err)
-		answer := &actions.MCPReply{Content: []actions.MCPText{{Text: string(body)}}, StructuredContent: body}
+		answer := &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body)}}, StructuredContent: body}
 		for name, reply := range map[string]*mcp.CallToolResult{
 			"plugin": mustReply(pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: "alpha"}, "", answer)),
 			"host":   mustReply(hostToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: ident.HostPlugin, Name: fillID, Host: true}, answer)),
@@ -196,8 +196,8 @@ func TestAHostFamilysBodyThatFillsTheRoomFitsAndOneMoreIsRefused(t *testing.T) {
 		require.LessOrEqual(t, agentout.BodyCost(body(fits)), room)
 		require.Greater(t, agentout.BodyCost(body(fits+1)), room)
 
-		family.set(func() (*actions.MCPReply, error) {
-			return &actions.MCPReply{Content: []actions.MCPText{{Text: string(body(fits))}}, StructuredContent: body(fits)}, nil
+		family.set(func() (*toolcatalog.Reply, error) {
+			return &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body(fits))}}, StructuredContent: body(fits)}, nil
 		})
 		result := callFill(t, session)
 		require.False(t, result.IsError)
@@ -206,8 +206,8 @@ func TestAHostFamilysBodyThatFillsTheRoomFitsAndOneMoreIsRefused(t *testing.T) {
 		require.LessOrEqual(t, got, size, "at %d", size)
 		require.Less(t, size-got, 2, "the family and the relay measure the same: what is left is less than one more byte of each copy, at %d", size)
 
-		family.set(func() (*actions.MCPReply, error) {
-			return &actions.MCPReply{Content: []actions.MCPText{{Text: string(body(fits + 1))}}, StructuredContent: body(fits + 1)}, nil
+		family.set(func() (*toolcatalog.Reply, error) {
+			return &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body(fits + 1))}}, StructuredContent: body(fits + 1)}, nil
 		})
 		result = callFill(t, session)
 		require.Nil(t, result.StructuredContent, "at %d", size)
@@ -229,7 +229,7 @@ func TestTheFrameAndTheCostOfABodyAreTheSizeOfTheResult(t *testing.T) {
 		for _, c := range agentouttest.Corpus() {
 			body, err := json.Marshal(map[string]any{"said": c.Text, "list": []int{1, 2}})
 			require.NoError(t, err)
-			reply, err := hostToolResult(ctx, tool, &actions.MCPReply{Content: []actions.MCPText{{Text: string(body)}}, StructuredContent: body})
+			reply, err := hostToolResult(ctx, tool, &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(body)}}, StructuredContent: body})
 			require.NoError(t, err)
 			if reply.IsError || reply.StructuredContent == nil {
 				continue // refused: the corpus is not larger than the least size
@@ -250,14 +250,14 @@ func TestAHostFamilysErrorIsItsSentenceAndAtMostTheSize(t *testing.T) {
 	session := h.connect(t, nil)
 	for _, size := range replySizes() {
 		require.NoError(t, h.service.SetResponseBytes(h.settingsCtx, size))
-		family.set(func() (*actions.MCPReply, error) { return actions.MCPErrorReply("FORBIDDEN: nothing to read."), nil })
+		family.set(func() (*toolcatalog.Reply, error) { return toolcatalog.ErrorReply("FORBIDDEN: nothing to read."), nil })
 		result := callFill(t, session)
 		require.True(t, result.IsError)
 		require.Equal(t, "FORBIDDEN: nothing to read.", blockText(t, result.Content[0]))
 		require.Nil(t, result.Meta)
 
-		family.set(func() (*actions.MCPReply, error) {
-			return actions.MCPErrorReply("%s", strings.Repeat("&", 3*size)), nil
+		family.set(func() (*toolcatalog.Reply, error) {
+			return toolcatalog.ErrorReply("%s", strings.Repeat("&", 3*size)), nil
 		})
 		result = callFill(t, session)
 		require.True(t, result.IsError)

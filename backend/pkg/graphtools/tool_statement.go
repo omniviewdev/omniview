@@ -38,6 +38,7 @@ func statementSpec() spec {
 			" reads of the history, " + strconv.Itoa(budget.Anchors) + " starting resources and " + strconv.Itoa(budget.Rows) + " rows. Name the resource that a statement starts from, and add a LIMIT, to make it cheaper. " +
 			"An answer has columns, rows of typed cells, the resources and relationships that the rows name, what the plan costs, your budget, and how far to trust it. A cell that names a resource or a relationship is a position in nodes or in edges. " +
 			"It follows only declared relationships, never links made from keys. Credential-like values are withheld. Column filtering is best-effort: it checks the returned name, which an alias can change.",
+		keywords:  []string{"query", "statement", "cypher", "traverse"},
 		operation: graphquery.OperationStatement,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			"text": name("The statement, at most " + strconv.Itoa(graphquery.MaxStatementBytes/kibibyte) + " KiB. It reads the recorded history and writes nothing. A name that holds other characters than letters, digits and underscores is written in backticks."),

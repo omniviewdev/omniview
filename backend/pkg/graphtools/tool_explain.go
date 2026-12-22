@@ -16,6 +16,7 @@ func explainSpec() spec {
 		label: "Explain how two resources are related",
 		description: "Say why two resources of one connection are related, or why they are not: the chain of relationships that joins them, either way. " +
 			"The reason says whether nothing joins them, whether the history cannot say, or whether one of them is out of reach.",
+		keywords:  []string{"explain", "why", wordRelated, "connected", wordDependencies},
 		operation: graphquery.OperationExplain,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			"a":    targetSchema("One of the two resources."),

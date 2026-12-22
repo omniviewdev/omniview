@@ -737,7 +737,9 @@ func TestAWatcherLeavesALoadThatIsNotTheRunningOneAlone(t *testing.T) {
 	link.pm.refreshDevExtension(load, next)
 	link.requireQuiet(t, "a snapshot for a load that is not the running one")
 	stub.serve(t, true, "page-2", devAssets("v2"))
-	watcher.poll(t)
+	// The step is called here and not by a tick: a tick's poll can still be on its way when the publication ends, and then
+	// it replaces the load and the watcher stops.
+	link.pm.pollDevExtension(load)
 	require.EqualValues(t, 1, stub.requests.Load(), "the dev server is not asked about it")
 	link.pm.endArchivePersistence("flux")
 	require.Equal(t, generation, extensionGeneration(t, link.pm, "flux"), "an aborted publication leaves the load as it was")

@@ -19,6 +19,7 @@ const GROUP = 'sg-0a1b2c3d4e5f60002';
 
 const GADGET_PAGE: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/gadgets',
   definition: { kind: 'Gadget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ scope: [], source: { state: { kind: 'ready' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };

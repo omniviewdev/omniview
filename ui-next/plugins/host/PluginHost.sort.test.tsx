@@ -86,6 +86,7 @@ function sortable(title: string, defaultSort?: DataTableSort): ListPageV1<Row> {
 
 const sprocketPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],

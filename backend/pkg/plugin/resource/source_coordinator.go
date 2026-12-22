@@ -478,7 +478,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	}
 	target = sourceInterestTarget(target)
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
-	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
+	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil, unconditional: sc.ctrl.boundary.Unconditional(ctx)}
 	interest.joinPolicy = policy
 	if object != nil && interest.window {
 		object.window = interest.owner
@@ -680,10 +680,15 @@ type sourceInterest struct {
 	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
 	holdsView bool
 	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
-	demand     bool
-	joinPolicy sourceJoinPolicy
+	demand bool
+	// unconditional says that the host admits the interest's principal whatever it asks (invocation.Boundary.Unconditional).
+	unconditional bool
+	joinPolicy    sourceJoinPolicy
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
-	retired       atomic.Bool
+	retired atomic.Bool
+	// refused says that the host refused the interest's principal: whatever reads it is told the host's refusal. It is set under the session's and the
+	// coordinator's locks.
+	refused       bool
 	ctx           context.Context
 	target        resourcev2.ReadTarget
 	session       *sourceSession
@@ -899,7 +904,11 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 				views = append(views, v)
 			}
 		}
-		s.endReadInterestLocked(interest, errSourceReadClosed)
+		end := errSourceReadClosed
+		if interest.refused {
+			end = errSourceReadDenied
+		}
+		s.endReadInterestLocked(interest, end)
 		sc.closeInterestLocked(interest)
 		owners = append(owners, interest.owner)
 	}

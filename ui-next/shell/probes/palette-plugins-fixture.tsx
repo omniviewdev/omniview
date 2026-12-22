@@ -54,6 +54,7 @@ if (!ALIASES && !CONNECTION) {
 /** A page that draws nothing: the palette's rows lead to it, and what is under test is that they open it. */
 const itemPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/items',
   definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };

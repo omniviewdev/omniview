@@ -16,12 +16,12 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -115,7 +115,7 @@ func withStatement(text string, more ...map[string]any) map[string]any {
 	return arguments
 }
 
-func (w *world) statement(text string, more ...map[string]any) actions.MCPHostResult {
+func (w *world) statement(text string, more ...map[string]any) toolcatalog.HostResult {
 	w.t.Helper()
 	return w.call("statement", withStatement(text, more...))
 }
@@ -752,7 +752,7 @@ func statementWorlds(t *testing.T, expanded bool, script *graphhistory.Statement
 	return base, closed, holder, []*askedStatements{baseCalls, closedCalls, holderCalls}
 }
 
-func requireExpandedStatement(t *testing.T, text, limited string, want actions.MCPHostResult) {
+func requireExpandedStatement(t *testing.T, text, limited string, want toolcatalog.HostResult) {
 	t.Helper()
 	read := answer(t, want)
 	require.NotContains(t, read, "diagnostic")
@@ -966,7 +966,7 @@ func TestStatementCancelledWhileSizingDoesNotDeliverTheAnswer(t *testing.T) {
 	reply, err := w.family.handler(s)(ctx, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, sdkaction.OutcomeCancelled, reply.Outcome)
-	require.Nil(t, reply.MCPReply)
+	require.Nil(t, reply.Reply)
 }
 
 // An agent that is told nothing of the statement it ran in the record of the call: the span of the call is named by the tool and holds the size of the answer, and none of its text, its
@@ -979,7 +979,7 @@ func TestStatementSpanTellsNothingOfTheStatementItsParametersOrItsAnswer(t *test
 	w := newWorld(t, false)
 	const marker = "ZZTOP-marker"
 	reply := w.statement("MATCH (p:pods {scope: '"+defaultScope()+"', name: '"+marker+"'}) RETURN p.name", map[string]any{"params": map[string]any{"who": marker}})
-	require.NotNil(t, reply.MCPReply)
+	require.NotNil(t, reply.Reply)
 	w.statement(everyPod)
 	diagnostic, _ := newStatementWorld(t, false, func(config *graphquery.Config) {
 		config.Reader = refusingStatements{Reader: config.Reader, diagnostic: graphhistory.Diagnostic{Message: "unknown property " + marker, Code: "UNKNOWN_PROPERTY", Line: 1, Column: 8}}

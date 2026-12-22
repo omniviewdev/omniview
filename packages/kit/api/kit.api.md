@@ -2009,6 +2009,7 @@ export type GraphSceneEdge = {
     readonly from: string;
     readonly to: string;
     readonly spine?: boolean | undefined;
+    readonly quiet?: boolean | undefined;
     readonly path: GraphScenePath;
     readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
     readonly label: string | undefined;

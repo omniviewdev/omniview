@@ -1,8 +1,8 @@
 import React from 'react';
 import { CancelledError, hashKey, useQueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
-import { PluginContext } from '../context/plugins/PluginContext';
 import { parseAppError } from '../errors/parseAppError';
+import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useInResourcePrefetchScope } from '../hooks/resource/prefetchScope';
 import { useConnectionGeneration } from '../hooks/resource/useConnectionGeneration';
@@ -12,7 +12,7 @@ import type { SchemaAnswer } from '../resource/v2/schema';
 import type { Binding, BindingProjection, GraphAnswers, ObjectBinding, PluginGraphBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
-import { bindingOpenOf } from './open';
+import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, ownState, type DataState } from './state';
@@ -65,23 +65,6 @@ const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): 
  */
 const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
 
-/** A plain copy of the data a caller wrote: own enumerable fields only (a getter is read once), and no function, so that no `toJSON` of the caller's can change what is sent. */
-function plainCopy(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(plainCopy);
-  if (typeof value !== 'object' || value === null) return typeof value === 'function' ? undefined : value;
-  const copy: Record<string, unknown> = {};
-  for (const [name, field] of Object.entries(value)) {
-    if (typeof field !== 'function') copy[name] = plainCopy(field);
-  }
-  return copy;
-}
-
-/** The graph binding of a plugin's page, built from the data fields of the caller's value alone and with the plugin of the page, so that nothing the caller owns can omit or replace the plugin. */
-function pageGraphBinding(binding: PluginGraphBinding, plugin: string): PluginGraphBinding & { readonly plugin: string } {
-  const { read, request } = binding;
-  return { source: 'graph', read, request: plainCopy(request), plugin } as PluginGraphBinding & { readonly plugin: string };
-}
-
 /** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph is read apart (`useGraphBinding`), and only for a plugin's page. A source of a binding that is none of them is refused. */
 const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
 
@@ -101,34 +84,39 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
  * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders, unless the binding was not steadily `ready` (see `generation`), when the answer is fresh and renders once.
+ *
+ * The binding and the projection are taken as data alone (`dataOf`), and one that lacks what its open reads is refused. The plugin of a binding is the one the render is for (`useOwnerPluginId`), over what the binding says, so that the code of a
+ * plugin's bundle, which the loader binds to it, learns from an answer nothing of another plugin's types.
  */
 export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
-  return useBindingAs(undefined, binding, projection);
-}
-
-/**
- * `useBinding` for the code of one plugin, as the loader binds it (`ui-next/plugins/loader/importBundle.ts`): the plugin of a graph binding is the loader's, and nothing the binding or the React tree says. It is for the host and is not
- * exported through any entry a plugin imports; with no plugin it is `useBinding`. Every other source reads exactly as it does there.
- */
-export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>(boundPlugin: string | undefined, binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
   // The compiler's cache would only hold what the state below already holds, in the bytes of every window's entry.
   'use no memo';
   const queryClient = useQueryClient();
   const speculative = useInResourcePrefetchScope();
-  const context = React.useContext(PluginContext);
+  // The plugin is the host's: the bound one of a bundle's code, else the context of a page that has one.
+  const owner = useOwnerPluginId();
+  // The caller's values are read here once. What is decided, hashed and sent below is these copies of their data, never the values themselves.
+  const taken = dataOf(binding);
+  const cut = dataOf(projection);
+  const unreadable = taken === UNREADABLE || cut === UNREADABLE;
+  const asked = unreadable ? undefined : taken as Binding | PluginGraphBinding | undefined;
   // A graph binding is read through the graph's own view, under a plugin's page only, with the plugin of the page written into it. Outside a plugin's page it is refused, and reads nothing.
-  const isGraph = binding?.source === 'graph';
-  // The plugin is the host's: the loader's for the code of a bundle, else the context of a page that has one. Never anything in the binding.
-  const graphPlugin = boundPlugin ?? context?.pluginId;
-  const graphBinding = isGraph && graphPlugin !== undefined ? pageGraphBinding(binding as PluginGraphBinding, graphPlugin) : undefined;
+  const isGraph = asked?.source === 'graph';
+  const graphBinding = isGraph && owner !== undefined
+    ? { source: 'graph' as const, read: (asked as PluginGraphBinding).read, request: (asked as PluginGraphBinding).request, plugin: owner } as PluginGraphBinding & { readonly plugin: string }
+    : undefined;
   const graph = useGraphBinding(graphBinding);
-  // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names. The hooks below read nothing for it.
-  const refused = binding !== undefined && !isGraph && !served.includes(binding.source);
-  const sessionBinding = refused || isGraph ? undefined : (binding as Binding | undefined);
-  const named = sessionBinding && { ...sessionBinding, plugin: context?.pluginId ?? sessionBinding.plugin };
-  const key = named ? hashKey([named, projection ?? null]) : '';
+  // A value that is no binding of a source that a session, the catalog or the action hub answers (a plugin's code is not held to the types) is refused, whatever it names, and so is one that lacks what its open reads. The hooks below read nothing
+  // for it.
+  const unserved = unreadable || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
+  const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
+  const candidate = sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
+  const refused = unserved || candidate !== undefined && !isComplete(candidate) || isGraph && owner === undefined;
+  const named = refused ? undefined : candidate;
+  const taking = cut as BindingProjection | undefined;
+  const key = named ? hashKey([named, taking ?? null]) : '';
   /** What the first render of a key held: the open that its binding says. */
-  const select = () => ({ key, source: named?.source, open: named && bindingOpenOf(named, projection) });
+  const select = () => ({ key, source: named?.source, open: named && bindingOpenOf(named, taking) });
   const [held, setHeld] = React.useState(select);
   let selection = held;
   if (held.key !== key) {
@@ -198,7 +186,8 @@ export function useBindingAs<B extends Binding | PluginGraphBinding | undefined>
   }, [registry, open, source, viewKey, generation, key]);
   // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
   const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
-  if (refused || isGraph && graphPlugin === undefined) return { data: undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
+  // A list's data is a list whatever is wrong with its binding.
+  if (refused) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Description, type Route } from '../../shell';
 import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure } from '../loader/failure';
+import { admitOrThrow } from '../contract/admit';
 import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
 import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
@@ -369,6 +370,22 @@ describe('availability', () => {
 });
 
 describe('complete', () => {
+  it('reads no landing that a bundle\'s prototype grows after admission', () => {
+    const above = {};
+    const contribution = admitOrThrow({ contributionV1: Object.assign(Object.create(above) as Record<string, unknown>, acme()) });
+    let reads = 0;
+    Object.defineProperty(above, 'landing', {
+      get: () => {
+        reads += 1;
+        return 'gadgets';
+      },
+    });
+    const { contributions } = world([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution }]);
+
+    expect(contributions.complete?.(route('acme', HOME_PAGE), nowhere)).toEqual(route('acme', 'widgets'));
+    expect(reads).toBe(0);
+  });
+
   it('returns the very route when there is nothing to fill in', () => {
     const at = route('acme', 'gadgets');
     expect(world([ready()]).contributions.complete?.(at, nowhere)).toBe(at);

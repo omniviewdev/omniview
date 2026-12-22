@@ -92,6 +92,7 @@ function plugin(id: string, told: Told[], patch: Partial<ContributionV1> = {}): 
     });
   const detail: DetailPageV1 = {
     kind: 'detail',
+    resourceType: 'type:acme/sprockets',
     definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
     usePage: (context) => {
       record('page', context, useInstance());

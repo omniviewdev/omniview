@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -261,12 +262,12 @@ type sizeFamily struct {
 func (*sizeFamily) ID() string   { return ident.HostPlugin }
 func (*sizeFamily) Name() string { return "Omniview" }
 
-func (f *sizeFamily) Tools() []actions.MCPHostTool {
-	return []actions.MCPHostTool{{
+func (f *sizeFamily) Tools() []toolcatalog.HostTool {
+	return []toolcatalog.HostTool{{
 		Descriptor: sdkaction.Descriptor{ID: "omniview/fixture.size.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-		Handler: func(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 			f.seen.Store(int64(agentout.ResponseBytesFrom(ctx)))
-			return actions.MCPHostResult{MCPReply: textReply("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
+			return toolcatalog.HostResult{Reply: textReply("ok"), Outcome: sdkaction.OutcomeSucceeded}, nil
 		},
 	}}
 }

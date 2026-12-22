@@ -19,10 +19,11 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
+import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
-import { STRUCTURE_ROOM } from './useStructure';
+import { TOOLBAR_ROOM } from './Centre';
+import { DETAILS_ROOM, STACK_ROOM } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -51,7 +52,7 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals'] } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals']; readonly memory?: unknown } = {}) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -72,6 +73,8 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
+  // A tab whose person chose Rings, which most of these tests are about; a test of the default passes a memory of its own.
+  tabs.setPageState(tabId, options.memory ?? CHOSE_RINGS);
   const openSettings = vi.fn();
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
   render(
@@ -357,7 +360,7 @@ describe('the Graph page', () => {
   });
 
   it('draws the views and the structure choices as glyphs with the same names where the toolbar has little room, and with words where it has room', async () => {
-    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(STRUCTURE_ROOM - 1);
+    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(TOOLBAR_ROOM - 1);
     await ready(mount());
     const toolbar = () => within(screen.getByRole('group', { name: 'Graph view' }));
     for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
@@ -370,7 +373,7 @@ describe('the Graph page', () => {
     expect(toolbar().getByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
     cleanup();
 
-    room.mockReturnValue(STRUCTURE_ROOM);
+    room.mockReturnValue(TOOLBAR_ROOM);
     await ready(mount());
     for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
       expect(toolbar().getByRole('radio', { name })).toHaveTextContent(name);
@@ -1116,6 +1119,15 @@ describe('the Graph page: the axis and what was left out', () => {
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
   });
 
+  it('says on the closed toggle that a kind chosen on the map has a card', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(DETAILS_ROOM - 1);
+    await firstOpen();
+    expect(screen.getByRole('button', { name: 'Details pane' })).toBeDefined();
+    await chooseCentre();
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details pane: selection' })).toBeDefined();
+  });
+
   it('chooses a kind on the map: its card says its token and count, the finder lists its resources 50 to a page, and choosing one centres Explore', async () => {
     const made = await firstOpen();
     screen.getByRole('group', { name: /^Map of / }).focus();
@@ -1663,6 +1675,23 @@ describe('the Graph page: the comparison of two times', () => {
     return made;
   }
 
+  it('says on the closed toggle that the versions of what is compared could not be read', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(DETAILS_ROOM - 1);
+    const made = await comparing();
+    await selectCentre();
+    await act(async () => {
+      for (const call of made.history.calls.history) {
+        call.reject(new Error('no'));
+      }
+
+      await settle();
+    });
+
+    expect(made.history.calls.history.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details pane: failed' })).toBeDefined();
+  });
+
   it('holds the word of the two versions that are on their way in the pending part', async () => {
     await comparing();
     await selectCentre();
@@ -1990,6 +2019,7 @@ describe('the Graph page while its tab moves to another page', () => {
     tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
     const tabId = tabs.getSnapshot().order[0] ?? '';
     tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } });
+    tabs.setPageState(tabId, CHOSE_RINGS);
     render(createElement(Shell, {
       registration: { plugin: { name: 'Omniview' } },
       tabs,
@@ -2115,5 +2145,234 @@ describe('the Graph page while its tab moves to another page', () => {
     });
 
     expect(made.at()).toBe(ELSEWHERE);
+  });
+});
+
+describe('the Graph page: the layout a tab starts in', () => {
+  it('draws Structure for a tab that chose nothing, asking for the facts of its cards in its first read, and keeps Rings for a tab that chose it', async () => {
+    const fresh = mount({ memory: {} });
+    await ready(fresh);
+    expect(screen.getByRole('radio', { name: 'Structure' })).toBeChecked();
+    expect(fresh.history.calls.neighbourhood[0]?.request.attributes).toEqual(HOST_FACTS);
+    cleanup();
+
+    const chosen = mount();
+    await ready(chosen);
+    expect(screen.getByRole('radio', { name: 'Rings' })).toBeChecked();
+    expect(chosen.history.calls.neighbourhood[0]?.request).not.toHaveProperty('attributes');
+  });
+
+  it('asks a second time, once, for the facts a type of the answer hints at', async () => {
+    const visual = { id: 1, graph: { types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'pool' } }] } };
+    const made = mount({ memory: {}, graphVisuals: { get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined), subscribe: () => () => undefined } });
+    await ready(made);
+    const reads = made.history.calls.neighbourhood;
+    expect(reads.map((call) => call.request.attributes)).toEqual([HOST_FACTS, ['pool', ...HOST_FACTS]]);
+    await act(async () => {
+      reads[1]?.resolve(READ);
+      await settle();
+    });
+    expect(reads).toHaveLength(2);
+  });
+
+  it('lists the versions in History with the details pane closed by the person', async () => {
+    const made = mount({ memory: { historyDetails: 'closed' }, params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+      made.history.calls.history[0]?.resolve(versions([version('1000')]));
+      await settle();
+    });
+    expect(screen.getByRole('region', { name: 'Resource history' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Details pane' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
+  });
+
+  it('draws every resource of a source that answers none of the facts it was asked for, with no failure', async () => {
+    const made = mount({ memory: {} });
+    await ready(made);
+    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
+describe('the Graph page: the details pane on a narrow page', () => {
+  const pane = () => screen.queryByRole('complementary', { name: 'Details' });
+  const toggle = () => screen.getByRole('button', { name: 'Details pane' });
+  const width = (of: number) => vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(of);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('starts closed, opens and closes by the toggle with the focus following, and Escape returns to the toggle', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    const user = userEvent.setup();
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('complementary', { name: 'Find and filter' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Graph of resources' })).toBeDefined();
+
+    toggle().focus();
+    await act(async () => {
+      await user.keyboard('{Enter}');
+    });
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(pane()).toHaveFocus();
+
+    await act(async () => {
+      await user.keyboard('{Escape}');
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
+
+    await act(async () => {
+      await user.click(toggle());
+    });
+    expect(pane()).not.toBeNull();
+    await act(async () => {
+      await user.click(toggle());
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
+  });
+
+  it('shows what was selected while it was closed, and keeps the choice with the tab', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    await selectCentre();
+    expect(pane()).toBeNull();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Details pane: selection' }));
+    });
+    expect(within(pane()!).getByRole('heading', { name: 'w1' })).toBeDefined();
+    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).toMatchObject({ details: 'open' });
+  });
+
+  it('leaves an open pane as it was when a resource with no page is activated: no choice saved, and no focus taken by the next pane', async () => {
+    const made = mount({ memory: {} });
+    const open = vi.fn((_resource: unknown) => 'unavailable');
+    graph.open = open;
+    await ready(made);
+    await selectCentre();
+    await act(async () => {
+      await userEvent.setup().keyboard('{Enter}');
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).not.toHaveProperty('details', 'open');
+
+    const history = screen.getByRole('tab', { name: 'History' });
+    history.focus();
+    await act(async () => {
+      fireEvent.click(history);
+      await settle();
+    });
+    expect(screen.getByRole('complementary', { name: 'Version details' })).not.toHaveFocus();
+    expect(history).toHaveFocus();
+  });
+
+  it('stands open in History on a narrow page until the person closes it', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {}, params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    expect(screen.getByRole('complementary', { name: 'Version details' })).toBeDefined();
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
+  });
+
+  it('keeps History’s choice of the pane apart from Explore’s', async () => {
+    const made = mount({ memory: {} });
+    await ready(made);
+    const view = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name }));
+        await settle();
+      });
+    };
+
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('History');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('Explore');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    await view('History');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks the closed toggle by name and glyph for a hidden selection and for a failed read of its details, and moves no focus', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    expect(screen.queryByRole('button', { name: 'Details pane: selection' })).toBeNull();
+    const glyph = toggle().innerHTML;
+
+    await selectCentre();
+    const marked = screen.getByRole('button', { name: 'Details pane: selection' });
+    expect(marked.innerHTML).not.toBe(glyph);
+    expect(screen.getByRole('group', { name: /^Graph, / })).toHaveFocus();
+
+    await act(async () => {
+      made.history.calls.history.at(-1)?.reject(new Error('no'));
+      await settle();
+    });
+    expect(screen.getByRole('button', { name: 'Details pane: failed' })).toBeDefined();
+    expect(screen.getByRole('group', { name: /^Graph, / })).toHaveFocus();
+  });
+
+  it('stacks the panes by the width of the page, not of the window', async () => {
+    const room = width(STACK_ROOM - 1);
+    await ready(mount({ memory: {} }));
+    expect(document.querySelector('[data-panes]')).toHaveAttribute('data-stacked');
+    cleanup();
+
+    room.mockReturnValue(STACK_ROOM);
+    await ready(mount({ memory: {} }));
+    expect(document.querySelector('[data-panes]')).not.toHaveAttribute('data-stacked');
+  });
+
+  it('stands open on a wide page, and gives the focus to the toggle when a narrowing page closes it', async () => {
+    // Only the observers of the page's own width are told: the kit's observers expect entries.
+    const resized: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe: (element: Element) => void;
+      readonly unobserve = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(notify: () => void) {
+        this.observe = (element) => {
+          if (element.hasAttribute('data-panes')) {
+            resized.push(notify);
+          }
+        };
+      }
+    });
+    const room = width(DETAILS_ROOM);
+    const made = mount({ memory: {} });
+    await ready(made);
+    pane()!.focus();
+
+    room.mockReturnValue(DETAILS_ROOM - 1);
+    act(() => {
+      for (const notify of resized) {
+        notify();
+      }
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
   });
 });

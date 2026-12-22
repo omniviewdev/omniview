@@ -19,13 +19,13 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -386,7 +386,7 @@ func agent() context.Context {
 	return agentout.WithResponseBytes(invocation.ForAgent(session).Context(context.Background()), agentout.DefaultResponseBytes)
 }
 
-func (w *world) tool(verb string) actions.MCPHostTool {
+func (w *world) tool(verb string) toolcatalog.HostTool {
 	w.t.Helper()
 	for i, s := range specs() {
 		if s.verb == verb {
@@ -394,29 +394,29 @@ func (w *world) tool(verb string) actions.MCPHostTool {
 		}
 	}
 	require.FailNow(w.t, "no such tool", verb)
-	return actions.MCPHostTool{}
+	return toolcatalog.HostTool{}
 }
 
-func (w *world) callAs(ctx context.Context, verb string, arguments any) actions.MCPHostResult {
+func (w *world) callAs(ctx context.Context, verb string, arguments any) toolcatalog.HostResult {
 	w.t.Helper()
 	encoded, err := json.Marshal(arguments)
 	require.NoError(w.t, err)
 	reply, err := w.tool(verb).Handler(ctx, encoded)
 	require.NoError(w.t, err)
-	require.NotNil(w.t, reply.MCPReply)
+	require.NotNil(w.t, reply.Reply)
 	return reply
 }
 
-func (w *world) call(verb string, arguments any) actions.MCPHostResult {
+func (w *world) call(verb string, arguments any) toolcatalog.HostResult {
 	w.t.Helper()
 	return w.callAs(agent(), verb, arguments)
 }
 
 // quoted is the text of a reply: the answer in its envelope of data, or the sentence of an error.
-func quoted(reply actions.MCPHostResult) string { return reply.Content[0].Text }
+func quoted(reply toolcatalog.HostResult) string { return reply.Content[0].Text }
 
 // structured is the structured content of a reply, as JSON.
-func structured(t testing.TB, reply actions.MCPHostResult) string {
+func structured(t testing.TB, reply toolcatalog.HostResult) string {
 	t.Helper()
 	raw, err := json.Marshal(reply.StructuredContent)
 	require.NoError(t, err)
@@ -424,7 +424,7 @@ func structured(t testing.TB, reply actions.MCPHostResult) string {
 }
 
 // answer is the structured content of a reply that succeeded, read as JSON.
-func answer(t testing.TB, reply actions.MCPHostResult) map[string]any {
+func answer(t testing.TB, reply toolcatalog.HostResult) map[string]any {
 	t.Helper()
 	require.False(t, reply.IsError, quoted(reply))
 	var read map[string]any

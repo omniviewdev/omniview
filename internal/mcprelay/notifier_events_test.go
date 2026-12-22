@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 )
 
 // The relay tells the settings page three things, at the points where it did before the Notifier: a settings
@@ -29,7 +29,7 @@ func TestNotifierGetsTheEventsTheDesktopAppGot(t *testing.T) {
 
 	t.Run("a change of the tool list is one tools event", func(t *testing.T) {
 		family := &fakeFamily{}
-		h := newHarnessWith(t, func(o *Options) { o.HostTools = []actions.HostFamily{family} })
+		h := newHarnessWith(t, func(o *Options) { o.HostTools = []toolcatalog.HostTools{family} })
 		notifier := notifierOf(h.relay)
 		settle(h.relay)
 		seen := len(notifier.emitted())
@@ -40,7 +40,7 @@ func TestNotifierGetsTheEventsTheDesktopAppGot(t *testing.T) {
 
 	t.Run("a tool list that did not change emits nothing", func(t *testing.T) {
 		family := &fakeFamily{offered: true}
-		h := newHarnessWith(t, func(o *Options) { o.HostTools = []actions.HostFamily{family} })
+		h := newHarnessWith(t, func(o *Options) { o.HostTools = []toolcatalog.HostTools{family} })
 		notifier := notifierOf(h.relay)
 		settle(h.relay)
 		seen := len(notifier.emitted())

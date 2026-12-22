@@ -286,6 +286,7 @@ export type DetailPageDefinition = {
 // @public
 export type DetailPageV1 = {
     readonly kind: 'detail';
+    readonly resourceType: VisualKey;
     readonly definition: DetailPageDefinition;
     readonly usePage: (context: ContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
