@@ -38,7 +38,8 @@ type Snapshot struct {
 	Generation uint64
 	// Changed says that the entries, the omitted counts or the plugins differ from the generation before.
 	Changed bool
-	// Entries are the host's, then each plugin's in the order of the plugin ids, each part in the order of its entry ids.
+	// Entries are the host's, then each plugin's in the order of the plugin ids: its connection and plugin actions, then its
+	// resource entries while they are held, each in the order of their entry ids.
 	Entries []*Entry
 	// Omitted counts, by plugin, the entries that the index limits left out.
 	Omitted map[string]int
@@ -87,6 +88,8 @@ func ReadFamilies(families []HostTools) []Family {
 
 type limits struct {
 	connections, perPlugin, total int
+	// types is how many types of a connection have entries, and indexed those whose actions are read.
+	types, indexed int
 }
 
 type subscriber struct {
@@ -128,6 +131,8 @@ type Builder struct {
 	reads       uint64
 	inventory   Inventory
 	actions     map[string][][]sdkaction.Descriptor
+	fill        fillState               // what the fill has read under the hold (fill.go)
+	resources   map[string]resourcePart // the resource entries of each plugin, made of it
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -140,6 +145,19 @@ type Builder struct {
 	delivering    bool
 	dirty, active bool
 	closed        bool
+
+	// The fill (fill.go), guarded by mu too.
+	holds     int
+	holdEpoch uint64             // names the hold that runs: it moves when the first is taken
+	fillCtx   context.Context    //nolint:containedctx // The reads of the hold; its release ends it.
+	fillStop  context.CancelFunc // ends fillCtx
+	marks     map[resourceRoute]uint64
+	markSeq   uint64
+	commits   uint64 // counts the builds that were published
+	readAt    uint64 // the signals that the last published build had seen
+	// filling says that the fill's goroutine runs, fillDirty that it is asked for a pass, and fillAll that the pass is over
+	// every connected connection.
+	filling, fillDirty, fillAll bool
 }
 
 // New makes a builder and subscribes to the families. It reads nothing until [Builder.Request], [Builder.Build] or a change
@@ -151,7 +169,9 @@ func New(o Options) *Builder {
 	}
 	b := &Builder{ //nolint:exhaustruct // The locks and the state start at their zero values.
 		source: o.Source, families: o.Families, timeout: o.Timeout,
-		limits: limits{connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries},
+		limits: limits{
+			connections: maxEntryConnections, perPlugin: maxPluginEntries, total: maxEntries, types: maxTypes, indexed: maxIndexedTypes,
+		},
 	}
 	b.ctx, b.cancel = context.WithCancel(base)
 	b.idle.L = &b.mu
@@ -312,6 +332,7 @@ func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) 
 type generation struct {
 	read        reading
 	plugins     map[string]part
+	resources   map[string]resourcePart
 	host        part
 	hostApplied uint64
 	families    []Family
@@ -326,9 +347,12 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	snapshot := b.compose(number, read.names, host, plugins)
+	resources := b.resourceParts(read.inventory, read.names, plugins, number)
+	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
-	return generation{read: read, plugins: plugins, host: host, hostApplied: applied, families: hosted, snapshot: snapshot}
+	return generation{
+		read: read, plugins: plugins, resources: resources, host: host, hostApplied: applied, families: hosted, snapshot: snapshot,
+	}
 }
 
 // commit publishes next, and says that the pass is over. When a signal arrived since seen it publishes nothing and says
@@ -348,8 +372,27 @@ func (b *Builder) commit(ctx context.Context, seen uint64, next generation) bool
 	b.plugins, b.names = next.plugins, next.read.names
 	b.host, b.hostApplied, b.hostRead = next.host, next.hostApplied, next.families
 	b.reads, b.inventory, b.actions = next.snapshot.Reads, next.snapshot.Inventory, next.snapshot.Actions
+	b.resources = next.resources
+	b.prune(next.read.inventory, next.read.names)
 	b.publishLocked(next.snapshot)
+	b.commits, b.readAt = b.commits+1, seen
+	b.wakeFillLocked(true)
 	return true
+}
+
+// prune drops what the fill read of a plugin that stopped and of a profile that was removed. A list that was not read
+// removes nothing. build, publish and mu are held.
+func (b *Builder) prune(inventory Inventory, names map[string]string) {
+	if names == nil || inventory.Unread {
+		return
+	}
+	for route := range b.fill.routes {
+		_, running := names[route.plugin]
+		if !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection) {
+			delete(b.fill.routes, route)
+			b.fill.changed(route.plugin)
+		}
+	}
 }
 
 // publishLocked makes snapshot the last one, for deliver to tell of. mu is held.
@@ -624,9 +667,21 @@ func (b *Builder) publishHost() {
 	read, families := b.readHost()
 	b.publish.Lock()
 	defer b.publish.Unlock()
+	host, applied, hosted := b.hostAs(read, families, b.snapshot.Generation+1)
+	b.publishOver(host, applied, hosted)
+}
+
+// publishResources publishes the resource entries as they are now over the last build. publish is held.
+func (b *Builder) publishResources() {
+	b.publishOver(b.host, b.hostApplied, b.hostRead)
+}
+
+// publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
+// entries as they are now. publish is held.
+func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
 	number := b.snapshot.Generation + 1
-	host, applied, hosted := b.hostAs(read, families, number)
-	snapshot := b.compose(number, b.names, host, b.plugins)
+	resources := b.resourceParts(b.inventory, b.names, b.plugins, number)
+	snapshot := b.compose(number, b.names, host, b.plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads, b.inventory, b.actions, hosted
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -634,6 +689,7 @@ func (b *Builder) publishHost() {
 		return
 	}
 	b.host, b.hostApplied, b.hostRead = host, applied, hosted
+	b.resources = resources
 	b.publishLocked(snapshot)
 }
 
@@ -664,11 +720,13 @@ func (b *Builder) deliver() {
 }
 
 // compose makes the snapshot of the parts. publish is held.
-func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part) Snapshot {
+func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part, resources map[string]resourcePart) Snapshot {
 	next := Snapshot{ //nolint:exhaustruct // The caller sets what was read.
 		Generation: number, Plugins: names, offered: host.offered,
 	}
-	order := slices.Sorted(maps.Keys(plugins))
+	order := slices.AppendSeq(slices.Collect(maps.Keys(plugins)), maps.Keys(resources))
+	slices.Sort(order)
+	order = slices.Compact(order)
 	room := b.limits.total
 	same, offset := true, 0
 	previous := b.snapshot.Entries
@@ -686,10 +744,10 @@ func (b *Builder) compose(number uint64, names map[string]string, host part, plu
 		offset += len(kept)
 		return kept
 	}
-	parts := make([][]*Entry, 0, len(order)+1)
+	parts := make([][]*Entry, 0, 2*len(order)+1)
 	parts = append(parts, take(ident.HostPlugin, host))
 	for _, plugin := range order {
-		parts = append(parts, take(plugin, plugins[plugin]))
+		parts = append(parts, take(plugin, plugins[plugin]), take(plugin, resources[plugin].part))
 	}
 	same = same && offset == len(previous)
 	if same {

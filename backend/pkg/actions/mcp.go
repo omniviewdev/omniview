@@ -18,7 +18,7 @@ const mcpInputArgument = "input"
 
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.
 func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
-	return toolcatalog.Eligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
+	return toolcatalog.EligibleResourceAction(d)
 }
 
 // MCPConnectionActionEligible reports whether a connection or plugin action is offered to a finite MCP caller. Its plugin

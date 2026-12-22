@@ -4,6 +4,7 @@ import (
 	"context"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Source is the only way a [Builder] learns of plugins and connections. Every read is made as the principal that the context
@@ -22,6 +23,22 @@ type Source interface {
 	// BorrowAllowed says that consumer may be sent the id of a connection that owner lends it. No other borrowed id
 	// reaches a plugin.
 	BorrowAllowed(consumer, owner, connectionID string) bool
+	// ResourceTypes are the resource types of a connection, as the read that the host's windows use answers them. Only the
+	// fill asks ([Builder.HoldResources]), and only for a connection that is connected: neither read may start one.
+	ResourceTypes(ctx context.Context, pluginID, connectionID string) (ResourceTypes, error)
+	// TypeActions are the actions of one resource type of a connection, under the catalog that ResourceTypes read. The
+	// read writes nothing that a caller's run depends on.
+	TypeActions(ctx context.Context, pluginID, connectionID, typ string, catalog resourcev2.Catalog) ([]sdkaction.Descriptor, error)
+}
+
+// ResourceTypes is what the host reads of the resource types of one connection.
+type ResourceTypes struct {
+	// Catalog is what the provider declares.
+	Catalog resourcev2.Catalog
+	// Features are the features of the plugin's provider.
+	Features resourcev2.FeatureSet
+	// Metrics and Logs say that the host reads metrics or logs of a type of the plugin. Nil says it reads none.
+	Metrics, Logs func(typ string) bool
 }
 
 // Inventory is the connections of the host by the plugin that owns them: ids, never names.

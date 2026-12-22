@@ -325,7 +325,7 @@ func joinedConnections(run []candidate, limit int) ([]string, int) {
 // generation. A published object is never written.
 func settle(content *Entry, id string, connections []string, more int, previous []*Entry, generation uint64) *Entry {
 	if old := lookup(previous, id); old != nil && old.Digest == content.Digest && old.MoreConnections == more &&
-		slices.Equal(old.Connections, connections) {
+		slices.Equal(old.Connections, connections) && sameFacet(old.Resource, content.Resource) {
 		return old
 	}
 	entry := content

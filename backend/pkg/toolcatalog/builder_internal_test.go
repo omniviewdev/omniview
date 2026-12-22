@@ -38,6 +38,15 @@ type fakeSource struct {
 	routes         []string
 	// onActions, when set, is called at the start of each read of actions.
 	onActions func(plugin, connection string)
+
+	// The resource reads (fill_test.go). types and typeActions are keyed by plugin/connection and plugin/connection/type.
+	types       map[string]ResourceTypes
+	typeActions map[string][]sdkaction.Descriptor
+	// onTypes and onTypeActions, when set, are called in each read, after it is counted: a failure is what they answer.
+	onTypes       func(ctx context.Context, route string) error
+	onTypeActions func(ctx context.Context, route, typ string) error
+	typeReads     []string // the routes whose types were read
+	actionReads   []string // plugin/connection/type of each read of actions of a type
 }
 
 func newFakeSource() *fakeSource {

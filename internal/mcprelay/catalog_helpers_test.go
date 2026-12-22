@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // catalogOf is hostCatalog over the families as they declare their tools now.
@@ -27,6 +28,14 @@ func (emptySource) Actions(context.Context, string, string) ([]sdkaction.Descrip
 }
 
 func (emptySource) BorrowAllowed(string, string, string) bool { return false }
+
+func (emptySource) ResourceTypes(context.Context, string, string) (toolcatalog.ResourceTypes, error) {
+	return toolcatalog.ResourceTypes{}, nil
+}
+
+func (emptySource) TypeActions(context.Context, string, string, string, resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
+	return nil, nil
+}
 
 // indexOf is a tool catalog that holds the families' tools and nothing else.
 func indexOf(t *testing.T, families ...toolcatalog.HostTools) *toolcatalog.Builder {
