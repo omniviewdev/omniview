@@ -156,6 +156,19 @@ Row 712 of the plan's performance table allowed the engine under 20 kB of gzip a
 
 The kit has no size report and none is added. [budgets](budgets.md#smart-graph-budgets-row-by-row-f13) says how the size is measured. A change that takes the engine over 26 kB needs a decision of its own.
 
+## The graph's time budgets are judged on a slowed page: decided
+
+The plan asked for its time budgets to be measured on a "reference desktop" and never named one. They were measured on the machine the work was done on, an Apple M5 Max, where a pass says little about the machines people use.
+
+**Decided by the owner on 2026-12-22.**
+
+- **The limits stay.** 4, 8, 12 and 16 ms come from the time a screen gives a frame: 16.7 ms at 60 Hz and 8.3 at 120. That does not depend on the machine.
+- **Rows 702 to 705 are judged in Chromium with the page's thread slowed 4 times**, the rate the table and app benchmarks already use. Runs without the slowdown compare builds only.
+- **One run on a real Apple M1 Pro** closes the work, with the native app. It is done once and is not a regular check. Until then the rows have no verdict on real hardware.
+- **Not a virtual machine.** It limits how many cores there are and not how fast each is, and this work is mostly one thread. A quota of processor time runs at full speed and then stops, which adds stalls that no real machine has.
+
+At the first measurement none of the four rows holds at p95 ([budgets](budgets.md#the-pages-thread-slowed-4-times)).
+
 ## A flow is laid out in a worker: decided (perf5)
 
 **Decided by the owner: a first layout must never block the page.** Rows 702 to 705 stop being budgets of compute time and become budgets of the longest task on the page's thread while the drawing is made. The compute time of the layout is still measured and recorded beside them (`flow.bench.ts`, `shape.bench.ts`, `steady.bench.ts`), and a regression of it is still a regression; it is not what the person waits on with the page frozen.
