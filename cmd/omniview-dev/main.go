@@ -155,7 +155,7 @@ subcommand. To get a current binary, ` + controllerBuildHint + `.`
 	addControlCommands(root, in)
 	addViteFeedbackCommand(root)
 	addDiagnosticsCommands(root)
-	root.AddCommand(newVersionCommand())
+	root.AddCommand(newVersionCommand(), newDiskCommand())
 	configureCommandGroups(root)
 	return root
 }

@@ -235,6 +235,9 @@ Flags accept `--flag=value` and may appear before or after positional targets
 within a command. Repeat selection flags to supply multiple values. Boolean
 overrides use `--watch=false`; `--` ends flag parsing for dash-prefixed targets.
 
+`disk` commands find and reclaim the space that development writes. See
+[Development disk space](development-disk.md).
+
 ### Repository and workspace lifecycle
 
 Repository mappings belong to the collection, not to any single workspace:
