@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -640,23 +641,48 @@ func operationInProgress(gitDir string) bool {
 	return false
 }
 
-// lastGitUse is the newest change to HEAD, the index or the HEAD log. It is zero
-// when HEAD cannot be read.
+// lastGitUse is the newest of the last changes to HEAD and the index and the last
+// entry of the HEAD log. It is zero when HEAD cannot be read.
 func lastGitUse(gitDir string) time.Time {
-	var newest time.Time
-	for _, name := range []string{headFile, "index", filepath.Join("logs", "HEAD")} {
-		info, err := os.Stat(filepath.Join(gitDir, name))
-		if err != nil {
-			if name == "HEAD" {
-				return time.Time{}
-			}
-			continue
-		}
-		if info.ModTime().After(newest) {
-			newest = info.ModTime()
-		}
+	head, err := os.Stat(filepath.Join(gitDir, headFile))
+	if err != nil {
+		return time.Time{}
+	}
+	newest := head.ModTime()
+	if index, indexErr := os.Stat(filepath.Join(gitDir, "index")); indexErr == nil && index.ModTime().After(newest) {
+		newest = index.ModTime()
+	}
+	if logged := lastLogEntry(filepath.Join(gitDir, "logs", headFile)); logged.After(newest) {
+		newest = logged
 	}
 	return newest
+}
+
+// lastLogEntry is the date of the last entry of a Git log. The modification time
+// of the file does not show use: `git gc` rewrites the logs of every worktree. It
+// is only the answer when the last entry has no readable date.
+func lastLogEntry(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return info.ModTime()
+	}
+	log := strings.TrimRight(string(data), "\n")
+	if log == "" {
+		return time.Time{}
+	}
+	// An entry is "<old> <new> <name> <email> <seconds> <zone>", then a tab and a message.
+	entry, _, _ := strings.Cut(log[strings.LastIndexByte(log, '\n')+1:], "\t")
+	_, date, _ := strings.Cut(entry, "> ")
+	seconds, _, _ := strings.Cut(date, " ")
+	unix, err := strconv.ParseInt(seconds, 10, 64)
+	if err != nil {
+		return info.ModTime()
+	}
+	return time.Unix(unix, 0)
 }
 
 // measureCheckouts is the scan-time size of root, reused while root and the HEAD
