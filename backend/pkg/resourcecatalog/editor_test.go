@@ -96,6 +96,39 @@ func TestEditorJSONRendersDraft07(t *testing.T) {
 	}
 }
 
+// A form reads the document: what the schema marks read-only or write-only stays said, on a node whose only word beside its reference is the mark too.
+func TestEditorJSONSaysWhatIsReadOnlyAndWriteOnly(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	schema := resolvedSchema(t, c, "a", d2020, `{
+		"$defs": {"s": {"type": "string"}},
+		"type": "object",
+		"properties": {
+			"owned": {"type": "string", "readOnly": true},
+			"ownedRef": {"$ref": "#/$defs/s", "readOnly": true},
+			"token": {"type": "string", "writeOnly": true},
+			"tokenRef": {"$ref": "#/$defs/s", "writeOnly": true},
+			"plain": {"type": "string", "readOnly": false}
+		}
+	}`, "")
+	raw, err := schema.Document.EditorJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decodeEditor(t, raw)
+	props := editorDefinition(t, doc, EditorRoot(schema))["properties"].(map[string]any)
+	node := func(name string) map[string]any {
+		return editorDefinition(t, doc, props[name].(map[string]any)["$ref"].(string))
+	}
+	for name, mark := range map[string]string{"owned": "readOnly", "ownedRef": "readOnly", "token": "writeOnly", "tokenRef": "writeOnly"} {
+		if node(name)[mark] != true {
+			t.Errorf("%s does not say %s: %v", name, mark, node(name))
+		}
+	}
+	if plain := node("plain"); plain["readOnly"] != nil || plain["writeOnly"] != nil {
+		t.Errorf("plain carries a mark it does not have: %v", plain)
+	}
+}
+
 func TestEditorJSONSizeLimit(t *testing.T) {
 	raw := `{"type":"object","properties":{"a":{"type":"string"}}}`
 	policy := DefaultPolicy()

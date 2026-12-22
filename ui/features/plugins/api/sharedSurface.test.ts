@@ -34,6 +34,7 @@ const HOST_ONLY_NAMES = [
   'GetHostActions',
   'ListPinned',
   'actionDescriptorDigestOf',
+  'applyResource',
   'assertHostActionRequestBudget',
   'callHostAction',
   'confirmExtensionCommand',
