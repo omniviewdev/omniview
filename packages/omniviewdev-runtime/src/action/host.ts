@@ -5,6 +5,8 @@ export type { HostActionCatalog } from './pinnedCatalog';
 export { startResourceAction } from './tracked';
 export { accessActions } from './access';
 export type { ActionAccessAnswer, ActionAccessRequest, ActionAccessState } from './access';
+export { applyResource } from './apply';
+export type { ApplyOutcome, ApplyRequest } from './apply';
 export { previewAction } from './preview';
 export type { ActionChangeOp, ActionPreview, ActionPreviewChange } from './preview';
 export { AttachStreamAction, CancelStreamAction, Features, ListenStreamAction } from '../resource/v2/client';

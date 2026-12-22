@@ -1,7 +1,7 @@
-import { LoadingRegion, Notice } from '@omniviewdev/kit';
+import { Button, LoadingRegion, Notice, Text } from '@omniviewdev/kit';
 import type { ContributionV1, DetailPageDefinition, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { detailStateOf, typeVisualKey, useBinding, type ReadTarget, type ResourceAddress, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { DetailPage } from '../../../page';
 import type { PageMemory } from '../../../page/memory';
@@ -17,20 +17,24 @@ import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
 import { readWhole } from './cells';
 import { claimsDetail } from './claims';
+import { editRefusal } from './editDraft';
+import { useObjectEditor } from './editor';
 import { overviewSections } from './overview';
 import { schemaObjectOf } from './routes';
 import { ObjectSections } from './trees';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
 
-// The host's page of one object of a type that no detail page of its plugin claims. It reads only: it is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. A type whose
+// The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. A type whose
 // plugin cannot read one object by its ID would be read as its whole collection, and the values of a sensitive type are not the host's to show: the page of either names the object from its route, says why it shows no more, and reads no record. Of a
-// record that was read only partly it draws no value either. The schema is read by the Raw tab alone.
+// record that was read only partly it draws no value either. Where the plugin declares an update of the type, the object can be edited (`ObjectEditorHold`, the host's apply); where it cannot, the page says why. The schema is read by the Raw tab
+// and by an edit alone.
 
 const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: tab })));
 
 const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
 const PARTIAL = 'Only part of this object was read, so its values are not shown.';
+const NOT_EDITABLE = 'It cannot be edited here.';
 
 type ObjectPageProps = {
   readonly plugin: string;
@@ -69,6 +73,21 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
 
   // The page's Refresh, told to the Relationships section so that it reads again with the object.
   const [refreshes] = useState(createRefreshes);
+  const reread = useCallback(async (): Promise<void> => {
+    refreshes.ask();
+    await refresh().catch(() => undefined);
+  }, [refreshes, refresh]);
+  // The edit of this object is held above the page: the page tells it what it reads.
+  const { open, read, came, release } = useObjectEditor();
+  const gone = record === undefined && state.phase === 'not-found';
+  useLayoutEffect(() => {
+    read({ record, gone, type, refresh: reread });
+    return () => {
+      read(undefined);
+    };
+  }, [read, record, gone, type, reread]);
+  const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined ? undefined : editRefusal(type, record);
+  const editable = uneditable === undefined && release === undefined ? record : undefined;
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, record?.displayName, body, type.presentation),
@@ -76,6 +95,15 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   );
   const view: DetailView | undefined = shown
     ? {
+      ...(editable === undefined ? {} : {
+        commands: {
+          secondary: [{
+            id: 'edit', label: 'Edit', icon: 'pencil' as const, onSelect: () => {
+              open({ plugin, connection, name, type, base: editable });
+            },
+          }],
+        },
+      }),
       tabs: {
         overview: { kind: 'overview', sections },
         ...(withheld === undefined ? {
@@ -98,10 +126,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
     }) : { kind: 'ready' },
     view,
     refreshing: state.phase === 'loading' && record !== undefined,
-    refresh: async () => {
-      refreshes.ask();
-      await refresh().catch(() => undefined);
-    },
+    refresh: reread,
   };
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
@@ -133,7 +158,11 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
         memory={memory}
         hostSections={(
           <>
+            {came === undefined ? null : (
+              <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
+            )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
+            {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
           </>
         )}

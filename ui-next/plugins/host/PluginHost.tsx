@@ -159,6 +159,7 @@ import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
 import { SchemaObject } from './schemaPages/detail';
+import { ObjectEditorHold } from './schemaPages/editor';
 import { SchemaList } from './schemaPages/list';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
@@ -2999,35 +3000,38 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
             inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
           : (
-            <HostPage
-              entries={entries}
-              route={tab.location.route}
-              tabId={tab.id}
-              location={tab.location}
-              pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-              frames={frames}
-              names={names}
-              tabs={userTabs}
-              platform={platform}
-              inventory={inventory}
-              onRetry={onRetry}
-              onRetryInventory={onRetryInventory}
-              panelHosts={panelHosts}
-              historyHosts={host.history}
-              connectionsHosts={host.connectionsHosts}
-              connections={hostConnections}
-              openPlugin={openPlugin}
-              canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-              source={plugins}
-              slots={host.slots}
-              settings={host.settings}
-              inspectors={host.inspectors}
-              selection={host.scopes?.selection}
-              deletes={host.deletes}
-              actions={host.actions}
-              activity={host.feed}
-              intent={host.warmup.intent}
-            />
+            // An edit of the page's object is held above every state of the page.
+            <ObjectEditorHold>
+              <HostPage
+                entries={entries}
+                route={tab.location.route}
+                tabId={tab.id}
+                location={tab.location}
+                pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                frames={frames}
+                names={names}
+                tabs={userTabs}
+                platform={platform}
+                inventory={inventory}
+                onRetry={onRetry}
+                onRetryInventory={onRetryInventory}
+                panelHosts={panelHosts}
+                historyHosts={host.history}
+                connectionsHosts={host.connectionsHosts}
+                connections={hostConnections}
+                openPlugin={openPlugin}
+                canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                source={plugins}
+                slots={host.slots}
+                settings={host.settings}
+                inspectors={host.inspectors}
+                selection={host.scopes?.selection}
+                deletes={host.deletes}
+                actions={host.actions}
+                activity={host.feed}
+                intent={host.warmup.intent}
+              />
+            </ObjectEditorHold>
           )}
         empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
         onChoose={choose}

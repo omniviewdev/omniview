@@ -1,0 +1,490 @@
+import { Button, CodeEditor, ConfirmDialog, FormActions, LoadingRegion, Notice, SchemaForm, SegmentedControl, Sheet, Stack, Text, type EditorSchema, type SchemaFormObject } from '@omniviewdev/kit';
+import { jsonToValue, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
+import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import styles from './edit.module.css';
+import { Review } from './review';
+import { useVouchedSchema } from './schema';
+import { formModelOf, formValueOf, maskWriteOnly, readOnlyChange, type FormModelRead, type Masked } from './typeSchema';
+
+// An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
+// object with only the places the person changed put onto it. Review asks the host what the write would change; Continue runs the host's apply, which asks the person in its own window. Nothing here writes by another path, and no sentence here holds
+// a value of the object.
+
+const APPLY = 'omniview/resource.apply.v1';
+/** The most places named of what changed underneath. */
+const NAMED = 10;
+
+const UNSURE = 'The outcome is unknown: the change may have been saved. Check the object before you try again.';
+
+type Step =
+  | { readonly kind: 'edit' }
+  | { readonly kind: 'previewing' }
+  | { readonly kind: 'review' | 'applying'; readonly preview: ActionPreview; readonly edits: readonly Edit[] };
+
+/** What the sheet says went wrong. `since`: the body the write was built on, to name what changed from it. */
+type Problem = { readonly message: string; readonly since?: Value };
+
+const EDITING: Step = { kind: 'edit' };
+
+export type EditSheetProps = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly type: ResourceType;
+  /** The record the draft began from, and the one read now: nothing while the object is not being read. */
+  readonly base: HostRecord;
+  readonly latest: HostRecord | undefined;
+  /** The host answered that there is no object at the address. */
+  readonly gone: boolean;
+  readonly name: string;
+  readonly refresh: () => void;
+  /** The draft is thrown away. `unsure`: a write was on its way and the host has not said what came of it. */
+  readonly onClose: (unsure: boolean) => void;
+  /** The host answered that the object was written, fenced by `revision`. */
+  readonly onSaved: (revision: string) => void;
+};
+
+/** Why the draft cannot be sent onto what is read now, or nothing. */
+function lostOf(type: ResourceType, base: HostRecord, latest: HostRecord | undefined, gone: boolean): string | undefined {
+  if (latest === undefined) {
+    return gone ? 'The object is gone, so this draft cannot be saved.' : 'The object is not being read, as while a connection is lost. Your draft is kept until you close it.';
+  }
+
+  const { reference, representation } = latest.record;
+  if (reference.incarnation !== base.record.reference.incarnation || reference.address.authority !== base.record.reference.address.authority) {
+    return 'The object was replaced since you started editing, so this draft cannot be saved.';
+  }
+
+  return representation.id !== base.record.representation.id || representation.revision !== base.record.representation.revision
+    ? 'The object is now read in another form than this draft was made from, so this draft cannot be saved.'
+    : editRefusal(type, latest);
+}
+
+function Conflicts({ conflicts, waiting, onKeep }: { readonly conflicts: readonly Conflict[]; readonly waiting: boolean; readonly onKeep: (conflict: Conflict) => void }) {
+  return (
+    <ul className={styles.conflicts} aria-label="Changed underneath">
+      {conflicts.slice(0, NAMED).map((conflict) => (
+        <li key={conflict.pointer}>
+          <Stack gap={4} align="start">
+            <div className={styles.value}>
+              <Text as="p" selectable>
+                {`${shownPath(conflict.pointer)} changed underneath.${conflict.orphaned ? ' What held it is gone.' : ''}`}
+              </Text>
+            </div>
+            <Button size="compact" description={shownPath(conflict.pointer)} disabledReason={waiting ? 'A write is waiting for approval.' : undefined} onClick={() => {
+              onKeep(conflict);
+            }}>Keep my value</Button>
+          </Stack>
+        </li>
+      ))}
+      {conflicts.length > NAMED ? <li><Text tone="muted">{`${String(conflicts.length - NAMED)} more places changed underneath`}</Text></li> : null}
+    </ul>
+  );
+}
+
+export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onClose, onSaved }: EditSheetProps) {
+  const schema = useVouchedSchema(plugin, connection, type.type);
+  const readOnly = type.presentation?.readOnlyPaths ?? [];
+  // The schema is taken once: the form, the text and the checks of one draft are those of one schema. The text is made only then, when what is write-only is known.
+  const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly masked: Masked; readonly text: string }>();
+  if (captured === undefined && !schema.pending) {
+    const form = schema.document === undefined ? undefined : formModelOf(schema.document, readOnly, base.record.body);
+    const masked = maskWriteOnly(form === 'incomplete' ? undefined : schema.document, base.record.body);
+    setCaptured({ document: schema.document, form, masked, text: yamlTextOf(masked.body) });
+  }
+
+  const baseText = captured?.text;
+  const [formBase] = useState(() => formValueOf(base.record.body));
+  // What the person typed over the text, once they did.
+  const [typed, setTyped] = useState<string>();
+  const text = typed ?? baseText ?? '';
+  const [formDraft, setFormDraft] = useState<unknown>(formBase);
+  // A form holds what was typed into it: a discarded draft begins a new one.
+  const [drafts, setDrafts] = useState(0);
+  const [chosen, setChosen] = useState<'form' | 'yaml'>();
+  const [step, setStep] = useState<Step>(EDITING);
+  const [problem, setProblem] = useState<Problem>();
+  const [reviewed, setReviewed] = useState<readonly Edit[]>();
+  const [kept, setKept] = useState<Kept>(() => new Map());
+  const [asking, setAsking] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+
+  // The call in flight ends with the draft: Cancel, another page, or a tab put away.
+  const flight = useRef<AbortController>(undefined);
+  const writing = useRef(false);
+  useEffect(() => () => {
+    flight.current?.abort();
+  }, []);
+  const begin = (): AbortSignal => {
+    flight.current?.abort();
+    flight.current = new AbortController();
+    return flight.current.signal;
+  };
+
+  const lost = lostOf(type, base, latest, gone);
+  const form = formBase === undefined || typeof captured?.form !== 'object' ? undefined : captured.form;
+  const mode = chosen ?? (captured === undefined || form !== undefined ? 'form' : 'yaml');
+  const formEdited = useMemo(
+    () => formBase !== undefined && formDraft !== formBase && editsOf(jsonToValue(formBase), jsonToValue(formDraft)).length > 0,
+    [formBase, formDraft],
+  );
+  const edited = mode === 'yaml' ? typed !== undefined && typed !== baseText : formEdited;
+  const rebased = useMemo(
+    () => (reviewed === undefined || latest === undefined ? undefined : rebase(base.record.body, latest.record.body, reviewed, kept)),
+    [base, latest, reviewed, kept],
+  );
+  const conflicts = rebased?.conflicts ?? [];
+  const applying = step.kind === 'applying';
+  const inReview = step.kind === 'review' || applying;
+  // Everything the person changed is in the object already: there is nothing to send, and a write of the whole object would only undo what moved since.
+  const already = !applying && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === latest?.record.body;
+
+  const changed = (): void => {
+    flight.current?.abort();
+    setReviewed(undefined);
+    setProblem(undefined);
+    setStep(EDITING);
+  };
+
+  /** The write of `edits` onto the latest record, or why none is made. Nothing for a conflict or where there is nothing to write, which the sheet says. */
+  const writeOf = (now: HostRecord, edits: readonly Edit[]): { readonly request: ApplyRequest; readonly revision: string } | { readonly refusal: string } | undefined => {
+    const { document, conflicts: unanswered } = rebase(base.record.body, now.record.body, edits, kept);
+    if (unanswered.length > 0 || document === now.record.body) {
+      return undefined;
+    }
+
+    const owned = readOnlyChange(now.record.body, document, readOnly, captured?.document);
+    if (owned !== undefined) {
+      return { refusal: `Not sent: this edit changes ${shownPath(owned)}, which the server owns. Put it back as it was.` };
+    }
+
+    const revision = now.record.sourceRevision ?? '';
+    const { id, revision: form_ } = base.record.representation;
+    return {
+      revision,
+      request: {
+        route: { connection },
+        reference: now.record.reference,
+        input: { kind: 'map', value: {
+          object: document,
+          expectedRevision: { kind: 'string', value: revision },
+          // The form the draft was read in: the host refuses the object read in another one.
+          representation: { kind: 'map', value: { id: { kind: 'string', value: id }, revision: { kind: 'string', value: form_ } } },
+        } },
+      },
+    };
+  };
+
+  const editsOfDraft = (submitted: SchemaFormObject | undefined): readonly Edit[] | string => {
+    if (submitted !== undefined) {
+      return editsOf(jsonToValue(formBase), jsonToValue(submitted));
+    }
+
+    const written = parseYaml(text);
+    const began = parseYaml(baseText ?? '');
+    if ('refusal' in written) {
+      return written.refusal;
+    }
+
+    if ('refusal' in began || captured === undefined) {
+      return 'refusal' in began ? began.refusal : [];
+    }
+
+    return captured.masked.restore(editsOf(began.value, written.value));
+  };
+
+  const review = async (submitted?: SchemaFormObject): Promise<void> => {
+    if (latest === undefined || lost !== undefined || captured === undefined || step.kind !== 'edit') {
+      return;
+    }
+
+    setProblem(undefined);
+    const edits = editsOfDraft(submitted);
+    if (typeof edits === 'string' || edits.length === 0) {
+      setProblem({ message: typeof edits === 'string' ? edits : 'There are no changes to review.' });
+      return;
+    }
+
+    setReviewed(edits);
+    const write = writeOf(latest, edits);
+    if (write === undefined) {
+      return;
+    }
+
+    if ('refusal' in write) {
+      setProblem({ message: write.refusal });
+      return;
+    }
+
+    const signal = begin();
+    setStep({ kind: 'previewing' });
+    // A review that was stopped leaves no command busy, unless another one has begun since.
+    const stopped = (): void => {
+      setStep((current) => (current.kind === 'previewing' && flight.current?.signal === signal ? EDITING : current));
+    };
+
+    try {
+      const preview = await previewAction(plugin, { ...write.request, action: APPLY }, signal);
+      if (signal.aborted) {
+        stopped();
+      } else {
+        setStep({ kind: 'review', preview, edits });
+      }
+    } catch (error) {
+      // A draft that changed, or a sheet put away, asked for this answer no longer.
+      if (signal.aborted) {
+        stopped();
+        return;
+      }
+
+      const { code, detail } = parseAppError(error);
+      setStep(EDITING);
+      if (code === 'CONFLICT') {
+        setProblem({ message: `The object changed since you read it. Your draft is kept: review it again. ${detail}`, since: latest.record.body });
+        refresh();
+      } else {
+        setProblem({ message: `The change could not be reviewed: ${detail}` });
+      }
+    }
+  };
+
+  const settle = (outcome: ApplyOutcome, preview: ActionPreview, edits: readonly Edit[], sent: Value, revision: string): void => {
+    const again: Step = { kind: 'review', preview, edits };
+    switch (outcome.status) {
+      case 'ok':
+        onSaved(revision);
+        return;
+      case 'denied':
+        setStep(again);
+        setProblem({ message: 'Not approved. Nothing was changed. Your draft is kept.' });
+        return;
+      case 'cancelled':
+        setStep(outcome.sent ? EDITING : again);
+        setProblem({ message: outcome.sent ? UNSURE : 'Cancelled before anything was sent. Your draft is kept.' });
+        break;
+      case 'conflict':
+        setStep(EDITING);
+        setProblem({ message: `The object changed since you read it, so the edit was not made. Your draft is kept. ${outcome.message}`, since: sent });
+        break;
+      case 'refused':
+        setStep(again);
+        setProblem({ message: `Nothing was changed. ${outcome.message}` });
+        return;
+      case 'unknown':
+        setStep(EDITING);
+        setProblem({ message: `${UNSURE} ${outcome.message}` });
+        break;
+    }
+
+    refresh();
+  };
+
+  const apply = async (): Promise<void> => {
+    if (step.kind !== 'review' || latest === undefined || lost !== undefined || step.preview.blockers.length > 0) {
+      return;
+    }
+
+    // One snapshot: what is sent is made here, of the record as it is now, and nothing that arrives afterwards changes it.
+    const { preview, edits } = step;
+    const write = writeOf(latest, edits);
+    if (write === undefined) {
+      return;
+    }
+
+    if ('refusal' in write) {
+      setStep(EDITING);
+      setProblem({ message: write.refusal });
+      return;
+    }
+
+    setProblem(undefined);
+    setStep({ kind: 'applying', preview, edits });
+    const signal = begin();
+    writing.current = true;
+    const outcome = await applyResource(plugin, write.request, signal);
+    writing.current = false;
+    settle(outcome, preview, edits, latest.record.body, write.revision);
+  };
+
+  const close = (): void => {
+    flight.current?.abort();
+    onClose(writing.current);
+  };
+
+  const since = problem?.since === undefined || latest === undefined ? undefined : changedPointers(problem.since, latest.record.body, NAMED);
+  const tooLong = baseText !== undefined && baseText.length > DRAFT_TEXT_LIMIT;
+  // The sheet says why in a notice; the command says only that it cannot be used.
+  const unanswered = lost !== undefined ? 'The draft cannot be sent now.' : conflicts.length > 0 ? 'Answer what changed underneath first.' : undefined;
+  const cancel = { label: 'Cancel', onSelect: close };
+  let footer: ReactNode;
+  if (already) {
+    footer = (
+      <FormActions cancel={cancel} primary={{
+        label: 'Show current object',
+        onSelect: () => {
+          close();
+          refresh();
+        },
+      }} />
+    );
+  } else if (inReview) {
+    footer = (
+      <FormActions
+        cancel={cancel}
+        secondary={applying ? undefined : [{
+          label: 'Back',
+          onSelect: () => {
+            setProblem(undefined);
+            setStep(EDITING);
+          },
+        }]}
+        primary={{
+          label: 'Continue',
+          busy: applying,
+          disabledReason: step.preview.blockers.length > 0 ? 'The review has a blocker.' : unanswered,
+          onSelect: () => {
+            void apply();
+          },
+        }}
+      />
+    );
+  } else {
+    footer = (
+      <FormActions
+        cancel={cancel}
+        primary={{
+          label: 'Review',
+          busy: step.kind === 'previewing',
+          disabledReason: captured === undefined ? 'The schema of this type is still being read.' : tooLong ? 'This object is too large to edit here.' : unanswered,
+          onSelect: () => {
+            // The form's own gate reports only a draft it drew and found complete.
+            if (mode === 'form') {
+              body.current?.querySelector('form')?.requestSubmit();
+            } else {
+              void review();
+            }
+          },
+        }}
+      />
+    );
+  }
+
+  let formNote: string | undefined;
+  if (captured !== undefined && form === undefined) {
+    if (captured.document === undefined) {
+      formNote = 'The form needs the schema of the type, which is not available. Edit the object as YAML.';
+    } else if (captured.form === 'incomplete') {
+      formNote = 'The schema of this type is too complex to read whole, so there is no form and the page may miss a read-only field. Edit the object as YAML.';
+    } else {
+      formNote = formBase === undefined ? 'This object holds a whole number that the form cannot keep exactly. Edit the object as YAML.' : 'This type has no form. Edit the object as YAML.';
+    }
+  }
+
+  const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
+  const switching = 'Discard your changes to switch.';
+  return (
+    <>
+      <Sheet
+        title={`Edit ${name}`}
+        meta={inReview ? 'Review' : undefined}
+        size="wide"
+        data-ov-form=""
+        // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
+        onClose={() => {
+          if (edited) {
+            setAsking(true);
+          } else {
+            close();
+          }
+        }}
+        footer={footer}
+      >
+        <div ref={body}>
+          <Stack gap={12} align="stretch">
+            {lost === undefined ? null : <Notice tone="error" live="alert">{lost}</Notice>}
+            {problem === undefined ? null : <Notice tone="error" live="alert">{problem.message}</Notice>}
+            {already ? <Notice live="status">The object already has your changes. There is nothing to save.</Notice> : null}
+            {since === undefined || since.pointers.length === 0 ? null : (
+              <Text as="p" selectable>{`Changed since you read it: ${since.pointers.map(shownPath).join(', ')}${since.more === 0 ? '' : ` and ${String(since.more)} more`}`}</Text>
+            )}
+            {conflicts.length === 0 ? null : (
+              <Conflicts conflicts={conflicts} waiting={applying} onKeep={(conflict) => {
+                // A review on its way is of the draft before this answer.
+                flight.current?.abort();
+                setKept(new Map(kept).set(conflict.pointer, { current: conflict.current, orphaned: conflict.orphaned }));
+                setStep(EDITING);
+                setProblem(undefined);
+              }} />
+            )}
+            {step.kind === 'review' || step.kind === 'applying' ? <Review preview={step.preview} /> : null}
+            <div role="status">{applying ? <Text as="p" tone="muted">Waiting for approval in the confirmation window.</Text> : null}</div>
+            {/* The draft stays mounted under the review: what was typed stays as it was typed. */}
+            <div hidden={inReview}>
+              <Stack gap={8} align="stretch">
+                <SegmentedControl
+                  label="Edit as"
+                  value={mode}
+                  onValueChange={(next) => {
+                    changed();
+                    setChosen(next);
+                  }}
+                  options={[
+                    { value: 'form', label: 'Form', disabledReason: formNote ?? (edited && mode !== 'form' ? switching : undefined) },
+                    { value: 'yaml', label: 'YAML', disabledReason: edited && mode !== 'yaml' ? switching : undefined },
+                  ]}
+                />
+                {edited ? (
+                  <div>
+                    <Button size="compact" onClick={() => {
+                      changed();
+                      setTyped(undefined);
+                      setFormDraft(formBase);
+                      setDrafts(drafts + 1);
+                      setKept(new Map());
+                    }}>Discard changes</Button>
+                  </div>
+                ) : null}
+                {formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
+                {mode === 'yaml' ? (
+                  captured === undefined ? <LoadingRegion label="Loading the object" /> : (
+                    <>
+                      <Text as="p" tone="muted">Comments in the YAML are not saved.</Text>
+                      {captured.masked.hidden === 0 ? null : <Text as="p" tone="muted">A write-only value shows as a placeholder. Leave it to keep the value, or type a new one.</Text>}
+                      <div className={styles.editor}>
+                        <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" schema={captured.document as EditorSchema | undefined} onChange={(next) => {
+                          setTyped(next);
+                          changed();
+                        }} />
+                      </div>
+                    </>
+                  )
+                ) : form === undefined ? <LoadingRegion label="Loading the form" /> : (
+                  <SchemaForm
+                    key={drafts}
+                    label="Object"
+                    fields={form.fields}
+                    value={formDraft}
+                    onValueChange={(next) => {
+                      setFormDraft(next);
+                      changed();
+                    }}
+                    onSubmit={({ value }) => {
+                      void review(value);
+                    }}
+                  />
+                )}
+              </Stack>
+            </div>
+          </Stack>
+        </div>
+      </Sheet>
+      {asking ? (
+        <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
+          setAsking(false);
+        }} />
+      ) : null}
+    </>
+  );
+}

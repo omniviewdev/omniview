@@ -440,9 +440,22 @@ What a plugin changes: nothing, if every type it draws is named by the `resource
 Added, in the new UI (`ui-next`):
 
 - `omniview.schema-object` draws a read-only page: identity (name, scope, age), the status word with its role, the conditions, one object tree for each other top-level field of the body (in the order the record holds them), a Raw tab (YAML) and the host's Relationships section. It serves no route of a type that a `detail` page claims, and no route whose scope is not exactly the identity dimensions of the type.
-- The page reads the object with an `object` binding. It reads the schema of the type only for the Raw tab, so the trees show values without field help.
+- The page reads the object with an `object` binding. It reads the schema of the type only for the Raw tab and for an edit, so the trees show values without field help.
 - A type with no `selectsId` query dimension would be read as its whole collection. The page reads no record of it, shows the identity of the route and says why. It does the same for a type with `history.sensitive`. Of a record that its source read only partly it draws no value and no relationships.
 - `ObjectBinding.require: 'pointNotSensitive'` (`viewdata.ObjectBinding.Require` in Go): the host reads only if its own catalog says, at every open, that the type selects by ID and is not sensitive. It refuses otherwise (`UNSUPPORTED`) and ends an open view when a later catalog says otherwise. A binding without it reads as before. The page sends it.
 - `Dimension.selectsId` and `ResourceType.history.sensitive` (`@omniviewdev/runtime/ui/v2`): members the host already sends, now declared.
 
 What a plugin changes: nothing. A type gets the values on this page when it declares `Dimension.SelectsID` and its plugin serves point reads.
+
+## A person edits an object on the host's schema page
+
+Added, in the new UI (`ui-next`):
+
+- `omniview.schema-object` offers Edit, as a form or as YAML, where the type declares a `mutationUpdate` capability and the record is whole, in the type's default representation, and has a revision and an incarnation. Where it cannot, the page says why. A sensitive type, a type that is not read by ID and a partial record offer no edit.
+- Review asks `omniview/resource.apply.v1` for its change list through `Service.Preview`. Continue runs the apply lane, and the person approves in the consent window. The page writes by no other path.
+- A change of a `Presentation.ReadOnlyPaths` path, or of a field that the schema marks `readOnly`, is refused before the host is asked, and the page names the path. The host refuses a `ReadOnlyPaths` change itself; the schema's mark is checked by the page only.
+- The draft is held in memory only, for one tab's page. It stays while the plugin or the connection recovers. Only the places the person changed are put onto the latest record. A place that changed underneath is a conflict that the person answers.
+- The apply's parameters may name the representation the object was read in (`representation: {id, revision}`). The host refuses the object read in another one (`CONFLICT`).
+- The host's editor document of a schema (the `schema` binding's `document`) now says `readOnly` and `writeOnly` where the schema does.
+
+What a plugin changes: nothing. A type can be edited when it declares the update and its plugin serves point reads.

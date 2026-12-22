@@ -126,6 +126,11 @@ describe('the curated entry as a contributor sees it', () => {
     }
   });
 
+  it('holds no client of the host\'s apply, and no other private host service', () => {
+    const { copy: seen } = copy();
+    expect(Object.keys(seen).filter((name) => ['applyResource', 'previewAction', 'callHostAction', 'runBulkAction'].includes(name))).toEqual([]);
+  });
+
   it('leads nowhere from the copy to the entry: no prototype or owner-page capabilities', () => {
     const { copy: seen } = copy();
     const ours = Object.getOwnPropertyNames(seen);
