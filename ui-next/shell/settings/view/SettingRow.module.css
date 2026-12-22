@@ -4,6 +4,19 @@
     min-inline-size: 0;
   }
 
+  /* The control and a help mark after it: the control takes the room, the mark keeps its own. */
+  .withHelp {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .grow {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
   .choices {
     display: grid;
     gap: var(--ov-spacing-2);

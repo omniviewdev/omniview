@@ -7,6 +7,7 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ThemeSelection } from '../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
+import { LivePreviewContext, type LivePreview } from './livePreview';
 import { HOST_SCOPE } from './shell/settings/model/types';
 import { RegistryThemePreviewContext, useRegistryThemeSession } from './registryThemePreview';
 import type { FirstPaint } from './themeBootstrap';
@@ -73,10 +74,18 @@ export function useTabLabelsSetting(): TabLabels {
 let selectionGeneration = 0;
 const materialAttribute = 'data-ov-material';
 const motionAttribute = 'data-ov-motion';
+/**
+ * The background percentages painted as attributes on the root, and the one place that says which of them preview live while a slider is dragged (`live`). Turning a setting's preview off is deleting its `live`.
+ * A live preview goes through the same attribute write as a saved value, at most once a frame, and costs nothing while nobody drags: no listener, observer or timer is kept between gestures.
+ */
 const surfaces = [
-  ['chromeOpacity', 'data-ov-chrome-opacity'], ['contentOpacity', 'data-ov-content-opacity'],
-  ['menuOpacity', 'data-ov-menu-opacity'], ['sheetOpacity', 'data-ov-sheet-opacity'],
+  { setting: 'appearance.chromeOpacity', preference: 'chromeOpacity', attribute: 'data-ov-chrome-opacity', live: true },
+  { setting: 'appearance.contentOpacity', preference: 'contentOpacity', attribute: 'data-ov-content-opacity', live: true },
+  { setting: 'appearance.menuOpacity', preference: 'menuOpacity', attribute: 'data-ov-menu-opacity', live: true },
+  { setting: 'appearance.sheetOpacity', preference: 'sheetOpacity', attribute: 'data-ov-sheet-opacity', live: true },
 ] as const;
+type Surface = (typeof surfaces)[number];
+const liveSurface = (setting: string): Surface | undefined => surfaces.find((surface) => surface.live && surface.setting === setting);
 
 /** Theme and controls belong in React. Updating one background percentage must not wake either one. */
 function viewOf({ preferences: p, material }: AppearanceSnapshot, selection: WindowSelection, forcedOpaque: boolean, previous: View): View {
@@ -132,6 +141,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
   const acceptTheme = useRef<AppearanceSource['commitTheme']>(undefined);
+  const engine = useRef<Pick<LivePreview, 'preview' | 'release'>>(undefined);
+  const livePreview = useMemo<LivePreview>(() => ({
+    supports: (setting) => liveSurface(setting) !== undefined,
+    preview: (setting, value) => engine.current?.preview(setting, value),
+    release: (setting, saved) => engine.current?.release(setting, saved),
+  }), []);
   const [previewId, setPreviewId] = useState<string>();
   const registryPreview = useRegistryThemeSession();
   const closeRegistryPreview = registryPreview.close;
@@ -174,7 +189,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
 
   useEffect(() => {
     const root = document.documentElement;
-    const attributes = [materialAttribute, motionAttribute, ...surfaces.map(([, key]) => key)];
+    const attributes = [materialAttribute, motionAttribute, ...surfaces.map((surface) => surface.attribute)];
     const prior = attributes.map((key) => [key, root.getAttribute(key)] as const);
     let snapshot = boot?.appearance;
     // Boot has conservative material, not this caller's actual native backing.
@@ -182,6 +197,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     let generation = 0;
     let queued = false;
     let live = true;
+    // A value under a person's thumb, by setting. `released`: the save was sent, and the value stays until the next saved snapshot replaces it.
+    const held = new Map<string, { value: number; released: boolean }>();
+    let frame = 0;
     let accepted: { readonly id: string; readonly slot: ThemeSlot; readonly resolve: (ok: boolean) => void } | undefined;
 
     const settle = (next?: AppearanceSnapshot) => {
@@ -190,6 +208,55 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       if (waiting) {
         waiting.resolve(next?.preferences[waiting.slot] === waiting.id);
       }
+    };
+
+    // Held values win over the snapshot, so a refresh in the middle of a drag cannot fight the preview.
+    const paintSurfaces = () => {
+      if (!snapshot) {
+        return;
+      }
+
+      for (const surface of surfaces) {
+        attribute(root, surface.attribute, String(held.get(surface.setting)?.value ?? snapshot.preferences[surface.preference]));
+      }
+    };
+
+    const paintHeld = () => {
+      frame = 0;
+      if (live) {
+        paintSurfaces();
+      }
+    };
+
+    engine.current = {
+      preview: (setting, value) => {
+        const surface = liveSurface(setting);
+        if (!surface || !snapshot) {
+          return;
+        }
+
+        const next = Math.max(0, Math.min(100, Math.round(value)));
+        if (next === snapshot.preferences[surface.preference]) {
+          held.delete(setting);
+        } else {
+          held.set(setting, { value: next, released: false });
+        }
+
+        frame ||= requestAnimationFrame(paintHeld);
+      },
+      release: (setting, saved) => {
+        const entry = held.get(setting);
+        if (!entry) {
+          return;
+        }
+
+        if (saved) {
+          entry.released = true;
+        } else {
+          held.delete(setting);
+          frame ||= requestAnimationFrame(paintHeld);
+        }
+      },
     };
 
     const paint = () => {
@@ -213,9 +280,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       attribute(root, materialAttribute, mode);
       // Keep the preference, not a sample of the OS: system CSS follows live media changes in each window.
       attribute(root, motionAttribute, p.motion);
-      for (const [key, name] of surfaces) {
-        attribute(root, name, String(p[key]));
-      }
+      paintSurfaces();
 
       const next = viewOf(snapshot, selection, forced, applied.current);
       if (next !== applied.current) {
@@ -256,6 +321,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
           if (next.revision > revision) {
             revision = next.revision;
             snapshot = next;
+            for (const [setting, entry] of held) {
+              if (entry.released) {
+                held.delete(setting);
+              }
+            }
+
             paint();
           }
 
@@ -314,6 +385,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     refresh();
     return () => {
       live = false;
+      engine.current = undefined;
+      cancelAnimationFrame(frame);
+      held.clear();
       acceptTheme.current = undefined;
       settle();
       offChange();
@@ -346,7 +420,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       <CapabilitiesContext.Provider value={view.capabilities}>
         <TabLabelsSetting.Provider value={view.tabLabels}>
           <PreviewContext.Provider value={controller}>
-            <RegistryThemePreviewContext.Provider value={registryPreview}>{children}</RegistryThemePreviewContext.Provider>
+            <LivePreviewContext.Provider value={livePreview}>
+              <RegistryThemePreviewContext.Provider value={registryPreview}>{children}</RegistryThemePreviewContext.Provider>
+            </LivePreviewContext.Provider>
           </PreviewContext.Provider>
         </TabLabelsSetting.Provider>
       </CapabilitiesContext.Provider>

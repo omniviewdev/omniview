@@ -49,7 +49,7 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 	}
 	fields[windowMaterial] = settings.Setting{
 		ID: windowMaterial, Type: settings.Text, Label: "Window material", Default: "opaque",
-		Description: "How see-through the window is.",
+		Description: "Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.",
 		Options: []settings.SettingOption{
 			{Value: "opaque", Label: "Opaque", Description: ""},
 			{Value: "translucent", Label: "Translucent", Description: ""},
@@ -68,20 +68,20 @@ func withNextAppearance(fields map[string]settings.Setting) map[string]settings.
 	}
 	fields[reduceTransparency] = settings.Setting{
 		ID: reduceTransparency, Type: settings.Toggle, Label: "Reduce transparency", Default: false,
-		Description: "Draw solid surfaces instead of see-through ones. Your window material and opacity choices are kept.",
+		Description: "Draw every surface of the window solid, whatever its material and opacity settings say. Those choices are kept for when this is off.",
 	}
 	for _, surface := range [...]struct {
-		id, label string
-		opacity   int
+		id, label, description string
+		opacity                int
 	}{
-		{"chromeOpacity", "Window chrome", 62},
-		{"contentOpacity", "Content", 94},
-		{"menuOpacity", "Menus", 90},
-		{"sheetOpacity", "Sheets and dialogs", 96},
+		{"chromeOpacity", "Window frame opacity", "How solid the window frame is: the top bar and the strips around the sidebar, page and panel. 0 shows the desktop through it, 100 is solid.", 62},
+		{"contentOpacity", "Sidebar and page opacity", "How solid the sidebar, the page you are working on, the inspector and the bottom panel are. 0 shows the desktop through them, 100 is solid.", 94},
+		{"menuOpacity", "Menu and popover opacity", "How solid menus, dropdowns and popovers are. 0 shows what is behind them, 100 is solid.", 90},
+		{"sheetOpacity", "Dialog and sheet opacity", "How solid dialogs, sheets and the command palette are. 0 shows what is behind them, 100 is solid.", 96},
 	} {
 		fields[surface.id] = settings.Setting{
 			ID: surface.id, Type: settings.Integer, Label: surface.label, Default: surface.opacity,
-			Description: "How opaque this surface is, from 0 to 100 percent.",
+			Description: surface.description,
 			Validator:   validateSurfaceOpacity,
 		}
 	}

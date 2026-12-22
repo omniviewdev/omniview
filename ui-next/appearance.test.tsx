@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAppearanceCapabilities, useThemePreview, WindowAppearance, type AppearanceSource } from './appearance';
+import { useLivePreview, type LivePreview } from './livePreview';
 import { useRegistryThemePreview } from './registryThemePreview';
 import type { ThemeCatalogRead, ThemeCatalogSource } from './themeCatalog';
 
@@ -66,6 +67,120 @@ function Consumer() {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+/** The animation frames, held: a test runs them when it means a frame to pass. */
+function frames() {
+  const queue = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    next += 1;
+    queue.set(next, callback);
+    return next;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => queue.delete(id));
+  return {
+    pending: () => queue.size,
+    run: () => {
+      const due = [...queue.values()];
+      queue.clear();
+      act(() => {
+        for (const callback of due) {
+          callback(0);
+        }
+      });
+    },
+  };
+}
+
+function SinkProbe({ into }: { readonly into: { current: LivePreview | undefined } }) {
+  into.current = useLivePreview();
+  return null;
+}
+
+describe('live preview of a surface percentage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function mountWithSink() {
+    const fx = client();
+    fx.read.mockResolvedValue(snapshot(1));
+    const clock = frames();
+    const sink: { current: LivePreview | undefined } = { current: undefined };
+    const mounted = render(<WindowAppearance source={fx.source}><SinkProbe into={sink} /></WindowAppearance>);
+    await waitFor(() => {
+      expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    });
+    clock.run();
+    return { fx, clock, live: sink.current!, mounted };
+  }
+
+  it('paints the latest value once a frame through the attribute a saved value uses, and writes nothing in between', async () => {
+    const { clock, live } = await mountWithSink();
+    for (const value of [10, 20, 30.4]) {
+      live.preview('appearance.chromeOpacity', value);
+    }
+
+    expect(clock.pending()).toBe(1);
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
+    expect(root).toHaveAttribute('data-ov-content-opacity', '94');
+  });
+
+  it('declares which settings preview: the four percentages, nothing else', async () => {
+    const { clock, live } = await mountWithSink();
+    for (const setting of ['appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity']) {
+      expect(live.supports(setting)).toBe(true);
+    }
+
+    expect(live.supports('appearance.theme')).toBe(false);
+    live.preview('appearance.theme', 5);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('keeps the preview over a snapshot that arrives during the drag, and a value equal to the saved one gives the saved value back', async () => {
+    const { fx, clock, live } = await mountWithSink();
+    live.preview('appearance.chromeOpacity', 30);
+    clock.run();
+    fx.read.mockResolvedValue(snapshot(2, { menuOpacity: 50 }));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(root).toHaveAttribute('data-ov-menu-opacity', '50');
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
+    live.preview('appearance.chromeOpacity', 62);
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+  });
+
+  it('shows the saved value again at once when the save failed, and holds the value until the saved one arrives when it took', async () => {
+    const { fx, clock, live } = await mountWithSink();
+    live.preview('appearance.chromeOpacity', 30);
+    clock.run();
+    live.release('appearance.chromeOpacity', false);
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '62');
+    live.preview('appearance.chromeOpacity', 30);
+    clock.run();
+    live.release('appearance.chromeOpacity', true);
+    clock.run();
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '30');
+    fx.read.mockResolvedValue(snapshot(2, { chromeOpacity: 31 }));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(root).toHaveAttribute('data-ov-chrome-opacity', '31');
+  });
+
+  it('leaves no frame outstanding when the window goes with a preview pending', async () => {
+    const { clock, live, mounted } = await mountWithSink();
+    live.preview('appearance.chromeOpacity', 30);
+    expect(clock.pending()).toBe(1);
+    mounted.unmount();
+    expect(clock.pending()).toBe(0);
+  });
 });
 
 describe('committed window appearance', () => {

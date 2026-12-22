@@ -1,0 +1,106 @@
+@layer ov.shell {
+  .help {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  /* The sketch, shown by hover or keyboard focus on the mark. It opens toward the inline end, level with the mark, in the empty space right of the control column: past the 24 px reset slot (and its gaps), so it covers no control, no
+     reset button and no row below. 138 px wide (the 120 px sketch, 8 px padding, 1 px border). Where the pane is too narrow for that, it opens above the mark instead, ending at the mark's inline end. */
+  .panel {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(100% + var(--ov-spacing-24) + var(--ov-spacing-24));
+    z-index: 1;
+    display: none;
+    box-sizing: border-box;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-popup);
+  }
+
+  .help:hover .panel,
+  .mark:focus-visible + .panel {
+    display: block;
+  }
+
+  /* Control column 628 px + reset slot + the panel's 138 px is about 840 px of pane: below 880 px it goes above the mark. */
+  @container settings-content (max-width: 880px) {
+    .panel {
+      inset-block: auto 100%;
+      inset-inline: auto 0;
+    }
+  }
+
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .mark:hover {
+    color: var(--ov-fg);
+  }
+
+  .mark:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--ov-radius-control);
+  }
+
+  .sketch {
+    display: block;
+    inline-size: 120px;
+    block-size: 76px;
+    fill: none;
+    stroke: var(--ov-border-subtle);
+    stroke-width: 1;
+  }
+
+  /* Every part is drawn muted; the marked surfaces are filled with the accent. */
+  .sketch [data-part='frame'] {
+    fill: var(--ov-bg-window);
+    stroke: var(--ov-border-control);
+  }
+
+  .sketch [data-part='dot'] {
+    fill: var(--ov-border-control);
+    stroke: none;
+  }
+
+  .sketch [data-part='content'] {
+    fill: var(--ov-bg-island);
+  }
+
+  .sketch [data-part='menu'] {
+    fill: var(--ov-bg-popup);
+    stroke: var(--ov-border-popup);
+  }
+
+  .sketch [data-part='sheet'] {
+    fill: var(--ov-bg-dialog);
+    stroke: var(--ov-border-popup);
+  }
+
+  /* Only the surface a setting paints is drawn: a menu or a sheet that is not the subject is left out so the picture says one thing. */
+  .sketch:not([data-surface='menu']) [data-part='menu'],
+  .sketch:not([data-surface='sheet']) [data-part='sheet'] {
+    display: none;
+  }
+
+  .sketch[data-surface='chrome'] [data-part='frame'],
+  .sketch[data-surface='content'] [data-part='content'],
+  .sketch[data-surface='menu'] [data-part='menu'],
+  .sketch[data-surface='sheet'] [data-part='sheet'],
+  .sketch[data-surface='window'] [data-part] {
+    fill: var(--ov-accent);
+    stroke: var(--ov-accent);
+  }
+
+  .sketch[data-surface='window'] [data-part='dot'] {
+    fill: var(--ov-fg-over-accent);
+  }
+}
