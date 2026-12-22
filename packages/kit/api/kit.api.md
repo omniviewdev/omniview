@@ -5879,6 +5879,38 @@ export type TreeHandle = {
     readonly collapseAll: () => void;
 };
 
+// @public
+export function Treemap(input: TreemapProps): JSX.Element | null;
+
+// @public (undocumented)
+export type TreemapGroup = {
+    readonly label: string;
+    readonly area: number;
+    readonly tiles: readonly TreemapTile[];
+};
+
+// @public (undocumented)
+export type TreemapProps = {
+    readonly label: string;
+    readonly groups: readonly TreemapGroup[];
+    readonly selectedId?: string | null;
+    readonly onSelect?: (id: string) => void;
+    readonly overflow?: ReactNode;
+} & DataAttributes;
+
+// @public (undocumented)
+export type TreemapTile = {
+    readonly id: string;
+    readonly label: string;
+    readonly area: number;
+    readonly value: string;
+    readonly share: string;
+    readonly state?: string;
+    readonly members?: readonly string[];
+    readonly disabled?: boolean;
+    readonly hue?: DataColor;
+};
+
 // @public (undocumented)
 export type TreeNode = {
     readonly id: string;
