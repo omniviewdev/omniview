@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest"
 )
 
 const readTestOwner = `{"schemaVersion":1,"id":"owner","points":[{"id":"slot","label":"Inspect","kind":"view","placement":"detail-tab","protocol":"owner/view@1","fields":{"rank":"number","kind":"string","flavor":"string"},"optional":["kind","flavor"],"read":{"id":"owner/near@2","row":{"num":"number","name":"string"}},"contract":{"package":"@example/points","version":"1.4.0-rc.1+dev.003","export":"slot"}},{"id":"side","label":"Side","kind":"view","placement":"sidebar","protocol":"owner/side@1","fields":{},"contract":{"package":"@example/points","version":"1.4.0-rc.1+dev.003","export":"side"}}],"offers":[],"bindings":[]}`
@@ -38,10 +39,9 @@ func TestDeclaredReadsIndex(t *testing.T) {
 		manifest string
 		reads    int
 	}{
-		"64 row fields":  {wide(64), 1},
-		"1024 points":    {points(extensionListLimit), 0},
-		"no points":      {`{"schemaVersion":1}`, 0},
-		"unknown member": {strings.Replace(readTestOwner, `"offers":[]`, `"offers":[],"extra":{"a":[1,2]}`, 1), 1},
+		"64 row fields": {wide(64), 1},
+		"1024 points":   {points(extmanifest.MaxItems), 0},
+		"no points":     {`{"schemaVersion":1}`, 0},
 	} {
 		got, decodeErr := declaredReads([]byte(ok.manifest))
 		require.NoError(t, decodeErr, name)
@@ -54,7 +54,8 @@ func TestDeclaredReadsIndex(t *testing.T) {
 		"an empty row":      strings.Replace(readTestOwner, `"row":{"num":"number","name":"string"}`, `"row":{}`, 1),
 		"an unnamed field":  strings.Replace(readTestOwner, `"num":"number"`, `"a b":"number"`, 1),
 		"no read ID":        strings.Replace(readTestOwner, `"id":"owner/near@2"`, `"id":""`, 1),
-		"1025 points":       points(extensionListLimit + 1),
+		"1025 points":       points(extmanifest.MaxItems + 1),
+		"an unknown member": strings.Replace(readTestOwner, `"offers":[]`, `"offers":[],"extra":{"a":[1,2]}`, 1),
 		"a duplicate point": strings.Replace(readTestOwner, `"id":"side"`, `"id":"slot"`, 1),
 		"a bad point ID":    strings.Replace(readTestOwner, `"id":"side"`, `"id":"../side"`, 1),
 		"a duplicate name":  strings.Replace(readTestOwner, `"flavor":"string"}`, `"flavor":"string","flavor":"number"}`, 1),
@@ -158,6 +159,28 @@ func TestResolveExtensionReadDecodesTheOwnerManifestOncePerLoad(t *testing.T) {
 	c, ok = pm.ResolveExtensionRead(key)
 	require.True(t, ok)
 	require.Equal(t, map[string]string{"name": "string", "count": "number"}, c.Row, "the next load reads the file again")
+}
+
+// A read is answered from the manifest the window was given, not from whatever the file holds when the read is first asked.
+func TestResolveExtensionReadRefusesAFileThatIsNotTheOneThatWasPublished(t *testing.T) {
+	pm, key := readFixture(t)
+	widened := strings.Replace(readTestOwner, `"num":"number"`, `"num":"number","secret":"string"`, 1)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(widened), 0644))
+
+	_, ok := pm.ResolveExtensionRead(key)
+	require.False(t, ok, "edited in place before the first read")
+}
+
+func TestResolveExtensionReadRefusesALoadThatPublishedNoManifest(t *testing.T) {
+	pm, key := readFixture(t)
+	_, err := pm.ReloadPlugin("owner")
+	require.NoError(t, err)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(strings.Repeat(" ", extensionManifestLimit+1)), 0644))
+	key.OwnerGeneration = extensionGeneration(t, pm, "owner")
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(readTestOwner), 0644))
+
+	_, ok := pm.ResolveExtensionRead(key)
+	require.False(t, ok, "nothing was published for the load")
 }
 
 func TestDisablingAContributorFencesItsReadsBeforeAnythingIsAnnounced(t *testing.T) {

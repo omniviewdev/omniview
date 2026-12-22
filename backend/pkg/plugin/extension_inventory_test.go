@@ -309,6 +309,25 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.Len(t, exact.Extension.Manifest, extensionManifestLimit)
 }
 
+// A file that is not UTF-8 is not JSON. Published, its bytes would be replaced on the way to the window, which would then run a manifest that no check of the host had read.
+func TestAManifestThatIsNotUTF8IsNotPublished(t *testing.T) {
+	pm := newTestManager(t)
+	item := func(label string) string {
+		return `{"schemaVersion":1,"id":"raw","points":[],"offers":[{"id":"cost","kind":"item","label":"` + label + `","protocol":"host/status-item@1","requests":["plugin"],"order":101}],"bindings":[{"offer":"cost","target":"host/status-bar"}]}`
+	}
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "raw", item("Cost \xff")))
+	require.NoError(t, err)
+
+	raw := listedPlugin(t, pm, "raw")
+	require.NotNil(t, raw.Extension)
+	require.Empty(t, raw.Extension.Manifest)
+	require.Equal(t, "extensions.v1.json could not be read.", raw.Extension.Error)
+
+	// Nothing was pinned for the load: the file made right is read, and held to the rules of the host.
+	require.NoError(t, pm.pluginsRoot.WriteFile("raw/assets/extensions.v1.json", []byte(item("Cost")), 0644))
+	require.Equal(t, `Extension manifest order of offer "cost": expected a whole number from 0 to 100`, listedPlugin(t, pm, "raw").Extension.Error)
+}
+
 // A manifest that offers to the points the host declares against the rules of the catalogue is published as the sentence that says so, as one that is too large is: the
 // window refuses the source with it and decodes nothing. The digest it pinned stays pinned, so other bytes under the same load are no manifest either.
 func TestAManifestThatOffersWronglyToTheHostIsPublishedAsItsSentence(t *testing.T) {
