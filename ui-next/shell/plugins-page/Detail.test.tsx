@@ -482,7 +482,7 @@ describe('the details card', () => {
     await open([inventoryEntry('alpha', {
       releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: {
         repository: 'example.test/repo', website: 'https://example.test',
-        requires: { connections: [{ plugin: 'gadgets', operations: ['get'], resource_types: ['widgets/*'] }, { plugin: 'gadgets', operations: ['list'], resource_types: ['parts/*'] }] },
+        requires: { connections: [{ plugin: 'gadgets' }, { plugin: 'gadgets' }] },
       },
     })]);
 
