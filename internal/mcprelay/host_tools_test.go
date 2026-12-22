@@ -251,6 +251,7 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 	require.Contains(t, toolNames(t, session), fakeEchoName)
 
 	family.offer(false)
+	settle(h.relay)
 	require.NotContains(t, toolNames(t, session), fakeEchoName)
 	text, failed := callText(t, session, fakeEchoName, map[string]any{"word": "late"})
 	require.True(t, failed)

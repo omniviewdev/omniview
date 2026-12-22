@@ -274,7 +274,9 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 				require.Nil(t, view.OverrideConfirm)
 			}
 			checkRefused()
+			// A family's change returns before the relay has published it while another publication is under way.
 			family.offer(false)
+			settle(h.relay)
 			checkRefused()
 			require.NotContains(t, toolNames(t, session), fakeWipeName)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -289,6 +291,7 @@ func TestHostToolNamespaceSurvivesWithdrawal(t *testing.T) {
 			checkRefused()
 			require.NotContains(t, toolNames(t, session), fakeWipeName)
 			family.offer(true)
+			settle(h.relay)
 			require.Contains(t, toolNames(t, session), fakeWipeName, "the saved preset still enables the host tool")
 		})
 	}
