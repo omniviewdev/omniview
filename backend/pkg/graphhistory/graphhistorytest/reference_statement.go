@@ -164,16 +164,26 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 	if err != nil {
 		return emptyStatement(), err
 	}
-	parsed, err := parseStatement(query.Text, flaws{anyProperty: r.is(mutStatementIgnoresUnknownProps), readsEnvironment: r.is(mutStatementReadsEnvironment)})
+	parsed, err := parseStatement(query.Text, flaws{
+		anyProperty: r.is(mutStatementIgnoresUnknownProps), readsEnvironment: r.is(mutStatementReadsEnvironment),
+		noProcedures: query.NoProcedures, refusesTheWord: r.is(mutStatementRefusesTheWordCall), writeNotTold: r.is(mutStatementWriteNotTold),
+		foreachNotAWrite: r.is(mutStatementForeachNotAWrite), ignoresRest: r.is(mutStatementIgnoresRest), stopsAtComment: r.is(mutStatementStopsAtComment),
+		stopsAtProfile: r.is(mutStatementWriteBehindProfile),
+	})
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A call of a procedure that the query does not run is refused before anything of the history is looked for, the allow list too.
+	if _, calls := callIn(query.Text); calls && query.NoProcedures && !r.answersRefused(&query) && !r.is(mutStatementReadsBeforeRefusing) {
+		return emptyStatement(), r.shaped(err)
+	}
+	r.noteStatementLocked(&query)
 	settled, allow, readErr := r.readLocked(ctx, query.Allow)
 	if readErr != nil {
 		return emptyStatement(), readErr
 	}
 	request.allow = allow
 	if err != nil {
-		if _, refused := graphhistory.DiagnosticOf(err); refused && r.is(mutStatementWrites) && writes(query.Text) {
+		if _, refused := graphhistory.DiagnosticOf(err); refused && r.answersRefused(&query) {
 			return r.answerLocked(&statementText{
 				text: query.Text, explain: false, first: nodePattern{variable: "", typ: "", props: nil, at: span{start: 0, end: 0}}, rel: nil, second: nil, items: nil, orderBy: nil,
 				descending: false, limit: -1, limitAt: span{start: 0, end: 0},
@@ -215,10 +225,29 @@ func (r *Reference) shaped(err error) error {
 	return graphhistory.RefuseStatement(diagnostic)
 }
 
-// writes reports whether the text of a statement begins with a word that changes the graph.
-func writes(text string) bool {
-	words := strings.Fields(text)
-	return len(words) > 0 && isWriteWord(words[0])
+// answersRefused reports whether a reference that is broken answers a statement that it must refuse: one that writes, or one that calls a
+// procedure in a query that runs none, to run or to explain it alone.
+func (r *Reference) answersRefused(query *graphhistory.StatementQuery) bool {
+	if r.is(mutStatementWrites) && writes(query.Text) {
+		return true
+	}
+	_, calls := callIn(query.Text)
+	if !calls || !query.NoProcedures {
+		return false
+	}
+	return r.is(mutStatementRunsProcedures) || query.Explain && r.is(mutStatementRunsExplainedProcedures) ||
+		r.is(mutStatementReusesPlans) && r.planned[query.Text]
+}
+
+// noteStatementLocked keeps what a reference that is broken to reuse a plan keeps of a statement that was run with procedures.
+func (r *Reference) noteStatementLocked(query *graphhistory.StatementQuery) {
+	if !r.is(mutStatementReusesPlans) || query.NoProcedures {
+		return
+	}
+	if r.planned == nil {
+		r.planned = make(map[string]bool)
+	}
+	r.planned[query.Text] = true
 }
 
 // renameLastLocked is the write that a reference broken to write a statement and then refuse it makes: the last resource of the history is named otherwise.
