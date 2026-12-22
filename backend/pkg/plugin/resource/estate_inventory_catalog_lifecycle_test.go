@@ -122,9 +122,15 @@ func testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T, discover bo
 			}
 			return estateTestPage(req, req.Target.Type+"-"+strconv.Itoa(page), next), nil
 		}
+		var policy EstateInventoryPolicy
+		if discover {
+			whole, partitioned := estateTestRule(), estateTestRule()
+			whole.ResourceType, partitioned.ResourceType, partitioned.PartitionDimension = kept, revoked, "namespace"
+			policy = func(string) []EstateInventoryRule { return []EstateInventoryRule{whole, partitioned} }
+		}
 		estateTestStart(t, ctrl, "route")
 		owner := invocation.NewScope(invocation.KindWindow)
-		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PageSize: 1})
+		inv := ctrl.ConfigureEstateInventory(policy, EstateInventoryOptions{PageSize: 1})
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)

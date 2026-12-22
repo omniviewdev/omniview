@@ -131,10 +131,10 @@ func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing
 		require.Len(t, exact(names[len(names)-1]+"-row"), 1, "cold coverage must reach the final namespace before normal refresh")
 		require.Empty(t, exact("team-003-row"))
 		require.Equal(t, 1, inv.Report().Denied)
-		require.EqualValues(t, len(names)+1, calls.Load(), "cold continuation must not revisit partitions already tried")
+		require.EqualValues(t, len(names)+2, calls.Load(), "cold continuation must not revisit partitions already tried")
 
 		time.Sleep(estateInventoryCatalogInterval)
-		require.EqualValues(t, len(names)+1, calls.Load(), "unchanged catalog checks must not restart a finished cold tour")
+		require.EqualValues(t, len(names)+2, calls.Load(), "unchanged catalog checks must not restart a finished cold tour")
 	})
 }
 

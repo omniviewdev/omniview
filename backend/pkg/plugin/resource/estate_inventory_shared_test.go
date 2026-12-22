@@ -237,12 +237,12 @@ func testEstateInventoryProviderGrants(t *testing.T, first, proof string) {
 		}
 		return []string{"shared", "private"}, nil
 	}
-	provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	provider.EnumerateFunc = estateTestByNamespace(func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		if req.Target.Type == estateTestFixedKind {
 			return estateTestPage(req, "extra-kind", nil), nil
 		}
 		return estateTestPage(req, grant(ctx)+"-"+(*req.Target.Scope[0].Values)[0], nil), nil
-	}
+	})
 	estateTestStart(t, ctrl, "route")
 	inv := ctrl.ConfigureEstateInventory(nil)
 	defer inv.Close()
@@ -684,9 +684,9 @@ func testEstateInventoryDiscoveryFence(t *testing.T, op string) {
 		}
 		return []string{"current"}, nil
 	}
-	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	provider.EnumerateFunc = estateTestByNamespace(func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return estateTestPage(req, (*req.Target.Scope[0].Values)[0]+"-row", nil), nil
-	}
+	})
 	estateTestStart(t, ctrl, "route")
 	inv := ctrl.ConfigureEstateInventory(nil)
 	defer inv.Close()

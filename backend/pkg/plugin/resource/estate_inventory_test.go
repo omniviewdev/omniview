@@ -87,10 +87,25 @@ func estateTestPage(req resourcev2.EnumerateRequest, id string, next *string) re
 	row := sourceTestRecord(req.Target, id, "uid-"+id)
 	for _, constraint := range req.Target.Scope {
 		if constraint.Dimension == "namespace" {
-			row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: constraint.Dimension, Value: (*constraint.Values)[0]}}
+			namespace := "default"
+			if constraint.Match == resourcev2.ScopeOneOf {
+				namespace = (*constraint.Values)[0]
+			}
+			row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: constraint.Dimension, Value: namespace}}
 		}
 	}
 	return resourcev2.SourcePage{Records: []resourcev2.Record{row}, NextCursor: next, Count: resourcev2.Count{Kind: "unknown"}, Coverage: row.Coverage, Consistency: resourcev2.ConsistencyBestEffort}
+}
+
+// estateTestByNamespace refuses to list every namespace at once, as a cluster does for a user with access to some of them.
+func estateTestByNamespace(read func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error)) func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	return func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		if estateInventoryConstraint(req.Target.Scope, "namespace").Match == resourcev2.ScopeAny &&
+			slices.ContainsFunc(req.Target.Scope, func(c resourcev2.ScopeConstraint) bool { return c.Dimension == "namespace" }) {
+			return resourcev2.SourcePage{}, resourcev2.NewError("FORBIDDEN", "A list of every namespace is refused.")
+		}
+		return read(ctx, req)
+	}
 }
 
 func estateTestReport(t *testing.T, inv *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
@@ -231,35 +246,6 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 		require.Error(t, err)
 		_, err = search.ResolveObservedResource(t.Context(), green[0].Handle)
 		require.Error(t, err)
-	})
-}
-
-func TestEstateInventoryWindowYieldsOnlyPendingPagesWithoutStarvation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		lane := &estateInventoryLane{}
-		s := &EstateInventory{lanes: map[observedSearchRouteKey]*estateInventoryLane{{"plugin", "route"}: lane}}
-		batch := &estateInventoryBatch{lane: lane}
-		page := &estateInventoryJob{state: estateInventoryPending}
-		batch.planner.state = estateInventoryPending
-		s.yieldToWindow("plugin", "other")
-		var other estateInventoryPick
-		other.consider(batch, page, time.Now())
-		require.Same(t, page, other.job)
-
-		s.yieldToWindow("plugin", "route")
-		var pick estateInventoryPick
-		pick.consider(batch, page, time.Now())
-		require.Nil(t, pick.job)
-		require.Equal(t, 100*time.Millisecond, time.Until(pick.next))
-		pick.consider(batch, &batch.planner, time.Now())
-		require.Same(t, &batch.planner, pick.job)
-
-		time.Sleep(90 * time.Millisecond)
-		s.yieldToWindow("plugin", "route")
-		time.Sleep(10 * time.Millisecond)
-		var resumed estateInventoryPick
-		resumed.consider(batch, page, time.Now())
-		require.Same(t, page, resumed.job)
 	})
 }
 

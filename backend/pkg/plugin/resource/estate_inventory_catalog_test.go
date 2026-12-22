@@ -80,6 +80,13 @@ func catalogInventoryMixedValues(dimension string) ([]string, error) {
 	}
 }
 
+// catalogInventoryWhole reports a read of every value of a dimension that names a record, which the fixture's filter does not.
+func catalogInventoryWhole(scope resourcev2.QueryScope) bool {
+	return slices.ContainsFunc(scope, func(c resourcev2.ScopeConstraint) bool {
+		return c.Match == resourcev2.ScopeAny && c.Dimension != "filter"
+	})
+}
+
 func catalogInventorySingleton(scope resourcev2.QueryScope, dimension string) string {
 	for _, constraint := range scope {
 		if constraint.Dimension == dimension && constraint.Match == resourcev2.ScopeOneOf && constraint.Values != nil && len(*constraint.Values) == 1 {
@@ -90,6 +97,9 @@ func catalogInventorySingleton(scope resourcev2.QueryScope, dimension string) st
 }
 
 func catalogInventoryMixedPage(req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	if catalogInventoryWhole(req.Target.Scope) {
+		return resourcev2.SourcePage{}, resourcev2.NewError("FORBIDDEN", "The whole scope is refused.")
+	}
 	switch req.Target.Type {
 	case catalogInventoryProjected:
 		return catalogInventoryProjectedPage(req)
@@ -176,7 +186,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 		}
 		require.Empty(t, searchObserved(t, search, catalogInventoryBodyOnly, ObservedResourceScope{}).Hits)
 		require.EqualValues(t, 3, scopeCalls.Load())
-		require.EqualValues(t, 7, pageCalls.Load(), "typing cannot acquire from the provider")
+		require.EqualValues(t, 7+3, pageCalls.Load(), "three types are refused as a whole, and typing cannot acquire from the provider")
 	})
 }
 
