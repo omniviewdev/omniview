@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { boundaryRuns, type BoundaryRun } from './boundaryRuns';
+import { useMemo, useState } from 'react';
+import { boundaryChoices, placeBoundaries, type BoundaryRun } from './boundaryRuns';
 import type { GraphScene, GraphSceneNode } from './engine';
 import { frameCrossings, type FrameCrossing } from './frameCrossings';
 import { frameLabels, type FrameLabel, type FrameLabels } from './frameLabels';
@@ -35,7 +35,17 @@ export type FrameDecoration = FrameLabels & Outlines & {
 
 const NO_CONTROLS: FrameDecoration['controls'] = new Map();
 const NO_BANDS: readonly LaneBand[] = [];
-const NO_BOUNDARIES: Outlines = { choices: [], runs: [] };
+const NO_CHOICES: Outlines['choices'] = [];
+const NO_RUNS: Outlines['runs'] = [];
+
+/** Whether two lists of the menu say the same, so that what was placed for one serves the other. */
+function sameChoices(a: Outlines['choices'], b: Outlines['choices']): boolean {
+  return a === b || (a.length === b.length && a.every((one, i) => {
+    const other = b[i]!;
+    return one.id === other.id && one.label === other.label && one.kind === other.kind && one.hue === other.hue
+      && one.memberIds.length === other.memberIds.length && one.memberIds.every((id, at) => id === other.memberIds[at]);
+  }));
+}
 
 /** A protected member can keep a frame on screen beside its summary. Give that frame just one button, keyed by the original group in both states. */
 function controlsFor(labels: FrameLabels, layout: GraphLayout, shaped: ShapedGraph | undefined): FrameDecoration['controls'] {
@@ -102,12 +112,20 @@ export function useFrameDecoration({ layout, model, groups, lanes, shaped, direc
   }, [intersections, drawing, labels]);
   // The names are the caller's current words. The layout holds only where a band is.
   const bands = useMemo(() => drawing === undefined ? NO_BANDS : laneBands(drawing, lanes ?? [], direction), [drawing, lanes, direction]);
-  const outlines = useMemo(() => drawing === undefined || model === undefined || boundaries === undefined
-    ? NO_BOUNDARIES
-    : boundaryRuns(drawing, boundaries, { model, direction, visibleIds, bands, docked: shaped?.docked }), [drawing, model, boundaries, direction, visibleIds, bands, shaped]);
+  const listed = useMemo(() => drawing === undefined || model === undefined || boundaries === undefined ? NO_CHOICES : boundaryChoices(boundaries, model, drawing), [drawing, model, boundaries]);
+  // A new observation makes a new list that most often says the same. The one held keeps the tags where they are, unplaced anew.
+  const [held, setHeld] = useState(listed);
+  const choices = sameChoices(held, listed) ? held : listed;
+  if (choices !== held) {
+    setHeld(choices);
+  }
+
+  // Of the shaping only the docked rows take room.
+  const docked = shaped?.docked;
+  const runs = useMemo(() => drawing === undefined || choices.length === 0 ? NO_RUNS : placeBoundaries(drawing, choices, { direction, visibleIds, bands, docked }), [drawing, choices, direction, visibleIds, bands, docked]);
   return useMemo(() => labels === undefined || drawing === undefined ? undefined : {
-    ...labels, ...outlines, bands, direction, crossings, controls, onCollapse,
-  }, [labels, drawing, outlines, bands, direction, crossings, controls, onCollapse]);
+    ...labels, choices, runs, bands, direction, crossings, controls, onCollapse,
+  }, [labels, drawing, choices, runs, bands, direction, crossings, controls, onCollapse]);
 }
 
 /** A summary's card computes totals from the whole membership. A restricted observation contributes to the count, never the verdict. */

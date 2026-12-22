@@ -600,7 +600,11 @@
   @media (forced-colors: active) {
     .ringLabel,
     .label,
-    .edgeLabel {
+    .node[data-ov-state] .label,
+    .edgeLabel,
+    .edgeLabel[data-ov-selected],
+    .edgeLabel[data-ov-hovered],
+    .edgeLabel[data-ov-picked] {
       --_system-ink: CanvasText;
       --_system-ground: Canvas;
 

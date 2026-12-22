@@ -3,6 +3,7 @@ import { Profiler } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
+import * as outlines from './boundaryRuns';
 import * as layouts from './layout';
 import * as routing from './route';
 import * as shapes from './shape';
@@ -439,5 +440,15 @@ describe('the marks of the overview while the picture zooms', () => {
       expect(y + k * of('--_y')).toBeGreaterThanOrEqual(0);
       expect(y + k * (of('--_y') + of('--_height'))).toBeLessThanOrEqual(500);
     });
+  });
+
+  it('places no boundary tag again for a change of status alone', () => {
+    const boundaries = [{ id: 'team', label: 'Team', kind: 'ownership', hue: 'purple', memberIds: ['unit-00', 'unit-01'] }] as const;
+    const props = { ...FLOW, edges: POOL_EDGES, centreId: 'root', boundaries, onSelect: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={pool(FAILED)} />);
+    const placed = vi.spyOn(outlines, 'placeBoundaries');
+    rerender(<GraphCanvas {...props} nodes={pool({ status: { role: 'attention', label: 'Degraded' } })} />);
+    expect(placed).not.toHaveBeenCalled();
+    placed.mockRestore();
   });
 });

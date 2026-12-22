@@ -424,3 +424,57 @@ describe('GraphCanvas: the first draw from a worker', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('GraphCanvas: opening a stack with a failing member while the worker has not answered', () => {
+  const LEAVES = Array.from({ length: 14 }, (_, index) => `unit-${String(index).padStart(2, '0')}`);
+  const failing: ReadyCanvas = props(['hub'], {
+    nodes: [node('hub'), ...LEAVES.map((id, index) => node(id, { form: undefined, status: index === 13 ? { role: 'error', label: 'Cannot start' } : { role: 'healthy', label: 'Ready' } }))],
+    edges: LEAVES.map((id) => link('hub', id)),
+  });
+  const view = (root: HTMLElement) => camera(root)!.style.transform;
+  const spoken = () => screen.getAllByRole('status').map((status) => status.textContent).join(' ');
+
+  function open() {
+    const rendered = render(<GraphCanvas {...failing} />);
+    settle();
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.keyDown(graph, { key: 'n' });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(drawn(rendered.container)).not.toContain('unit-13');
+    return { ...rendered, graph };
+  }
+
+  async function arrive() {
+    settle();
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it('moves to the failing member and says it once, when nothing else happened meanwhile', async () => {
+    const { container, graph } = open();
+    const before = view(container);
+    expect(spoken()).not.toContain('unit-13');
+    await arrive();
+    expect(drawn(container)).toContain('unit-13');
+    expect(view(container)).not.toBe(before);
+    expect(spoken().match(/unit-13/g)).toHaveLength(1);
+    expect(graph).toBeTruthy();
+  });
+
+  it.each([
+    ['Home', { key: 'Home' }],
+    ['a pan', { key: 'ArrowLeft', shiftKey: true }],
+    ['a zoom', { key: '=', ctrlKey: true }],
+    ['Fit', { key: '0', ctrlKey: true }],
+  ])('leaves the camera where %s put it', async (_name, event) => {
+    const { container, graph } = open();
+    fireEvent.keyDown(graph, event);
+    const chosen = view(container);
+    await arrive();
+    // The stack is drawn open, with its failing member out of the view.
+    expect(drawn(container)).toContain('unit-00');
+    expect(view(container)).toBe(chosen);
+    expect(spoken()).not.toContain('unit-13');
+  });
+});

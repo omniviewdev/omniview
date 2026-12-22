@@ -176,7 +176,48 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
 }
 
 /** What a tag keeps off: above all the cards, the lane headers and the strips of the frames' names; then the counts and docked rows of the cards; then the lines and the borders of the frames. */
-type Obstacles = { readonly hard: Grid; readonly soft: Grid; readonly lines: Grid; readonly frames: readonly GraphRect[] };
+type Obstacles = { readonly hard: Grid; readonly soft: Grid; readonly lines: Lines; readonly frames: readonly GraphRect[] };
+
+/** A line or border along one axis: where it is on the other, and what it spans on its own. */
+type Stroke = { readonly at: number; readonly from: number; readonly to: number };
+/** The upright strokes in order of `x`, the flat ones in order of `y`: a tag is small, and a shared grid's cells hold far more lines than it can meet. */
+type Lines = { readonly upright: Stroke[]; readonly flat: Stroke[] };
+
+function stroke(lines: Lines, a: GraphPoint, b: GraphPoint): void {
+  if (a.x === b.x) {
+    lines.upright.push({ at: a.x, from: Math.min(a.y, b.y), to: Math.max(a.y, b.y) });
+  } else {
+    lines.flat.push({ at: a.y, from: Math.min(a.x, b.x), to: Math.max(a.x, b.x) });
+  }
+}
+
+/** The first stroke past `at`. */
+function past(strokes: readonly Stroke[], at: number): number {
+  let low = 0;
+  let high = strokes.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (strokes[middle]!.at <= at) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+
+  return low;
+}
+
+/** Whether a stroke lies inside `low`..`high` of its axis and reaches into `from`..`to`. */
+function struck(strokes: readonly Stroke[], low: number, high: number, from: number, to: number): boolean {
+  for (let i = past(strokes, low); i < strokes.length && strokes[i]!.at < high; i += 1) {
+    const each = strokes[i]!;
+    if (each.from < to && each.to > from) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstacles {
   const hard = emptyGrid();
@@ -197,33 +238,57 @@ function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstac
     put(hard, heading, '');
   }
 
-  const lines = emptyGrid();
+  const lines: Lines = { upright: [], flat: [] };
   const frames: GraphRect[] = [];
   for (const { box } of layout.groups ?? []) {
     put(hard, { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + LABEL_ROW }, '');
     frames.push(box);
-    put(lines, { ...box, y1: box.y0 }, '');
-    put(lines, { ...box, y0: box.y1 }, '');
-    put(lines, { ...box, x1: box.x0 }, '');
-    put(lines, { ...box, x0: box.x1 }, '');
+    const { x0, y0, x1, y1 } = box;
+    stroke(lines, { x: x0, y: y0 }, { x: x1, y: y0 });
+    stroke(lines, { x: x0, y: y1 }, { x: x1, y: y1 });
+    stroke(lines, { x: x0, y: y0 }, { x: x0, y: y1 });
+    stroke(lines, { x: x1, y: y0 }, { x: x1, y: y1 });
   }
 
   for (const { route: { path } } of layout.edges) {
-    // A flow's lines run along the axes, so each leg is its own box.
+    // A flow's lines run along the axes.
     if (path.kind !== 'curve') {
       for (let i = 1; i < path.points.length; i += 1) {
-        const a = path.points[i - 1]!;
-        const b = path.points[i]!;
-        put(lines, { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, '');
+        stroke(lines, path.points[i - 1]!, path.points[i]!);
       }
     }
   }
 
+  lines.upright.sort((a, b) => a.at - b.at);
+  lines.flat.sort((a, b) => a.at - b.at);
   return { hard, soft, lines, frames };
 }
 
 /** A tag moved along its border still has this much of itself over its outline. */
 const HOLD = 24;
+
+/** Offers the places beside each upright line or frame border that crosses one of the two borders where a tag still holds the outline, until one is taken. */
+function elsewhere(box: GraphRect, width: number, upper: number, lower: number, { upright }: Lines, offer: (x0: number, y0: number) => boolean): void {
+  const from = box.x0 + HOLD - width;
+  const to = box.x1 - HOLD;
+  for (const y0 of [upper, lower]) {
+    let tried: number | undefined;
+    for (let i = past(upright, from - CLEAR - 1); i < upright.length && upright[i]!.at <= to + width + CLEAR; i += 1) {
+      const line = upright[i]!;
+      // Legs one above another share a place.
+      if (line.at === tried || line.from >= y0 + TAG_HEIGHT + CLEAR || line.to <= y0 - CLEAR) {
+        continue;
+      }
+
+      tried = line.at;
+      for (const x0 of [line.at + CLEAR, line.at - CLEAR - width]) {
+        if (x0 >= from && x0 <= to && offer(x0, y0)) {
+          return;
+        }
+      }
+    }
+  }
+}
 
 /**
  * Try both ends of both horizontal borders. Keep the part count even when the name has
@@ -245,38 +310,33 @@ function tag(part: Part, name: string, parts: number, { hard, soft, lines, frame
   let least = Infinity;
   const offer = (x0: number, y0: number) => {
     const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
-    const on = (grid: Grid) => crowded(grid, candidate.x0, candidate.y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
-    // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
-    const rank = tags.boxes.length + 2;
-    const covered = (on(hard) ? rank * rank : on(soft) ? rank : 0) + neighbours(tags, candidate, 2);
-    const cost = 2 * covered + (on(lines) ? 1 : 0);
-    if (cost < least) {
-      least = cost;
-      best = candidate;
+    const on = (grid: Grid) => crowded(grid, x0, y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
+    // The lines only break a tie. They are read first, being the cheapest, and a place that has lost already is read no further.
+    const line = struck(lines.upright, x0, candidate.x1, y0 - CLEAR, candidate.y1 + CLEAR) || struck(lines.flat, y0 - CLEAR, candidate.y1 + CLEAR, x0, candidate.x1) ? 1 : 0;
+    if (line < least) {
+      // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
+      const rank = tags.boxes.length + 2;
+      let cost = line + 2 * (on(hard) ? rank * rank : on(soft) ? rank : 0);
+      if (cost < least) {
+        cost += 2 * neighbours(tags, candidate, 2);
+      }
+
+      if (cost < least) {
+        least = cost;
+        best = candidate;
+      }
     }
 
     return least === 0;
   };
 
   if (!(offer(start, upper) || offer(end, upper) || offer(start, lower) || offer(end, lower))) {
-    for (const y0 of [upper, lower]) {
-      for (const line of lines.boxes) {
-        if (line.x0 !== line.x1 || line.y0 >= y0 + TAG_HEIGHT + CLEAR || line.y1 <= y0 - CLEAR) {
-          continue;
+    elsewhere(box, width, upper, lower, lines, offer);
+    if (least > 0) {
+      for (const frame of frames) {
+        if (contains(frame, box) && frame.y1 < lower + TAG_HEIGHT + CLEAR && (offer(start, frame.y1 + CLEAR) || offer(end, frame.y1 + CLEAR))) {
+          break;
         }
-
-        for (const x0 of [line.x0 + CLEAR, line.x0 - CLEAR - width]) {
-          if (x0 <= box.x1 - HOLD && x0 + width >= box.x0 + HOLD) {
-            offer(x0, y0);
-          }
-        }
-      }
-    }
-
-    for (const frame of frames) {
-      if (contains(frame, box) && frame.y1 < lower + TAG_HEIGHT + CLEAR) {
-        offer(start, frame.y1 + CLEAR);
-        offer(end, frame.y1 + CLEAR);
       }
     }
   }
@@ -285,14 +345,8 @@ function tag(part: Part, name: string, parts: number, { hard, soft, lines, frame
   return { label, tag: best!, labelAt: { x: (best!.x0 + best!.x1) / 2, y: best!.y1 - 4 } };
 }
 
-/** Build a safe menu independently of the visible set. Only selected choices allocate
- * outlines, and all of them are tested against the final placed footprints. */
-export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
-  if (layout.flow === undefined || boundaries.length === 0) {
-    return { choices: [], runs: [] };
-  }
-
-  const choices = boundaryChoices(boundaries, options.model ?? layout, layout);
+/** Outlines for the chosen choices, all of them tested against the final placed footprints. It reads nothing of the originals: what may be said of them is in the choices. */
+export function placeBoundaries(layout: GraphLayout, choices: readonly GraphBoundary[], options: Omit<Options, 'model'> = {}): readonly BoundaryRun[] {
   const down = options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
   const runs: BoundaryRun[] = [];
   const tags = emptyGrid();
@@ -323,5 +377,15 @@ export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoun
     }
   }
 
-  return { choices, runs };
+  return runs;
+}
+
+/** Build a safe menu independently of the visible set. Only selected choices allocate outlines. */
+export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
+  if (layout.flow === undefined || boundaries.length === 0) {
+    return { choices: [], runs: [] };
+  }
+
+  const choices = boundaryChoices(boundaries, options.model ?? layout, layout);
+  return { choices, runs: placeBoundaries(layout, choices, options) };
 }

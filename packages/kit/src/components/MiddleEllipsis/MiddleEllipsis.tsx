@@ -75,7 +75,7 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
   const keep = Math.min(characters.length - 1, wanted);
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={clipTip ? children : undefined}>
+    <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="split" data-ov-clip={clip} data-ov-full={children}>
       <span aria-hidden="true" className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
       <span aria-hidden="true" className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
       <span className={styles.name}>{children}</span>

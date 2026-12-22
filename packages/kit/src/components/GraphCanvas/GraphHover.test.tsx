@@ -603,6 +603,8 @@ describe('a part of a card that has a tip of its own', () => {
     const props = authority();
     mount({ ...props, scene: sceneOf([node('api', 0, 0, { label: whole, fullLabel: whole }), database], []) }, { tips: true });
     const name = cardOf('api').querySelector<HTMLElement>('[data-ov-name], [data-ov-clip]')!;
+    // The stylesheet measures the cut with the full name it draws from this attribute, so it stays where the tip goes.
+    expect([name.getAttribute('data-ov-full'), name.hasAttribute('data-ov-clip')]).toEqual([whole, false]);
     Object.defineProperties(name, { scrollWidth: { configurable: true, value: 320 }, clientWidth: { configurable: true, value: 140 } });
     name.style.overflow = 'hidden';
     reach(name);
