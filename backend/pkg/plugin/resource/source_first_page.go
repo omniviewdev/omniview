@@ -14,7 +14,7 @@ import (
 const stagingOrderBytes = sourceViewChunkRecords * int(unsafe.Sizeof(""))
 
 func (s *sourceSession) rememberStagedKeyLocked(key string) {
-	if s.hasSnapshot || s.object != nil || s.viewKey.Audience().None() || len(s.stagingOrder) == sourceViewChunkRecords {
+	if s.hasSnapshot || s.object != nil || len(s.stagingOrder) == sourceViewChunkRecords {
 		return
 	}
 	if s.stagingOrder == nil {
@@ -134,7 +134,7 @@ func (v *sourceView) stagedPageLocked() queuedSourceViewEvent {
 	status := sourceStatusOf(sourceStateSnapshotting, s.mode)
 	status.Count.Kind = sourceCountUnknown
 	status.Degraded = v.degraded()
-	state := viewdata.StateOfPage(s.viewKey, s.coordinator.now(), true)
+	state := viewdata.StateOfPage(v.viewKey, s.coordinator.now(), true)
 	event.Status, event.State = &status, &state
 	size, fits := sourceViewSize(event, viewdata.BatchBytes)
 	if !fits {

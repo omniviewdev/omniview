@@ -245,9 +245,14 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	if frame.descriptor == nil {
 		return
 	}
-	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
-	s.searchKindName = frame.descriptor.DisplayName
+	s.describeSearchLocked(*frame.descriptor)
 	s.publishSearchSnapshotLocked(frame.ctx, frame.search, true, nil)
+}
+
+// describeSearchLocked takes what the search stores are told of the type from its descriptor.
+func (s *sourceSession) describeSearchLocked(descriptor resourcev2.ResourceType) {
+	s.searchSensitive = descriptor.History != nil && descriptor.History.Sensitive
+	s.searchKindName = descriptor.DisplayName
 }
 
 // Caller holds the session and provider generation locks.

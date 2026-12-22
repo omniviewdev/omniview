@@ -41,7 +41,7 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 
 func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	// The refresh sends the snapshot the session holds again, to the owners that the host admits.
-	if !s.lockAdmitted(true, false) {
+	if !s.lockAdmitted(true, true) {
 		return
 	}
 	defer s.unlockAdmitted()
@@ -64,6 +64,15 @@ func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 		}
 		if resourcev2.SourceOperationalContractEqual(binding.Descriptor, descriptor, request) &&
 			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == refresh.stamp {
+			if s.recordedLocked() {
+				// The stream goes on under the same contract, so the members it holds are evidence under this catalog too.
+				s.searchCatalog = refresh.stamp
+				s.describeSearchLocked(descriptor)
+				s.coordinator.ctrl.pluginsMu.RLock()
+				s.publishSearchSnapshotLocked(s.ctx, s.ticket.search, false, nil)
+				s.coordinator.ctrl.pluginsMu.RUnlock()
+				return
+			}
 			if err := s.refreshLocked(s.ctx, &sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
 				// The old attempt is gone. Publish that loss without making the
 				// watch ineligible for a later, compatible catalog.

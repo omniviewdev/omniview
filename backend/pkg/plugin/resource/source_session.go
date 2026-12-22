@@ -45,9 +45,10 @@ type sourceSession struct {
 	key, pluginID string
 	// audience is whom the session is shared with: the key of the session holds it, and every owner that reads the session is of it.
 	audience access.Audience
-	// viewKey fixes the binding across acquisition and recovery. Object bindings also select one exact reference within the admitted collection.
-	viewKey viewdata.Key
-	object  *sourceObject
+	// selection is what of its readers' binding the session is of (sessionSelection), across acquisition and recovery. Object bindings also select one exact reference within the
+	// admitted collection.
+	selection viewdata.Key
+	object    *sourceObject
 	// principal is the principal the session runs under: its own, issued when the first reader opened the session, with no window. ctx carries it, so that no call
 	// of the session runs as a reader, whose principal ends when its window does. A reader's principal is checked at its own attach and nowhere else.
 	principal invocation.Principal
@@ -842,6 +843,21 @@ func (s *sourceSession) refresh(ctx context.Context) error {
 		return ctx.Err()
 	}
 	defer s.unlockAdmitted()
+	return s.refreshBoundLocked(ctx)
+}
+
+// restartFailed reads the source again for a reader that joined the session after it failed: the readers it already has wait for somebody to ask, and this one just did.
+func (s *sourceSession) restartFailed(ctx context.Context) error {
+	s.mu.Lock()
+	failed := s.status.State == sourceStateFailed
+	s.mu.Unlock()
+	if !failed || !s.lockAdmitted(true, false) {
+		return ctx.Err()
+	}
+	defer s.unlockAdmitted()
+	if s.status.State != sourceStateFailed {
+		return ctx.Err()
+	}
 	return s.refreshBoundLocked(ctx)
 }
 

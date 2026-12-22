@@ -687,7 +687,28 @@ func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admit
 	if shared && s.readsForReaderLocked() {
 		return ctx.Err()
 	}
+	if s.recordedLocked() {
+		v.resetLocked("sourceReset", "Source refreshed.")
+		v.syncLocked("")
+		return ctx.Err()
+	}
 	return s.refreshBoundLocked(ctx)
+}
+
+// recordedLocked says that the host itself follows the session now, as graph ingest does, and records each change that its source tells. No window's page breaks that stream: a change
+// between the old one and the next would be lost to the record. The rows that the session holds are what the source says now, so a page that asks for a refresh is told them again.
+// A session that failed, or is still reading its snapshot, has no such stream to break, and a finite query that covers itself from the session pins the revision it reads. The
+// session's lock is held.
+func (s *sourceSession) recordedLocked() bool {
+	if s.status.State != sourceStateFollowing {
+		return false
+	}
+	for interest := range s.readers {
+		if interest.joinPolicy != joinExactCover {
+			return true
+		}
+	}
+	return false
 }
 
 // readsForReaderLocked says that the session began to read its source again within the last sourceRunRefreshInterval and has not failed since, so that the read serves a reader that asks
