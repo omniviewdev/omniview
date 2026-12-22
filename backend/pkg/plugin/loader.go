@@ -776,10 +776,16 @@ func (pm *pluginManager) createBackend(
 	return backend, nil
 }
 
-// ReloadPlugin stops and re-loads a plugin.
+// ReloadPlugin stops and re-loads a plugin. It takes the place of a crash recovery that waits to reload it: the recovery
+// ends, so that a crash of the process this reload starts is recovered as any other.
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
-	return pm.tracedReload(id, started, pm.lifecycleOp("plugin.Reload", id))
+	end := pm.lifecycleOp("plugin.Reload", id)
+	// Ended under the lock, which a recovery holds while it makes an attempt.
+	if pm.healthChecker != nil {
+		pm.healthChecker.CancelRecovery(id)
+	}
+	return pm.tracedReload(id, started, end)
 }
 
 // recoveryReload reloads a plugin whose crash is being recovered; the caller holds its lifecycle lock. The recovery of

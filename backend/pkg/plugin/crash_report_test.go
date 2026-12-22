@@ -78,6 +78,63 @@ func TestACrashDuringTheStartOfARecoveryAttemptStartsNoSecondRecovery(t *testing
 	assert.Equal(t, string(lifecycle.PhaseFailed), info.Phase)
 }
 
+// managedSource is a dev supervisor that holds one generation of a managed source and verifies no runtime.
+type managedSource struct{ transactionDevServers }
+
+func (*managedSource) LifecycleGeneration(string, string) string { return "generation" }
+func (*managedSource) RuntimeGeneration(string, string) string   { return "" }
+func (*managedSource) NotifyPluginLifecycle(string, string, string, bool, bool, error) bool {
+	return true
+}
+
+// A reload takes the place of a recovery that waits out its backoff, so the crash of the reload's own process is
+// recovered, one that fails the reload's start included.
+func TestAReloadEndsARecoveryThatIsWaiting(t *testing.T) {
+	for name, reload := range map[string]func(pm *pluginManager, source string) error{
+		"a reload": func(pm *pluginManager, _ string) error {
+			_, err := pm.ReloadPlugin("fixture-plugin")
+			return err
+		},
+		"a managed reload": func(pm *pluginManager, source string) error {
+			return pm.ReloadManagedPlugin(pm.ctx, "fixture-plugin", source, "generation")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pm, controller := signalsManager(t)
+				pm.ctx = t.Context()
+				pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+				pm.devServerMgr = &managedSource{}
+				source := devSourceFixture(t, "id: fixture-plugin\nversion: 1.0.0\ncapabilities: [signals]\n")
+				first, _ := newSignalsProcess()
+				dying, _ := newSignalsProcess()
+				next, provider := newSignalsProcess()
+				servedBy(pm, first, dying, next)
+				_, err := pm.LoadPlugin("fixture-plugin", &LoadPluginOptions{DevMode: true, DevModePath: source})
+				require.NoError(t, err)
+
+				waited := make(chan struct{})
+				go func() {
+					defer close(waited)
+					pm.HandlePluginCrash("fixture-plugin", first)
+				}()
+				synctest.Wait() // The recovery is in its backoff.
+				handled := reportedDuringAFailingStart(pm, dying)
+				require.Error(t, reload(pm, source))
+				<-handled
+				<-waited
+
+				found, ok := controller.Provider("fixture-plugin")
+				require.True(t, ok, "the plugin is started again")
+				assert.Same(t, provider, found)
+				info, err := pm.GetPlugin("fixture-plugin")
+				require.NoError(t, err)
+				assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+			})
+		})
+	}
+}
+
 // A preference write republishes a copy of the plugin's record. The recovery that waits out its backoff is of the same
 // load, and goes on.
 func TestARecoveryGoesOnWhenItsRecordIsRepublishedDuringTheBackoff(t *testing.T) {
