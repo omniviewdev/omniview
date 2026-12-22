@@ -781,11 +781,17 @@ func (pm *pluginManager) createBackend(
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
-	// Ended under the lock, which a recovery holds while it makes an attempt.
-	if pm.healthChecker != nil {
+	pm.endWaitingRecovery(id)
+	return pm.tracedReload(id, started, end)
+}
+
+// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A plugin
+// with no record cannot be reloaded: its recovery, which loads it from what it saved, goes on. The caller holds the
+// plugin's lifecycle lock, which a recovery holds while it makes an attempt.
+func (pm *pluginManager) endWaitingRecovery(id string) {
+	if pm.healthChecker != nil && pm.holds(id) {
 		pm.healthChecker.CancelRecovery(id)
 	}
-	return pm.tracedReload(id, started, end)
 }
 
 // recoveryReload reloads a plugin whose crash is being recovered; the caller holds its lifecycle lock. The recovery of
