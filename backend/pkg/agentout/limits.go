@@ -8,8 +8,10 @@ package agentout
 // stay with the code that does the work.
 const (
 	// DescriptionBytes is the most bytes of one description that a plugin wrote: of a
-	// tool, an action, a resource, a prompt or an argument (see [Description]).
+	// tool, an action, a resource, a prompt, an argument or a parameter (see [Description]).
 	DescriptionBytes = 2 << 10
+	// LabelBytes is the most bytes of one name or title that a plugin wrote (see [Inline]).
+	LabelBytes = 256
 
 	// ListDefault is how many records of a list a call gets when it names no limit. It
 	// came from the literal 200 in internal/mcprelay/resource_collection.go.

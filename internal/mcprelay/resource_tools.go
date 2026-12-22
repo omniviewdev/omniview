@@ -426,10 +426,25 @@ func actionToolInfo(route ResourceRoute, binding ResourceBinding, label string) 
 	return info
 }
 
-// finiteMetrics keeps metrics that offer a current or timeseries shape.
+// The bounds of what one resource tool says of a plugin's names.
+const (
+	// maxShownTypeBytes is the room of a resource type in a sentence.
+	maxShownTypeBytes = 512
+	// maxMetrics is the most metrics that one metrics tool offers.
+	maxMetrics = 128
+)
+
+// finiteMetrics keeps the metrics that offer a current or timeseries shape, at most [maxMetrics]. A caller sends an id back
+// as it is shown, so one that would be shown as something else is not offered.
 func finiteMetrics(metrics []sdkmetric.MetricDescriptor) []sdkmetric.MetricDescriptor {
 	var out []sdkmetric.MetricDescriptor
 	for _, metric := range metrics {
+		if len(out) == maxMetrics {
+			break
+		}
+		if agentout.Inline(metric.ID, agentout.LabelBytes) != metric.ID {
+			continue
+		}
 		for _, shape := range metric.SupportedShapes {
 			if metricShapeName(shape) != "" {
 				out = append(out, metric)
@@ -513,7 +528,7 @@ func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 	shapeSet := map[string]bool{}
 	for _, metric := range binding.MetricDescriptors {
 		ids = append(ids, metric.ID)
-		available = append(available, fmt.Sprintf("%s (%s, %s)", metric.ID, metric.Name, metricUnitName(metric.Unit)))
+		available = append(available, fmt.Sprintf("%s (%s, %s)", metric.ID, agentout.Inline(metric.Name, agentout.LabelBytes), metricUnitName(metric.Unit)))
 		for _, shape := range metric.SupportedShapes {
 			if name := metricShapeName(shape); name != "" {
 				shapeSet[name] = true
@@ -534,7 +549,7 @@ func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 		"endTime":     map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "RFC 3339; required for timeseries"},
 		"stepSeconds": map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: metricStepMaxSeconds},
 	}
-	description := "Metrics for one " + binding.Descriptor.DisplayName +
+	description := "Metrics for one " + agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) +
 		". Available: " + strings.Join(available, "; ") + "."
 	return properties, []string{"metricIDs", "shape"}, description
 }
@@ -609,8 +624,11 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	readOnly := binding.Operation == "resource.Get" || binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" || binding.Operation == "resource.ScopeValues" || binding.Operation == "logs.CreateSession"
 	readOnly = readOnly || isReadLane(binding.Operation)
 	info := boundResourceTool(route, binding, label)
-	info.Title = binding.Descriptor.DisplayName + " " + label
-	info.Description = fmt.Sprintf("%s on %s through route %s. Values use canonical tagged resource Value encoding; source metadata is not host query membership.", label, binding.Type, route.Route.Connection)
+	// The type, the connection and the query language of the label are a plugin's words in a sentence of the host's.
+	shownLabel := agentout.Inline(label, agentout.LabelBytes)
+	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + shownLabel
+	info.Description = fmt.Sprintf("%s on %s through route %s. Values use canonical tagged resource Value encoding; source metadata is not host query membership.",
+		shownLabel, agentout.Inline(binding.Type, maxShownTypeBytes), agentout.Inline(route.Route.Connection, agentout.LabelBytes))
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
 	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info

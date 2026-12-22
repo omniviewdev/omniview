@@ -78,10 +78,10 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 		return absent, false
 	}
 	retained := d.Clone()
-	label := retained.Label
+	label := agentout.Inline(retained.Label, agentout.LabelBytes)
 	separator := ": "
 	if label == "" {
-		label, separator = "action_"+retained.ID, " "
+		label, separator = "action_"+agentout.Inline(retained.ID, agentout.LabelBytes), " "
 	}
 	hints := MCPHintsForDescriptor(&retained)
 	// The provider's words, then how to write `input`. The id, the type and the
@@ -93,7 +93,7 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 		description = text + "\n" + description
 	}
 	return MCPResourceAction{
-		MCPHints: hints, Title: typ.DisplayName + separator + label, Description: description,
+		MCPHints: hints, Title: agentout.Inline(typ.DisplayName, agentout.LabelBytes) + separator + label, Description: description,
 		InputSchema: mcpResourceActionSchema(&retained, typ, target), Descriptor: &retained,
 	}, true
 }

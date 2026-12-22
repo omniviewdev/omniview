@@ -13,8 +13,6 @@ import (
 // reads it in the list of their own client, where an envelope around each is noise; what the content says is quoted when
 // it is read.
 const (
-	// maxLabelBytes is the room of a name or a title of a resource, a template or a prompt.
-	maxLabelBytes = 256
 	// maxCompletionValueBytes is the room of one value offered for an argument.
 	maxCompletionValueBytes = 256
 	// redactReach is how many times its cap the relay reads of a string to find the credentials in the part it keeps: one
@@ -41,16 +39,16 @@ func cut(text string, n int) string {
 // one is not.
 func plainShown(text string) string { return agentout.Plain(agentout.RedactText(text)) }
 
-// label makes a name or a title of a plugin or of an entry of a provider into what an agent is given: cleaned as
-// [agentout.Description] says, on one line and cut to its cap.
+// label makes a name or a title of an entry of a provider into what an agent is given: cleaned as [agentout.Clean] says,
+// its words on one line, and cut to [agentout.LabelBytes].
 func label(text string) string {
-	return cut(strings.Join(strings.Fields(agentout.Description(text)), " "), maxLabelBytes)
+	return cut(strings.Join(strings.Fields(agentout.Description(text)), " "), agentout.LabelBytes)
 }
 
 // titleName is a plugin's name in a title that the host writes, else its id. A title is read by a person too, so it has the
 // name where a sentence for the agent has the id.
 func titleName(pluginID, pluginName string) string {
-	if name := label(pluginName); name != "" {
+	if name := agentout.Inline(pluginName, agentout.LabelBytes); strings.TrimSpace(name) != "" {
 		return name
 	}
 	return pluginID

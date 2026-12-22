@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -150,10 +152,29 @@ func MCPTaggedSchema(schema *sdkaction.Schema) map[string]any {
 		mcpKindField:  mcpConstSchema{Const: mcpMapKind},
 		mcpValueField: mcpTaggedObject(schema.Properties, schema.Required, schema.AdditionalProperties),
 	}, []string{mcpKindField, mcpValueField})
-	if schema.Description != "" {
-		result[SchemaKeyDescription] = schema.Description
+	if description := agentout.Clean(schema.Description, agentout.DescriptionBytes); description != "" {
+		result[SchemaKeyDescription] = description
 	}
 	return result
+}
+
+// MCPCleanSchema cleans, in place, what a plugin wrote to describe each node of a schema that [MCPObjectSchema] projected.
+// The names of the properties and their values are what a caller sends back, and stay.
+func MCPCleanSchema(node any) {
+	switch node := node.(type) {
+	case map[string]any:
+		for key, child := range node {
+			if text, ok := child.(string); ok && key == SchemaKeyDescription {
+				node[key] = agentout.Clean(text, agentout.DescriptionBytes)
+				continue
+			}
+			MCPCleanSchema(child)
+		}
+	case []any:
+		for _, child := range node {
+			MCPCleanSchema(child)
+		}
+	}
 }
 
 // MCPTaggedValueSchema describes a canonical Value with no declared constraint.
@@ -226,22 +247,24 @@ func mcpTaggedProperty(property *sdkaction.SchemaProperty) any {
 	}
 }
 
+// mcpTaggedDescription is the provider's words about one input, cleaned, and then on a line of their own the host's about
+// its numeric bounds, which JSON Schema cannot say of integer strings.
 func mcpTaggedDescription(property *sdkaction.SchemaProperty) string {
-	description := property.Description
-	// JSON Schema cannot compare integer strings to numeric bounds.
+	var bounds []string
 	if property.Minimum != nil {
-		if description != "" {
-			description += " "
-		}
-		description += "Native numeric minimum: " + property.Minimum.String() + "."
+		bounds = append(bounds, "Native numeric minimum: "+property.Minimum.String()+".")
 	}
 	if property.Maximum != nil {
-		if description != "" {
-			description += " "
-		}
-		description += "Native numeric maximum: " + property.Maximum.String() + "."
+		bounds = append(bounds, "Native numeric maximum: "+property.Maximum.String()+".")
 	}
-	return description
+	description := agentout.Clean(property.Description, agentout.DescriptionBytes)
+	if len(bounds) == 0 {
+		return description
+	}
+	if description != "" {
+		description += "\n"
+	}
+	return description + strings.Join(bounds, " ")
 }
 
 func mcpDimensionSchema(dimensions []resourcev2.Dimension) mcpEnumSchema[[]string] {

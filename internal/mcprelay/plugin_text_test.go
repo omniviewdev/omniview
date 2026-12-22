@@ -99,6 +99,6 @@ func TestHostProseNamesAPluginByItsID(t *testing.T) {
 		for _, hidden := range []string{"\u202e", "\u200b", "\x1b", "\n"} {
 			require.NotContains(t, listed.Annotations.Title, hidden, tool.MCPName)
 		}
-		require.LessOrEqual(t, len(listed.Annotations.Title), maxLabelBytes+len(" resource telemetry"), tool.MCPName)
+		require.LessOrEqual(t, len(listed.Annotations.Title), agentout.LabelBytes+len(" resource telemetry"), tool.MCPName)
 	}
 }

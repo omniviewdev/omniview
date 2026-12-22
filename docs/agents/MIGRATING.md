@@ -160,3 +160,13 @@ An action with no text of its own has only the sentence about the encoding. A li
 | `connection_id` of a connection action, schema description | `ID of the <name> connection …` | `ID of the <id> connection …` |
 
 A tool name is unchanged. A title keeps the plugin's name (`List <name> connections`, `<name> resource <group>`), cleaned as a description is, on one line and at most 256 bytes; the id stands in for a name with nothing to show.
+
+**The other places where a plugin's words reach an agent are cleaned the same way.** Text with nothing to clean is unchanged byte for byte, apart from the separator of the numeric bounds.
+
+- The description of each node of an action's or a query's input schema: at most 2 KiB.
+- The action label and the resource type name in a title: on one line, at most 256 bytes each.
+- The type, the connection id and the query language in the sentence of a resource operation, and a resource type name and a metric name in the `metrics` description: on one line, at most 256 bytes each (512 for the type).
+- A metric id is what a caller sends back, so a metric whose id would be shown as something else (a hidden or control character, a line break, more than 256 bytes) is not offered. A `metrics` entry offers at most 128 metrics.
+- `Native numeric minimum: …` and `Native numeric maximum: …` in a parameter's description are on a line of their own after the plugin's words. Before, a space separated them.
+
+The names of properties, enumerated values, resource types and actions are what a caller sends back, and are as the plugin declared them.

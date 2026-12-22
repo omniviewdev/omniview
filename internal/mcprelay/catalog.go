@@ -142,16 +142,16 @@ func validAgentTool(d sdkaction.Descriptor, kind toolKind) error {
 // toolInfo names one tool by the id rule of its kind and checks the rest of its descriptor. A refused id is [StatusInvalidName]. The digest is the one of the descriptor as declared.
 func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind) ToolInfo {
 	mcpName, named := nameTool(pluginID, d.ID, kind)
-	description := d.Description
+	title, description := d.Label, d.Description
 	if kind == pluginTool {
-		description = agentout.Description(description)
+		title, description = agentout.Inline(title, agentout.LabelBytes), agentout.Description(description)
 	}
 	info := ToolInfo{
 		MCPName:         mcpName,
 		PluginID:        pluginID,
 		PluginName:      pluginName,
 		Name:            d.ID,
-		Title:           d.Label,
+		Title:           title,
 		Description:     description,
 		Scope:           string(d.Scope),
 		ConnectionOwner: d.ConnectionOwner,
@@ -182,6 +182,9 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 			info.Status = StatusInvalidSchema
 			return info
 		}
+		if kind == pluginTool {
+			actions.MCPCleanSchema(output)
+		}
 		info.OutputSchema = output
 		validator, compileErr := sdkaction.CompileSchema(*d.OutputSchema)
 		if compileErr != nil {
@@ -189,6 +192,9 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 			return info
 		}
 		info.outputValidator = validator
+	}
+	if kind == pluginTool {
+		actions.MCPCleanSchema(schema)
 	}
 	if info.Scope == ScopeConnection && !injectConnectionID(schema, pluginID) {
 		info.Status = StatusInvalidSchema
