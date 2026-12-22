@@ -116,7 +116,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 		return nil, err
 	}
 	n.markSensitiveWithin()
-	n.doc.marksWriteOnly = marksWriteOnly(tree)
+	n.doc.scanWriteOnly(tree)
 	n.doc.scopeUnmodelled = n.unmodelledScope(tree)
 	n.doc.hintsWithheld = n.doc.scopeUnmodelled || n.withholdsHints(tree)
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))

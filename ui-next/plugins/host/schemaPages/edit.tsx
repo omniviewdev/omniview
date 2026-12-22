@@ -89,7 +89,10 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
   // What is write-only is taken when the draft begins: the draft is made of the record without those values, and its changes are saved around them.
-  const [places] = useState(() => withheldOf(type.writeOnly ?? { everything: true }));
+  const [began] = useState(() => type.writeOnly ?? { everything: true });
+  const [places] = useState(() => withheldOf(began));
+  // A draft made under another answer may hold what is write-only now: it is not drawn, and nothing of it is sent.
+  const stale = type.writeOnly === undefined || JSON.stringify(type.writeOnly) !== JSON.stringify(began);
   const [mask] = useState(() => withholdWriteOnly(base.record.body, places));
   // The schema is taken once: the form, the text and the checks of one draft are those of one schema.
   const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly text: string }>();
@@ -402,6 +405,31 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     }
   }
 
+  // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
+  const leave = (): void => {
+    if (edited) {
+      setAsking(true);
+    } else {
+      close();
+    }
+  };
+
+  const confirm = asking ? (
+    <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
+      setAsking(false);
+    }} />
+  ) : null;
+  if (stale) {
+    return (
+      <>
+        <Sheet title={`Edit ${name}`} size="wide" data-ov-form="" onClose={leave} footer={<FormActions cancel={cancel} />}>
+          <Notice tone="error" live="alert">What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.</Notice>
+        </Sheet>
+        {confirm}
+      </>
+    );
+  }
+
   const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
   const switching = 'Discard your changes to switch.';
   return (
@@ -411,14 +439,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         meta={inReview ? 'Review' : undefined}
         size="wide"
         data-ov-form=""
-        // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
-        onClose={() => {
-          if (edited) {
-            setAsking(true);
-          } else {
-            close();
-          }
-        }}
+        onClose={leave}
         footer={footer}
       >
         <div ref={body}>
@@ -500,11 +521,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
           </Stack>
         </div>
       </Sheet>
-      {asking ? (
-        <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
-          setAsking(false);
-        }} />
-      ) : null}
+      {confirm}
     </>
   );
 }

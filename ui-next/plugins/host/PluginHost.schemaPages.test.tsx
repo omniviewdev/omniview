@@ -1468,6 +1468,45 @@ describe('write-only values on the host pages of one object', () => {
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
   });
 
+  const withdrawn = async () => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'safes', withdrawn: true });
+
+  it.each([
+    ['is taken back', null],
+    ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
+  ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
+    await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'typed-here');
+
+    wire.writeOnly = { safes: next };
+    await withdrawn();
+
+    await within(screen.getByRole('dialog')).findByText('What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.', undefined, LONG);
+    expect(within(screen.getByRole('dialog')).queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('reads the schema for a Raw tab that has no answer of what is write-only, and says there that it failed', async () => {
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
+    await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
+
+    wire.writeOnly = { safes: null };
+    await withdrawn();
+    await says('Reading the schema of this type before its values are shown.');
+    expect(screen.queryByRole('textbox', { name: 'Raw object' })).toBeNull();
+    await waitFor(() => {
+      expect(opens().filter(({ binding }) => binding.source === 'schema').length).toBeGreaterThan(0);
+    }, LONG);
+    await schemaEvent('1', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await says('The host cannot say which values of this type are write-only, so they are not shown.');
+  });
+
   it('offers no edit of an object that holds one to a plugin that takes the whole object', async () => {
     await openSafe(EDITABLE);
     await says('This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.');

@@ -41,12 +41,6 @@ const UNJUDGED = 'Reading the schema of this type before its values are shown.';
 const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
 const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 
-/** While the host cannot say which values of the type are write-only, its schema is read so that it can, and no value is drawn. */
-function Unjudged({ plugin, connection, type }: { readonly plugin: string; readonly connection: string; readonly type: string }) {
-  const { unread } = useVouchedSchema(plugin, connection, type);
-  return <Notice>{unread ? UNKNOWN : UNJUDGED}</Notice>;
-}
-
 type ObjectPageProps = {
   readonly plugin: string;
   readonly contribution: ContributionV1;
@@ -72,6 +66,9 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
   const places = useMemo(() => (type.writeOnly === undefined ? undefined : withheldOf(type.writeOnly)), [type.writeOnly]);
   const body = useMemo(() => (whole === undefined || places === undefined ? undefined : withholdWriteOnly(whole, places, HIDDEN).body), [whole, places]);
   const unjudged = whole !== undefined && places === undefined;
+  // While the host cannot say, the schema is read so that it can, whichever tab is shown.
+  const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
+  const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
   const shown = withheld !== undefined || record !== undefined;
   useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading'));
 
@@ -125,7 +122,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
           raw: {
             kind: 'custom',
             fill: true,
-            content: body === undefined ? <Notice>{notice ?? UNJUDGED}</Notice> : (
+            content: body === undefined ? <Notice>{notice ?? unsaid}</Notice> : (
               <Suspense fallback={<LoadingRegion label="Loading the raw object" />}>
                 <Raw plugin={plugin} connection={connection} address={address} body={body} />
               </Suspense>
@@ -177,7 +174,7 @@ function ObjectPage({ plugin, contribution, route, connection, connectionName, t
               <Notice live="status" actions={release === undefined ? undefined : <Button size="compact" onClick={release}>Show current object</Button>}>{came}</Notice>
             )}
             {notice === undefined ? null : <Notice>{notice}</Notice>}
-            {unjudged ? <Unjudged plugin={plugin} connection={connection} type={type.type} /> : null}
+            {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
             {body === undefined ? null : <ObjectSections body={body} presentation={type.presentation} />}
           </>

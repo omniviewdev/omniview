@@ -3,6 +3,7 @@ package resourcecatalog
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -75,10 +76,14 @@ func (s WriteOnlyStep) takes(key string, item bool) bool {
 }
 
 // WriteOnly lists the places of a record that schema marks write-only. It says Everything when the places cannot all
-// be listed: a type that holds itself and a write-only value, a mark in a document that uses a keyword the host does
-// not model, and a listing past its bounds.
+// be listed: a reference that leaves the document, a type that holds itself and a write-only value, a mark in a
+// document that uses a keyword the host does not model, and a listing past its bounds.
 func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
 	everything := WriteOnly{Everything: true, Paths: nil}
+	// What a reference leads to outside the document was never read.
+	if s.Document.refsElsewhere {
+		return everything
+	}
 	if !s.Document.marksWriteOnly {
 		return WriteOnly{Everything: false, Paths: nil}
 	}
@@ -181,15 +186,13 @@ func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
 	if len(path) == 0 {
 		return false
 	}
+	// Every string is led by its length, so that no name can read as another path.
 	var key strings.Builder
 	for _, step := range path {
-		key.WriteString(step.Kind)
-		key.WriteByte(0)
-		key.WriteString(step.Name)
-		key.WriteByte(0)
-		for _, name := range step.Except {
-			key.WriteString(name)
-			key.WriteByte(0)
+		for _, part := range append([]string{step.Kind, step.Name, strconv.Itoa(len(step.Except))}, step.Except...) {
+			key.WriteString(strconv.Itoa(len(part)))
+			key.WriteByte(':')
+			key.WriteString(part)
 		}
 	}
 	if w.listed[key.String()] {
@@ -200,21 +203,25 @@ func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
 	return len(w.paths) <= maxWriteOnlyPaths
 }
 
-// marksWriteOnly says that some object of a decoded document says writeOnly, wherever it stands: in a place the parser
-// does not read as a schema, it is a mark the host cannot place.
-func marksWriteOnly(value any) bool {
+// scanWriteOnly reads a whole decoded document for what its listing of write-only places turns on: whether some object
+// says writeOnly, wherever it stands (in a place the parser does not read as a schema, it is a mark the host cannot
+// place), and whether some reference leaves the document.
+func (d *Document) scanWriteOnly(value any) {
 	switch v := value.(type) {
 	case []any:
-		return slices.ContainsFunc(v, marksWriteOnly)
-	case map[string]any:
-		if v["writeOnly"] == true {
-			return true
+		for _, item := range v {
+			d.scanWriteOnly(item)
 		}
-		for _, member := range v {
-			if marksWriteOnly(member) {
-				return true
+	case map[string]any:
+		d.marksWriteOnly = d.marksWriteOnly || v["writeOnly"] == true
+		for _, keyword := range []string{"$ref", "$dynamicRef", "$recursiveRef"} {
+			if ref, ok := v[keyword].(string); ok {
+				_, local := fragmentPointer(ref)
+				d.refsElsewhere = d.refsElsewhere || !local
 			}
 		}
+		for _, member := range v {
+			d.scanWriteOnly(member)
+		}
 	}
-	return false
 }

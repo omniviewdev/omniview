@@ -255,8 +255,12 @@ export function editRefusal(type: ResourceType, { record }: HostRecord): string 
     return 'The host cannot list where the write-only values of this type are, so it cannot be edited here.';
   }
 
+  if (type.writeOnly === undefined) {
+    return 'The host cannot say which values of this type are write-only, so it cannot be saved now.';
+  }
+
   // A plugin that takes the whole object would be sent values the page does not show as if the person had put them there.
-  if (type.writeOnly !== undefined && update.patch !== true && withholdWriteOnly(record.body, withheldOf(type.writeOnly)).held) {
+  if (update.patch !== true && withholdWriteOnly(record.body, withheldOf(type.writeOnly)).held) {
     return 'This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.';
   }
 

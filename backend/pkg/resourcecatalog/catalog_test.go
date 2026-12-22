@@ -422,6 +422,36 @@ func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
 	}
 }
 
+func TestWriteOnlyPathsOfDifferentNamesStayDifferent(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"a":{"type":"object","properties":{"b":{"type":"string","writeOnly":true}}},
+		"a\u0000field\u0000b":{"type":"string","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	if writeOnly := schema.WriteOnly(context.Background()); writeOnly.Everything || len(writeOnly.Paths) != 2 {
+		t.Fatalf("%+v", writeOnly)
+	}
+}
+
+// A reference that leaves the document may mark anything: the places cannot be listed.
+func TestWriteOnlyPlacesBehindAReferenceTheHostNeverReadAreEverything(t *testing.T) {
+	for _, document := range []string{
+		`{"type":"object","properties":{"spec":{"$ref":"https://example.test/spec.json"}}}`,
+		`{"type":"object","properties":{"spec":{"$ref":"#elsewhere"}}}`,
+		`{"type":"object","properties":{"spec":{"$dynamicRef":"other.json#node"}}}`,
+	} {
+		c := NewCatalog(DefaultPolicy())
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+		schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+		if writeOnly := schema.WriteOnly(context.Background()); !writeOnly.Everything {
+			t.Errorf("%s: %+v", document, writeOnly)
+		}
+	}
+}
+
 func TestWriteOnlyMarkOfARootIsNoPlaceThatCanBeListed(t *testing.T) {
 	c := NewCatalog(DefaultPolicy())
 	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
