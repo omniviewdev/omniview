@@ -398,7 +398,8 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Invalidate: func() {
 			r.mu.Lock()
 			current := entry.observation.currentLocked(id)
-			if current {
+			// The provider rejected the plan's evidence. A listing that removed it meanwhile does not unsay that.
+			if current || entry.observation.contradictedLocked() {
 				r.retireEvidenceLocked(entry.observation.key)
 			}
 			// Legacy revalidation can publish newer descriptor evidence before

@@ -9,9 +9,9 @@ import (
 
 // ListTypeActions lists the actions of one resource type of a connection for a caller that will run nothing of the answer,
 // such as a catalog that an agent reads. It admits the caller as ObserveActions does, for the same operation and target,
-// and answers what ObserveActions answers a retained discovery, but no observation: the answer can admit no run. It makes
-// no entry of evidence, so no number of listings evicts what a pending run was observed with. Evidence of the type that
-// exists when the listing ends is still held to what it saw (see Registry.listDescriptors).
+// and answers what ObserveActions answers a retained discovery, but no observation: the answer can admit no run. It writes
+// no evidence, so no number of listings evicts what a pending run was observed with, and it moves none. Evidence that
+// disagrees with what it saw is removed (see Registry.listDescriptors).
 func (h *Hub) ListTypeActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	// The type is not on the span: nothing has admitted its text.
 	ctx, end, err := h.admitListing(ctx, pluginID, route, typ)
@@ -70,25 +70,26 @@ func (r *Registry) listUnrecorded(ctx context.Context, source Source, plugin str
 // descriptorListing is a listing whose provider read is in flight. The registry's mutex guards retired.
 type descriptorListing struct {
 	key descriptorEvidenceKey
-	// retired says that the evidence of the key's route was retired since the listing began: it is of what is gone.
+	// retired says that the evidence of the key's route was retired since the listing began.
 	retired bool
 }
 
-// listDescriptors reads the descriptors of key and records none. A listing makes no entry of evidence, and what it does to
-// the evidence there is depends on how it ends and on what happened to its key while it was in flight:
+// listDescriptors reads the descriptors of key and records none: a listing never writes evidence. When it ends it compares
+// what it saw with the entry that is there then, whoever made it and whenever, and can only remove it:
 //
-//	while the listing was in flight   it ends with a list                        it ends with a provider reset
-//	observe: a read recorded an       compared with the entry: an action that    the route's evidence is retired,
-//	  answer for the key              it contradicts ends its approvals          that entry with it
-//	reset: another read met a         stale: dropped, RESET_REQUIRED             stale: retires nothing
-//	  reset and retired the route
-//	retire: a plan was invalidated    stale: dropped, RESET_REQUIRED             stale: retires nothing
-//	  and retired the route
-//	invalidate: the registry          stale: dropped, RESET_REQUIRED             stale: retires nothing
-//	  dropped the connection
+//	the entry when the listing ends     it saw a list                     it met a provider reset
+//	none                                nothing                           the route's evidence is retired
+//	of the same descriptors             nothing, its revision included    removed, and the route's retired
+//	of any other descriptors            removed                           removed, and the route's retired
+//	with no answer yet (first read      removed                           removed, and the route's retired
+//	  under way)
 //
-// The observe row holds whoever made the entry, and whether it was there when the listing began or was made while it was in
-// flight: nothing says which of the two answers is the newer, so a difference ends the approval.
+// Removed, every approval that rests on the entry fails closed, a read under way that holds it is refused, and a reset
+// that such a read or plan meets still retires the route. Nothing says which of two answers is the newer, and one action
+// that differs takes the whole entry: an approval of an action that did not change ends too.
+//
+// A listing that meets a reset after the route was retired under it (by another reset, an invalidated plan or the
+// registry) is of what is gone: it removes its own entry and retires nothing that was observed since.
 func (r *Registry) listDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) ([]sdkaction.Descriptor, error) {
 	if err := verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
 		return nil, err
@@ -100,22 +101,19 @@ func (r *Registry) listDescriptors(ctx context.Context, source Source, provider 
 	if err == nil {
 		fingerprints, err = fingerprintDescriptors(list)
 	}
-	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err != nil {
-		if reset && !listing.retired {
+	if reset {
+		r.contradictLocked(key)
+		if !listing.retired {
 			r.retireEvidenceLocked(key)
 		}
+	}
+	if err != nil {
 		return nil, err
 	}
-	if listing.retired {
-		return nil, errRegistryChanged
-	}
-	if slot := r.observations[key]; slot != nil {
-		if _, err = r.publishDescriptorReadLocked(descriptorRead{key: key, slot: slot, revision: slot.revision}, fingerprints, now); err != nil {
-			return nil, err
-		}
+	if slot := r.observations[key]; slot != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
+		r.contradictLocked(key)
 	}
 	return list, nil
 }

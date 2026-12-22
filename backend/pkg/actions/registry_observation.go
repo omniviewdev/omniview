@@ -14,8 +14,10 @@ import (
 // actions. A preview also pins the exact request without retaining its values.
 // Neither a discovery nor a preview conveys execution authority.
 type ActionObservation struct {
-	registry    *Registry
-	key         descriptorEvidenceKey
+	registry *Registry
+	key      descriptorEvidenceKey
+	// slot is the entry that the observation was read into.
+	slot        *descriptorEvidenceSlot
 	revision    *descriptorEvidence
 	requestHash string
 }
@@ -66,8 +68,10 @@ type descriptorEvidence struct {
 }
 
 type descriptorEvidenceSlot struct {
-	revision *descriptorEvidence
-	seen     time.Time
+	// contradicted says that a listing removed the entry (contradictLocked).
+	contradicted bool
+	revision     *descriptorEvidence
+	seen         time.Time
 }
 
 type descriptorRead struct {
@@ -124,7 +128,7 @@ func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey) descriptorRead
 	defer r.mu.Unlock()
 	slot := r.observations[key]
 	if slot == nil {
-		slot = &descriptorEvidenceSlot{revision: nil, seen: now}
+		slot = &descriptorEvidenceSlot{revision: nil, seen: now, contradicted: false}
 		keepRegistryEntry(r.observations, key, slot, registryTypeLimit, func(e *descriptorEvidenceSlot) time.Time { return e.seen })
 	}
 	return descriptorRead{key: key, slot: slot, revision: slot.revision}
@@ -157,7 +161,7 @@ func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints
 	slot := read.slot
 	if sameDescriptorEvidence(slot.revision, fingerprints) {
 		slot.seen = now
-		return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
+		return ActionObservation{registry: r, key: read.key, slot: slot, revision: slot.revision, requestHash: ""}, nil
 	}
 	if slot.revision != read.revision {
 		return ActionObservation{}, errRegistryChanged
@@ -173,7 +177,7 @@ func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints
 		fingerprints[id] = evidence
 	}
 	slot.revision, slot.seen = &descriptorEvidence{byID: fingerprints}, now
-	return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
+	return ActionObservation{registry: r, key: read.key, slot: slot, revision: slot.revision, requestHash: ""}, nil
 }
 
 func sameDescriptorEvidence(revision *descriptorEvidence, next map[string]actionEvidence) bool {
@@ -187,6 +191,9 @@ func sameDescriptorEvidence(revision *descriptorEvidence, next map[string]action
 	}
 	return true
 }
+
+// contradictedLocked says that a listing removed the entry that the observation was read into.
+func (o ActionObservation) contradictedLocked() bool { return o.slot != nil && o.slot.contradicted }
 
 // An empty ID is a list lookup: the complete advertisement must still match.
 func (o ActionObservation) currentLocked(id string) bool {
@@ -278,8 +285,20 @@ func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {
 	}
 }
 
+// A read whose entry a listing removed retires the route all the same: the reset it met is the route's, and the listing
+// took only what it contradicted.
 func (r *Registry) retireDescriptorReadLocked(read descriptorRead) {
-	if slot := r.observations[read.key]; slot == read.slot && slot.revision == read.revision {
+	if read.slot.revision == read.revision && (r.observations[read.key] == read.slot || read.slot.contradicted) {
 		r.retireEvidenceLocked(read.key)
+	}
+}
+
+// contradictLocked removes the entry of key, which a listing found to be wrong: what rests on it fails closed, and a read
+// under way that holds it is refused. The entry is marked, so that a reset that such a read or a plan of it meets later is
+// still acted on.
+func (r *Registry) contradictLocked(key descriptorEvidenceKey) {
+	if slot := r.observations[key]; slot != nil {
+		slot.contradicted = true
+		delete(r.observations, key)
 	}
 }
