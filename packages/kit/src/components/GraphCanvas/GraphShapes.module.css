@@ -336,15 +336,31 @@
     fill: var(--ov-status-attention);
   }
 
-  .glyph path[data-ov-fill='warning-mark'] {
-    fill: var(--ov-icon-warning-mark);
+  .glyph path[data-ov-stroke='success'] {
+    stroke: var(--ov-status-healthy);
+  }
+
+  .glyph path[data-ov-stroke='error'] {
+    stroke: var(--ov-status-error);
+  }
+
+  .glyph path[data-ov-stroke='info'] {
+    stroke: var(--ov-status-info);
+  }
+
+  .glyph path[data-ov-stroke='warning'] {
+    stroke: var(--ov-status-attention);
+  }
+
+  .glyph path[data-ov-stroke='warning-mark'] {
+    stroke: var(--ov-icon-warning-mark);
   }
 
   .glyph path[data-ov-stroke='chevron'] {
     stroke: var(--ov-icon-chevron);
   }
 
-  .glyph path[data-ov-stroke='success'] {
+  .glyph path[data-ov-stroke='run'] {
     stroke: var(--ov-status-running);
   }
 

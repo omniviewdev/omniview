@@ -72,8 +72,8 @@
     vertical-align: calc((1cap - 24px) / 2);
   }
 
-  /* The paints the artwork pins to a theme role: the chevron grey and the status colours (design 11 palette policy). A literal
-     colour of the artwork is a presentation attribute; ink is currentColor. */
+  /* The paints a glyph pins to a theme role: the chevron grey, the status colours, the warning's mark and the green of play
+     (design 11 palette policy). A literal colour of the artwork is a presentation attribute; ink is currentColor. */
   .root path[data-ov-fill='success'] {
     fill: var(--ov-status-healthy);
   }
@@ -90,15 +90,31 @@
     fill: var(--ov-status-attention);
   }
 
-  .root path[data-ov-fill='warning-mark'] {
-    fill: var(--ov-icon-warning-mark);
+  .root path[data-ov-stroke='success'] {
+    stroke: var(--ov-status-healthy);
+  }
+
+  .root path[data-ov-stroke='error'] {
+    stroke: var(--ov-status-error);
+  }
+
+  .root path[data-ov-stroke='info'] {
+    stroke: var(--ov-status-info);
+  }
+
+  .root path[data-ov-stroke='warning'] {
+    stroke: var(--ov-status-attention);
+  }
+
+  .root path[data-ov-stroke='warning-mark'] {
+    stroke: var(--ov-icon-warning-mark);
   }
 
   .root path[data-ov-stroke='chevron'] {
     stroke: var(--ov-icon-chevron);
   }
 
-  .root path[data-ov-stroke='success'] {
+  .root path[data-ov-stroke='run'] {
     stroke: var(--ov-icon-success);
   }
 }

@@ -58,7 +58,7 @@ const EXPORT_CHOICES: readonly LogToolChoice[] = [
 
 /**
  * The buttons, in the mock's order: Wrap lines stands after Pause, where the mock draws it, and Export after Copy. The timestamps toggle stands where the mock's Display options button does: that menu (timestamps, source badges, line
- * numbers, colours, density) is a later slice. Wrap lines draws the mock's soft wrap (`wrap-text`) and Export its download (`download`), both Int UI's. Copy and Export write the same rows,
+ * numbers, colours, density) is a later slice. Wrap lines draws `wrap-text` (Lucide's text-wrap) and Export draws `download`. Copy and Export write the same rows,
  * so they cannot apply for the same reasons.
  */
 export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogToolsInput): readonly LogTool[] {
