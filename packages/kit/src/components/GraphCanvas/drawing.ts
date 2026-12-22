@@ -557,7 +557,8 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 }
 
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
- * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw. */
+ * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw.
+ * `input` is what `shaped` was made from: the caller's newest nodes, lines and frames may lack an id that `shaped` and the drawing still name. */
 export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: ReadonlySet<string> | undefined, laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
   const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit, ringLabels } = canvas;
   const rings = layout === 'rings';
@@ -712,10 +713,10 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
     // The drawing on screen stays, with the model, reduction and fit key it was made from, until the next one arrives. Before the first one, and in place of a
     // drawing of the other layout, an empty flow holds the canvas: it is measured, and the next answer is drawn from no seed and fitted.
     const kept = interim ?? (laid?.graph.pick === rings ? laid : undefined);
-    return { drawing: kept ?? BLANK, graph: (kept ?? BLANK).graph, shaped: kept?.projection?.shaped, overloaded: false, blank: kept === undefined, fitKey: kept?.fitKey ?? fitKey, arrange, onImageError };
+    return { drawing: kept ?? BLANK, graph: (kept ?? BLANK).graph, input: kept?.projection?.input ?? canvas, shaped: kept?.projection?.shaped, overloaded: false, blank: kept === undefined, fitKey: kept?.fitKey ?? fitKey, arrange, onImageError };
   }
 
   const drawing = placed === undefined ? undefined
     : commanded !== undefined && command?.job !== undefined && command.base === laid ? draw(commanded, command.job.flow, command.kind) : draw(placed);
-  return { drawing, graph, shaped: reduction, overloaded, blank: false, fitKey, arrange, onImageError };
+  return { drawing, graph, input: projection?.input ?? canvas, shaped: reduction, overloaded, blank: false, fitKey, arrange, onImageError };
 }

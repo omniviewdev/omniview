@@ -183,7 +183,7 @@ Findings:
 
 ### The page's thread with the first mount split (perf7)
 
-Measured on 2026-12-21 on `wip/smart-graph-perf7` at `c67b3be3a` against its base `8ab91d334` (main), on the M5 Max at one-minute loads of **11 to 32**. **No run was at a load under 4, so no cell is a budget verdict.** The page and the measure are those of perf6. The two builds took turns, a fresh page each, 9 rounds; a cell is the median and, in brackets, the highest. WebKit's clock reads whole milliseconds. *Before the answer* is the longest task from the render until the worker's first answer: the mount. *1,000* is 1,000 input nodes, which the canvas reduces to 240 cards (it draws at most 250); 1,000 drawn cards is the layout's own bench (row 704) and not something the canvas shows. The update is ten cards out and ten in, with their lines.
+Measured on 2026-12-21 on the kit of `3c9dcab43` against `8ab91d334` (main then; the change was rebased onto a later main after the runs, with its canvas unchanged), on the M5 Max at one-minute loads of **11 to 32**. **No run was at a load under 4, so no cell is a budget verdict.** The page and the measure are those of perf6. The two builds took turns, a fresh page each, 9 rounds; a cell is the median and, in brackets, the highest. WebKit's clock reads whole milliseconds. *Before the answer* is the longest task from the render until the worker's first answer: the mount. *1,000* is 1,000 input nodes, which the canvas reduces to 240 cards (it draws at most 250); 1,000 drawn cards is the layout's own bench (row 704) and not something the canvas shows. The update is ten cards out and ten in, with their lines.
 
 | Case (target) | Browser | Longest task, base | Longest task, perf7 | Before the answer, base | Before the answer, perf7 | Last card, base | Last card, perf7 | Load |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ What each change did ([decision](DECISIONS.md#the-first-mount-in-short-tasks-and
 
 **Not measured:** a load under 4, the native WKWebView, WebKitGTK and WebView2, and a screen of 2 pixels to the point. The worker's file is 80,681 bytes, 29,758 gzip (row 712: 80,201 and 29,576).
 
-The page, the alternating runners (`ab.mjs`, `gesture.mjs`, `paint.mjs`, `shift.mjs`, `smoke.mjs`) and the raw results are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf7`.
+The page, the scripts and the raw results of the alternating runs (`final`, `final-host`, `a1` to `a4`, `v`) are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf7`, with the settled pictures of both builds (`pictures`). Of the gestures, the repaint by part, the wire forms and the boxes in every frame only the scripts were kept (`gesture.mjs`, `paint.mjs`, `clone.mjs`, `shift.mjs`): run them again to see their output.
 
 #### Cards 44 high against 64 high (F11)
 

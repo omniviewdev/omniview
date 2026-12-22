@@ -219,6 +219,51 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(summary()).toContain('2 members');
   });
 
+  const removals = [
+    ['a plain card', [{ id: 'frame', label: 'Frame', collapsed: false }]],
+    ['a member of a closed frame', [{ id: 'frame', label: 'Frame', collapsed: true }]],
+  ] as const;
+  /** `hub` and `a` joined by two lines that are drawn as one, and a frame of `x`, `y` and `z`. */
+  const joined = (members: readonly string[], groups: ReadyCanvas['groups'], over: Partial<ReadyCanvas>) => {
+    const base = props(['hub', 'a', ...members], { onCollapse: vi.fn(), onSelectEdge: vi.fn(), groups, ...over });
+    return { ...base, nodes: base.nodes.map((item) => members.includes(item.id) ? { ...item, groupId: 'frame' } : item), edges: [...base.edges, { ...link('hub', 'a'), id: 'hub>a/2' }] };
+  };
+
+  it.each(removals)('lists what the drawing was made from until the answer for a graph without %s arrives', (_, groups) => {
+    const listed = () => Array.from(document.querySelectorAll<HTMLElement>('tbody tr[data-ov-id]'), (row) => row.dataset.ovId).sort();
+    const over = { onViewChange: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...joined(['x', 'y', 'z'], groups, over)} />);
+    settle();
+    rerender(<GraphCanvas {...joined(['x', 'y', 'z'], groups, over)} view="list" />);
+    settle();
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y', 'z']);
+    rerender(<GraphCanvas {...joined(['x', 'y'], groups, over)} view="list" />);
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y', 'z']);
+    settle();
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y']);
+  });
+
+  it.each(removals)('keeps the chooser of a merged line open while a graph without %s is on its way', (_, groups) => {
+    const { rerender } = render(<GraphCanvas {...joined(['x', 'y', 'z'], groups, {})} />);
+    settle();
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    const words = () => screen.queryAllByRole('button', { name: /^[12]\. / }).map((button) => button.textContent);
+    for (let step = 0; step < 6 && words().length === 0; step += 1) {
+      fireEvent.keyDown(graph, { key: 'c' });
+      fireEvent.keyDown(graph, { key: 'Enter' });
+    }
+
+    const before = words();
+    expect(before).toHaveLength(2);
+    rerender(<GraphCanvas {...joined(['x', 'y'], groups, {})} />);
+    expect(words()).toEqual(before);
+    settle();
+    expect(words()).toEqual(before);
+  });
+
   it('tidies through a request and draws its answer', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd']);
     const reduced = { nodes: input.nodes.filter(({ id }) => id !== 'b'), edges: input.edges.filter(({ to }) => to !== 'b') };

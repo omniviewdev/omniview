@@ -1,6 +1,7 @@
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge, type PlacedNode } from './layout';
 import type { GraphModel } from './model';
 import { shapeGraph, type ShapedGraph, type ShapeInput } from './shape';
+import type { CanvasNode } from './types';
 
 /** Work a worker can do: pure functions of plain data (`shapeGraph`, `layoutGraph` and `tidyGraph`). */
 export type LayoutJob =
@@ -59,13 +60,27 @@ export type WireJob =
   | WireShape;
 
 /**
- * The originals of a shaping cross as one string: at 4,096 nodes and 13,884 lines WebKit takes 1 ms to write it and 11 ms to clone the same objects. They are plain
- * data, and what the worker reads of them comes back from JSON as it was; the choices beside them hold sets, which JSON does not.
+ * The originals of a shaping cross as one string: at 4,096 nodes and 13,884 lines WebKit takes 1 ms to write it and 11 ms to clone the same objects. JSON has
+ * no Infinity, NaN or -0, which mean something to the shaper (a `stackAt` of Infinity never stacks), so a node that holds one crosses in `exact` as well, cloned
+ * whole, by its index. Lines and frames hold no numbers. The choices hold sets, which JSON has not either.
  */
-export type WireShape = { readonly op: 'shape'; readonly originals: string; readonly choices: Omit<ShapeInput, 'nodes' | 'edges' | 'groups'> };
+export type WireShape = { readonly op: 'shape'; readonly originals: string; readonly exact: ReadonlyArray<readonly [index: number, node: CanvasNode]>; readonly choices: Omit<ShapeInput, 'nodes' | 'edges' | 'groups'> };
+
+/** Whether JSON gives the number back as it was. */
+function plain(value: number | undefined): boolean {
+  return value === undefined || (Number.isFinite(value) && !Object.is(value, -0));
+}
 
 export function wireShape({ input: { nodes, edges, groups, ...choices } }: ShapeJob): WireShape {
-  return { op: 'shape', originals: JSON.stringify({ nodes, edges, groups }), choices };
+  const exact: Array<readonly [number, CanvasNode]> = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    if (!plain(node.step) || !plain(node.tier) || !plain(node.hiddenConnections) || !plain(node.fold?.stackAt) || !plain(node.findings?.count)) {
+      exact.push([i, node]);
+    }
+  }
+
+  return { op: 'shape', originals: JSON.stringify({ nodes, edges, groups }), exact, choices };
 }
 
 export type ToWorker = { readonly type: 'run'; readonly id: number; readonly job: WireJob } | { readonly type: 'drop'; readonly tokens: readonly number[] };
@@ -182,7 +197,12 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
     const { id, job } = message;
     try {
       if (job.op === 'shape') {
-        const input: ShapeInput = { ...JSON.parse(job.originals) as Pick<ShapeInput, 'nodes' | 'edges' | 'groups'>, ...job.choices };
+        const originals = JSON.parse(job.originals) as Pick<ShapeInput, 'edges' | 'groups'> & { readonly nodes: CanvasNode[] };
+        for (const [index, node] of job.exact) {
+          originals.nodes[index] = node;
+        }
+
+        const input: ShapeInput = { ...originals, ...job.choices };
         const drawn = shapeGraph(input);
         const shaped: WireShaped = { ...drawn, nodes: wireList(drawn.nodes, input.nodes), edges: wireList(drawn.edges, input.edges), groups: wireList(drawn.groups, input.groups ?? []) };
         post({ type: 'shaped', id, shaped }, [shaped.nodes.from.buffer, shaped.edges.from.buffer, shaped.groups.from.buffer]);

@@ -230,6 +230,27 @@ describe('the layout client', () => {
     expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
   });
 
+  it.each([Infinity, -Infinity, NaN, -0])('shapes nodes whose numbers are %s as the page does', (value) => {
+    const fake = fakeWorker();
+    const channel = createLayoutEngine(() => fake.worker).open();
+    const family = (name: string, over: (index: number) => Partial<CanvasNode>) => Array.from({ length: 4 }, (_, i) => ({ ...node(`${name}-${i}`), kind: name, ...over(i) }));
+    const leaves = [
+      ...family('fold', () => ({ fold: { stackAt: value } })),
+      ...family('tier', () => ({ tier: value, fold: { stackAt: 2 } })),
+      ...family('mixed', (i) => ({ tier: i < 2 ? value : 0, fold: { stackAt: 2 } })),
+      ...family('step', () => ({ step: value, fold: { stackAt: 2 } })),
+      ...family('hidden', () => ({ hiddenConnections: value, fold: { stackAt: 2 } })),
+      ...family('findings', () => ({ findings: { count: value, severity: 'warning' as const }, fold: { stackAt: 2 } })),
+    ];
+    const input = { nodes: [node('root'), ...leaves], edges: leaves.map(({ id }) => link('root', id)) };
+    const shaped: ShapedGraph[] = [];
+    channel.request({ op: 'shape', input }, { done: (result) => shaped.push(result), fail: (error) => {
+      throw error;
+    } });
+    fake.step();
+    expect(shaped).toEqual([shapeGraph(input)]);
+  });
+
   it('shapes in the worker and gives back the caller\'s own nodes, lines and frames, with the shaper\'s stacks as made', () => {
     const fake = fakeWorker();
     const channel = createLayoutEngine(() => fake.worker).open();
