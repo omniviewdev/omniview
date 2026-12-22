@@ -37,7 +37,6 @@ type typeFace struct{ typ, face string }
 // declarations walks what the connections of one plugin declare.
 type declarations struct {
 	states []*routeState
-	stale  []bool // the connection was marked: its actions are left out
 	scope  declarationKey
 }
 
@@ -47,9 +46,6 @@ func (d *declarations) each(visit func(at int, key declarationKey, what declarat
 		for _, t := range state.types {
 			for i := range t.ops {
 				visit(at, declarationKey{t.ops[i].id, t.ops[i].digest}, declaration{typ: t, op: t.ops[i].name, action: nil})
-			}
-			if d.stale[at] {
-				continue
 			}
 			for i := range t.actions {
 				action := &t.actions[i]
@@ -83,11 +79,11 @@ func (d *declarations) survey() survey {
 	out := survey{
 		keys: nil, actions: map[declarationKey]typeFace{}, unindexed: map[typeFace]bool{}, left: map[[sha256.Size]byte]struct{}{}, more: 0,
 	}
-	for at, state := range d.states {
+	for _, state := range d.states {
 		out.count(state.omitted)
 		for _, t := range state.types {
 			out.count(t.left)
-			if d.stale[at] || !t.indexed {
+			if !t.indexed {
 				out.unindexed[typeFace{t.id, t.face}] = true
 			}
 		}
@@ -152,23 +148,22 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 type selectionStamp struct{ hold, marks uint64 }
 
 // selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
-// the running hold, and which connections of routes were marked since they were read. publish is held.
-func (b *Builder) selectionInput(routes map[string][]resourceRoute) (selectionStamp, bool, map[resourceRoute]bool) {
+// the running hold, and the connections of routes that contribute. A connection contributes what it declared only while
+// that was read since it last connected and since it was marked; a denial leaves it nothing to contribute. publish is held.
+func (b *Builder) selectionInput(inventory Inventory, routes map[string][]resourceRoute) (selectionStamp, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq}
 	if b.holds == 0 || b.fill.hold != b.holdEpoch {
-		return stamp, false, nil
+		return stamp, false
 	}
-	marked := map[resourceRoute]bool{}
-	for _, of := range routes {
-		for _, route := range of {
-			if b.markOf(route) > b.fill.routes[route].seen {
-				marked[route] = true
-			}
-		}
+	for plugin, of := range routes {
+		routes[plugin] = slices.DeleteFunc(of, func(route resourceRoute) bool {
+			state := b.fill.routes[route]
+			return b.markOf(route) > state.seen || state.lost && slices.Contains(inventory.Connected[plugin], route.connection)
+		})
 	}
-	return stamp, true, marked
+	return stamp, true
 }
 
 // selectionCurrent says that no hold or mark arrived since stamp was taken. mu is held.
@@ -200,33 +195,30 @@ func (b *Builder) heldRoutes(inventory Inventory, names map[string]string) map[s
 }
 
 // resourceParts is the one selection of what is published of the fill: the resource entries of the running plugins over
-// inventory, from what the connections declared under the running hold, without the actions of marked connections, cut so
-// that they and the plugin's own part fit its bound. The caller publishes it only while its stamp is current. It writes
+// inventory, from what the connections that contribute declared under the running hold, cut so that they and the plugin's
+// own part fit its bound. The caller publishes it only while its stamp is current. It writes
 // nothing of the fill. publish is held.
 func (b *Builder) resourceParts(inventory Inventory, names map[string]string, plugins map[string]part, number uint64) (map[string]part, selectionStamp) {
 	routes := b.heldRoutes(inventory, names)
-	stamp, held, marked := b.selectionInput(routes)
+	stamp, held := b.selectionInput(inventory, routes)
 	if !held || len(routes) == 0 {
 		return nil, stamp
 	}
 	out := make(map[string]part, len(routes))
 	for plugin, of := range routes {
 		room := b.limits.perPlugin - len(plugins[plugin].entries)
-		out[plugin] = b.resourceEntries(plugin, of, marked, inventory.Connected[plugin], room, b.resources[plugin].entries, number)
+		out[plugin] = b.resourceEntries(plugin, of, inventory.Connected[plugin], room, b.resources[plugin].entries, number)
 	}
 	return out, stamp
 }
 
 // resourceEntries makes the entries of one plugin from what its connections declared: one for each id and content that fits
 // room, over the connections that declare it and are connected. previous keeps the objects that did not change.
-func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, marked map[resourceRoute]bool, connected []string, room int,
-	previous []*Entry, number uint64,
+func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connected []string, room int, previous []*Entry,
+	number uint64,
 ) part {
 	b.selections++
-	declared := declarations{
-		states: make([]*routeState, len(routes)), stale: make([]bool, len(routes)),
-		scope: scopeKey(plugin),
-	}
+	declared := declarations{states: make([]*routeState, len(routes)), scope: scopeKey(plugin)}
 	connections := make([]string, len(routes))
 	live := make(map[string]bool, len(connected))
 	for _, id := range connected {
@@ -234,7 +226,6 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, marked 
 	}
 	for at, route := range routes {
 		declared.states[at] = b.fill.routes[route]
-		declared.stale[at] = marked[route]
 		if live[route.connection] {
 			connections[at] = route.connection
 		}

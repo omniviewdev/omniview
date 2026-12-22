@@ -396,19 +396,26 @@ func (b *Builder) commit(ctx context.Context, seen uint64, next generation) (boo
 	return true, false
 }
 
-// prune drops what the fill read of a plugin that stopped and of a profile that was removed. A list that was not read
-// removes nothing. build, publish and mu are held.
+// prune drops what the fill read of a plugin that stopped and of a profile that was removed, and notes the connections that
+// were disconnected. A list that was not read removes nothing and says nothing of them. build, publish and mu are held.
 func (b *Builder) prune(inventory Inventory, names map[string]string) {
 	if names == nil || inventory.Unread {
 		return
 	}
-	for route := range b.fill.routes {
+	gone := func(route resourceRoute) bool {
 		_, running := names[route.plugin]
-		if !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection) {
+		return !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection)
+	}
+	for route, state := range b.fill.routes {
+		switch {
+		case gone(route):
 			delete(b.fill.routes, route)
-			delete(b.fill.failed, route)
+		case inventory.Complete && !slices.Contains(b.confirmed[route.plugin], route.connection):
+			state.lost = true
 		}
 	}
+	// A connection whose first read failed has no state beside this.
+	maps.DeleteFunc(b.fill.failed, func(route resourceRoute, _ bool) bool { return gone(route) })
 }
 
 // publishLocked makes snapshot the last one, for deliver to tell of. mu is held.

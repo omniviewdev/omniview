@@ -154,6 +154,36 @@ func TestTheFillDoesNotMakeThePluginSendItsCatalogForEachRead(t *testing.T) {
 	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
 }
 
+// refusedCatalog answers every catalog with a gRPC status, as a plugin's transport does.
+type refusedCatalog struct {
+	*retiringService
+	code codes.Code
+}
+
+func (s refusedCatalog) Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{}, status.Error(s.code, "no")
+}
+
+// The class of a catalog that was not answered says whether it is denied or may answer later.
+func TestACatalogRefusedOverTheTransportHasItsClass(t *testing.T) {
+	for _, one := range []struct {
+		code  codes.Code
+		class string
+	}{
+		{codes.PermissionDenied, "FORBIDDEN"}, {codes.Unauthenticated, "UNAUTHORIZED"}, {codes.Unimplemented, "UNSUPPORTED"},
+		{codes.Unavailable, "UNAVAILABLE"}, {codes.DeadlineExceeded, "TIMEOUT"},
+	} {
+		service := refusedCatalog{retiringService: &retiringService{hubFake: &hubFake{fakeConnections: &fakeConnections{}}}, code: one.code}
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: service, Version: "test"})
+		require.NoError(t, relay.loadConfig())
+
+		_, err := catalogSource{relay: relay}.ResourceTypes(t.Context(), "fixture", "route-a")
+
+		assert.Equal(t, one.class, resourcev2.ErrorCode(err), one.code.String())
+		require.NoError(t, relay.ServiceShutdown())
+	}
+}
+
 // A read of a type's actions that the transport timed out, ended or lost says nothing of the type: it is made again.
 func TestAnActionReadThatTheTransportLostIsMadeAgain(t *testing.T) {
 	for name, answer := range map[string]error{

@@ -405,14 +405,20 @@ func (b *Builder) readTypes(ctx context.Context, stamp fillStamp, route resource
 	readCtx, cancel := b.bound(ctx)
 	defer cancel()
 	answer, err := b.source.ResourceTypes(readCtx, route.plugin, route.connection)
-	// A connection that did not answer goes last in the next pass, also when this one is over. It keeps its mark.
-	if err != nil {
+	// A connection that did not answer goes last in the next pass, also when this one is over. It keeps its mark, and
+	// what was read of it.
+	if err != nil && !denied(err) {
 		b.unanswered(stamp, route)
 		_, pass := b.current(ctx, stamp, route)
 		return outcome{kept: false, over: !pass, failed: true}
 	}
 	if read, pass := b.current(ctx, stamp, route); !read {
 		return outcome{kept: false, over: !pass, failed: false}
+	}
+	// A denial is an answer: the connection has nothing.
+	if err != nil {
+		var nothing ResourceTypes
+		answer = nothing
 	}
 	next := admitTypes(route.plugin, answer, b.limits)
 	b.publish.Lock()
@@ -532,11 +538,20 @@ func (b *Builder) readType(ctx context.Context, stamp fillStamp, route resourceR
 	return outcome{kept: !again, over: false, failed: again}
 }
 
-// unanswered records that the last read of route did not answer.
+// denied says that a catalog is refused for good, so that nothing read of its connection before holds.
+func denied(err error) bool {
+	switch resourcev2.ErrorCode(err) {
+	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "UNSUPPORTED", "NOT_FOUND":
+		return true
+	}
+	return false
+}
+
+// unanswered records that the last read of route did not answer. A read that ends after its connection went says nothing.
 func (b *Builder) unanswered(stamp fillStamp, route resourceRoute) {
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	if b.fill.hold == stamp.hold {
+	if b.fill.hold == stamp.hold && slices.Contains(b.confirmed[route.plugin], route.connection) {
 		b.fill.failed[route] = true
 	}
 }

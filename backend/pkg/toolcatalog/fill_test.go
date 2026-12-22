@@ -845,10 +845,9 @@ func TestMarkedActionsAreLeftOutUntilReadAgain(t *testing.T) {
 	b.Invalidate(fixturePlugin, "c1")
 	b.Wait()
 
-	assert.Equal(t, []string{"fixture-plugin/op/widgets/enumerate", "fixture-plugin/op/widgets/get"}, resourceEntries(b.Snapshot()))
-	assert.False(t, byID(t, b.Snapshot(), "fixture-plugin/op/widgets/get").Resource.ActionsIndexed)
+	assert.Empty(t, resourceEntries(b.Snapshot()))
 	b.Build(t.Context())
-	assert.Len(t, resourceEntries(b.Snapshot()), 2, "nor in a build's")
+	assert.Empty(t, resourceEntries(b.Snapshot()), "nor in a build's")
 }
 
 // An action declared alike on a type that two connections describe otherwise is two entries, each with its own words and
