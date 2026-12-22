@@ -1,6 +1,7 @@
 import { Link, MiddleEllipsis, Text } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import type { ContextV1, DetailKvRow, DetailPageV1, DetailPageViewV1, DetailSection, DetailSource, DetailTableColumn, DetailTableSection, DetailView, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { restartItem } from './failure';
 import { modeOf, READ_MS } from './items';
 import { laneOf } from './lane';
@@ -210,6 +211,7 @@ function useItem(context: ContextV1): DetailPageViewV1 {
 
 export const itemPage = {
   kind: 'detail',
+  resourceType: typeVisualKey('fixture', 'fixture::v1::Item'),
   definition: {
     kind: 'Item',
     tile: { icon: 'layers', tone: 'blue' },

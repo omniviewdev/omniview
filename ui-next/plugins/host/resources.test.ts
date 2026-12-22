@@ -11,6 +11,7 @@ import { parseRoute } from './route';
 
 const GADGET_PAGE: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/gadgets',
   definition: { kind: 'Gadget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ scope: [], source: { state: { kind: 'ready' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };

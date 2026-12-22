@@ -1,6 +1,29 @@
 # Migrate views
 
 Each entry names what was removed, why, and what replaces it.
+## A detail page names the type it shows (BREAKING)
+
+Changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` and in the admission of a bundle:
+
+- `DetailPageV1.resourceType` is new and required: the `typeVisualKey(provider, type)` of the one native resource type whose object the page shows, at most 1,024 bytes of UTF-8. The provider is the one the plugin's catalog answers with. Admission refuses a bundle with a detail page that has none, or whose value is not a type's key, and names the page. The `resourceType` of a `list` or `filter-list` page stays optional.
+- The key is ASCII. The provider is letters, digits, `.`, `_` and `-`; the type is one or more such parts, which may also hold `:`, joined by `/`. No part is empty or dots only.
+- A page id is ASCII letters and digits in parts joined by one of `.`, `_`, `-` or `/`, at most 128 characters. Admission refuses every other id.
+- A page id that begins `omniview.`, in any case, is the host's. Admission refuses a bundle that has one in its `pages`. The host's schema pages will use these ids.
+- `pages`, `home` and `landing`, and each page, its definition and the definition's `identity` and `list`, are plain data: plain objects with no accessor and no inherited member. The host reads them once into its own copy, so a change a bundle makes to them after it loads is not read. `admit` of `@omniviewdev/runtime/ui/testing` answers with that copy, not with the bundle's own object. The copy has no prototype, and a member of the contribution that is inherited is refused.
+- The refusal the person sees ends with the first problem that names a page.
+
+| Before | After |
+| --- | --- |
+| `{ kind: 'detail', definition, usePage }` | `{ kind: 'detail', resourceType: typeVisualKey(provider, type), definition, usePage }` |
+| a page id `omniview.…`, or one with other characters | an id of the grammar above |
+| a page or definition made from a class, `Object.create` or a getter | a plain object with data members |
+
+Admission checks the shape of the key. It cannot check that the type is in the plugin's catalog: the catalog is read from the plugin's backend after the bundle is admitted. A detail page that shows more than one type has no `resourceType` to give: make one page for each type.
+
+What a plugin changes: add `resourceType` to every detail page and build against the new types. A bundle built before this change is refused as a whole, with the contract failure ("This plugin does not describe its pages in a way this version understands"). The Kubernetes and AWS plugins must take their change with the host release that has this one.
+
+Why: the host needs to know which types a plugin already draws a page for (decision V5-7), so that it can serve its schema pages for the others.
+
 
 ## Apply uses a plugin's dry run and field patch
 

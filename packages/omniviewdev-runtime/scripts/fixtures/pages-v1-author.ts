@@ -1,5 +1,5 @@
 import type * as PagesV1 from '@omniviewdev/runtime/ui/pages/v1';
-import type { HostRecord, PreparedMetricResult } from '@omniviewdev/runtime/ui/v2';
+import { typeVisualKey, type HostRecord, type PreparedMetricResult } from '@omniviewdev/runtime/ui/v2';
 
 type NoValues<T extends never> = T;
 export type PagesV1HasNoValues = NoValues<keyof typeof PagesV1>;
@@ -63,6 +63,7 @@ const detailDefinition = {
 
 const detail = {
   kind: 'detail',
+  resourceType: typeVisualKey('items', 'items::v1::Item'),
   definition: detailDefinition,
   usePage: ({ route }) => ({
     scope: [scope],

@@ -11,6 +11,7 @@ import type { PluginEntry } from './pluginStore';
 
 const sprocket: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };

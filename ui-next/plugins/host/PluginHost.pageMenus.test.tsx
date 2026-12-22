@@ -227,6 +227,7 @@ function useItem({ route }: ContextV1): DetailPageViewV1 {
 
 const itemPage = (tabPoints?: readonly string[]): DetailPageV1 => ({
   kind: 'detail',
+  resourceType: 'type:acme/items',
   definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'items', label: 'Items' }, tabs: [{ id: 'overview', label: 'Overview' }], ...(tabPoints ? { tabPoints } : {}) },
   usePage: useItem,
 });
