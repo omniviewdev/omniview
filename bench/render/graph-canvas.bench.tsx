@@ -49,15 +49,13 @@ const card = '[data-ov-form="card"][data-ov-id]';
 async function firstPaint({ container }: Mounted) {
   await waitFor(() => container.querySelector('svg g[data-ov-id] > path[d]'), { label: 'routed graph lines' });
   // A flow's cards mount in slices over later tasks: the drawing is all there when the last one is.
-  const cards = await waitFor(() => {
-    const mounted = container.querySelectorAll(card);
-    return mounted.length === 250 && mounted;
-  }, { label: '250 mounted flow cards' });
+  await waitFor(() => container.querySelectorAll(card).length === 250, { label: '250 mounted flow cards' });
   // A frame callback runs before paint. Leave a full paint opportunity before teardown.
   await nextFrame();
   await nextFrame();
-  if (!cards.item(0).getBoundingClientRect().width) {
-    throw new Error('Expected laid-out flow cards');
+  const cards = container.querySelectorAll(card);
+  if (cards.length !== 250 || !cards.item(0).getBoundingClientRect().width) {
+    throw new Error(`Expected 250 laid-out flow cards, found ${cards.length}`);
   }
 }
 

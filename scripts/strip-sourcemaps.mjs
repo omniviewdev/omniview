@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const BUNDLE = /\.(?:m?js|cjs|css)$/;
 const MAP_COMMENT = /^\s*(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/m;
 // Only the comment that ends the file points a browser at a map: code that writes one (the TypeScript emitter in ts.worker) holds the same words further up.
-const TRAILING_MAP_COMMENT = /(^|\n)[ \t]*(?:\/\/[#@][ \t]*sourceMappingURL=[^\n]*|\/\*[#@][ \t]*sourceMappingURL=[^\n]*?\*\/)\s*$/;
+const TRAILING_MAP_COMMENT = /(^|\n)[ \t]*(?:\/\/[#@][ \t]*sourceMappingURL=[^\n]*|\/\*[#@][ \t]*sourceMappingURL=(?:(?!\*\/)[^\n])*\*\/)\s*$/;
 
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

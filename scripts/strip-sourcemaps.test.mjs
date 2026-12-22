@@ -47,6 +47,15 @@ test('a comment that ends a bundle and names a map is removed; code that writes 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('removing a block comment stops at its end: the rules after it and a later comment stay', () => {
+  const css = '/*# sourceMappingURL=x */a{color:red}/* keep */';
+  const root = fixture({ 'assets/app.css': css });
+  try {
+    stripSourceMaps(path.join(root, 'dist'), path.join(root, 'kept'));
+    assert.equal(readFileSync(path.join(root, 'dist/assets/app.css'), 'utf8'), css);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a missing output directory fails', () => {
   assert.equal(stripSourceMaps('/nonexistent-dist', '/nonexistent-kept').length, 1);
 });

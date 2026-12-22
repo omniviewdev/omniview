@@ -12,7 +12,7 @@
 # State lives in ${OMNIVIEW_E2E_WORK:-${RUNNER_TEMP:-/tmp}/ui-next-pods}/<name>: home/, host.log, host.pid.
 # The ambient HOME and KUBECONFIG are never read by the host: the plugin reads the kubeconfig of the HOME it runs under.
 # The host reaches no plugin registry (HTTPS_PROXY names a port nothing listens on; the cluster is on loopback, which no proxy setting covers): a feature-channel host updates an installed plugin to the
-# channel's newest release at start, which would replace the pinned build, or the one without its bundle, with a published one.
+# channel's newest release at start, which would replace the pinned build, or the one without its bundle, with a published one. An inherited NO_PROXY or no_proxy would exempt the registry, so both are cleared.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,7 +45,7 @@ start() {
     mkdir -p "$installed"
     cp -R "$plugin/." "$installed/"
   fi
-  env -u KUBECONFIG HOME="$home" OMNIVIEW_CHANNEL="$channel" WAILS_SERVER_HOST=127.0.0.1 WAILS_SERVER_PORT="$port" HTTPS_PROXY=http://127.0.0.1:9 \
+  env -u KUBECONFIG -u NO_PROXY -u no_proxy HOME="$home" OMNIVIEW_CHANNEL="$channel" WAILS_SERVER_HOST=127.0.0.1 WAILS_SERVER_PORT="$port" HTTPS_PROXY=http://127.0.0.1:9 \
     nohup "$root/bin/Omniview-server" >"$dir/host.log" 2>&1 &
   echo $! >"$dir/host.pid"
   for _ in $(seq 1 120); do
