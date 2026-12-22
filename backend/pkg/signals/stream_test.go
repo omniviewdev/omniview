@@ -449,7 +449,7 @@ func TestTheHubsCloseJoinsTheWaitForASessionThatNeverLetsGo(t *testing.T) {
 
 		require.Equal(t, hub.CloseDeadline, time.Since(started))
 		require.Zero(t, waiting.Load(), "the hub waits for no close after its own")
-		require.Equal(t, 2, l.hub.Diagnostics().LiveSessions, "the provider holds them still")
+		require.Zero(t, l.hub.Diagnostics().LiveSessions, "a closed hub keeps no session, and with it no sink")
 	})
 }
 

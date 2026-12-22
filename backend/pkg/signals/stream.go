@@ -337,8 +337,8 @@ func (h *Hub) endMatchingLocked(matches func(access.Key) bool, cause EndCause) [
 }
 
 // closeLive closes a provider's session on its own time, which neither the holder's context nor a retirement waits for. A session that has not let go within
-// [CloseDeadline] keeps its place, as the provider holds it, and is waited for until it does or the hub closes. The stream that it runs on is every session's of its
-// plugin, so it is not ended for one: the plugin's stop ends it, and with it what the provider still holds.
+// [CloseDeadline] keeps its place, as the provider holds it, and is waited for until it does or the hub closes, which forgets it. The stream that it runs on is every
+// session's of its plugin, so it is not ended for one: the plugin's stop ends it, and with it what the provider still holds.
 func (h *Hub) closeLive(l *Live, session signals.Session) {
 	defer h.liveWork.Done()
 	ctx, end := startOp(context.Background(), "signals.live.close", attribute.String("signals.plugin", l.source.Plugin))
@@ -347,8 +347,8 @@ func (h *Hub) closeLive(l *Live, session signals.Session) {
 	held := err != nil && ctx.Err() != nil
 	cancel()
 	end(&err)
-	if held && session.Close(h.shutdown) != nil && h.shutdown.Err() != nil {
-		return
+	if held {
+		_ = session.Close(h.shutdown) // It returns when the provider has let go, or when the hub closes.
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
