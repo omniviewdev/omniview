@@ -38,6 +38,7 @@ function EditorRow({ id, context, helpAs, policy, rules, divider }: RowProps & {
       matcher={jump?.matcher}
       flash={jump?.field === id}
       concise={policy?.concise === true || editor?.concise === true}
+      helpLine={policy?.helpLine === true}
       rollback={policy?.rollback === true || editor?.rollback === true}
       disabledReason={rules?.disabledReason}
       unavailableOption={rules?.unavailableOption}

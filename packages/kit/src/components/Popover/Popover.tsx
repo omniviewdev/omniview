@@ -8,10 +8,10 @@ import { usePopup } from '../PagedPicker/usePopup';
 import { tip } from '../TooltipHost/tip';
 import styles from './Popover.module.css';
 
-/** The widths of the panel: narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
-export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+/** The widths of the panel: compact (146 px, a 120 px picture), narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
+export type PopoverWidth = 'compact' | 'narrow' | 'standard' | 'wide';
 
-const WIDTHS: Readonly<Record<PopoverWidth, number>> = { narrow: 280, standard: 360, wide: 480 };
+const WIDTHS: Readonly<Record<PopoverWidth, number>> = { compact: 146, narrow: 280, standard: 360, wide: 480 };
 
 export type PopoverProps = {
   /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
@@ -20,7 +20,7 @@ export type PopoverProps = {
   readonly description?: string | undefined;
   /** What the trigger draws: glyphs and short values ("an Icon, 2"), set 4 px apart in a quiet 24 px button. */
   readonly face: ReactNode;
-  /** The panel's width: narrow, standard (default) or wide. */
+  /** The panel's width: compact, narrow, standard (default) or wide. */
   readonly width?: PopoverWidth | undefined;
   /** The edge of the trigger the panel lines up with: its start (default) or its end, for a trigger at the end of a lane. The panel opens below the trigger or above it, wherever there is room. */
   readonly align?: 'start' | 'end' | undefined;

@@ -4007,7 +4007,7 @@ export type PopoverProps = {
 } & ExpandState & DataAttributes;
 
 // @public
-export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+export type PopoverWidth = 'compact' | 'narrow' | 'standard' | 'wide';
 
 // @public
 export const presetInForce: (chosen: RangePresetValue, offered: readonly RangePresetValue[]) => RangePresetValue;
@@ -4832,6 +4832,7 @@ export type SliderProps = {
     readonly value: number;
     readonly onValueChange?: ((value: number) => void) | undefined;
     readonly onCommit?: ((value: number) => void) | undefined;
+    readonly onCancel?: (() => void) | undefined;
     readonly min?: number | undefined;
     readonly max?: number | undefined;
     readonly step?: number | undefined;

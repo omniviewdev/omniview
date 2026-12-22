@@ -55,6 +55,8 @@ export type RowPolicy = {
   readonly id: string;
   readonly fields: readonly string[];
   readonly concise?: boolean | undefined;
+  /** A concise row that still says its help under its title. */
+  readonly helpLine?: boolean | undefined;
   readonly rollback?: boolean | undefined;
   readonly useRules: (fieldId: string, form: FormStore) => RowRules;
 };
