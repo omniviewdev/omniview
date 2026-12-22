@@ -1,16 +1,18 @@
 import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { at, member, pointerOf, same } from './editDraft';
+import { at, member, pointerOf, readingOf, same } from './editDraft';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
-// plugin wrote the schema, so every walk is bounded, and only own members are read.
+// plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
 
 /** The most fields a form is made of. A schema that draws more is edited as YAML. */
 const FIELDS = 4000;
 const DEPTH = 30;
-/** The most nodes read to know one place. */
-const STEPS = 64;
+/** The most nodes read to know one place. A place with more is read in part, and no form is made of its schema. */
+const STEPS = 256;
+/** The deepest place of a value whose marks are looked for. */
+const VALUE_DEPTH = 64;
 const DEFINITION = '#/definitions/';
 const ITEM = 'Item';
 const FORM_TYPES: Readonly<Record<string, true>> = { string: true, integer: true, number: true, boolean: true, object: true, array: true, null: true };
@@ -18,13 +20,16 @@ const NAME_MAX = 256;
 const FORMAT_MAX = 64;
 const CHOICES = 256;
 
-/** What the schema says of one place, through its references. */
+/** A node of the schema, and whether it is one of the ways of a union. */
+type Node = { readonly node: unknown; readonly branch: boolean };
+
+/** What the schema says of one place, through its references and its unions. */
 type Place = {
   readonly types: readonly FormFieldType[];
-  readonly properties: ReadonlyMap<string, unknown[]>;
+  readonly properties: ReadonlyMap<string, Node[]>;
   readonly required: ReadonlySet<string>;
-  readonly additional: readonly unknown[];
-  readonly items: readonly unknown[];
+  readonly additional: readonly Node[];
+  readonly items: readonly Node[];
   readonly choices: readonly unknown[] | undefined;
   readonly format: string | undefined;
   readonly title: string | undefined;
@@ -33,19 +38,24 @@ type Place = {
   readonly writeOnly: boolean;
   /** The definitions read, to see a type that holds itself. */
   readonly definitions: ReadonlySet<string>;
+  /** Not every node of the place was read. */
+  readonly partial: boolean;
 };
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+/** Whether some declaration of a member is outside every union: only then has the form a shape for it. */
+const shaped = (nodes: readonly Node[]): boolean => nodes.some(({ branch }) => !branch);
 
-function placeOf(definitions: unknown, nodes: readonly unknown[]): Place {
+function placeOf(definitions: unknown, nodes: readonly Node[]): Place {
   const types = new Set<FormFieldType>();
-  const properties = new Map<string, unknown[]>();
+  const properties = new Map<string, Node[]>();
   const required = new Set<string>();
-  const additional: unknown[] = [];
-  const items: unknown[] = [];
-  const seen = new Set<string>();
+  const additional: Node[] = [];
+  const items: Node[] = [];
+  const outside = new Set<string>();
+  const within = new Set<string>();
   let choices: readonly unknown[] | undefined;
   let format: string | undefined;
   let title: string | undefined;
@@ -54,62 +64,74 @@ function placeOf(definitions: unknown, nodes: readonly unknown[]): Place {
   let writeOnly = false;
   const queue = [...nodes];
   for (let step = 0; step < queue.length && step < STEPS; step += 1) {
-    const node = queue[step];
+    const { node, branch } = queue[step];
     const reference = own(node, '$ref');
     if (typeof reference === 'string' && reference.startsWith(DEFINITION)) {
       const name = reference.slice(DEFINITION.length);
-      if (!seen.has(name)) {
-        seen.add(name);
-        queue.push(own(definitions, name));
+      if (!outside.has(name) && !(branch && within.has(name))) {
+        (branch ? within : outside).add(name);
+        queue.push({ node: own(definitions, name), branch });
       }
     }
 
-    const type = own(node, 'type');
-    for (const word of typeof type === 'string' ? [type] : listOf(type)) {
-      if (typeof word === 'string' && Object.hasOwn(FORM_TYPES, word)) {
-        types.add(word as FormFieldType);
+    if (!branch) {
+      const type = own(node, 'type');
+      for (const word of typeof type === 'string' ? [type] : listOf(type)) {
+        if (typeof word === 'string' && Object.hasOwn(FORM_TYPES, word)) {
+          types.add(word as FormFieldType);
+        }
       }
+
+      for (const name of listOf(own(node, 'required'))) {
+        if (typeof name === 'string') {
+          required.add(name);
+        }
+      }
+
+      const values = own(node, 'enum');
+      choices ??= Array.isArray(values) ? values : undefined;
+      format ??= textOf(own(node, 'format'));
+      title ??= textOf(own(node, 'title'));
+      description ??= textOf(own(node, 'description'));
     }
 
     const members = own(node, 'properties');
     if (isObject(members)) {
       for (const [name, child] of Object.entries(members)) {
-        const held = properties.get(name);
-        if (held === undefined) {
-          properties.set(name, [child]);
+        const declared = properties.get(name);
+        if (declared === undefined) {
+          properties.set(name, [{ node: child, branch }]);
         } else {
-          held.push(child);
+          declared.push({ node: child, branch });
         }
-      }
-    }
-
-    for (const name of listOf(own(node, 'required'))) {
-      if (typeof name === 'string') {
-        required.add(name);
       }
     }
 
     const open = own(node, 'additionalProperties');
     if (isObject(open)) {
-      additional.push(open);
+      additional.push({ node: open, branch });
     }
 
     const element = own(node, 'items');
     if (isObject(element)) {
-      items.push(element);
+      items.push({ node: element, branch });
     }
 
-    const values = own(node, 'enum');
-    choices ??= Array.isArray(values) ? values : undefined;
-    format ??= textOf(own(node, 'format'));
-    title ??= textOf(own(node, 'title'));
-    description ??= textOf(own(node, 'description'));
     readOnly ||= own(node, 'readOnly') === true;
     writeOnly ||= own(node, 'writeOnly') === true;
-    queue.push(...listOf(own(node, 'allOf')));
+    for (const part of listOf(own(node, 'allOf'))) {
+      queue.push({ node: part, branch });
+    }
+
+    for (const way of [...listOf(own(node, 'anyOf')), ...listOf(own(node, 'oneOf'))]) {
+      queue.push({ node: way, branch: true });
+    }
   }
 
-  return { types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly, definitions: seen };
+  return {
+    types: [...types], properties, required, additional, items, choices, format, title, description, readOnly, writeOnly,
+    definitions: new Set([...outside, ...within]), partial: queue.length > STEPS,
+  };
 }
 
 function fitsTypes(value: unknown, types: readonly FormFieldType[]): value is FormScalar {
@@ -121,7 +143,7 @@ function fitsTypes(value: unknown, types: readonly FormFieldType[]): value is Fo
   return types.length === 0 || types.some((word) => word === type || (type === 'number' && (word === 'integer' || word === 'number')));
 }
 
-const holdsMore = (place: Place): boolean => place.properties.size > 0 || place.additional.length > 0 || place.items.length > 0;
+const holdsMore = (place: Place): boolean => [...place.properties.values()].some(shaped) || shaped(place.additional) || shaped(place.items);
 
 /** Whether the form can edit a member by name as one value: text, a number, a choice or, with no type, any JSON value. */
 function oneValue(place: Place): boolean {
@@ -134,27 +156,46 @@ function oneValue(place: Place): boolean {
 }
 
 export type TypeForm = { readonly fields: readonly SchemaFormField[] };
+/** The form of a type, `'incomplete'` for a schema that could not be read whole, or nothing for one that makes no form. */
+export type FormModelRead = TypeForm | 'incomplete' | undefined;
 
-class TooLarge extends Error {}
+class NoForm extends Error {
+  constructor(readonly partial: boolean) {
+    super('No form.');
+  }
+}
 
-/** The form of a type, from the schema the host renders, with what the type says the server owns read-only. Nothing for a type with more fields than a form holds, or whose schema names none. */
-export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath[]): TypeForm | undefined {
+/** Where a field stands: its names from the top (none inside a list), what the record holds there, and whether it is under a write-only one. */
+type Where = { readonly path: readonly string[] | undefined; readonly stored: Value | undefined; readonly secret: boolean };
+
+/** The form of a type, from the schema the host renders, with what the type says the server owns read-only. `body` is the record the form is for. */
+export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath[], body: Value): FormModelRead {
   const definitions = own(document, 'definitions');
   const owned = new Set(readOnlyPaths.map(pointerOf));
   let count = 0;
 
-  const itemOf = (place: Place, depth: number, above: ReadonlySet<string>, path: readonly string[] | undefined): SchemaFormItem => {
+  const read = (nodes: readonly Node[]): Place => {
+    const place = placeOf(definitions, nodes);
+    if (place.partial) {
+      throw new NoForm(true);
+    }
+
+    return place;
+  };
+
+  const itemOf = (place: Place, depth: number, above: ReadonlySet<string>, where: Where): SchemaFormItem => {
     const types = place.types.length === 0 ? undefined : place.types;
     const label = place.title;
     const { description } = place;
-    if (place.readOnly || (path !== undefined && owned.has(pointerOf(path)))) {
+    if (place.readOnly || (where.path !== undefined && owned.has(pointerOf(where.path)))) {
       return { types, label, description, readOnly: true };
     }
 
     const writeOnly = place.writeOnly ? true : undefined;
+    const secret = where.secret || place.writeOnly;
     const format = place.format !== undefined && place.format.length <= FORMAT_MAX ? place.format : undefined;
-    const object = (place.properties.size > 0 || place.additional.length > 0) && (types === undefined || place.types.includes('object'));
-    const list = !object && place.items.length > 0 && (types === undefined || place.types.includes('array'));
+    const object = ([...place.properties.values()].some(shaped) || shaped(place.additional)) && (types === undefined || place.types.includes('object'));
+    const list = !object && shaped(place.items) && (types === undefined || place.types.includes('array'));
     const again = [...place.definitions].some((name) => above.has(name));
     const below = again || depth >= DEPTH ? undefined : new Set([...above, ...place.definitions]);
     if (object) {
@@ -162,18 +203,18 @@ export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath
         return { types: ['object'], label, description, writeOnly };
       }
 
-      const open = place.additional.length === 0 ? undefined : placeOf(definitions, place.additional);
+      const open = shaped(place.additional) ? read(place.additional) : undefined;
       return {
         types: ['object'], label, description, writeOnly,
-        children: fieldsOf(place, depth + 1, below, path),
-        additional: open !== undefined && oneValue(open) ? itemOf(open, depth + 1, below, undefined) : undefined,
+        children: fieldsOf(place, depth + 1, below, { ...where, secret }),
+        additional: open !== undefined && oneValue(open) ? itemOf(open, depth + 1, below, { path: undefined, stored: undefined, secret }) : undefined,
       };
     }
 
     if (list) {
       return {
         types: ['array'], label, description, writeOnly,
-        items: below === undefined ? undefined : { ...itemOf(placeOf(definitions, place.items), depth + 1, below, undefined), label: ITEM },
+        items: below === undefined ? undefined : { ...itemOf(read(place.items), depth + 1, below, { path: undefined, stored: undefined, secret }), label: ITEM },
       };
     }
 
@@ -181,34 +222,36 @@ export function formModelOf(document: unknown, readOnlyPaths: readonly FieldPath
     return { types, label, description, writeOnly, format, enum: choices === undefined || choices.length === 0 ? undefined : choices };
   };
 
-  const fieldsOf = (place: Place, depth: number, above: ReadonlySet<string>, path: readonly string[] | undefined): SchemaFormField[] => {
+  const fieldsOf = (place: Place, depth: number, above: ReadonlySet<string>, where: Where): SchemaFormField[] => {
     const fields: SchemaFormField[] = [];
     for (const [name, nodes] of place.properties) {
-      if (name === '' || name.length > NAME_MAX) {
+      if (name === '' || name.length > NAME_MAX || !shaped(nodes)) {
         continue;
       }
 
       count += 1;
       if (count > FIELDS) {
-        throw new TooLarge();
+        throw new NoForm(false);
       }
 
-      const child = placeOf(definitions, nodes);
-      // What a required object or list owes is asked of its members: the form does not hold a submit back for the container.
-      const required = place.required.has(name) && !holdsMore(child) ? true : undefined;
-      fields.push({ ...itemOf(child, depth, above, path === undefined ? undefined : [...path, name]), name, required });
+      const child = read(nodes);
+      const at = { path: where.path === undefined ? undefined : [...where.path, name], stored: member(where.stored, name), secret: where.secret };
+      // What a required object or list owes is asked of its members. A write-only value that the record does not hold was not read, and the server holds it: it is not asked for again.
+      const unread = (where.secret || child.writeOnly) && at.stored === undefined;
+      const required = place.required.has(name) && !holdsMore(child) && !unread ? true : undefined;
+      fields.push({ ...itemOf(child, depth, above, at), name, required });
     }
 
     return fields;
   };
 
-  const root = placeOf(definitions, [document]);
   try {
-    const fields = fieldsOf(root, 0, root.definitions, []);
+    const root = read([{ node: document, branch: false }]);
+    const fields = fieldsOf(root, 0, root.definitions, { path: [], stored: body, secret: false });
     return fields.length === 0 ? undefined : { fields };
   } catch (error) {
-    if (error instanceof TooLarge) {
-      return undefined;
+    if (error instanceof NoForm) {
+      return error.partial ? 'incomplete' : undefined;
     }
 
     throw error;
@@ -220,7 +263,15 @@ class Inexact extends Error {}
 function formValue(value: Value): SchemaFormValue {
   switch (value.kind) {
     case 'null': return null;
-    case 'bool': case 'string': case 'double': case 'timestamp': return value.value;
+    case 'bool': case 'string': case 'timestamp': return value.value;
+    case 'double': {
+      if (Number.isInteger(value.value) && !Number.isSafeInteger(value.value)) {
+        throw new Inexact();
+      }
+
+      return value.value;
+    }
+
     case 'int64': case 'uint64': {
       const number = Number(value.value);
       if (!Number.isSafeInteger(number)) {
@@ -253,8 +304,8 @@ export function formValueOf(body: Value): SchemaFormObject | undefined {
 }
 
 /**
- * The pointer of the first place where `next` changes what the server owns of `latest`: a path the type names (`paths`), or a field the schema marks read-only. The walk follows only what differs. A list element that is gone is the
- * person's to take; a marked field written into one that stays, or into a new one, is not theirs.
+ * The pointer of the first place where `next` changes what the server owns of `latest`: a path the type names (`paths`), or a field the schema marks read-only. The walk follows only what differs. The elements of a list are told apart by what
+ * the server owns of them, not by where they stand: an element may be taken away, put in or moved, but a value the server owns is neither written, copied nor taken from an element that stays.
  */
 export function readOnlyChange(latest: Value, next: Value, paths: readonly FieldPath[], document: unknown): string | undefined {
   const named = paths.find((path) => !same(at(latest, path), at(next, path)));
@@ -267,12 +318,55 @@ export function readOnlyChange(latest: Value, next: Value, paths: readonly Field
   }
 
   const definitions = own(document, 'definitions');
-  const walk = (nodes: readonly unknown[], before: Value | undefined, after: Value | undefined, path: ReadonlyArray<string | number>): string | undefined => {
-    if (nodes.length === 0 || path.length > STEPS || same(before, after)) {
+  // Every element of a list asks of the same nodes.
+  const places = new WeakMap<readonly Node[], Place>();
+  const read = (nodes: readonly Node[]): Place => {
+    let place = places.get(nodes);
+    if (place === undefined) {
+      place = placeOf(definitions, nodes);
+      places.set(nodes, place);
+    }
+
+    return place;
+  };
+
+  /** What the server owns of a value, as text, or nothing; with `rest`, what is left of the value without it. */
+  const part = (nodes: readonly Node[], value: Value, rest: boolean, depth: number): string | undefined => {
+    if (depth > VALUE_DEPTH) {
       return undefined;
     }
 
-    const place = placeOf(definitions, nodes);
+    const place = nodes.length === 0 ? undefined : read(nodes);
+    if (place?.readOnly === true) {
+      return rest ? undefined : readingOf(value);
+    }
+
+    if (value.kind === 'map') {
+      const held = Object.keys(value.value).sort().flatMap((name) => {
+        const found = part(place?.properties.get(name) ?? place?.additional ?? [], value.value[name], rest, depth + 1);
+        return found === undefined ? [] : [`${JSON.stringify(name)}:${found}`];
+      });
+      return rest || held.length > 0 ? `{${held.join(',')}}` : undefined;
+    }
+
+    if (value.kind === 'list') {
+      const held = value.value.flatMap((item) => part(place?.items ?? [], item, rest, depth + 1) ?? []);
+      if (!rest) {
+        held.sort();
+      }
+
+      return rest || held.length > 0 ? `[${held.join(',')}]` : undefined;
+    }
+
+    return rest ? readingOf(value) : undefined;
+  };
+
+  const walk = (nodes: readonly Node[], before: Value | undefined, after: Value | undefined, path: ReadonlyArray<string | number>): string | undefined => {
+    if (nodes.length === 0 || path.length > VALUE_DEPTH || same(before, after)) {
+      return undefined;
+    }
+
+    const place = read(nodes);
     if (place.readOnly) {
       return pointerOf(path);
     }
@@ -294,17 +388,48 @@ export function readOnlyChange(latest: Value, next: Value, paths: readonly Field
       }
     }
 
-    if (after?.kind === 'list') {
-      for (const [index, item] of after.value.entries()) {
-        const found = walk(place.items, before?.kind === 'list' ? before.value[index] : undefined, item, [...path, index]);
-        if (found !== undefined) {
-          return found;
+    return after?.kind === 'list' ? walkList(place.items, before?.kind === 'list' ? before.value : [], after.value, path) : undefined;
+  };
+
+  const walkList = (items: readonly Node[], before: readonly Value[], after: readonly Value[], path: ReadonlyArray<string | number>): string | undefined => {
+    if (items.length === 0) {
+      return undefined;
+    }
+
+    const unpaired = new Map<string, Value[]>();
+    for (const item of before) {
+      const owned = part(items, item, false, path.length);
+      if (owned !== undefined) {
+        const alike = unpaired.get(owned);
+        if (alike === undefined) {
+          unpaired.set(owned, [item]);
+        } else {
+          alike.push(item);
         }
+      }
+    }
+
+    const bare: number[] = [];
+    for (const [index, item] of after.entries()) {
+      const owned = part(items, item, false, path.length);
+      if (owned === undefined) {
+        bare.push(index);
+      } else if (unpaired.get(owned)?.shift() === undefined) {
+        return walk(items, before[index], item, [...path, index]) ?? pointerOf([...path, index]);
+      }
+    }
+
+    // A stored element with a server's value that no element holds now was taken away, unless one that holds none is the same element without it.
+    const gone = new Map([...unpaired.values()].flat().map((item) => [part(items, item, true, path.length), item]));
+    for (const index of bare) {
+      const stripped = gone.get(part(items, after[index], true, path.length));
+      if (stripped !== undefined) {
+        return walk(items, stripped, after[index], [...path, index]) ?? pointerOf([...path, index]);
       }
     }
 
     return undefined;
   };
 
-  return walk([document], latest, next, []);
+  return walk([{ node: document, branch: false }], latest, next, []);
 }

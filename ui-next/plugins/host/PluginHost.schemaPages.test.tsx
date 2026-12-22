@@ -142,6 +142,7 @@ const EDITABLE: ResourceType['capabilities'] = [{ operation: 'enumerate', scope:
 const TYPES: readonly ResourceType[] = [
   addressed('valves', 'Valve', { capabilities: EDITABLE, presentation: { readOnlyPaths: [['uid']] } }),
   addressed('tanks', 'Tank', { capabilities: EDITABLE, history: { sensitive: true } }),
+  addressed('racks', 'Rack', { capabilities: EDITABLE }),
   addressed('pumps', 'Pump', { presentation: { createdField: ['made'], statusField: ['phase'], statusRoles: { Spinning: 'running' }, conditionsField: { path: ['checks'], type: 'name', status: 'ok', reason: 'why', message: 'note', time: 'at' } } }),
   addressed('vaults', 'Vault', { history: { sensitive: true } }),
   typed('sprockets', 'Sprocket', hints),
@@ -164,7 +165,27 @@ const grouping: DetailPageV1 = {
 const elsewhere: ListPageV1<(typeof WIDGETS)[number]> = { ...widgetPage('Cogs', answering(WIDGETS)), resourceType: 'type:elsewhere/cogs' };
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme({ pages: { ...acme().pages, widgets: listed, gadgets: elsewhere, grouped: grouping } }) }];
 
-const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
+// The plugin store of the window: a test can take the plugin through a recovery.
+const listeners = new Set<() => void>();
+let held = entries;
+const plugins = {
+  getSnapshot: () => held,
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};
+
+const pluginIs = async (phase: 'loading' | 'ready') => act(async () => {
+  held = phase === 'ready' ? entries : [{ id: 'acme', name: 'Acme', phase }];
+  for (const listener of listeners) {
+    listener();
+  }
+
+  await Promise.resolve();
+});
 const noShells: readonly never[] = [];
 
 const at = (type: string, page = 'omniview.schema'): HostRoute => ({ plugin: 'acme', page, connection: 'north', params: { type } });
@@ -237,6 +258,7 @@ beforeEach(() => {
   wire.calls.length = 0;
   wire.types = [...TYPES];
   wire.unresolved = false;
+  held = entries;
   hub.use = undefined;
   window.innerWidth = 1440;
 });
@@ -613,6 +635,26 @@ describe('the schema page of one object', () => {
 
 const int = (value: string): Value => ({ kind: 'int64', value });
 const VALVE = map({ size: int('9007199254740993'), label: text('old'), phase: text('Open'), uid: text('u-1') });
+/** A rack: a list of slots, each with a value the server owns, a token nobody reads back and a member the server owns in one branch of a union. */
+const RACK_SCHEMA = {
+  $ref: '#/definitions/n1',
+  definitions: {
+    n1: { type: 'object', required: ['token'], properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, slots: { $ref: '#/definitions/n4' }, mark: { $ref: '#/definitions/n6' } } },
+    n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
+    n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
+    n5: { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' }, serial: { type: 'string', readOnly: true } } },
+    n6: { type: 'string', anyOf: [{ readOnly: true }, {}] },
+  },
+};
+
+const uint = (value: string): Value => ({ kind: 'uint64', value });
+const slot = (n: string, name: string): Value => map({ id: uint(n), name: text(name), serial: text(`s-${n}`) });
+const RACK = map({ label: text('old'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') });
+const rack = (body: Value, revision = '41') => {
+  const told = valve(body, revision);
+  return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'racks' } } } };
+};
+
 const SCHEMA = {
   $ref: '#/definitions/n1',
   definitions: {
@@ -628,9 +670,9 @@ const valve = (body: Value, revision = '41', incarnation = 'alpha-1') => {
 };
 
 /** The page of the valve with its record told, and a way to tell the open view a later one. */
-async function openValve(body: Value = VALVE) {
-  const shown = show(objectAt('valves'));
-  await object(valve(body));
+async function openValve(body: Value = VALVE, name = 'valves', told = valve(body)) {
+  const shown = show(objectAt(name));
+  await object(told);
   const viewId = `view-${String(wire.views)}`;
   let sequence = 2;
   const later = async (upsert: ReturnType<typeof valve>) => {
@@ -665,6 +707,8 @@ async function answerSchema(document: unknown) {
   }] });
 }
 
+const openRack = async (body: Value = RACK) => openValve(body, 'racks', rack(body));
+
 /** Opens the editor of the valve as YAML. */
 async function editYaml(user: ReturnType<typeof userEvent.setup>, document: unknown = undefined) {
   await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
@@ -679,7 +723,7 @@ const type = (editor: HTMLTextAreaElement, from: string, to: string) => {
 
 const sent = (method: 'Preview' | 'Run') => wire.calls.filter((call) => call.method === method).map((call) => ({
   args: call.args.slice(0, -1),
-  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value } } },
+  request: JSON.parse(call.args.at(-1) as string) as { reference: { incarnation: string }; action?: string; input: { value: { object: Value; expectedRevision: Value; representation: Value } } },
 }));
 
 const preview = (patch: Record<string, unknown> = {}) => () => JSON.stringify({ changes: [{ path: '/label', op: 'replace', before: '"old"', after: '"new"' }], warnings: ['The server has not checked this change.'], blockers: [], ...patch });
@@ -747,6 +791,8 @@ describe('an edit on the schema page of one object', () => {
     expect(asked[0]?.args).toEqual(['acme']);
     expect(asked[0]?.request).toMatchObject({ action: 'omniview/resource.apply.v1', reference: { incarnation: 'alpha-1' } });
     expect(asked[0]?.request.input.value.expectedRevision).toEqual(text('41'));
+    // The form the draft was read in goes with it: the host refuses the object read in another one.
+    expect(asked[0]?.request.input.value.representation).toEqual(map({ id: text('raw'), revision: text('1') }));
     // The whole object, with the one place changed and the whole number as it was.
     expect(asked[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
     expect(editor.value).toContain('label: new');
@@ -780,10 +826,29 @@ describe('an edit on the schema page of one object', () => {
       answered.resolve({ record: { id: 'run-1' } });
       await answered.promise;
     });
+    await says('Saved.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The page still holds the object from before the write: it claims nothing of it, and offers no edit of it.
+    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     await later(valve(map({ label: text('stored') }), '42'));
     await says('Saved. The object is shown as the plugin stores it.');
-    expect(screen.queryByRole('dialog')).toBeNull();
     expect(section('field:label')).toHaveTextContent('stored');
+    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show current object' })).toBeNull();
+  });
+
+  it('gives back Edit on the person\'s word where the object does not change after a write', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Saved.');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await press(user, 'Show current object');
+    expect(await screen.findByRole('button', { name: 'Edit' }, LONG)).toBeVisible();
+    expect(screen.getByText('Saved.')).toBeVisible();
+    expect(screen.queryByText(/as the plugin stores it/)).toBeNull();
   });
 
   it.each([
@@ -828,6 +893,7 @@ describe('an edit on the schema page of one object', () => {
     }, LONG);
     expect(sent('Run')[0]?.request.input.value).toEqual({
       object: map({ size: int('9007199254740993'), label: text('new'), phase: text('Shut'), uid: text('u-1') }), expectedRevision: text('42'),
+      representation: map({ id: text('raw'), revision: text('1') }),
     });
   });
 
@@ -836,13 +902,213 @@ describe('an edit on the schema page of one object', () => {
     await typedLabel(user);
     await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
     await press(user, 'Review');
-    await says('/label changed underneath. Now: theirs. Your value: new.');
+    await says('/label changed underneath.');
+    // The place is named, never what either side holds there.
+    expect(screen.getByRole('list', { name: 'Changed underneath' }).textContent).not.toMatch(/theirs|new/);
     expect(sent('Preview')).toEqual([]);
     await press(user, 'Keep my value');
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.expectedRevision).toEqual(text('42'));
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }));
+  });
+
+  it('refuses a draft made in a form that the object is no longer read in, before the host is asked', async () => {
+    const { user, later, client } = await openValve();
+    await typedLabel(user);
+    wire.types = TYPES.map((candidate) => (candidate.type === 'valves' ? { ...candidate, representations: [{ id: 'raw', revision: '2' }] } : candidate));
+    await act(async () => client.invalidateQueries());
+    const told = valve(VALVE);
+    await later({ ...told, record: { ...told.record, representation: { id: 'raw', revision: '2' } } });
+    await says('The object is now read in another form than this draft was made from, so this draft cannot be saved.');
+    await press(user, 'Review');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it.each([
+    ['before the review', false],
+    ['after the review', true],
+  ])('sends nothing when the object comes to hold every change %s, and offers the object', async (_case, reviewed) => {
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    if (reviewed) {
+      await press(user, 'Review');
+      await screen.findByRole('button', { name: 'Continue' }, LONG);
+    }
+
+    await later(valve(map({ size: int('9007199254740993'), label: text('new'), phase: text('Open'), uid: text('u-1') }), '42'));
+    if (!reviewed) {
+      await press(user, 'Review');
+    }
+
+    await says('The object already has your changes. There is nothing to save.');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(sent('Preview')).toHaveLength(reviewed ? 1 : 0);
+    await press(user, 'Show current object');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent('Run')).toEqual([]);
+  });
+
+  it.each([
+    ['one element renamed', 'name: a', 'name: z', [slot('1', 'z'), slot('2', 'b')]],
+    ['the first element taken away', '  - id: 1\n    name: a\n    serial: s-1\n', '', [slot('2', 'b')]],
+    // A new element takes the kinds of the one that stood there.
+    ['an element put first', 'slots:\n', 'slots:\n  - id: 3\n    name: c\n', [map({ id: uint('3'), name: text('c') }), slot('1', 'a'), slot('2', 'b')]],
+    ['two elements swapped', '  - id: 1\n    name: a\n    serial: s-1\n  - id: 2\n    name: b\n    serial: s-2\n', '  - id: 2\n    name: b\n    serial: s-2\n  - id: 1\n    name: a\n    serial: s-1\n', [slot('2', 'b'), slot('1', 'a')]],
+  ])('sends a list with %s, each element not changed as it was typed in the record', async (_case, from, to, slots) => {
+    const { user } = await openRack();
+    type(await editYaml(user, RACK_SCHEMA), from, to);
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), slots: list(slots), mark: text('m') }));
+  });
+
+  it('refuses a change of what one branch of a union says is the server\'s', async () => {
+    const { user } = await openRack();
+    type(await editYaml(user, RACK_SCHEMA), 'mark: m', 'mark: mine');
+    await press(user, 'Review');
+    await says(/changes \/mark, which the server owns/);
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('offers no form of a schema it cannot read whole, says so, and still holds the paths of the type', async () => {
+    const chain = Object.fromEntries(Array.from({ length: 400 }, (_, at) => [`n${String(at + 2)}`, at === 399 ? { type: 'string' } : { allOf: [{ $ref: `#/definitions/n${String(at + 3)}` }] }]));
+    const { user } = await openValve();
+    const editor = await editYaml(user, { definitions: { n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' } } }, ...chain } });
+    expect(screen.getByRole('radio', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true');
+    // Said under the switch, and as why Form cannot be chosen.
+    expect(screen.getAllByText('The schema of this type is too complex to read whole, so there is no form and the page may miss a read-only field. Edit the object as YAML.')).not.toHaveLength(0);
+    type(editor, 'uid: u-1', 'uid: u-2');
+    await press(user, 'Review');
+    await says(/changes \/uid, which the server owns/);
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('saves a form edit of another field where a required write-only value is not read, and sends no secret', async () => {
+    const { user } = await openRack();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema(RACK_SCHEMA);
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), slots: list([slot('1', 'a'), slot('2', 'b')]), mark: text('m') }));
+  });
+
+  it('edits an object with a large double as YAML only', async () => {
+    const { user } = await openValve(map({ bore: { kind: 'double', value: 1e18 }, label: text('old'), uid: text('u-1') }));
+    const editor = await editYaml(user, SCHEMA);
+    expect(screen.getByRole('radio', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true');
+    type(editor, 'label: old', 'label: new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: { kind: 'double', value: 1e18 }, label: text('new'), uid: text('u-1') }));
+  });
+
+  it.each<[string, (client: QueryClient) => Promise<void>, (client: QueryClient) => Promise<void>]>([
+    ['the plugin recovers', async () => pluginIs('loading'), async () => pluginIs('ready')],
+    ['the catalog does not answer the type', async (client) => {
+      wire.types = [];
+      await act(async () => client.invalidateQueries());
+    }, async (client) => {
+      wire.types = [...TYPES];
+      await act(async () => client.invalidateQueries());
+    }],
+  ])('keeps the draft while %s, with Review off until the object is read again', async (_case, lose, back) => {
+    const { user, client } = await openValve();
+    await typedLabel(user);
+    await lose(client);
+    await says('The object is not being read, as while a connection is lost. Your draft is kept until you close it.');
+    await press(user, 'Review');
+    expect(sent('Preview')).toEqual([]);
+
+    await back(client);
+    await object(valve(VALVE));
+    await waitFor(() => {
+      expect(screen.queryByText(/is not being read/)).toBeNull();
+    }, LONG);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+  });
+
+  it('still says a write may have been saved after the plugin recovers', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
+    const { user } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await press(user, 'Cancel');
+    await says('The change may have been saved. Check the object before you try again.');
+    await pluginIs('loading');
+    await pluginIs('ready');
+    await object(valve(VALVE));
+    await says('The change may have been saved. Check the object before you try again.');
+  });
+
+  it('keeps the person\'s answer off while a write is on its way', async () => {
+    wire.run = async () => Promise.withResolvers<unknown>().promise;
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await press(user, 'Continue');
+    await says('Waiting for approval in the confirmation window.');
+    expect(screen.getByText('Waiting for approval in the confirmation window.').closest('[role="status"]')).not.toBeNull();
+    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    const keep = await screen.findByRole('button', { name: 'Keep my value' }, LONG);
+    expect(keep).toHaveAttribute('aria-disabled', 'true');
+    await user.click(keep);
+    await says('Waiting for approval in the confirmation window.');
+    await press(user, 'Cancel');
+    expect(wire.cancelled).toEqual(['Run']);
+    await says('The change may have been saved. Check the object before you try again.');
+  });
+
+  it('drops the review in flight when the person keeps their value, and reviews again', async () => {
+    wire.preview = async () => Promise.withResolvers<unknown>().promise;
+    const { user, later } = await openValve();
+    await typedLabel(user);
+    await press(user, 'Review');
+    await later(valve(map({ size: int('9007199254740993'), label: text('theirs'), phase: text('Open'), uid: text('u-1') }), '42'));
+    await press(user, 'Keep my value');
+    expect(wire.cancelled).toEqual(['Preview']);
+    wire.preview = preview();
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')).toHaveLength(2);
+  });
+
+  it('discards the changes on command, and only then lets the person switch', async () => {
+    const { user } = await openValve(map({ bore: int('3'), label: text('old'), uid: text('u-1') }));
+    const editor = await typedLabel(user, SCHEMA);
+    const formChoice = () => screen.getByRole('radio', { name: 'Form' });
+    expect(formChoice()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Comments in the YAML are not saved.')).toBeVisible();
+    await press(user, 'Discard changes');
+    expect(editor.value).toContain('label: old');
+    expect(formChoice()).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+  });
+
+  it('asks before Escape throws a changed draft away, and not for one with no change', async () => {
+    const { user } = await openValve();
+    await typedLabel(user);
+    // Escape reaches a modal dialog as its cancel event.
+    const escape = () => fireEvent(screen.getByRole('dialog', { name: 'Edit alpha' }), new Event('cancel', { cancelable: true }));
+    escape();
+    const asked = await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG);
+    await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }).value).toContain('label: new');
+    escape();
+    await user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' }, LONG)).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await press(user, 'Edit');
+    await screen.findByRole('dialog', { name: 'Edit alpha' }, LONG);
+    escape();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('cannot save a draft onto a replacement of the object', async () => {

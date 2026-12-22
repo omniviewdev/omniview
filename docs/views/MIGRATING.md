@@ -453,8 +453,9 @@ Added, in the new UI (`ui-next`):
 
 - `omniview.schema-object` offers Edit, as a form or as YAML, where the type declares a `mutationUpdate` capability and the record is whole, in the type's default representation, and has a revision and an incarnation. Where it cannot, the page says why. A sensitive type, a type that is not read by ID and a partial record offer no edit.
 - Review asks `omniview/resource.apply.v1` for its change list through `Service.Preview`. Continue runs the apply lane, and the person approves in the consent window. The page writes by no other path.
-- A change of a `Presentation.ReadOnlyPaths` path, or of a field that the schema marks `readOnly`, is refused before the host is asked, and the page names the path.
-- The draft is held in memory only and goes with the sheet. Only the places the person changed are put onto the latest record. A place that changed underneath is a conflict that the person answers.
+- A change of a `Presentation.ReadOnlyPaths` path, or of a field that the schema marks `readOnly`, is refused before the host is asked, and the page names the path. The host refuses a `ReadOnlyPaths` change itself; the schema's mark is checked by the page only.
+- The draft is held in memory only, for one tab's page. It stays while the plugin or the connection recovers. Only the places the person changed are put onto the latest record. A place that changed underneath is a conflict that the person answers.
+- The apply's parameters may name the representation the object was read in (`representation: {id, revision}`). The host refuses the object read in another one (`CONFLICT`).
 - The host's editor document of a schema (the `schema` binding's `document`) now says `readOnly` and `writeOnly` where the schema does.
 
 What a plugin changes: nothing. A type can be edited when it declares the update and its plugin serves point reads.

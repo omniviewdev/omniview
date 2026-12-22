@@ -74,7 +74,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	privacy := newApplyScope(ctx, schema)
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
-		Revision: stamp.Changes, Stored: stored.Body, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
+		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
 		Privacy: privacy, ReadOnly: readOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {

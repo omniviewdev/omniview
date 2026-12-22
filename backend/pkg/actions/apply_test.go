@@ -97,7 +97,8 @@ func TestOneCallListsTheApplyEntryBesideDelete(t *testing.T) {
 	require.Nil(t, d.Presentation.Palette)
 	require.Equal(t, new(false), d.ParamsSchema.AdditionalProperties)
 	require.ElementsMatch(t, []string{"object", "expectedRevision"}, d.ParamsSchema.Required)
-	require.Len(t, d.ParamsSchema.Properties, 2)
+	require.Len(t, d.ParamsSchema.Properties, 3)
+	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["representation"].Type)
 	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["object"].Type)
 	require.Equal(t, sdkaction.SchemaString, d.ParamsSchema.Properties["expectedRevision"].Type)
 
@@ -159,6 +160,33 @@ func TestApplyTakesOnlyAWholeObjectAndItsRevision(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, refused := ownApply(applyTestRequest(input))
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refused))
+		})
+	}
+}
+
+// A caller may say which representation it read the object in: its id and revision and nothing else. The write it builds is the same.
+func TestApplyTakesTheRepresentationTheObjectWasReadIn(t *testing.T) {
+	object := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")})
+	pinned := func(representation resourcev2.Value) ApplyRequest {
+		return applyTestRequest(applyTestMap(map[string]resourcev2.Value{
+			"object": object, "expectedRevision": applyTestString("r1"), "representation": representation,
+		}))
+	}
+	request, err := ownApply(pinned(applyTestMap(map[string]resourcev2.Value{"id": applyTestString("raw"), "revision": applyTestString("2")})))
+	require.NoError(t, err)
+	require.Equal(t, object, request.Input)
+
+	for name, representation := range map[string]resourcev2.Value{
+		"not an object":     applyTestString("raw"),
+		"no revision":       applyTestMap(map[string]resourcev2.Value{"id": applyTestString("raw")}),
+		"an empty id":       applyTestMap(map[string]resourcev2.Value{"id": applyTestString(""), "revision": applyTestString("2")}),
+		"a revision number": applyTestMap(map[string]resourcev2.Value{"id": applyTestString("raw"), "revision": {Kind: "int64", Int: "2"}}),
+		"an unknown member": applyTestMap(map[string]resourcev2.Value{"id": applyTestString("raw"), "revision": applyTestString("2"), "as": applyTestString("x")}),
+		"nothing in it":     applyTestMap(map[string]resourcev2.Value{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, refused := ownApply(pinned(representation))
 			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refused))
 		})
 	}

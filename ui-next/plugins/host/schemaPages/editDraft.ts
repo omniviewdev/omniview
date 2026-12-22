@@ -125,21 +125,62 @@ export function same(a: Value | undefined, b: Value | undefined): boolean {
   }
 }
 
-/** A typed value with the kind the record held at its place, where the text cannot say it: a double that reads as a whole number, and a time. */
+/** A value as its text reads, whatever kinds it has: two values that read alike are written alike, and a map's members are in one order. */
+export function readingOf(value: Value): string {
+  switch (value.kind) {
+    case 'null': return 'null';
+    case 'bool': return `b${String(value.value)}`;
+    case 'int64': case 'uint64': return `n${value.value}`;
+    case 'double': return `n${Number.isInteger(value.value) ? BigInt(value.value).toString() : String(value.value)}`;
+    case 'string': case 'timestamp': return `s${JSON.stringify(value.value)}`;
+    case 'list': return `[${value.value.map(readingOf).join(',')}]`;
+    case 'map': return `{${Object.entries(value.value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, item]) => `${JSON.stringify(name)}:${readingOf(item)}`).join(',')}}`;
+  }
+}
+
+/** The elements of a typed list with the kinds of the record: an element that reads as a stored one is that one, wherever it moved to. */
+function keepElements(old: readonly Value[], next: readonly Value[]): Value[] {
+  const stored = new Map<string, Value[]>();
+  for (const item of old) {
+    const reading = readingOf(item);
+    const alike = stored.get(reading);
+    if (alike === undefined) {
+      stored.set(reading, [item]);
+    } else {
+      alike.push(item);
+    }
+  }
+
+  return next.map((item, index) => stored.get(readingOf(item))?.shift() ?? keepKind(old[index], item));
+}
+
+/** A typed value with the kind the record held at its place, where the text cannot say it: what was not changed is the stored value itself. */
 function keepKind(old: Value | undefined, next: Value): Value {
-  if (old?.kind === 'double' && next.kind === 'int64' && Number.isSafeInteger(Number(next.value))) {
+  if (old === undefined) {
+    return next;
+  }
+
+  if (readingOf(old) === readingOf(next)) {
+    return old;
+  }
+
+  if (old.kind === 'double' && next.kind === 'int64' && Number.isSafeInteger(Number(next.value))) {
     return { kind: 'double', value: Number(next.value) };
   }
 
-  if (old?.kind === 'timestamp' && next.kind === 'string' && INSTANT.test(next.value)) {
+  if (old.kind === 'uint64' && next.kind === 'int64' && !next.value.startsWith('-')) {
+    return { kind: 'uint64', value: next.value };
+  }
+
+  if (old.kind === 'timestamp' && next.kind === 'string' && INSTANT.test(next.value)) {
     return { kind: 'timestamp', value: next.value };
   }
 
-  if (old?.kind === 'list' && next.kind === 'list') {
-    return { kind: 'list', value: next.value.map((item, index) => keepKind(old.value[index], item)) };
+  if (old.kind === 'list' && next.kind === 'list') {
+    return { kind: 'list', value: keepElements(old.value, next.value) };
   }
 
-  if (old?.kind === 'map' && next.kind === 'map') {
+  if (old.kind === 'map' && next.kind === 'map') {
     return { kind: 'map', value: Object.fromEntries(Object.entries(next.value).map(([name, item]) => [name, keepKind(member(old, name), item)])) };
   }
 
@@ -188,10 +229,6 @@ export function shownPath(pointer: string): string {
   const cut = pointer.length > PATH_AT ? `${pointer.slice(0, PATH_AT)}…` : pointer;
   return cut.replaceAll(UNPRINTABLE, (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);
 }
-
-/** A value of a conflict as a person is shown it, on one line, escaped and cut as a path is. */
-export const shownValue = (value: Value | undefined): string =>
-  value === undefined ? 'nothing' : shownPath(stringify(valueToJSON(value), { collectionStyle: 'flow', lineWidth: 0, aliasDuplicateObjects: false }).trimEnd());
 
 /**
  * Why the object of a record cannot be edited, or nothing. It is read before an edit is offered and again of the latest record before one is sent: what the host's apply refuses (no update declared, no one whole form, no revision), and what

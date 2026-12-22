@@ -51,6 +51,14 @@ const (
 	applyWindowOnly    = "Apply requires an admitted window."
 	applyObjectParam   = "object"
 	applyRevisionParam = "expectedRevision"
+	// applyFormParam is the representation the caller says it read the object in: applyFormID and applyFormRevision, or nothing.
+	applyFormParam    = "representation"
+	applyFormID       = "id"
+	applyFormRevision = "revision"
+	// applyReadElsewhere is what an apply answers for an object that is no longer read in the representation its edit was made in.
+	applyReadElsewhere = "The resource is now read in another form than the one this edit was made in."
+	// applyParameters is what an apply refuses any other set of parameters with.
+	applyParameters = "Apply takes an object, the revision it was read at and, if the caller says it, the form it was read in."
 	// applyMutation is the mutation an apply sends: the update operation the catalog admits under its mutationUpdate capability.
 	applyMutation = "update"
 	// applyAdmission is the operation a run of an apply is admitted as: the caller's own mutation of the target.
@@ -81,6 +89,7 @@ func ApplyHubEntry() HubEntry {
 			Properties: map[string]sdkaction.SchemaProperty{
 				applyObjectParam:   applyParam(sdkaction.SchemaObject, "The whole edited object."),
 				applyRevisionParam: applyParam(sdkaction.SchemaString, "The revision the object was read at."),
+				applyFormParam:     applyFormProperty(),
 			},
 			Required: []string{applyObjectParam, applyRevisionParam}, Description: "", AdditionalProperties: new(false),
 		}.Ptr(),
@@ -90,6 +99,39 @@ func ApplyHubEntry() HubEntry {
 		Presentation: &sdkaction.Presentation{Primary: false, Palette: nil, Agent: new(false)}, Bulk: false, Preview: sdkaction.PreviewDryRun, Follows: nil,
 		MinIntervalMs: 0, ConnectionOwner: "",
 	}}
+}
+
+func applyFormProperty() sdkaction.SchemaProperty {
+	form := applyParam(sdkaction.SchemaObject, "The representation the object was read in.")
+	form.Properties = map[string]sdkaction.SchemaProperty{
+		applyFormID:       applyParam(sdkaction.SchemaString, "The representation's id."),
+		applyFormRevision: applyParam(sdkaction.SchemaString, "The representation's revision."),
+	}
+	form.Required = []string{applyFormID, applyFormRevision}
+	form.AdditionalProperties = new(false)
+	return form
+}
+
+// applyReadIn is the representation the parameters say the object was read in, or nil when they say none. A shape that is not one is refused.
+func applyReadIn(params resourcev2.Value) (*resourcev2.Representation, error) {
+	form, said := params.Map[applyFormParam]
+	if !said {
+		return nil, nil
+	}
+	id, revision := form.Map[applyFormID], form.Map[applyFormRevision]
+	if form.Kind != mcpMapKind || len(form.Map) != 2 || id.Kind != applyStringKind || id.String == "" || revision.Kind != applyStringKind || revision.String == "" {
+		return nil, invalidApply("The form the object was read in needs its id and its revision.")
+	}
+	return &resourcev2.Representation{ID: id.String, Revision: revision.String}, nil
+}
+
+// readElsewhere refuses an edit made in another representation than the stored object was read in: the same revision would mean something else there.
+func readElsewhere(params resourcev2.Value, stored resourcev2.Representation) error {
+	pinned, err := applyReadIn(params)
+	if err != nil || pinned == nil || *pinned == stored {
+		return err
+	}
+	return resourcev2.NewError("CONFLICT", applyReadElsewhere)
 }
 
 func applyParam(typ sdkaction.SchemaType, description string) sdkaction.SchemaProperty {
@@ -119,6 +161,8 @@ type ApplyPlan struct {
 	Revision    uint64
 	Stored      resourcev2.Value
 	Sensitive   bool
+	// Representation is the one the stored object was read in.
+	Representation resourcev2.Representation
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
 	Privacy ApplyScope
 	// ReadOnly are the places the type says the server owns.
@@ -173,13 +217,18 @@ func invalidApply(message string) error {
 // ownApply reads the parameters of an apply and builds the one update it sends: the whole object, fenced by its revision. It copies what it keeps.
 func ownApply(input ApplyRequest) (resourcev2.MutationRequest, error) {
 	params := input.Input
-	if params.Kind != mcpMapKind || len(params.Map) != 2 {
-		return resourcev2.MutationRequest{}, invalidApply("Apply takes exactly an object and the revision it was read at.")
+	pinned, err := applyReadIn(params)
+	if err != nil {
+		return resourcev2.MutationRequest{}, err
+	}
+	members := 2
+	if pinned != nil {
+		members++
 	}
 	object, hasObject := params.Map[applyObjectParam]
 	revision, hasRevision := params.Map[applyRevisionParam]
-	if !hasObject || !hasRevision {
-		return resourcev2.MutationRequest{}, invalidApply("Apply takes exactly an object and the revision it was read at.")
+	if params.Kind != mcpMapKind || len(params.Map) != members || !hasObject || !hasRevision {
+		return resourcev2.MutationRequest{}, invalidApply(applyParameters)
 	}
 	if object.Kind != mcpMapKind {
 		return resourcev2.MutationRequest{}, invalidApply("The applied object must be an object.")
@@ -286,6 +335,9 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer plan.Release()
+	if err = readElsewhere(input.Input, plan.Representation); err != nil {
+		return record, err
+	}
 	write := applyWriteOf(plan, request)
 	var review applyReview
 	review.sent = write.diff(plan)
@@ -524,6 +576,9 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 		return none, err
 	}
 	defer plan.Release()
+	if err = readElsewhere(input.Input, plan.Representation); err != nil {
+		return none, err
+	}
 	return h.previewApplyPlan(plan, request)
 }
 

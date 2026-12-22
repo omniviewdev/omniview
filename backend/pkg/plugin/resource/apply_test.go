@@ -364,6 +364,35 @@ func TestDeclinedApplyWritesNothingAndRecordsTheDecline(t *testing.T) {
 	require.Equal(t, string(sdkaction.OutcomeDenied), records[0].Task.State)
 }
 
+// An edit says which representation it was made in. The stored object read in another one, at the same revision, is refused before anything is compared,
+// asked or written: the edit would mean something else there.
+func TestApplyRefusesAnObjectReadInAnotherRepresentation(t *testing.T) {
+	f := newApplyFixture(t)
+	pinned := func(revision string) actions.ApplyRequest {
+		input := f.request(t, "r1", nil)
+		input.Input.Map["representation"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"id":       {Kind: "string", String: f.stored.Representation.ID},
+			"revision": {Kind: "string", String: revision},
+		}}
+		return input
+	}
+	other := pinned(f.stored.Representation.Revision + "-before")
+
+	_, err := f.preview(t, other)
+	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", other)
+	problem := requireAppError(t, err)
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.Equal(t, "The resource is now read in another form than the one this edit was made in.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", pinned(f.stored.Representation.Revision))
+	require.NoError(t, err)
+	require.Len(t, f.mutations, 1)
+}
+
 // The preview of an apply to a plugin with no dry run is the host's own diff, marked unchecked. It asks no one, records nothing and writes nothing.
 func TestApplyPreviewIsTheLocalDiffAndWritesNothing(t *testing.T) {
 	f := newApplyFixture(t)

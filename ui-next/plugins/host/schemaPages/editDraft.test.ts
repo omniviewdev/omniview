@@ -70,6 +70,27 @@ describe('the edits of a draft', () => {
   });
 });
 
+describe('a list the person changed', () => {
+  const id = (n: string): Value => ({ kind: 'uint64', value: n });
+  const element = (n: string, name: string, weight = 1): Value => ({ kind: 'map', value: { id: id(n), name: { kind: 'string', value: name }, weight: { kind: 'double', value: weight } } });
+  const base: Value = { kind: 'map', value: { parts: { kind: 'list', value: [element('1', 'a'), element('2', 'b'), element('3', 'c')] } } };
+  const written = (text: string) => {
+    const { document } = rebase(base, base, typed(base, text), new Map());
+    return document.kind === 'map' ? document.value.parts : undefined;
+  };
+
+  const row = (n: number, name: string) => `  - id: ${String(n)}\n    name: ${name}\n    weight: 1\n`;
+
+  it.each<[string, string, readonly Value[]]>([
+    ['one element changed', row(1, 'a') + row(2, 'z') + row(3, 'c'), [element('1', 'a'), element('2', 'z'), element('3', 'c')]],
+    ['the first taken away', row(2, 'b') + row(3, 'c'), [element('2', 'b'), element('3', 'c')]],
+    ['one put first', row(4, 'd') + row(1, 'a') + row(2, 'b') + row(3, 'c'), [{ kind: 'map', value: { id: id('4'), name: { kind: 'string', value: 'd' }, weight: { kind: 'double', value: 1 } } }, element('1', 'a'), element('2', 'b'), element('3', 'c')]],
+    ['two swapped', row(2, 'b') + row(1, 'a') + row(3, 'c'), [element('2', 'b'), element('1', 'a'), element('3', 'c')]],
+  ])('keeps the typed kinds of what was not changed: %s', (_case, rows, parts) => {
+    expect(written(`parts:\n${rows}`)).toEqual({ kind: 'list', value: parts });
+  });
+});
+
 describe('a rebase onto the latest record', () => {
   const edits = typed(stored, yamlTextOf(stored).replace('size: 3', 'size: 7'));
 

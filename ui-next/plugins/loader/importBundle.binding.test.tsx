@@ -97,6 +97,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('the runtime a loaded bundle is given', () => {
+  // The owner's runtime is the curated entry with the plugin's own functions on it: the host's apply client, which writes with no page on screen, is not one.
+  it('holds the page\'s run and no client of the host\'s apply', async () => {
+    const source = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("names",Object.keys(m))}],execute:function(){}}});';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(source, { status: 200, headers: { 'content-type': 'application/javascript' } })));
+    const { names } = await importBundle('acme') as { readonly names: readonly string[] };
+
+    expect(names).toContain('runAction');
+    expect(names.filter((name) => ['applyResource', 'previewAction', 'callHostAction', 'runBulkAction'].includes(name))).toEqual([]);
+  });
+});
+
 describe('a binding from a bundle the loader loaded', () => {
   it('names the plugin the bundle was loaded for, in the shell tree, under another plugin\'s context, and in a root of its own', async () => {
     const page = await load();

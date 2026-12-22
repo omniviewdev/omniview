@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as runtime from '@omniviewdev/runtime';
 import * as runtimeApi from '@omniviewdev/runtime/api';
 import * as runtimeModels from '@omniviewdev/runtime/models';
+import * as runtimeUiV2 from '@omniviewdev/runtime/ui/v2';
 import * as wailsRuntime from '@omniviewdev/runtime/runtime';
 import { describe, expect, it } from 'vitest';
 import { safeFilename } from '../../../../packages/omniviewdev-vite-plugin/src/safeFilename';
@@ -94,6 +95,14 @@ describe('plugin-shared surface', () => {
   it.each(Object.keys(runtimeModules))('%s does not expose private host services', (specifier) => {
     const names = [...reachableNames(runtimeModules[specifier]), ...shimExports(specifier)];
 
+    expect(HOST_ONLY_NAMES.filter(name => names.includes(name))).toEqual([]);
+  });
+
+  // The new shell shares one runtime entry with plugins, apart from the list above: the host's apply client among these must never be on it.
+  it('the next shell\'s plugin entry, ui/v2, does not expose private host services, the apply client among them', () => {
+    const names = reachableNames(runtimeUiV2);
+
+    expect(names).toContain('runAction');
     expect(HOST_ONLY_NAMES.filter(name => names.includes(name))).toEqual([]);
   });
 
