@@ -54,11 +54,15 @@ describe('a face whose choice is not in a good state', () => {
   const lost = (state: ShellScopePicker): ShellLaneFace => ({ ...control, picker: state });
   const option = (role: 'healthy' | 'error', word: string, reason?: string) => ({ id: 'k1', label: 'north', state: { role, word }, reason });
 
-  it('says the state with the kit\'s Status after the value, its word in the name of the button, and the reason in its tip', () => {
+  it('draws the glyph of the state between the value and the chevron, and says its word in the name of the button and its tip, never as drawn text', () => {
     render(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: 'k1', options: [option('error', 'Not responding', 'The server did not answer. Since 14:32.')] })]} />);
     const button = screen.getByRole('button', { name: 'Connection: north, Not responding' });
 
-    expect(button.querySelector('[data-shell-part="scopeFaceState"]')).toHaveTextContent('Not responding');
+    const mark = button.querySelector('[data-shell-part="scopeFaceState"]');
+    expect(mark).toHaveAttribute('data-ov-role', 'error');
+    expect(mark).toHaveAttribute('data-scope-state', 'Not responding');
+    expect(mark).toHaveTextContent(/^$/);
+    expect([...button.querySelectorAll('svg')].map((glyph) => [glyph.getAttribute('data-ov-glyph'), glyph.getAttribute('data-ov-size')])).toEqual([['server', '16'], ['status-error', '16'], ['chevron-down', '12']]);
     expect(button).toHaveAttribute('data-ov-tip', 'north: Not responding. The server did not answer. Since 14:32.');
   });
 
