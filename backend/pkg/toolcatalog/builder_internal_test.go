@@ -36,6 +36,8 @@ type fakeSource struct {
 
 	inventoryReads int
 	routes         []string
+	// onActions, when set, is called at the start of each read of actions.
+	onActions func(plugin, connection string)
 }
 
 func newFakeSource() *fakeSource {
@@ -90,6 +92,12 @@ func (s *fakeSource) Inventory(context.Context) Inventory {
 }
 
 func (s *fakeSource) Actions(_ context.Context, plugin, connection string) ([]sdkaction.Descriptor, error) {
+	s.mu.Lock()
+	hook := s.onActions
+	s.mu.Unlock()
+	if hook != nil {
+		hook(plugin, connection)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if connection != "" {
@@ -315,18 +323,73 @@ func TestAGenerationCarriesTheRetainedReadiness(t *testing.T) {
 	require.False(t, b.Snapshot().Inventory.Complete)
 }
 
-func TestAHostEntryIsFoundByItsID(t *testing.T) {
-	source := newFakeSource()
-	source.add(fixturePlugin, pluginAction("check"))
-	family := &fakeFamily{tools: []HostTool{hostFixture("omniview/graph.find.v1"), hostFixture("omniview/graph.path.v1")}}
-	b := newBuilder(t, source, family)
+func TestAnOfferingLastsWhileTheFamilyDeclaresTheTool(t *testing.T) {
+	find, path := hostFixture("omniview/graph.find.v1"), hostFixture("omniview/graph.path.v1")
+	family := &fakeFamily{tools: []HostTool{find, path}}
+	b := newBuilder(t, newFakeSource(), family)
+	b.limits.perPlugin = 1 // path is past the index's room, and is offered all the same
 	b.Build(t.Context())
-	entry, ok := b.Snapshot().HostEntry("omniview/graph.path.v1")
-	require.True(t, ok)
-	require.Equal(t, "omniview/graph.path.v1", entry.ID)
-	for _, id := range []string{"omniview/graph.walk.v1", "fixture-plugin/plugin-action/check", ""} {
-		_, ok = b.Snapshot().HostEntry(id)
-		require.False(t, ok, id)
+	digest := func(tool HostTool) string {
+		out, err := sdkaction.DescriptorDigest(tool.Descriptor)
+		require.NoError(t, err)
+		return out
+	}
+	since := func(tool HostTool) uint64 {
+		out, ok := b.Snapshot().Offered(tool.ID, digest(tool))
+		require.True(t, ok, tool.ID)
+		return out
+	}
+	first := since(path)
+	b.Build(t.Context())
+	require.Equal(t, first, since(path), "a tool that stayed is the same offering")
+
+	family.set(find)
+	_, ok := b.Snapshot().Offered(path.ID, digest(path))
+	require.False(t, ok, "withdrawn")
+	family.set(find, path)
+	require.Greater(t, since(path), first, "withdrawn and declared again is a new offering")
+
+	changed := path
+	changed.Description = "Another."
+	family.set(find, changed)
+	_, ok = b.Snapshot().Offered(path.ID, digest(path))
+	require.False(t, ok, "declared otherwise")
+}
+
+// A loan that ends while the plugin's own actions are read is not used for the read that follows: the borrowed connection
+// is chosen after that read, and a pass that a signal overtook sends no connection to the plugin.
+func TestARevokedLoanNeverReachesTheBorrowerAfterTheReadBefore(t *testing.T) {
+	for name, revoke := range map[string]func(*fakeSource, *Builder){
+		"the person blocks it": func(s *fakeSource, _ *Builder) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.allowed = map[string]bool{}
+		},
+		"the grant ends": func(s *fakeSource, b *Builder) {
+			s.mu.Lock()
+			s.inventory.Lent = nil
+			s.mu.Unlock()
+			b.Request()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newFakeSource()
+			source.plugins[fixturePlugin] = fixturePlugin
+			source.inventory.Lent = []Loan{{Consumer: fixturePlugin, Owner: "owner", Connection: "lent", Started: true}}
+			source.allowed[fixturePlugin+"/owner/lent"] = true
+			b := newBuilder(t, source)
+			var once sync.Once
+			source.onActions = func(_, connection string) {
+				if connection == "" {
+					once.Do(func() { revoke(source, b) })
+				}
+			}
+			b.Build(t.Context())
+			b.Wait()
+			source.mu.Lock()
+			defer source.mu.Unlock()
+			assert.Empty(t, source.routes)
+		})
 	}
 }
 
@@ -439,7 +502,7 @@ func TestASignalWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) {
 
 	b.build.Lock()
 	b.publish.Lock()
-	next := b.construct(b.read(t.Context()), 1, nil)
+	next := b.construct(b.read(t.Context(), b.signals), 1, nil)
 	b.Request()
 	finished := b.commit(t.Context(), 0, next)
 	generation, partial := b.Snapshot().Generation, b.partial
@@ -464,7 +527,7 @@ func TestACancellationWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) 
 	defer b.build.Unlock()
 	b.publish.Lock()
 	defer b.publish.Unlock()
-	next := b.construct(b.read(ctx), 1, nil)
+	next := b.construct(b.read(ctx, b.signals), 1, nil)
 	cancel()
 	assert.True(t, b.commit(ctx, 0, next), "the pass ends")
 	assert.Equal(t, uint64(1), b.Snapshot().Generation)

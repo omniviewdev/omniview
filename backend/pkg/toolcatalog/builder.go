@@ -1,11 +1,9 @@
 package toolcatalog
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +57,16 @@ type Snapshot struct {
 	Actions map[string][][]sdkaction.Descriptor
 	// Families are the host's families and their tools.
 	Families []Family
+
+	offered map[offering]uint64
+}
+
+// Offered is the generation from which the families have declared the host tool id with the descriptor of digest without
+// a break, as the builder read them: a tool that its family withdrew and declares again has a later one. It counts every
+// declared tool, also one that the index has no room for.
+func (s Snapshot) Offered(id, digest string) (uint64, bool) {
+	since, ok := s.offered[offering{id: id, digest: digest}]
+	return since, ok
 }
 
 // Family is the tools of one host family as they were read.
@@ -74,17 +82,6 @@ func ReadFamilies(families []HostTools) []Family {
 		out = append(out, Family{ID: family.ID(), Name: family.Name(), Tools: family.Tools()})
 	}
 	return out
-}
-
-// HostEntry is the entry of the host tool id, as the last generation holds it.
-func (s Snapshot) HostEntry(id string) (*Entry, bool) {
-	// The host's entries are first, in the order of their ids.
-	host := s.Entries[:sort.Search(len(s.Entries), func(i int) bool { return s.Entries[i].Lane != LaneHost })]
-	at, found := slices.BinarySearchFunc(host, id, func(e *Entry, id string) int { return cmp.Compare(e.ID, id) })
-	if !found {
-		return nil, false
-	}
-	return host[at], true
 }
 
 type limits struct {
@@ -303,7 +300,7 @@ func (b *Builder) pass(ctx context.Context, hostRead uint64, families []Family) 
 	b.mu.Lock()
 	seen := b.signals
 	b.mu.Unlock()
-	read := b.read(ctx)
+	read := b.read(ctx, seen)
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
@@ -384,7 +381,16 @@ func (b *Builder) bound(ctx context.Context) (context.Context, context.CancelFun
 	return context.WithTimeout(ctx, b.timeout)
 }
 
-func (b *Builder) read(ctx context.Context) reading {
+// superseded says that a signal arrived since seen: the pass that started then will publish nothing.
+func (b *Builder) superseded(seen uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.signals != seen
+}
+
+// read reads the source for a pass that started at the signal seen. A pass that a newer signal overtook stops before it
+// sends a plugin a connection: it may be one that the plugin lost.
+func (b *Builder) read(ctx context.Context, seen uint64) reading {
 	inventoryCtx, cancel := b.bound(ctx)
 	defer cancel()
 	inventory := b.source.Inventory(inventoryCtx)
@@ -410,7 +416,10 @@ func (b *Builder) read(ctx context.Context) reading {
 	room := b.limits.total
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		out.names[id] = titleText(plugins[id])
-		lists := b.actionLists(actionCtx, id, inventory, connected)
+		lists, current := b.actionLists(actionCtx, id, inventory, connected, seen)
+		if !current {
+			return out
+		}
 		selected := b.pluginActions(id, lists, inventory, connected, min(b.limits.perPlugin, room))
 		room -= len(selected.actions)
 		out.actions[id], out.lists[id] = selected, lists
@@ -418,20 +427,25 @@ func (b *Builder) read(ctx context.Context) reading {
 	return out
 }
 
-// actionLists reads the actions of one plugin: its plugin actions, and its connection actions on one route. A read that
-// fails leaves its actions out.
-func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string) [][]sdkaction.Descriptor {
-	routes := []string{""}
-	if route, ok := b.listingConnection(plugin, inventory, connected); ok {
-		routes = append(routes, route)
+// actionLists reads the actions of one plugin: its plugin actions, and its connection actions on one route, which is
+// chosen after the first read so that a loan that ended during it is not used. A read that fails leaves its actions out.
+// It says false, and sends no connection, when the pass is superseded.
+func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string, seen uint64) ([][]sdkaction.Descriptor, bool) {
+	const reads = 2 // of the plugin's own actions, and of one connection's
+	lists := make([][]sdkaction.Descriptor, 0, reads)
+	if list, err := b.source.Actions(ctx, plugin, ""); err == nil {
+		lists = append(lists, list)
 	}
-	lists := make([][]sdkaction.Descriptor, 0, len(routes))
-	for _, route := range routes {
+	route, ok := b.listingConnection(plugin, inventory, connected)
+	if b.superseded(seen) {
+		return nil, false
+	}
+	if ok {
 		if list, err := b.source.Actions(ctx, plugin, route); err == nil {
 			lists = append(lists, list)
 		}
 	}
-	return lists
+	return lists, true
 }
 
 // pluginActions keeps at most limit of the actions of one plugin, each with the connections it runs on.
@@ -587,7 +601,7 @@ func (b *Builder) hostAs(read uint64, families []Family, number uint64) (part, u
 	if read < b.hostApplied {
 		return b.host, b.hostApplied, b.hostRead
 	}
-	return hostPart(families, b.host.entries, b.limits, number), read, families
+	return hostPart(families, b.host, b.limits, number), read, families
 }
 
 // hostChanged publishes a generation with the families' tools as they are now before it returns, so that a removed tool is
@@ -651,7 +665,7 @@ func (b *Builder) deliver() {
 // compose makes the snapshot of the parts. publish is held.
 func (b *Builder) compose(number uint64, names map[string]string, host part, plugins map[string]part) Snapshot {
 	next := Snapshot{ //nolint:exhaustruct // The caller sets what was read.
-		Generation: number, Plugins: names,
+		Generation: number, Plugins: names, offered: host.offered,
 	}
 	order := slices.Sorted(maps.Keys(plugins))
 	room := b.limits.total

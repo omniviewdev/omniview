@@ -53,6 +53,10 @@ type ToolInfo struct {
 	// discovery read it: the call pins it, and the hub checks it against its own cache. Nil for every other tool. Only the relay sets it.
 	actionPin *sdkaction.Descriptor
 
+	// offering is, for a host tool, the generation of the tool catalog from which its family has declared it as it is
+	// (toolcatalog.Snapshot.Offered). A tool that was withdrawn and declared again is another tool to a consent and a call.
+	offering uint64
+
 	// These bind consent and dispatch to an admitted action or host descriptor.
 	descriptorDigest     string
 	explicitConfirmation bool

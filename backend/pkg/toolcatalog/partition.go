@@ -54,7 +54,12 @@ func (f *firstIDs) sorted() []string {
 type part struct {
 	entries []*Entry
 	omitted int
+	// offered is, for the host's part only, the generation from which each declared tool has been declared without a break.
+	offered map[offering]uint64
 }
+
+// offering is one tool as its family declares it.
+type offering struct{ id, digest string }
 
 // declared is a descriptor that may become an entry.
 type declared struct {
@@ -146,19 +151,12 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
-	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted}
+	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, offered: nil}
 }
 
-// hostEntry is the entry of one tool of a family, or nil when nothing can run it: the published one when the tool is as it
-// was.
-func hostEntry(family string, tool *HostTool, previous []*Entry) *Entry {
-	if !Eligible(&tool.Descriptor) || tool.Handler == nil {
-		return nil
-	}
-	digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
-	if err != nil {
-		return nil
-	}
+// hostEntry is the entry of one eligible tool of a family, or nil when nothing can run it: the published one when the tool
+// is as it was.
+func hostEntry(family string, tool *HostTool, digest string, previous []*Entry) *Entry {
 	if entry := published(previous, tool.ID, digest); entry != nil && entry.Plugin == family {
 		return entry
 	}
@@ -174,7 +172,7 @@ func hostEntry(family string, tool *HostTool, previous []*Entry) *Entry {
 }
 
 // hostPart builds the part of the host's families.
-func hostPart(families []Family, previous []*Entry, l limits, generation uint64) part {
+func hostPart(families []Family, previous part, l limits, generation uint64) part {
 	total := 0
 	for _, family := range families {
 		total += len(family.Tools)
@@ -182,10 +180,24 @@ func hostPart(families []Family, previous []*Entry, l limits, generation uint64)
 	candidates := make([]candidate, 0, total)
 	// claims counts the tools of each MCP name. Two host tools of one name are both refused.
 	claims := make(map[string]int, total)
+	declaredSince := make(map[offering]uint64, total)
 	for _, family := range families {
 		for i := range family.Tools {
 			tool := &family.Tools[i]
-			if entry := hostEntry(family.ID, tool, previous); entry != nil {
+			if !Eligible(&tool.Descriptor) || tool.Handler == nil {
+				continue
+			}
+			digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
+			if err != nil {
+				continue
+			}
+			key := offering{id: tool.ID, digest: digest}
+			since, stayed := previous.offered[key]
+			if !stayed {
+				since = generation
+			}
+			declaredSince[key] = since
+			if entry := hostEntry(family.ID, tool, digest, previous.entries); entry != nil {
 				claims[entry.mcpName]++
 				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
 			}
@@ -197,7 +209,7 @@ func hostPart(families []Family, previous []*Entry, l limits, generation uint64)
 		slices.SortFunc(candidates, func(a, b candidate) int { return cmp.Compare(a.id, b.id) })
 		omitted, candidates = len(candidates)-l.perPlugin, candidates[:l.perPlugin]
 	}
-	return part{entries: merge(candidates, previous, l.connections, generation), omitted: omitted}
+	return part{entries: merge(candidates, previous.entries, l.connections, generation), omitted: omitted, offered: declaredSince}
 }
 
 // newEntry is what a descriptor says of an entry of the connection, plugin and host lanes. merge gives it its id, its

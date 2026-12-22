@@ -182,6 +182,7 @@ func TestARefusedHostToolCannotBeCalledByName(t *testing.T) {
 	finalizeCatalog(hosted)
 	refuseHostCalls(hosted, calls)
 	relay := &Relay{hostCalls: calls, builder: indexOf(t, family)}
+	stampOfferings(hosted, relay.builder.Snapshot())
 	for _, info := range hosted {
 		_, err := relay.callHost(t.Context(), info, []byte(`{}`))
 		if info.Status == StatusOK {

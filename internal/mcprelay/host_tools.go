@@ -96,9 +96,9 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 	r.mu.Lock()
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
-	// The call runs the entry it was listed for: one that its family replaced or withdrew since runs nothing, from the
+	// The call runs the offering it was listed for: one that its family replaced or withdrew since runs nothing, from the
 	// moment the catalog holds that, also while the relay's publication of it is on its way.
-	if !ok || call.digest != t.descriptorDigest || !r.indexed(t) {
+	if !ok || call.digest != t.descriptorDigest || !r.stillOffered(t) {
 		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
@@ -112,10 +112,18 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 	return reply, err
 }
 
-// indexed says that the last generation of the tool catalog holds the host tool that t was listed for.
-func (r *Relay) indexed(t ToolInfo) bool {
-	entry, found := r.builder.Snapshot().HostEntry(t.Name)
-	return found && entry.Digest == t.descriptorDigest
+// stillOffered says that the last generation of the tool catalog has the host tool that t was listed for, without a break
+// since.
+func (r *Relay) stillOffered(t ToolInfo) bool {
+	since, found := r.builder.Snapshot().Offered(t.Name, t.descriptorDigest)
+	return found && since == t.offering
+}
+
+// stampOfferings gives each host tool of tools the offering that snapshot has it from.
+func stampOfferings(tools []ToolInfo, snapshot toolcatalog.Snapshot) {
+	for i := range tools {
+		tools[i].offering, _ = snapshot.Offered(tools[i].Name, tools[i].descriptorDigest)
+	}
 }
 
 func validHostToolJSON(schema *sdkaction.Validator, data []byte) bool {

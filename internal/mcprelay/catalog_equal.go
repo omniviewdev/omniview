@@ -45,6 +45,7 @@ func sameTool(a, b ToolInfo) bool {
 		a.Status == b.Status &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
+		a.offering == b.offering &&
 		slices.Equal(a.nativeOperations, b.nativeOperations) &&
 		reflect.DeepEqual(a.actionPin, b.actionPin) &&
 		a.descriptorDigest == b.descriptorDigest &&

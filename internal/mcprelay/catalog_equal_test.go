@@ -106,6 +106,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Status":               func(t *ToolInfo) { t.Status = StatusConflict },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
+		"offering":             func(t *ToolInfo) { t.offering++ },
 		"nativeOperations":     func(t *ToolInfo) { t.nativeOperations = []string{"graphquery.Neighbourhood"} },
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
 		"actionPin":            func(t *ToolInfo) { t.actionPin = &sdkaction.Descriptor{ID: "pinned"} },

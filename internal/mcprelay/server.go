@@ -742,14 +742,20 @@ func (r *Relay) resync() {
 }
 
 // project publishes the last generation of the tool catalog as the relay's catalog, and projects the policy over it. A
-// generation is taken once, and never after a newer one. The connections are taken from a generation whose builds read
-// them anew; one that a change of a family published has those that are taken already.
+// generation is taken once, and never after a newer one. One that no read of the loaded host is behind publishes nothing.
+// The connections are taken from a generation whose builds read them anew; one that a change of a family published has
+// those that are taken already.
 func (r *Relay) project() {
-	if !r.ready() {
+	snapshot := r.builder.Snapshot()
+	// Asked before the catalog is made of it, and again when it is published: another publication may run meanwhile.
+	r.mu.Lock()
+	wanted := r.wantsLocked(snapshot)
+	r.mu.Unlock()
+	if !wanted {
 		return
 	}
-	snapshot := r.builder.Snapshot()
 	hosted, hostCalls := hostCatalog(snapshot.Families)
+	stampOfferings(hosted, snapshot)
 	refused, refusedErr := r.refusedIDs()
 	catalog := slices.Concat(hosted, r.resourceGroupCatalog(snapshot.Inventory.Configured), r.agentActionCatalog(snapshot.Actions))
 	catalog = withListConnections(catalog)
@@ -758,12 +764,12 @@ func (r *Relay) project() {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stopped || snapshot.Generation <= r.projected {
+	if !r.wantsLocked(snapshot) {
 		return
 	}
 	r.projected = snapshot.Generation
 	r.quarantineLocked(refused, refusedErr)
-	read := snapshot.Reads > r.projectedReads && !snapshot.Inventory.Unread
+	read := snapshot.Reads > r.projectedReads
 	if read {
 		r.carryLegacyLocked(snapshot.Inventory.Lent)
 	}
@@ -778,6 +784,12 @@ func (r *Relay) project() {
 		r.advanceGenerationLocked()
 	}
 	r.projectPolicyLocked(r.configRevision, catalogChanged)
+}
+
+// wantsLocked says that snapshot is to be published: the relay runs, a read of the loaded host is behind it and nothing as
+// new is published. Caller holds mu.
+func (r *Relay) wantsLocked(snapshot toolcatalog.Snapshot) bool {
+	return r.loaded && !r.stopped && snapshot.Reads > 0 && !snapshot.Inventory.Unread && snapshot.Generation > r.projected
 }
 
 // takeInventoryLocked takes the connections and loans that a build read, and how long they are trusted. Caller holds mu.

@@ -227,6 +227,7 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 		return toolcatalog.HostResult{}, nil
 	}}
 	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}, builder: indexOf(t, idFamily{declared: []toolcatalog.HostTool{declared}})}
+	tool.offering, _ = relay.builder.Snapshot().Offered(tool.Name, tool.descriptorDigest)
 	// Editing the family's declaration must not change an admitted call.
 	*schema.Properties["n"].Minimum = json.Number("0")
 	invalid, err := relay.callHost(t.Context(), tool, []byte(`{"n":9007199254740992}`))
