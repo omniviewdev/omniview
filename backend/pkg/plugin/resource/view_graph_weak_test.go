@@ -114,6 +114,14 @@ func (r *weakLinkRig) followGadgets(t *testing.T, connection string, polled bool
 // the history.
 func (r *weakLinkRig) followQuiet(t *testing.T) graphextract.KeySource {
 	t.Helper()
+	quiet := r.quietPods(t, true)
+	r.index.End(quiet, "", true, time.Unix(1, 0))
+	return quiet
+}
+
+// quietPods begins to list the keys of the recorded pods of the connection quiet, polled or not.
+func (r *weakLinkRig) quietPods(t *testing.T, polled bool) graphextract.KeySource {
+	t.Helper()
 	held := r.ingest.connection("p1", "quiet")
 	require.NotNil(t, held)
 	synctest.Wait()
@@ -121,13 +129,104 @@ func (r *weakLinkRig) followQuiet(t *testing.T) graphextract.KeySource {
 	pods := held.sources["pods"]
 	held.mu.Unlock()
 	require.NotNil(t, pods)
-	pods.session, pods.typ.polled = 1, true
+	pods.session, pods.typ.polled = 1, polled
 	pods.typ.keys = ingestKeys{owner: "p1", fields: []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.vpc"}}}
 	quiet := pods.keySource()
 	r.index.Follow(quiet)
 	r.index.Begin(quiet, "")
-	r.index.End(quiet, "", true, time.Unix(1, 0))
 	return quiet
+}
+
+// otherView is another view of a window, whose events weigh on the budget of what the window may be told.
+type otherView struct {
+	owner   string
+	cursors viewdata.Cursors
+}
+
+func (v *otherView) ID() string                  { return "other" }
+func (v *otherView) Owner() string               { return v.owner }
+func (v *otherView) Cursors() *viewdata.Cursors  { return &v.cursors }
+func (v *otherView) Standing() viewdata.Standing { return viewdata.Standing{} }
+func (v *otherView) Detached() bool              { return false }
+func (v *otherView) Admitter() viewdata.Admitter { return nil }
+
+// spendBudget tells the window of the owner all the bytes it may be told at once, so that what comes after waits for the budget to fill.
+func (r *weakLinkRig) spendBudget(owner string) {
+	other := &otherView{owner: owner}
+	for range viewdata.BurstBytes / viewdata.BatchBytes {
+		var event viewdata.Event
+		event.ViewID, event.Kind = other.ID(), viewdata.KindStatus
+		r.delivery.Add(viewdata.Item{View: other, Event: event, Bytes: viewdata.BatchBytes, Immediate: true})
+	}
+}
+
+// A view that is built again for a signal is told the reset and then the answer of the generation it announces, however long the window takes to be told them.
+func TestASignalIsToldAsAResetAndThenAnAnswerToAWindowOverItsBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWeakLinkRig(t)
+		reader := rig.hostReader(rig.host)
+		opened := rig.open(reader, rig.changesAll())
+		rig.settle()
+		before := reader.window.told(opened.ViewID)
+
+		rig.spendBudget(reader.owner)
+		rig.openLink()
+		rig.settle()
+		require.Len(t, reader.window.told(opened.ViewID), len(before), "the window has no budget for it yet")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		builtAgain(t, before[len(before)-1], reader.window.told(opened.ViewID)[len(before):])
+	})
+}
+
+// A reset that no signal of the walk made says that the view is built again and nothing else, so that a window is told it whatever else waits.
+func TestAResyncSendsABareReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWeakLinkRig(t)
+		reader := rig.hostReader(rig.host)
+		resync := func(opened viewdata.Opened) viewdata.Event {
+			before := len(reader.window.told(opened.ViewID))
+			require.NoError(t, rig.arm.Sync(reader.ctx, opened.ViewID))
+			synctest.Wait()
+			told := reader.window.told(opened.ViewID)[before:]
+			require.Equal(t, []string{viewdata.KindReset, viewdata.KindAnswer}, kindsOf(told))
+			return told[0]
+		}
+		found := rig.open(reader, rig.findPods("busy"))
+		assert.Nil(t, resync(found).State, "a binding that no walk is compared beside")
+
+		changes := rig.open(reader, rig.changesAll())
+		rig.settle()
+		rig.openLink()
+		rig.settle()
+		assert.Nil(t, resync(changes).State, "a view that was built for a signal and asks to be built again")
+	})
+}
+
+// A type of another connection leaves what the index does not know, and the reader loses that connection while the walk that says so is read. What the walk the reader was told said of it
+// still holds the delivery: the change tells of the connection.
+func TestASignalOfWhatLeftTheWalkIsHeldToWhatTheReaderCouldReadBeforeIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWeakLinkRig(t)
+		quiet := rig.quietPods(t, false)
+		reader := rig.hostReader(rig.host)
+		opened := rig.open(reader, rig.changesAll())
+		rig.settle()
+		before := len(reader.window.told(opened.ViewID))
+
+		rig.index.End(quiet, "", true, time.Unix(1, 0))
+		synctest.Wait()
+		release := rig.hold(graphquery.OperationNeighbourhood)
+		rig.unrelated()
+		rig.settleLinks()
+		rig.refuseConnectionTo(reader.owner, "quiet")
+		release()
+		synctest.Wait()
+		for _, event := range reader.window.told(opened.ViewID)[before:] {
+			assert.Nil(t, event.Graph, "nothing is handed to a reader that lost the connection")
+			assert.NotEqual(t, viewdata.KindReset, event.Kind)
+		}
+	})
 }
 
 // unrelated changes a key of the connection busy that moves no link, which tells the watches that read the connection.
@@ -243,7 +342,7 @@ func TestASignalThatOnlyTheWalkCarriesIsHeldToItsConnectionsAtAPullRetry(t *test
 		cursor := first.Cursors[opened.ViewID]
 		offered := pull(cursor)
 		require.NotContains(t, viewAnswerOf(t, first.Events[0]), `"connection":"quiet"`, "what the walk says of the far connection is in no answer")
-		require.Contains(t, kindsOf(offered.Events), viewdata.KindAnswer, "the walk's signal is offered while the reader may read the connection")
+		require.Equal(t, []string{viewdata.KindReset, viewdata.KindAnswer}, kindsOf(offered.Events), "the walk's signal is offered while the reader may read the connection")
 
 		rig.refuseConnectionTo(reader.owner, "quiet")
 		for _, event := range pull(cursor).Events {
@@ -345,6 +444,20 @@ func TestAWalkThatFailsTellsNoAnswerAndTheNextOneIsNoOtherLink(t *testing.T) {
 		assert.NotEqual(t, viewdata.PhaseDenied, failed[0].State.Phase)
 		assert.NotEqual(t, viewdata.PhaseReady, failed[0].State.Phase)
 
+		rig.mu.Lock()
+		rig.invalid = nil
+		rig.mu.Unlock()
+
+		// Another walk fails after a read that says what the readers hold: that they were told of a failure is no reason to tell it again.
+		release = rig.hold(graphquery.OperationNeighbourhood)
+		rig.unrelated()
+		rig.settleLinks()
+		rig.mu.Lock()
+		rig.invalid = resourcev2.NewError("RESET_REQUIRED", "The authority of the route changed.")
+		rig.mu.Unlock()
+		release()
+		synctest.Wait()
+		require.Len(t, reader.window.told(opened.ViewID), before+1, "a second failure tells nothing, and no answer")
 		rig.mu.Lock()
 		rig.invalid = nil
 		rig.mu.Unlock()

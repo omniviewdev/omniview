@@ -521,9 +521,11 @@ func (u *graphUpstream) readAnswer(first bool) {
 	var linked []graphquery.WatchConnection
 	var walkErr error
 	if err == nil && isChanges && !changes.feed() {
+		// What the reader may read of the last walk is taken before this one: a connection that it loses from here on holds the delivery, though this walk says nothing of it.
+		held := u.heldBefore()
 		walk, linked, walkErr = u.signalWalk(changes)
 		if walk != nil {
-			u.pin(&encoded.answer, walk)
+			pin(&encoded.answer, walk, held)
 		}
 	}
 	// An answer whose walk could not be read is told when it is another. One that says what the readers hold is left as it is: they are told of the failure and no more.
@@ -550,26 +552,34 @@ func (u *graphUpstream) unlike(encoded graphEncoded) bool {
 	return u.pic.answer == nil || encoded.identity != u.pic.identity
 }
 
-// pin adds to what the delivery of an answer is held to the connections that the walk beside it was read from: those of this walk, and those of the walk the readers were told that the
-// reader may still read. A signal is that the two differ, so a reader that loses one of them before it is handed the answer is told nothing; one that had lost it before this read is told
-// what is left.
-func (u *graphUpstream) pin(answer *graphAnswer, walk *walkSignal) {
+// heldBefore are the connections that the walk the readers were told was read from and that the reader may read now.
+func (u *graphUpstream) heldBefore() graphDisclosures {
 	u.mu.Lock()
-	var held graphDisclosures
+	var told graphDisclosures
 	if u.pic.walk != nil {
-		held = u.pic.walk.far
+		told = u.pic.walk.far
 	}
 	u.mu.Unlock()
+	v := u.anyView()
+	if v == nil || len(told) == 0 {
+		return nil
+	}
+	held := make(graphDisclosures, len(told))
+	for key := range told {
+		if u.arm.permitsConnection(v.ctx, v.opener, u.verb.operation, key) {
+			held[key] = struct{}{}
+		}
+	}
+	return held
+}
+
+// pin adds to what the delivery of an answer is held to the connections that the walk beside it was read from, and those of the walk before it (heldBefore). A signal is that the two
+// differ, so a reader that loses one of them before it is handed the answer is told nothing; one that had lost it before this read is told what is left.
+func pin(answer *graphAnswer, walk *walkSignal, held graphDisclosures) {
 	far := make(graphDisclosures, len(answer.far)+len(walk.far)+len(held))
 	maps.Copy(far, answer.far)
 	maps.Copy(far, walk.far)
-	if v := u.anyView(); v != nil {
-		for key := range held {
-			if u.arm.permitsConnection(v.ctx, v.opener, u.verb.operation, key) {
-				far[key] = struct{}{}
-			}
-		}
-	}
+	maps.Copy(far, held)
 	answer.far = far
 }
 

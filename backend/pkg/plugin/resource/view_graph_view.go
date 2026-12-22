@@ -42,6 +42,8 @@ type graphView struct {
 	refused      bool
 	removed      bool
 	begun        bool
+	// announced says that the view was told a reset of the delivery of the generation that is not begun yet.
+	announced    bool
 	revision     uint64
 	generation   string
 	sequence     uint64
@@ -67,7 +69,7 @@ func newGraphView(ctx context.Context, arm *GraphViewArm, up *graphUpstream, ope
 	v := &graphView{
 		id: id, owner: opener.Principal().Owner(), arm: arm, up: up, opener: opener, ctx: ctx, cursors: viewdata.Cursors{Current: cursor, Next: ""},
 		detached: atomic.Bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, hidden: new(viewdata.Hidden), synced: false, again: false, refused: false, removed: false, begun: false, revision: 0, generation: "", sequence: 0,
+		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, hidden: new(viewdata.Hidden), synced: false, again: false, refused: false, removed: false, begun: false, announced: false, revision: 0, generation: "", sequence: 0,
 		seenAnswer: 0, seenEpoch: 0, seenDeltas: 0, seenState: 0, seenDegraded: false,
 	}
 	go v.run()
@@ -210,6 +212,8 @@ func (v *graphView) next() (viewdata.Item, bool) {
 	if v.again || v.begun && pic.epoch != v.seenEpoch {
 		v.again = false
 		if v.begun {
+			// The walk beside the answer moved and the answer did not: that the view is built again is itself what moved.
+			signalled := pic.epoch != v.seenEpoch && pic.epoch == pic.signalled
 			v.begun = false
 			v.revision++
 			if v.sequence > 0 {
@@ -218,10 +222,11 @@ func (v *graphView) next() (viewdata.Item, bool) {
 				event := v.eventLocked(viewdata.KindReset)
 				event.Reset = &viewdata.HostSourceViewReset{Reason: graphResetReason, Message: "The view is built again."}
 				var bytes int
-				if pic.epoch == pic.signalled {
-					// That the view is built again is itself what moved: with the state it is no bare control, and is held to the admission of the picture as the answer is.
+				if signalled {
+					// With the state it is no bare control, and is held to the admission of the picture as the answer is. So it is of the delivery of the generation it announces.
 					state := pic.state
 					event.State, bytes = &state, viewdata.StateBytes
+					v.announced = true
 				}
 				return v.itemLocked(event, bytes), true
 			}
@@ -230,7 +235,11 @@ func (v *graphView) next() (viewdata.Item, bool) {
 	if !v.begun {
 		v.begun, v.generation, v.sequence = true, uuid.NewString(), 0
 		v.seenAnswer, v.seenDeltas, v.seenState, v.seenEpoch, v.seenDegraded = 0, 0, 0, pic.epoch, false
-		v.revision++
+		// A revision of its own would retire the reset that announced this generation, with what came before it, before a window that waits was told it.
+		if !v.announced {
+			v.revision++
+		}
+		v.announced = false
 		if pic.answer == nil && pic.state.Phase == viewdata.PhaseLoading {
 			// The reader holds a view that is loading until it is told otherwise: that is not news.
 			v.seenState = pic.stateVersion
