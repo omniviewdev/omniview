@@ -1149,7 +1149,8 @@ describe('an edit on the schema page of one object', () => {
   // Values the schema marks write-only: the form masks them, and the YAML to edit holds a placeholder for each.
   const SECRETS_SCHEMA = {
     definitions: {
-      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, slots: { $ref: '#/definitions/n4' } } },
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, password: { $ref: '#/definitions/n3' }, keys: { $ref: '#/definitions/n6' }, slots: { $ref: '#/definitions/n4' } } },
+      n6: { type: 'object', additionalProperties: { $ref: '#/definitions/n3' } },
       n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
       n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
       n5: { type: 'object', properties: { name: { $ref: '#/definitions/n2' }, key: { $ref: '#/definitions/n3' } } },
@@ -1196,16 +1197,47 @@ describe('an edit on the schema page of one object', () => {
     expect(await reviewed(user)).toEqual(map({ label: text('old'), token: text('top-secret'), slots: list(slots) }));
   });
 
+  const misplaced = (pointer: string) => `A placeholder of a write-only value stands where it cannot mean that value, at ${pointer}. Put it back, or type a value.`;
+  const refusedAt = async (user: ReturnType<typeof userEvent.setup>, pointer: string) => {
+    await press(user, 'Review');
+    await says(misplaced(pointer));
+    expect(sent('Preview')).toEqual([]);
+  };
+
   it.each([
-    ['where no write-only value is', 'label: old', 'label: <kept write-only value 1>'],
-    ['in the place of another field\'s value', 'key: <kept write-only value 2>', 'key: <kept write-only value 1>'],
-    ['twice', '  - name: b\n', '  - name: c\n    key: <kept write-only value 2>\n  - name: b\n'],
-  ])('never sends a placeholder put %s', async (_case, from, to) => {
+    ['where no write-only value is', 'label: old', 'label: <kept write-only value 1>', '/label'],
+    ['in the place of another field\'s value', 'key: <kept write-only value 2>', 'key: <kept write-only value 1>', '/slots/0/key'],
+    ['twice', '  - name: b\n', '  - name: c\n    key: <kept write-only value 2>\n  - name: b\n', '/slots/1/key'],
+  ])('never sends a placeholder put %s', async (_case, from, to, pointer) => {
     const { user, editor } = await editSecrets();
     type(editor, from, to);
-    await press(user, 'Review');
-    await says('A placeholder of a write-only value stands where it cannot mean that value. Put it back, or type a value.');
-    expect(sent('Preview')).toEqual([]);
+    await refusedAt(user, pointer);
+  });
+
+  it.each([
+    ['before it, in a write-only field', 'token: <kept write-only value 1>', 'token: Bearer <kept write-only value 1>', '/token'],
+    ['after it, in a write-only field', 'token: <kept write-only value 1>', 'token: <kept write-only value 1>-next', '/token'],
+    ['as a block of text, in a write-only field', 'token: <kept write-only value 1>', 'token: |\n  <kept write-only value 1>', '/token'],
+    ['before it, in a plain field', 'label: old', 'label: Bearer <kept write-only value 1>', '/label'],
+    ['after it, in a plain field', 'label: old', 'label: <kept write-only value 1>-next', '/label'],
+    ['as a block of text, in a plain field', 'label: old', 'label: |\n  <kept write-only value 1>', '/label'],
+    ['before it, in an element of a list', 'key: <kept write-only value 2>', 'key: Bearer <kept write-only value 2>', '/slots/0/key'],
+    ['in the name of a field', 'label: old', 'label: old\nnot <kept write-only value 1>: x', '/not <kept write-only value 1>'],
+    ['in the name of a field of an element', '  - name: a\n', '  - name: a\n    <kept write-only value 2>: x\n', '/slots/0/<kept write-only value 2>'],
+  ])('never sends text that holds a placeholder %s', async (_case, from, to, pointer) => {
+    const { user, editor } = await editSecrets();
+    type(editor, from, to);
+    await refusedAt(user, pointer);
+  });
+
+  it.each([
+    ['under another name of its map', '  a: <kept write-only value 2>', '  b: <kept write-only value 2>', '/keys/b'],
+    ['in another field', 'token: <kept write-only value 1>', 'password: <kept write-only value 1>', '/password'],
+    ['of no stored value, over a stored one', 'token: <kept write-only value 1>', 'token: <kept write-only value 9>', '/token'],
+  ])('keeps the stored value from being removed by its placeholder %s', async (_case, from, to, pointer) => {
+    const { user } = await openRack(map({ label: text('old'), token: text('top-secret'), keys: map({ a: text('key-of-a') }) }));
+    type(await editYaml(user, SECRETS_SCHEMA), from, to);
+    await refusedAt(user, pointer);
   });
 
   it('reads a placeholder in a write-only place as no change', async () => {
