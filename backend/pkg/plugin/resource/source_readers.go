@@ -99,13 +99,19 @@ func (s *sourceSession) admitReader(ctx context.Context, operation string, targe
 	return err
 }
 
+// asks is what the interest asked to read, under the binding that current names.
+func (i *sourceInterest) asks(current resourcev2.ReadTarget) resourcev2.ReadTarget {
+	target := i.target
+	target.Provider, target.Authority = current.Provider, current.Authority
+	return target
+}
+
 // readmit asks the host again for the admission that let in an interest that holds no view: its own principal and operation, for what it asked to read, under the
 // binding its session has now.
 func (i *sourceInterest) readmit() error {
 	s := i.session
-	target := i.target
 	s.mu.Lock()
-	target.Provider, target.Authority = s.target.Provider, s.target.Authority
+	target := i.asks(s.target)
 	s.mu.Unlock()
 	_, err := s.coordinator.ctrl.boundary.Admit(context.WithoutCancel(i.ctx), i.operation, sourceAccess(s.pluginID, target, s.object))
 	return err
@@ -140,8 +146,8 @@ func (i *sourceInterest) refuseDenied(end error) {
 	}
 }
 
-// maxOpenAdmissionRounds is how many times admitOpen asks about the readers of a session, those that came while it was asking included, before it gives the session
-// up.
+// maxOpenAdmissionRounds is how many times admitOpen asks about the readers of a session before it gives the session up: each change of who reads it, and each call
+// that was lost while the open was made as it, asks about all of them again.
 const maxOpenAdmissionRounds = 4
 
 // openHolder is one interest that holds a session, as the host is asked about it before the session is opened.
@@ -154,90 +160,158 @@ type openHolder struct {
 var errSourceOpenContended = resourcev2.NewError(scopeCodeResetRequired, "The readers of this source changed while it was opened. Open it again.")
 
 // admitOpen asks the host, immediately before a session asks its plugin to open it (the first open, a refresh, a recovery, the reopen after a backoff), about every
-// interest that holds the session, each as itself, and then about the principal that the open is made as. A refusal is of one interest: that one is retired with the
-// host's refusal, and the session is opened for the others. It returns the context the plugin is asked with, and false when the open is not to be made.
+// interest that holds the session, each as itself, and then about the principal that the open is made as, and makes the open. A refusal is of one interest: that one
+// is retired with the host's refusal, and the session is opened for the others. It returns what open returned, and false when the open is not to be made.
 //
-//   - The answers are of the attempt, target and binding they were asked for, and are applied only while the session is still those, and only once every interest
-//     that holds it has one: readers that came meanwhile are asked in a further round. A session that still has unasked readers after maxOpenAdmissionRounds is
+//   - The answers are of the attempt, target and binding they were asked for, and of the interests there were then, each as it held the session. When any of those
+//     changes, every one is asked again, and nobody is retired or admitted on the answers before. A session that changes through maxOpenAdmissionRounds rounds is
 //     given up, and its readers are told to read again.
 //   - The open is made as the session's own principal. An agent has no principal but its calls: its session is opened as a call that holds it and is admitted, the
 //     one it was last opened as while that one is, and is that call's from then on.
-//   - The principal the open is made as is asked last, and nothing is waited for between its answer and the open.
+//   - The refused readers are torn down first, the principal the open is made as is asked last, and a call's open lasts only as long as the call does
+//     (dispatchOpen).
 //   - A session that nobody is left to read is closed.
 //
 // The host is asked under no lock.
-func (s *sourceSession) admitOpen(ctx context.Context, generation string) (context.Context, bool) {
-	answers := openAnswers{stamp: readerStamp{}, holders: make(map[*sourceInterest]bool), opened: nil, carrier: nil, refusal: nil} //nolint:exhaustruct // The zero stamp is of no session.
-	for round := 0; ; round++ {
-		holders, unasked, step := s.settleOpen(&answers, generation, round == maxOpenAdmissionRounds)
+func (s *sourceSession) admitOpen(ctx context.Context, generation string, open func(context.Context) (resourcev2.SourceStream, error)) (resourcev2.SourceStream, bool, error) {
+	answers := openAnswers{stamp: readerStamp{}, holders: make(map[*sourceInterest]openAnswer), asked: false, opened: nil, carrier: nil, refusal: nil, rounds: 0} //nolint:exhaustruct // The zero stamp is of no session.
+	for {
+		holders, step := s.settleOpen(&answers, generation)
 		switch step {
 		case openDropped:
-			return nil, false
+			return nil, false, nil
+		case openAskHolders:
+			answers.rounds++
+			for _, holder := range holders {
+				answers.holders[holder.interest] = openAnswer{given: holder.given, admitted: s.askOpenHolder(holder, answers.stamp.target)}
+			}
+		case openAskPrincipal:
+			answers.asked = true
+			answers.opened, answers.carrier, answers.refusal = s.askOpenPrincipal(ctx, answers.stamp.target, holders, answers.holders)
 		case openReady:
-			return answers.opened, true
-		case openAsk:
+			stream, lost, err := s.dispatchOpen(&answers, open)
+			if !lost {
+				s.passTo(generation, answers.carrier)
+				return stream, true, err
+			}
+			// The call the open was made as is gone: everyone is asked again.
+			clear(answers.holders)
+			answers.forgetPrincipal()
 		}
-		for _, holder := range unasked {
-			answers.holders[holder.interest] = s.askOpenHolder(holder, answers.stamp.target)
-		}
-		answers.opened, answers.carrier, answers.refusal = s.askOpenPrincipal(ctx, answers.stamp.target, holders, answers.holders)
 	}
 }
+
+// openAnswer is what the host answered of one interest, and how the interest held the session when it was asked.
+type openAnswer struct{ given, admitted bool }
 
 // openAnswers is what the host has answered about a session that is about to be opened.
 type openAnswers struct {
 	// stamp is the attempt, target and binding the answers are of.
 	stamp   readerStamp
-	holders map[*sourceInterest]bool
-	// opened is the context of the open, and carrier the interest whose call an agent's session is opened as.
+	holders map[*sourceInterest]openAnswer
+	// asked says that the principal of the open was asked about since the holders last changed. opened is then the context of the open, carrier the interest whose
+	// call an agent's session is opened as, and refusal the host's answer when it refuses the session's own principal.
+	asked   bool
 	opened  context.Context
 	carrier *sourceInterest
-	// refusal is the host's answer when it refuses the session's own principal.
 	refusal error
+	// rounds is how many times the holders were asked about.
+	rounds int
+}
+
+func (a *openAnswers) forgetPrincipal() {
+	a.asked, a.opened, a.carrier, a.refusal = false, nil, nil, nil
 }
 
 type openStep uint8
 
 const (
-	openDropped openStep = iota // The open is not made.
-	openAsk                     // The host has readers or a principal to be asked about.
-	openReady                   // The open is made now.
+	openDropped      openStep = iota // The open is not made.
+	openAskHolders                   // The host is to be asked about every holder.
+	openAskPrincipal                 // The host is to be asked about the principal of the open.
+	openReady                        // The open is made now.
 )
 
-// settleOpen applies the answers to the session as it is now, under its locks, and says what comes next: the holders there are and the ones the host has yet to be
-// asked about, when it is to be asked. A holder it refused is retired. last says that the host is not asked again.
-func (s *sourceSession) settleOpen(answers *openAnswers, generation string, last bool) ([]openHolder, []openHolder, openStep) {
+// next says what comes after the answers, for the holders there are now, and which of them the host refused. It forgets the answers that no longer hold.
+func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
+	if !a.of(holders) {
+		clear(a.holders)
+		a.forgetPrincipal()
+		return nil, openAskHolders
+	}
+	var refused []*sourceInterest
+	for _, holder := range holders {
+		if !a.holders[holder.interest].admitted {
+			refused = append(refused, holder.interest)
+			delete(a.holders, holder.interest)
+		}
+	}
+	switch {
+	case len(refused) != 0:
+		// The principal of the open is asked once they are gone.
+		a.forgetPrincipal()
+		return refused, openAskPrincipal
+	case !a.asked:
+		return nil, openAskPrincipal
+	case a.refusal != nil || a.opened != nil:
+		return nil, openReady
+	}
+	// Nobody who holds the session could open all of it.
+	clear(a.holders)
+	a.forgetPrincipal()
+	return nil, openAskHolders
+}
+
+// of says that there is an answer for each of the holders, as it holds the session now, and for nobody else.
+func (a *openAnswers) of(holders []openHolder) bool {
+	if len(holders) != len(a.holders) {
+		return false
+	}
+	for _, holder := range holders {
+		if answer, asked := a.holders[holder.interest]; !asked || answer.given != holder.given {
+			return false
+		}
+	}
+	return true
+}
+
+// settleOpen applies the answers to the session as it is now, under its locks, and says what comes next, with the holders there are to ask about. The holders the
+// host refused are retired, and torn down, before it returns.
+func (s *sourceSession) settleOpen(answers *openAnswers, generation string) ([]openHolder, openStep) {
 	sc := s.coordinator
 	s.mu.Lock()
 	if s.closed || s.generation != generation {
 		s.mu.Unlock()
-		return nil, nil, openDropped
+		return nil, openDropped
 	}
 	sc.mu.Lock()
 	if !s.objectReadCurrentLocked() {
 		s.retireObjectReadLocked()
 		sc.mu.Unlock()
 		s.mu.Unlock()
-		return nil, nil, openDropped
+		return nil, openDropped
 	}
 	if current := s.stampLocked(); !current.same(answers.stamp) {
-		answers.stamp, answers.opened, answers.carrier, answers.refusal = current, nil, nil, nil
+		answers.stamp = current
 		clear(answers.holders)
 	}
-	holders, unasked, refused := sc.openHoldersLocked(s, answers.holders)
+	holders := sc.openHoldersLocked(s)
+	refused, step := answers.next(holders)
+	for _, interest := range refused {
+		interest.refused = true
+	}
 	views := sc.retireReadersLocked(s, refused)
-	ready := len(unasked) == 0 && (answers.refusal != nil || answers.opened != nil && (answers.carrier == nil || !answers.carrier.closed))
+	holders = slices.DeleteFunc(holders, func(h openHolder) bool { return h.interest.closed })
 	unheld := len(holders) == 0
 	closing := unheld && sc.sessions[s.key] == s
 	switch {
 	case closing:
 		sc.removeSessionLocked(s)
 	case unheld:
-	case ready && answers.carrier != nil:
-		s.passToLocked(answers.carrier)
-	case !ready && last:
+	case step == openAskHolders && answers.rounds == maxOpenAdmissionRounds:
 		s.rebindFailedLocked(errSourceOpenContended)
 		sc.leaveKeyLocked(s)
+		step = openDropped
 	}
 	sc.mu.Unlock()
 	s.mu.Unlock()
@@ -245,47 +319,66 @@ func (s *sourceSession) settleOpen(answers *openAnswers, generation string, last
 	switch {
 	case closing:
 		s.closeWithoutJoin()
-		return nil, nil, openDropped
+		return nil, openDropped
 	case unheld:
-		return nil, nil, openDropped
-	case ready && answers.refusal != nil:
+		return nil, openDropped
+	case step == openReady && answers.refusal != nil:
 		s.receiveError(generation, nil, answers.refusal)
-		return nil, nil, openDropped
-	case ready:
-		return nil, nil, openReady
-	case last:
-		return nil, nil, openDropped
+		return nil, openDropped
 	}
-	return holders, unasked, openAsk
+	return holders, step
 }
 
-// openHoldersLocked sorts the interests that hold the session by what the host answered of them: those it has not refused, those of them it has not been asked
-// about, and those it refused, which are marked. The caller holds the session's lock and the coordinator's.
-func (sc *sourceCoordinator) openHoldersLocked(s *sourceSession, answers map[*sourceInterest]bool) ([]openHolder, []openHolder, []*sourceInterest) {
-	var holders, unasked []openHolder
-	var refused []*sourceInterest
+// openHoldersLocked is every interest that holds the session. The caller holds the session's lock and the coordinator's.
+func (sc *sourceCoordinator) openHoldersLocked(s *sourceSession) []openHolder {
+	var holders []openHolder
 	for _, interest := range sc.interests {
-		if interest.session != s || interest.closed {
-			continue
-		}
-		admitted, asked := answers[interest]
-		if asked && !admitted {
-			interest.refused = true
-			refused = append(refused, interest)
-			continue
-		}
-		holder := openHolder{interest: interest, given: interest.holdsView || interest.demand}
-		holders = append(holders, holder)
-		if !asked {
-			unasked = append(unasked, holder)
+		if interest.session == s && !interest.closed {
+			holders = append(holders, openHolder{interest: interest, given: interest.holdsView || interest.demand})
 		}
 	}
-	return holders, unasked, refused
+	return holders
 }
 
-// passToLocked makes the session, from now on, that of the call it is opened as. The caller holds the session's lock.
-func (s *sourceSession) passToLocked(carrier *sourceInterest) {
-	if held, _ := invocation.FromContext(s.ctx); held.Principal() != carrier.ctxPrincipal() {
+// dispatchOpen makes the open that the host admitted. The open of an agent's session is made as a call, and holds only as long as that call does: it is abandoned
+// when the call ends or is revoked while it is made, and a stream that was opened as a call the host no longer admits is closed. The second result says so: the open
+// is then still to be made.
+func (s *sourceSession) dispatchOpen(answers *openAnswers, open func(context.Context) (resourcev2.SourceStream, error)) (resourcev2.SourceStream, bool, error) {
+	if answers.carrier == nil {
+		stream, err := open(answers.opened)
+		return stream, false, err
+	}
+	call := answers.carrier.ctx
+	ctx, cancel := context.WithCancel(answers.opened)
+	stop := context.AfterFunc(call, cancel)
+	var stream resourcev2.SourceStream
+	if call.Err() == nil {
+		var err error
+		stream, err = open(ctx)
+		if stop() && call.Err() == nil && invocation.Recheck(ctx) == nil {
+			// The stream that was made lives on after the call, on a context that ends with the attempt.
+			if err != nil {
+				cancel()
+			}
+			return stream, false, err
+		}
+	}
+	stop()
+	cancel()
+	if stream != nil {
+		stream.Close()
+	}
+	return nil, true, nil
+}
+
+// passTo makes the session, from now on, that of the call it was opened as.
+func (s *sourceSession) passTo(generation string, carrier *sourceInterest) {
+	if carrier == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if held, _ := invocation.FromContext(s.ctx); s.generation == generation && held.Principal() != carrier.ctxPrincipal() {
 		s.ctx, _ = invocation.Carry(s.ctx, carrier.ctx)
 		s.principal = carrier.ctxPrincipal()
 	}
@@ -301,9 +394,9 @@ func (s *sourceSession) askOpenHolder(holder openHolder, target resourcev2.ReadT
 }
 
 // askOpenPrincipal asks the host about the principal that the session is opened as, and returns the context of the open. For an agent's session it is one of the
-// calls that hold the session, which is returned too: a call that the host refuses here is refused as a reader, in answers. For any other it is the session's own, and
-// refusal is the host's answer when it refuses that. It returns no context when there is nobody to open it as yet. The host is asked under no lock.
-func (s *sourceSession) askOpenPrincipal(ctx context.Context, target resourcev2.ReadTarget, holders []openHolder, answers map[*sourceInterest]bool) (context.Context, *sourceInterest, error) {
+// calls that hold the session and have not ended, which is returned too: a call that the host refuses as a reader is so answered. For any other it is the session's
+// own, and the error is the host's answer when it refuses that. It returns no context when there is nobody who can open the session. The host is asked under no lock.
+func (s *sourceSession) askOpenPrincipal(ctx context.Context, target resourcev2.ReadTarget, holders []openHolder, answers map[*sourceInterest]openAnswer) (context.Context, *sourceInterest, error) {
 	c := s.coordinator.ctrl
 	read := sourceAccess(s.pluginID, target, s.object)
 	if s.audience.Class() != access.ClassAgent {
@@ -317,11 +410,11 @@ func (s *sourceSession) askOpenPrincipal(ctx context.Context, target resourcev2.
 		holders[0], holders[i] = holders[i], holders[0]
 	}
 	for _, holder := range holders {
-		if !answers[holder.interest] {
+		if holder.interest.ctx.Err() != nil {
 			continue
 		}
 		if !s.askOpenHolder(holder, target) {
-			answers[holder.interest] = false
+			answers[holder.interest] = openAnswer{given: holder.given, admitted: false}
 			continue
 		}
 		carried, ok := invocation.Carry(ctx, holder.interest.ctx)
@@ -329,11 +422,25 @@ func (s *sourceSession) askOpenPrincipal(ctx context.Context, target resourcev2.
 			continue
 		}
 		// The relay admits a call for the operation it is bound to, and the open reads all that the session reads.
-		if opened, err := c.admit(carried, holder.interest.operation, read); err == nil {
+		opened, err := c.admit(carried, holder.interest.operation, read)
+		if err == nil {
 			return opened, holder.interest, nil
+		}
+		// A refusal of the very grant that makes the call a reader ends that. One of more than it asked for only says that it cannot open the source.
+		if _, denied := sourceFailureClass(err); denied && s.readsBy(holder, target, read) {
+			answers[holder.interest] = openAnswer{given: holder.given, admitted: false}
+			continue
 		}
 	}
 	return nil, nil, nil
+}
+
+// readsBy says that the holder reads the session by the grant that the open asks for: its own operation on read.
+func (s *sourceSession) readsBy(holder openHolder, target resourcev2.ReadTarget, read invocation.Target) bool {
+	if holder.given {
+		return holder.interest.operation == observedWatchOperation
+	}
+	return reflect.DeepEqual(sourceAccess(s.pluginID, holder.interest.asks(target), s.object), read)
 }
 
 // ctxPrincipal is the principal that the interest was let in as.

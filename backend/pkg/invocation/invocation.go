@@ -43,6 +43,19 @@ func (k Kind) Valid() bool {
 
 type principalKey struct{}
 type requestKey struct{}
+type carriedKey struct{}
+
+// carried is the call whose principal and request a context was given by [Carry].
+type carried struct {
+	principal Principal
+	call      context.Context
+}
+
+// callEnded says that ctx was given principal from a call that has ended.
+func callEnded(ctx context.Context, principal Principal) bool {
+	from, ok := ctx.Value(carriedKey{}).(carried)
+	return ok && from.principal == principal && from.call.Err() != nil
+}
 
 // Principal can only be issued by native host code. Initial generation reserves
 // an ownership slot; it does not implement revocation or policy change detection.
@@ -181,7 +194,7 @@ func (r Request) Target() Target       { return r.target.clone() }
 func (r Request) Principal() Principal { return r.principal }
 func (r Request) OwnedBy(ctx context.Context) bool {
 	principal, ok := ctx.Value(principalKey{}).(Principal)
-	return ok && principal.owner != "" && principal == r.principal
+	return ok && principal.owner != "" && principal == r.principal && !callEnded(ctx, principal)
 }
 func FromContext(ctx context.Context) (Request, bool) {
 	if ctx == nil {
@@ -193,12 +206,17 @@ func FromContext(ctx context.Context) (Request, bool) {
 
 // Carry gives ctx the principal and the admitted request of from, and keeps everything else of ctx, its lifetime included. It is for work that several admitted
 // callers share and that passes from the call of one to the call of another. It admits nothing, and says false, with ctx as it was, when from holds no request of
-// its own principal.
+// its own principal. What is carried is of the call of from: once from is done, the principal admits and owns nothing on the context returned.
 func Carry(ctx, from context.Context) (context.Context, bool) {
 	request, ok := FromContext(from)
 	if !ok || !request.OwnedBy(from) {
 		return ctx, false
 	}
+	call := from
+	if earlier, carries := from.Value(carriedKey{}).(carried); carries && earlier.principal == request.principal {
+		call = earlier.call
+	}
+	ctx = context.WithValue(ctx, carriedKey{}, carried{principal: request.principal, call: call})
 	return context.WithValue(context.WithValue(ctx, principalKey{}, request.principal), requestKey{}, request), true
 }
 
@@ -298,6 +316,9 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 	}
 	if operation == "" {
 		return ctx, apperror.ForResource(apperror.New(apperror.TypeValidation, 400, "Invalid request", "An operation is required."), requestID)
+	}
+	if callEnded(ctx, principal) {
+		return ctx, apperror.ForResource(apperror.Forbidden("Access denied", "The call of this request has ended."), requestID)
 	}
 	target = target.clone()
 	// Every caller but the host and its windows requires the host's authorizer. A missing

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,6 +33,53 @@ func (p *ownerPolicy) next(owner string, act func() error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.asked[owner] = act
+}
+
+// atQuestion runs act when the host asks about owner for the nth time from now, before the host is answered.
+func (p *ownerPolicy) atQuestion(owner string, n int, act func()) {
+	p.next(owner, func() error {
+		if n > 1 {
+			p.atQuestion(owner, n-1, act)
+		} else {
+			act()
+		}
+		return nil
+	})
+}
+
+// openingCall is how many questions about the call that carries a reopen end with the one that admits the open: the first of the call as a reader, the second of it
+// again as the one to carry the open, the third of the open.
+const openingCall = 3
+
+// duringOpener runs during in the first open that it is asked for, before the plugin is.
+type duringOpener struct {
+	resourcev2.SourceStreamOpener
+	during func(context.Context) error
+	used   atomic.Bool
+}
+
+func (o *duringOpener) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
+	if o.used.CompareAndSwap(false, true) {
+		if err := o.during(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return o.SourceStreamOpener.OpenSourceStream(ctx, request)
+}
+
+// during has the next open of the session run act first.
+func during(s *sourceSession, act func(context.Context) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.opener = &duringOpener{SourceStreamOpener: s.opener, during: act}
+}
+
+// openedAs is the principal that the plugin was asked to open as.
+func openedAs(t *testing.T, open scriptedSourceOpen) invocation.Principal {
+	t.Helper()
+	request, ok := invocation.FromContext(open.ctx)
+	require.True(t, ok)
+	return request.Principal()
 }
 
 // hold keeps the next question about owner waiting: the first channel is closed when the host asks, and a send on the second answers it.
@@ -83,7 +131,13 @@ func agentCalls(t *testing.T, ctrl *controller, n int) []*invocation.Scope {
 // holdCollection is an interest in the widgets' collection that holds no view, as a graph read of a call holds one.
 func holdCollection(t *testing.T, ctrl *controller, caller *invocation.Scope, target resourcev2.ReadTarget) *sourceInterest {
 	t.Helper()
-	admitted, err := ctrl.admit(caller.Context(t.Context()), viewdata.OperationOpen, readTarget("p1", target))
+	return holdCollectionIn(caller.Context(t.Context()), t, ctrl, target)
+}
+
+// holdCollectionIn is holdCollection for a call of the context ctx.
+func holdCollectionIn(ctx context.Context, t *testing.T, ctrl *controller, target resourcev2.ReadTarget) *sourceInterest {
+	t.Helper()
+	admitted, err := ctrl.admit(ctx, viewdata.OperationOpen, readTarget("p1", target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(admitted, "p1", target, "ifSupported")
 	require.NoError(t, err)
@@ -374,6 +428,194 @@ func TestAReopenThatKeepsGainingReadersIsGivenUp(t *testing.T) {
 		answerWidgets(t, provider, "w1")
 		synctest.Wait()
 		require.True(t, readsWidget(t, reacquired, target.Target, "w1"))
+	})
+}
+
+// The host's last word on a call is the one for the open itself. A call refused there lost what it was asked about, and is a reader no longer.
+func TestACallRefusedAsTheOpenIsAdmittedIsNoLongerAReader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		first := holdCollection(t, ctrl, calls[0], target.Target)
+		open := answerWidgets(t, provider, "w1")
+		second := holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		policy.atQuestion(calls[0].Principal().Owner(), openingCall, func() { policy.revoke(calls[0].Principal().Owner()) })
+		backoffElapses(open)
+
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		requireCode(t, "FORBIDDEN", first.readEnd())
+		require.NoError(t, second.readEnd())
+	})
+}
+
+// A reader that asked for less than its source reads cannot carry the open of all of it, and keeps what it asked for.
+func TestACallThatMayNotOpenAllOfItsSourceKeepsWhatItAskedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		narrow := holdCollection(t, ctrl, calls[0], target.Target)
+		open := answerWidgets(t, provider, "w1")
+		holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		ctrl.sources.mu.Lock()
+		narrow.target.Scope = resourcev2.QueryScope{oneOfScope("team", "blue"), {Dimension: "name", Match: resourcev2.ScopeAny}}
+		ctrl.sources.mu.Unlock()
+		everything := readTarget("p1", target.Target).Scope["query-scope"]
+		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, at invocation.Target) error {
+			if principal == calls[0].Principal() && at.Scope["query-scope"] == everything {
+				return errReaderRefused
+			}
+			return nil
+		}))
+		backoffElapses(open)
+
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		require.NoError(t, narrow.readEnd())
+		require.True(t, readsWidget(t, narrow, target.Target, "w1"))
+	})
+}
+
+// What the host answered of a reader holds for the readers there were then: when another comes, each is asked again.
+func TestAReaderThatJoinsHasEveryReaderAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		holder, _ := windowScope(t, ctrl)
+		held := holdCollection(t, ctrl, holder, target.Target)
+		open := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+
+		// The host admits the reader once more, and revokes it right after.
+		owner := holder.Principal().Owner()
+		asked, answer := make(chan struct{}), make(chan struct{})
+		policy.next(owner, func() error {
+			policy.atQuestion(owner, 1, func() { policy.revoke(owner) })
+			close(asked)
+			<-answer
+			return nil
+		})
+		backoffElapses(open)
+		<-asked
+		joiner, _ := windowScope(t, ctrl)
+		joined := holdCollection(t, ctrl, joiner, target.Target)
+		close(answer)
+		synctest.Wait()
+
+		answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		requireCode(t, "FORBIDDEN", held.readEnd())
+		require.NoError(t, joined.readEnd())
+	})
+}
+
+// A call that ends once the host has admitted its open does not make it: another call that holds the source does.
+func TestACallThatEndsAsItsOpenIsAdmittedDoesNotCarryIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		ctx, end := context.WithCancel(calls[0].Context(t.Context()))
+		defer end()
+		holdCollectionIn(ctx, t, ctrl, target.Target)
+		open := answerWidgets(t, provider, "w1")
+		second := holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		policy.atQuestion(calls[0].Principal().Owner(), openingCall, end)
+		backoffElapses(open)
+
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		require.NoError(t, second.readEnd())
+		noOpens(t, provider, "one open")
+	})
+}
+
+// An open that is being made as a call is abandoned when the call ends, and made as another.
+func TestAnOpenIsAbandonedWhenItsCallEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		ctx, end := context.WithCancel(calls[0].Context(t.Context()))
+		defer end()
+		first := holdCollectionIn(ctx, t, ctrl, target.Target)
+		open := answerWidgets(t, provider, "w1")
+		second := holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		during(first.session, func(opening context.Context) error {
+			<-opening.Done()
+			return opening.Err()
+		})
+		backoffElapses(open)
+		noOpens(t, provider, "the open is being made")
+		end()
+		synctest.Wait()
+
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		require.NoError(t, second.readEnd())
+	})
+}
+
+// A call revoked while its open is being made does not keep the stream: it is closed, and the source is opened as another.
+func TestAStreamOpenedAsACallRevokedMeanwhileIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		calls := agentCalls(t, ctrl, 2)
+		first := holdCollection(t, ctrl, calls[0], target.Target)
+		open := answerWidgets(t, provider, "w1")
+		second := holdCollection(t, ctrl, calls[1], target.Target)
+		synctest.Wait()
+
+		during(first.session, func(context.Context) error {
+			policy.revoke(calls[0].Principal().Owner())
+			return nil
+		})
+		backoffElapses(open)
+
+		revoked := sourceNextOpen(t, provider)
+		require.Equal(t, calls[0].Principal(), openedAs(t, revoked))
+		again := answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.True(t, streamClosed(revoked))
+		require.Equal(t, calls[1].Principal(), openedAs(t, again))
+		requireCode(t, "FORBIDDEN", first.readEnd())
+		require.NoError(t, second.readEnd())
+	})
+}
+
+// A reader that a recovery refuses before it reads is told the host's refusal when it does.
+func TestAReaderRefusedByARecoveryBeforeItReadsIsToldSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		holder, ctx := windowScope(t, ctrl)
+		admitted, err := ctrl.admit(ctx, viewdata.OperationOpen, readTarget("p1", target.Target))
+		require.NoError(t, err)
+		interest, err := ctrl.sources.acquire(admitted, "p1", target.Target, "ifSupported")
+		require.NoError(t, err)
+		answerWidgets(t, provider, "w1")
+		synctest.Wait()
+
+		policy.revoke(holder.Principal().Owner())
+		recoverRoute(ctrl)
+		synctest.Wait()
+
+		requireCode(t, "FORBIDDEN", ctrl.sources.attachReadInterest(interest))
 	})
 }
 

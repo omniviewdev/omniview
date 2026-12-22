@@ -80,7 +80,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 			target.Authority = authority.Authority
 		}
 	}
-	var retired []*sourceInterest
+	var retired, refused []*sourceInterest
 	for _, interest := range interests {
 		if err != nil {
 			break
@@ -100,7 +100,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		// reader that its own principal refuses leaves the session alone: its
 		// interest is retired with its views, and the other readers keep reading.
 		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, target); admitErr != nil {
-			retired = append(retired, interest)
+			refused = append(refused, interest)
 		}
 	}
 	updates := "none"
@@ -132,7 +132,10 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	// The readers that their own principals refuse leave with their views, in the step that finds the recovery current, so that no reader of a binding that is not the
 	// current one is retired, and no view of a retired reader is published after (retireReadersLocked).
-	retiredViews := sc.retireReadersLocked(s, retired)
+	for _, interest := range refused {
+		interest.refused = true
+	}
+	retiredViews := sc.retireReadersLocked(s, append(retired, refused...))
 	if !sc.hasRecoveryInterestsLocked(s) {
 		empty := !sc.hasInterestsLocked(s)
 		if empty {
