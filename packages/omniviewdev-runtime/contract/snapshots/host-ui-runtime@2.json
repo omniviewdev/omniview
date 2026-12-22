@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 15,
+  "revision": 16,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1874,6 +1874,10 @@
     {
       "key": "member:BindingProjection.fields",
       "since": 0
+    },
+    {
+      "key": "member:BindingProjection.noBody",
+      "since": 16
     },
     {
       "key": "member:BindingResult.data",

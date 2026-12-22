@@ -107,6 +107,57 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 	}
 }
 
+func TestAReaderThatTakesNoBodyIsToldTheIdentityOfARecordAndNoMemberOfIt(t *testing.T) {
+	for _, kind := range []string{"resources", "object"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newAudienceRig(t, nil)
+				_, ctx := rig.window(t)
+				// Read from the text a window sends, as the open of a view does.
+				projection, err := viewdata.DecodeProjection([]byte(`{"noBody":true,"displayName":true}`))
+				require.NoError(t, err)
+				identity := openReader(ctx, t, rig, bindingOfKind(kind, rig), viewdata.Reader{Projection: projection})
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				name := "Alpha"
+				row := podRow(open.request.Target, "a", "3", true, "1")
+				row.DisplayName = &name
+				// The member with the empty name is a member like any other: no pointer stands for no body.
+				row.Record.Body.Map[""] = resourcev2.Value{Kind: "string", String: "unnamed"}
+				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+				synctest.Wait()
+
+				told := func(revision string) {
+					t.Helper()
+					got := toldRows(t, rig, identity)["a"]
+					require.Empty(t, got.Record.Body.Map, "no member of the body reaches the window")
+					require.Equal(t, "Alpha", got.DisplayName)
+					require.Equal(t, "a", got.Record.Reference.Address.ID)
+					require.Equal(t, revision, *got.Record.SourceRevision)
+					require.Equal(t, "partial", got.Record.Coverage.Kind)
+					require.Equal(t, "complete", got.ProjectedFrom, "what the source read is still said")
+					require.Empty(t, got.Facts)
+					encoded, err := json.Marshal(got)
+					require.NoError(t, err)
+					require.NotContains(t, string(encoded), "unnamed")
+					require.NotContains(t, string(encoded), "kept")
+				}
+				told("1")
+				change := podRow(open.request.Target, "a", "4", true, "2")
+				change.DisplayName = &name
+				upserted(open, change)
+				synctest.Wait()
+				told("2")
+			})
+		})
+	}
+}
+
+func TestAProjectionThatTakesNoBodyNamesNoField(t *testing.T) {
+	_, err := viewdata.DecodeProjection([]byte(`{"noBody":true,"fields":["/score"]}`))
+	require.ErrorContains(t, err, "noBody")
+}
+
 func TestViewProjectionKeepsAcquisitionUncertainty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)

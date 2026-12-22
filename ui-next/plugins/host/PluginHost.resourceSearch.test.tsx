@@ -750,7 +750,7 @@ describe('observed resources through the host palette', () => {
       tabs.keep();
     });
     expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
-      { plugin: 'acme', contribution: 'omniview.schema-object', params: { 'connection': 'north', 'id': 'object-valve', 'scope.area': 'east', 'type': 'catalog::v1::Widget' } },
+      { plugin: 'acme', contribution: 'omniview.schema-object', params: { 'connection': 'north', 'id': 'object-valve', 'scope.area': '=east', 'type': 'catalog::v1::Widget' } },
     ]);
   });
 

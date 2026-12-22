@@ -1133,7 +1133,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	id := uuid.NewString()
 	v := newSourceView(s, id, interest.owner, request.TargetID)
 	v.awaitListener = request.binding != nil
-	v.projection, v.fields = request.projection, sourceFields(request.projection.Fields)
+	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
 		v.firstPage = resources.First == viewdata.FirstPage
 	}

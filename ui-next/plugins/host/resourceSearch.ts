@@ -314,7 +314,12 @@ function schemaRoute(owner: PluginEntry & { readonly phase: 'ready' }, connectio
     return undefined;
   }
 
-  const { page, params = {} } = schemaObjectTarget(address);
+  const target = schemaObjectTarget(address);
+  if (target === undefined) {
+    return undefined;
+  }
+
+  const { page, params = {} } = target;
   const entries = Object.entries(params);
   if (entries.length > MAX_PARAMS || entries.some(([name, value]) => name.length > MAX_PARAM || value.length > MAX_PARAM)) {
     return undefined;

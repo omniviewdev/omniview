@@ -3,7 +3,7 @@ import type { ContributionV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/page
 import { isExtensionIdSegment } from '../extensions/wire.js';
 import { isListFilterCatalog } from './listFilterCatalog.js';
 import { PALETTE_LIMITS } from './paletteLimits.js';
-import { dressed, dressProblems, readTarget, SCHEMA_LIST_PAGE } from './sidebarTargets.js';
+import { dressed, dressProblems, readTarget, SCHEMA_LIST_PAGE, type Params } from './sidebarTargets.js';
 import { isVisualKey } from './visualRef.js';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
@@ -210,7 +210,7 @@ function isCount(count: unknown): boolean {
 }
 
 /** A leaf of the skeleton and the page it opens: the leaf's `id` unless it names another with `page`. A leaf that opens a connection opens no page, and is not here. */
-type Leaf = { readonly id: string; readonly page: string };
+type Leaf = { readonly id: string; readonly page: string; readonly params: Params };
 
 function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set<string>, leaves: Leaf[]): void {
   if (!Array.isArray(nodes)) {
@@ -263,7 +263,7 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
       if ('problem' in read) {
         problems.push(`${at}.${read.problem}`);
       } else if (read.target.kind === 'page' && isText(id)) {
-        leaves.push({ id, page: read.target.page });
+        leaves.push({ id, page: read.target.page, params: read.target.params });
       }
     } else {
       checkNodes(children, `${at}.children`, problems, seen, leaves);
@@ -273,6 +273,21 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
 
 /** A detail page: the page of one object. */
 const isDetail = (page: unknown): boolean => isRecord(page) && page.kind === 'detail';
+
+/**
+ * What keeps a sidebar leaf from opening the page it names, for the skeleton at admission and for every tree a hook answers alike: the host's list of a type needs the type, and any other page is one of the contribution's that needs no object.
+ */
+function leafFault(page: string, params: Params, pages: Readonly<Record<string, unknown>>): 'untyped' | 'missing' | 'detail' | undefined {
+  if (page === SCHEMA_LIST_PAGE) {
+    return params.type === undefined ? 'untyped' : undefined;
+  }
+
+  if (!Object.hasOwn(pages, page)) {
+    return 'missing';
+  }
+
+  return isDetail(pages[page]) ? 'detail' : undefined;
+}
 
 /** What draws a custom page's Body: a function (a component), or the object React makes of one (`memo`, `forwardRef`, `lazy`), which is no function and carries React's own symbol. */
 const isComponent = (value: unknown): boolean => isFunction(value) || (isRecord(value) && typeof value.$$typeof === 'symbol');
@@ -872,10 +887,13 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
     }
 
     for (const leaf of leaves) {
-      if (!Object.hasOwn(pages, leaf.page)) {
+      const fault = leafFault(leaf.page, leaf.params, pages);
+      if (fault === 'missing') {
         problems.push(leaf.page === leaf.id ? `the sidebar entry ${quoted(leaf.id)} opens no page` : `the sidebar entry ${quoted(leaf.id)} opens no page ${quoted(leaf.page)}`);
-      } else if (isDetail(pages[leaf.page])) {
+      } else if (fault === 'detail') {
         problems.push(`the sidebar entry ${quoted(leaf.id)} opens a detail page, which needs an object`);
+      } else if (fault === 'untyped') {
+        problems.push(`the sidebar entry ${quoted(leaf.id)} opens the list of no type`);
       }
     }
 
@@ -928,8 +946,7 @@ export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record
 
       const { target } = read;
       if (target.kind === 'page') {
-        // The host's list of a type is a place of every plugin, and needs the type it lists.
-        if (target.page === SCHEMA_LIST_PAGE ? target.params.type === undefined : !Object.hasOwn(pages, target.page) || isDetail(pages[target.page])) {
+        if (leafFault(target.page, target.params, pages) !== undefined) {
           return undefined;
         }
 

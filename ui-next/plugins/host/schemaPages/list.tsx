@@ -2,7 +2,7 @@ import { CellView, IdentityCell, isStatusRole, MissingValue, type Cell, type Dat
 import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   listSourceStateOf, typeVisualKey, useBinding, useConnectionReadiness, useResolvedResourceTarget, useResourceTypes,
-  type ColumnHint, type FieldPath, type HostRecord, type ReadTarget, type ResourceType, type TypePresentation, type TypeActionTarget,
+  type BindingProjection, type ColumnHint, type FieldPath, type HostRecord, type ReadTarget, type ResourceType, type TypePresentation, type TypeActionTarget,
 } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
@@ -16,8 +16,9 @@ import { listedByHost } from './claims';
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
 //
-// The columns are the name, the dimensions that identify an object, then the columns the type hints at; with no column hinted, the age where the type says where its creation time is. A hint is a value the host may stop vouching for: the set is
-// fixed when the page is first drawn, and a hint that is withdrawn takes its column away at once. None is added until the page is visited again.
+// The columns that identify a row are the name, the dimensions that identify an object and, where the type says where its creation time is, the age; the columns the type hints at follow. The view takes of a body only what those columns draw, and of
+// a record that its source read only partly the hinted columns draw nothing. A hint is a value the host may stop vouching for: the set is fixed when the visit begins, from a catalog that is not being read, and a hint that is withdrawn takes its
+// column away at once. None is added until the page is visited again.
 //
 // What a record holds is plugin data. A path is walked over own data members alone (no getter is run, no member of a prototype is found), a value that is no scalar of the kind the column draws is a dash, a long text is cut by the host's rules, and
 // every text is drawn as text.
@@ -28,9 +29,6 @@ const WIDE_WINDOW = 1440;
 /** The most a pointer of a projection holds, and the most the pointers of one hold together: the host refuses a projection over its caps, and with it the list. */
 const POINTER_BYTES = 512;
 const PROJECTION_BYTES = 15 * 1024;
-
-/** A projection that names no field takes whole records. This one, the member with the empty name, is how a list that draws no part of a body takes none of it. */
-const NO_BODY: readonly string[] = ['/'];
 
 const FIXED_WIDTHS: Readonly<Partial<Record<ColumnHint['cell'], number>>> = { number: 96, bool: 88, age: 80, time: 176 };
 
@@ -122,6 +120,9 @@ function sortKeyOf(cell: Cell | undefined): string | number | undefined {
   return cell?.kind === 'time' ? cell.at : wordsOf(cell);
 }
 
+/** Whether the source read the whole of a record; the cut to what the columns draw is beside the point. */
+const readWhole = ({ record }: HostRecord): boolean => (record.coverage.projectedFrom ?? record.coverage.kind) === 'complete';
+
 const nameOf = ({ displayName, record }: HostRecord): string =>
   clipText(displayName === undefined || displayName === '' ? record.reference.address.id : displayName, CELL_LIMITS.text);
 
@@ -151,9 +152,11 @@ function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
   };
 }
 
-function valueColumn(id: string, { title, path, cell }: Pick<ColumnHint, 'title' | 'path' | 'cell'>, roles: TypePresentation['statusRoles'], defaultHidden: boolean): DataTableColumn<HostRecord> {
+/** A column of a value of the body: its id, and the cell it draws of a row, which is nothing where the row has no such value. */
+type ValueColumn = Pick<ColumnHint, 'title' | 'cell'> & { readonly id: string; readonly read: (row: HostRecord) => Cell | undefined };
+
+function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: boolean): DataTableColumn<HostRecord> {
   const header = clipText(title, CELL_LIMITS.word);
-  const read = (row: HostRecord): Cell | undefined => cellAt(valueAt(row.record.body, path), cell, roles);
   const width = FIXED_WIDTHS[cell];
   return {
     id, header,
@@ -172,12 +175,15 @@ function valueColumn(id: string, { title, path, cell }: Pick<ColumnHint, 'title'
 /** The hints a visit of the page draws: fixed when it begins, and only ever fewer. */
 type Visit = { readonly hints: readonly ColumnHint[]; readonly created: FieldPath | undefined; readonly wide: boolean };
 
-const visitOf = (presentation: TypePresentation | undefined, wide: boolean): Visit => {
-  const hints = presentation?.columns ?? [];
-  return { hints, created: hints.length === 0 ? presentation?.createdField : undefined, wide };
-};
-
 const samePath = (a: FieldPath, b: FieldPath): boolean => a.length === b.length && a.every((name, at) => name === b[at]);
+
+function visitOf(presentation: TypePresentation | undefined, wide: boolean): Visit {
+  const hints = presentation?.columns ?? [];
+  const created = presentation?.createdField;
+  // A hint that draws the creation time is the age: it is not drawn twice.
+  const hinted = created !== undefined && hints.some((hint) => (hint.cell === 'age' || hint.cell === 'time') && samePath(hint.path, created));
+  return { hints, created: hinted ? undefined : created, wide };
+}
 
 /** The visit without the hints that the catalog no longer has; the same object when it has them all. */
 function stillHeld(visit: Visit, presentation: TypePresentation | undefined): Visit {
@@ -186,11 +192,11 @@ function stillHeld(visit: Visit, presentation: TypePresentation | undefined): Vi
   return hints.length === visit.hints.length && created === visit.created ? visit : { hints, created, wide: visit.wide };
 }
 
-/** The pointers into a body of what the columns draw. A path the host would refuse is left out, and its column shows dashes. */
-function fieldsOf({ hints, created }: Visit): readonly string[] {
+/** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
+function projectionOf({ hints, created }: Visit): BindingProjection {
   const fields = new Set<string>();
   let bytes = 0;
-  for (const path of created === undefined ? hints.map((hint) => hint.path) : [...hints.map((hint) => hint.path), created]) {
+  for (const path of created === undefined ? hints.map((hint) => hint.path) : [created, ...hints.map((hint) => hint.path)]) {
     const pointer = path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
     const size = JSON.stringify(pointer).length;
     // The host refuses a pointer that holds a control character.
@@ -200,7 +206,7 @@ function fieldsOf({ hints, created }: Visit): readonly string[] {
     }
   }
 
-  return fields.size === 0 ? NO_BODY : [...fields];
+  return fields.size === 0 ? { noBody: true, displayName: true } : { fields: [...fields], displayName: true };
 }
 
 /** What the data hook of the page is made of. */
@@ -211,7 +217,7 @@ type ListSpec = {
   readonly title: string;
   readonly target: ReadTarget;
   readonly dimension: ScopeDimensionV1 | undefined;
-  readonly fields: readonly string[];
+  readonly projection: BindingProjection;
   readonly path: readonly string[];
   readonly connectionName: string | undefined;
   readonly deletes: boolean;
@@ -220,10 +226,9 @@ type ListSpec = {
 type Narrowed = Extract<ScopeSelectionV1, { readonly match: 'oneOf' }>;
 
 function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostRecord> {
-  const { plugin, connection, type, title, target, dimension, fields, path, connectionName, deletes } = spec;
+  const { plugin, connection, type, title, target, dimension, projection, path, connectionName, deletes } = spec;
   // Only the dimension the lane shows narrows the list: a choice the page does not say must not take rows away.
   const narrowed = context.scope?.find((one): one is Narrowed => one.match === 'oneOf' && one.dimension === dimension?.dimension);
-  const projection = useMemo(() => ({ fields, displayName: true }), [fields]);
   const { data, state, refresh } = useBinding({ source: 'resources', plugin, connection, type, ...(narrowed === undefined ? {} : { scope: [narrowed] }) }, projection);
   const source = useMemo<ListSource<HostRecord>>(() => {
     // A refresh that failed is told by the state; the promise of the page's Refresh never rejects.
@@ -269,11 +274,12 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
   const roles = type.presentation?.statusRoles;
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
-    const values = visit.hints.map((hint) => ({ id: `field:${hint.id}`, hint, hidden: hint.priority === 1 && !visit.wide }));
-    if (visit.created !== undefined) {
-      values.push({ id: 'age', hint: { id: 'age', title: 'Age', path: visit.created, cell: 'age', priority: 0 }, hidden: false });
-    }
-
+    const { created } = visit;
+    const age: readonly ValueColumn[] = created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row) => cellAt(valueAt(row.record.body, created), 'age', roles) }];
+    const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
+      id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
+      read: (row) => (readWhole(row) ? cellAt(valueAt(row.record.body, path), cell, roles) : undefined),
+    }));
     return {
       title,
       nouns: { one: title, other: `${title} items` },
@@ -281,7 +287,8 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       columns: [
         nameColumn(plugin, connection),
         ...type.identityDimensions.map(({ name }) => scopeColumn(name)),
-        ...values.map(({ id, hint, hidden }) => valueColumn(id, hint, roles, hidden)),
+        ...age.map((column) => valueColumn(column, false)),
+        ...hinted.map((column) => valueColumn(column, column.hidden)),
       ],
       defaultSort: { column: 'name', direction: 'ascending' },
       lines: 1,
@@ -290,7 +297,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       searchText: (row) => [
         nameOf(row),
         ...type.identityDimensions.map(({ name }) => scopeOf(row, name)),
-        ...values.map(({ hint }) => wordsOf(cellAt(valueAt(row.record.body, hint.path), hint.cell, roles))),
+        ...hinted.map(({ read }) => wordsOf(read(row))),
       ].filter((word) => word !== undefined).join(' ').toLowerCase(),
     };
   }, [visit, title, roles, plugin, connection, type, target]);
@@ -299,7 +306,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
     const spec: ListSpec = {
       plugin, connection, type: type.type, title, target, connectionName,
       dimension: contribution.scopes?.find(({ dimension }) => type.queryDimensions.some((declared) => declared.name === dimension)),
-      fields: fieldsOf(visit),
+      projection: projectionOf(visit),
       path: [contribution.plugin.name, ...(connectionName === undefined ? [] : [connectionName]), title],
       deletes: type.capabilities.some((capability) => capability.operation === 'delete'),
     };
@@ -307,6 +314,18 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   }, [plugin, contribution, connection, connectionName, type, target, title, visit, definition]);
 
   return children(page);
+}
+
+/**
+ * Holds a visit back until the catalog is not being read: a revisit holds the catalog of the last visit until the new one answers, and the columns of the visit are fixed from what it answers. A read that fails leaves the one held.
+ */
+function CatalogRead({ reading, title, children }: { readonly reading: boolean; readonly title: string; readonly children: ReactElement }) {
+  const [read, setRead] = useState(!reading);
+  if (!read && !reading) {
+    setRead(true);
+  }
+
+  return read ? children : <SchemaState title={title} state={{ kind: 'loading' }} />;
 }
 
 /** A schema page with nothing to draw: the state the host says of it. */
@@ -347,13 +366,8 @@ export function SchemaList({ plugin, contribution, type: name, connection, conne
   const type = resourceTypes.data?.find((candidate) => candidate.type === name);
   // The catalog's types do not say the provider they are of: the target of the type does.
   const resolved = useResolvedResourceTarget({ pluginID: plugin, route, type: name, enabled: type !== undefined });
-  // Kept while it is asked again, so that the list is not taken down for it.
-  const [kept, setKept] = useState<ReadTarget>();
-  if (resolved.data !== undefined && resolved.data.target !== kept) {
-    setKept(resolved.data.target);
-  }
-
-  const target = kept?.type === name && kept.route.connection === connection ? kept : undefined;
+  // Only the target the host answers for this connection as it is now claims or binds anything: none is held over a replaced connection or a resolution that failed.
+  const target = resolved.data?.target;
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
   if (connection === undefined) {
     return <SchemaState title={name} state={{ kind: 'failed', message: 'No connection' }} />;
@@ -381,8 +395,10 @@ export function SchemaList({ plugin, contribution, type: name, connection, conne
   }
 
   return listedByHost(contribution.pages, target.provider, type) ? (
-    <SchemaListPage key={`${connection}/${name}`} plugin={plugin} contribution={contribution} connection={connection} connectionName={connectionName} type={type} target={target}>
-      {children}
-    </SchemaListPage>
+    <CatalogRead key={`${connection}/${name}`} reading={resourceTypes.isFetching} title={name}>
+      <SchemaListPage plugin={plugin} contribution={contribution} connection={connection} connectionName={connectionName} type={type} target={target}>
+        {children}
+      </SchemaListPage>
+    </CatalogRead>
   ) : unavailable;
 }

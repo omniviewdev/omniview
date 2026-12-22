@@ -247,6 +247,20 @@ describe('openable', () => {
 
     expect(openable(nodes, {}).map(({ id }) => id)).toEqual(['gears']);
   });
+
+  it('admits a static sidebar leaf that opens the host’s list of a type, and refuses one that names no type or the host’s page of an object', () => {
+    const problemsOf = (page: string, params?: Readonly<Record<string, string>>) => {
+      const base = contribution();
+      const sidebar = base.sidebar as { readonly nodes: readonly unknown[] };
+      const leaf = { id: 'gears', label: 'Gears', icon: 'box', page, ...(params === undefined ? {} : { params }) };
+      const result = admit({ [CONTRIBUTION_EXPORT_V1]: { ...base, sidebar: { ...sidebar, nodes: [...sidebar.nodes, leaf] } } });
+      return result.ok ? [] : result.problems;
+    };
+
+    expect(problemsOf('omniview.schema', { type: 'gears' })).toEqual([]);
+    expect(problemsOf('omniview.schema')).toEqual(['the sidebar entry "gears" opens the list of no type']);
+    expect(problemsOf('omniview.schema-object', { type: 'gears' })).toEqual(['the sidebar entry "gears" opens no page "omniview.schema-object"']);
+  });
   const nodes: readonly SidebarNodeV1[] = [
     { id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }, { id: 'ghost', label: 'Ghost', icon: 'box' }] },
     { id: 'empty', label: 'Empty', icon: 'layers', children: [{ id: 'ghost2', label: 'Ghost', icon: 'box' }] },

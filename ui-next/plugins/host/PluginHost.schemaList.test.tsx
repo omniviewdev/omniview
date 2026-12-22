@@ -23,7 +23,7 @@ const wire = await vi.hoisted(async () => {
     ids.set(Number(id), String(name));
   }
 
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[] };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], views: 0, unresolved: false };
 });
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
@@ -31,6 +31,10 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
     case 'Catalog': return { provider: 'acme', revision: '1', types: wire.types, coverage: { kind: 'complete', paths: [] } };
     case 'ResolveTarget': {
+      if (wire.unresolved) {
+        throw new Error('The backend said no.');
+      }
+
       const request = args[1] as { readonly type: string };
       return {
         targetId: `target-${request.type}`, catalogRevision: '1', authority: { continuity: 'connectionLocal', limitations: [] },
@@ -38,7 +42,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       };
     }
 
-    case 'Open': return { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: {} };
+    case 'Open': return { viewId: `view-${String(++wire.views)}`, mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: {} };
     default: return {};
   }
 };
@@ -49,7 +53,8 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const asked = (method: string, args: unknown[]) => {
     wire.calls.push({ method, args });
-    return Object.assign(Promise.resolve(answer(method, args)), { cancel: async () => Promise.resolve() });
+    // A refusal the answer throws is a rejection of the call, as the host's is.
+    return Object.assign(Promise.resolve().then(() => answer(method, args)), { cancel: async () => Promise.resolve() });
   };
 
   return {
@@ -115,15 +120,14 @@ const noShells: readonly never[] = [];
 
 const at = (type: string, page = 'omniview.schema'): HostRoute => ({ plugin: 'acme', page, connection: 'north', params: { type } });
 
-function show(link: HostRoute) {
-  const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } })) {
   const view = render(
     <QueryClientProvider client={client}>
       <PluginHost plugins={plugins} inventory="ready" link={link} onRetry={vi.fn()} onRetryInventory={vi.fn()}
         terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
     </QueryClientProvider>,
   );
-  return { view, user: userEvent.setup() };
+  return { view, client, user: userEvent.setup() };
 }
 
 const LONG = { timeout: 8000 };
@@ -142,23 +146,27 @@ const tell = async (name: string, data: unknown) => act(async () => {
 
 const text = (value: string): Value => ({ kind: 'string', value });
 const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });
-const record = (type: string, id: string, body: Value) => ({
-  key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' }, displayName: id,
+/** A record as the host tells it to a reader that takes part of a body: partial, with what the source read (`read`) beside it. */
+const record = (type: string, id: string, body: Value, read = 'complete') => ({
+  key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' }, displayName: id, projectedFrom: read,
   record: {
     reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
     body, representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
   },
 });
 
-async function rows(records: readonly unknown[]) {
+/** Tells the view its records, and waits until the first of them is drawn: the runtime publishes a batch on the next frame. */
+async function rows(records: ReadonlyArray<{ readonly displayName: string }>) {
   await waitFor(() => {
     expect(wire.calls.some((call) => call.method === 'Sync')).toBe(true);
   }, LONG);
+  const viewId = `view-${String(wire.views)}`;
   const state = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
   await tell('viewdata/batch', { events: [
-    { viewId: 'view', viewGeneration: 'one', sequence: '1', kind: 'snapshot', records },
-    { viewId: 'view', viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
+    { viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshot', records },
+    { viewId, viewGeneration: 'one', sequence: '2', kind: 'snapshotEnd', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } }, state },
   ] });
+  await screen.findByText(records[0].displayName, undefined, LONG);
 }
 
 /** The list's table, by its scroll region, which the page names with its title. */
@@ -171,6 +179,7 @@ beforeEach(() => {
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
   wire.types = [...TYPES];
+  wire.unresolved = false;
   window.innerWidth = 1440;
 });
 afterEach(() => {
@@ -189,16 +198,17 @@ describe('the schema list of a type no page claims', () => {
     }))]);
 
     const region = await table('Sprocket');
-    expect(headers(region)).toEqual(['Name', 'bay', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
+    expect(headers(region)).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', '<b>Owner</b>', 'Ctor']);
     // The owner is a map and no member is called `constructor`: each is a dash, and nothing of a prototype is drawn.
     const drawn = cellsOf(region, 'alpha').join('|');
-    expect(drawn).toContain('alpha|east|12|Spinning|');
+    expect(drawn).toContain('alpha|east|');
+    expect(drawn).toContain('|12|Spinning|');
     expect(drawn).not.toContain('function');
     expect(drawn).not.toContain('not a scalar');
 
     expect(opens()).toEqual([{
       binding: expect.objectContaining({ source: 'resources', plugin: 'acme', connection: 'north', type: 'sprockets' }),
-      projection: { fields: ['/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
+      projection: { fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
     }]);
     expect(wire.calls.map((call) => call.method).filter((method) => /schema/i.test(method))).toEqual([]);
   });
@@ -207,8 +217,46 @@ describe('the schema list of a type no page claims', () => {
     show(at('cogs'));
     await rows([record('cogs', 'beta', map({}))]);
     expect(headers(await table('Cog'))).toEqual(['Name', 'bay']);
-    // A projection that names no field takes whole records: the empty member name stands for none.
-    expect(opens()[0]?.projection).toEqual({ fields: ['/'], displayName: true });
+    expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
+  });
+
+  it('draws no hinted value of a record that its source read only partly', async () => {
+    show(at('sprockets'));
+    const body = map({ phase: text('Spinning'), made: text('2026-12-20T00:00:00Z') });
+    await rows([record('sprockets', 'whole', body), record('sprockets', 'part', body, 'partial')]);
+    const region = await table('Sprocket');
+    expect(cellsOf(region, 'whole').join('|')).toContain('Spinning');
+    expect(cellsOf(region, 'part').join('|')).not.toContain('Spinning');
+    expect(cellsOf(region, 'part').join('|')).toContain('part|east|');
+  });
+
+  it('binds nothing under the target of a connection that was replaced', async () => {
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    await table('Cog');
+    const before = opens().length;
+
+    wire.unresolved = true;
+    await tell('connection/status', { pluginID: 'acme', connectionID: 'north', status: 'CONNECTED' });
+    expect(await screen.findByText('The type could not be read.', undefined, LONG)).toBeVisible();
+    expect(opens()).toHaveLength(before);
+  });
+
+  it('draws the columns of the catalog that a revisit reads again, not those of the one it held', async () => {
+    const first = show(at('cogs'));
+    await rows([record('cogs', 'beta', map({}))]);
+    await table('Cog');
+
+    // The host has more to show: the page on screen keeps its columns.
+    wire.types = [TYPES[0], typed('cogs', 'Cog', { columns: [{ id: 'teeth', title: 'Teeth', path: ['teeth'], cell: 'number', priority: 0 }] }), ...TYPES.slice(2)];
+    await tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'cogs', withdrawn: false });
+    expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay']);
+    first.view.unmount();
+
+    show(at('cogs'), first.client);
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Cog' }))).toEqual(['Name', 'bay', 'Teeth']);
+    }, LONG);
   });
 
   it('adds the age only where the type says where its creation time is', async () => {
@@ -218,11 +266,18 @@ describe('the schema list of a type no page claims', () => {
     expect(opens()[0]?.projection).toEqual({ fields: ['/made'], displayName: true });
   });
 
+  it('draws one age where a hint is the age of the creation time', async () => {
+    wire.types = [typed('stamps', 'Stamp', { createdField: ['made'], columns: [{ id: 'since', title: 'Since', path: ['made'], cell: 'age', priority: 0 }] })];
+    show(at('stamps'));
+    await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
+    expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Since']);
+  });
+
   it('keeps a wide-screen column off a narrow window', async () => {
     window.innerWidth = 1280;
     show(at('sprockets'));
     await rows([record('sprockets', 'alpha', map({}))]);
-    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Size', 'Phase', 'Ctor']);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay', 'Age', 'Size', 'Phase', 'Ctor']);
   });
 
   it('takes a withdrawn hint away at once, and gains no column until the next visit', async () => {
@@ -239,6 +294,7 @@ describe('the schema list of a type no page claims', () => {
     await waitFor(() => {
       expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Phase');
     }, LONG);
+    // The new type says no creation time either, so the age goes with it.
     expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toEqual(['Name', 'bay', 'Size']);
   });
 

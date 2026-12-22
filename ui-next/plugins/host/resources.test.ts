@@ -59,8 +59,30 @@ describe('the address of the page that shows a resource', () => {
   it('is the host\'s page of the object, in the owner\'s plugin, for a kind that the plugin maps to no page and no detail page claims', () => {
     const { links } = openerOf([ready('acme'), ready('unmapped', acme())]);
 
-    expect(links.hrefOf(resource('acme', 'gizmos', 'g'))).toBe('#/acme/omniview.schema-object?type=gizmos&id=g&scope.bay=east&connection=north');
-    expect(links.hrefOf(resource('unmapped', 'gadgets', 'g'))).toBe('#/unmapped/omniview.schema-object?type=gadgets&id=g&scope.bay=east&connection=north');
+    expect(links.hrefOf(resource('acme', 'gizmos', 'g'))).toBe('#/acme/omniview.schema-object?type=gizmos&id=g&scope.bay=%3Deast&connection=north');
+    expect(links.hrefOf(resource('unmapped', 'gadgets', 'g'))).toBe('#/unmapped/omniview.schema-object?type=gadgets&id=g&scope.bay=%3Deast&connection=north');
+  });
+
+  it('keeps every dimension of the object\'s identity through the address, one with an empty value among them', () => {
+    const { links } = openerOf([ready('acme')]);
+    const base = resource('acme', 'gizmos', 'g');
+    const scoped: LinkedResource = { ...base, reference: { address: { ...base.reference.address, scope: [{ dimension: 'bay', value: '' }, { dimension: 'type', value: '=x' }] } } };
+
+    expect(parseRoute(links.hrefOf(scoped) ?? '')).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { 'type': 'gizmos', 'id': 'g', 'scope.bay': '=', 'scope.type': '==x' } });
+  });
+
+  it.each([
+    ['names a dimension twice', [{ dimension: 'bay', value: 'east' }, { dimension: 'bay', value: 'west' }]],
+    ['names a dimension with no name', [{ dimension: '', value: 'east' }]],
+    ['holds a value that is not text', [{ dimension: 'bay', value: 7 }]],
+    ['holds an entry that is not an object', ['bay']],
+  ])('is none for an identity whose scope %s', (_case, scope) => {
+    const { links } = openerOf([ready('acme')]);
+    const base = resource('acme', 'gizmos', 'g');
+    // A link is plugin data: its type says more than it holds to.
+    const malformed: unknown = { ...base, reference: { address: { ...base.reference.address, scope } } };
+
+    expect(links.hrefOf(malformed as LinkedResource)).toBeUndefined();
   });
 
   it('is none for a kind that a detail page of the plugin claims and its mapping gives no page for', () => {
