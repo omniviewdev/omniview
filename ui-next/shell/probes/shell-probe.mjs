@@ -61,6 +61,32 @@ const normalized = async (page, context = 'default') => {
   await sleep(200);
 };
 
+/**
+ * The faces against the scope track. While the mock's faces fit it (their widths less the chevrons the shell's read-only faces do not have, and the 8 px between them) every comparison stands and no value is cut.
+ * Past the track, the faces end inside it and give their values up with an ellipsis: only then are the faces' and the labels' own widths and places not the mock's to judge.
+ */
+async function scopeProblems(page, mock, problems, where) {
+  const scope = await page.evaluate(() => {
+    const lane = document.querySelector('[data-shell-part="lane"]');
+    if (lane === null) return null;
+    const values = [...lane.querySelectorAll('[data-shell-part="scopeFace"] [data-ov-variant]')].map((text) => text.parentElement);
+    return {
+      track: document.querySelector('[data-shell-part="scopeTrack"]').getBoundingClientRect().width,
+      overflow: lane.scrollWidth - lane.clientWidth,
+      cut: values.filter((value) => value.scrollWidth > value.clientWidth).map((value) => getComputedStyle(value).textOverflow),
+    };
+  });
+  if (scope === null) return problems;
+  const faces = mock.face1.rect[2] - 16 + 8 + mock.face2.rect[2] - 16;
+  if (faces <= scope.track + 1) {
+    if (scope.cut.length > 0) fail(where, `a scope value is cut though the faces (${faces} px) fit their ${scope.track} px track`);
+    return problems;
+  }
+  if (scope.overflow > 1) fail(where, `the faces do not fit their ${scope.track} px track: ${scope.overflow} px over`);
+  if (scope.cut.length === 0 || scope.cut.some((overflow) => overflow !== 'ellipsis')) fail(where, `faces of ${faces} px in a ${scope.track} px track are not cut with an ellipsis: ${JSON.stringify(scope.cut)}`);
+  return problems.filter((problem) => !/^face[12](Label)?\.[xw]:/.test(problem));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 async function parity(browser, engine, viewportName, viewport, origins) {
   for (const contextName of Object.keys(CONTEXTS)) {
@@ -68,13 +94,15 @@ async function parity(browser, engine, viewportName, viewport, origins) {
     const { page, context, errors } = await open(browser, full(origins), viewport);
     await normalized(page, contextName);
     const got = await readSide(page, 'shell');
-    const result = compare(reference.data[engine][viewportName][contextName], got);
-    // Scope now takes only the width of its faces, immediately before the window actions' 138 px. Its first face and the gap are checked relative to the group by TARGETS.
+    const mock = reference.data[engine][viewportName][contextName];
+    const result = compare(mock, got);
+    // Scope takes the width of its faces, up to its track, immediately before the window actions' 144 px. Its first face and the gap are checked relative to the group by TARGETS.
     if (got.lane && got.face2) {
       const [x, , w] = got.lane.rect;
       const [lastX, , lastW] = got.face2.rect;
-      if (Math.abs(x + w - (viewport.width - 138)) > 1 || Math.abs(x + w - (lastX + lastW)) > 1) fail(`parity ${where}`, `scope does not fit its faces before the window actions: ${got.lane.rect}, last face ${got.face2.rect}`);
+      if (Math.abs(x + w - (viewport.width - 144)) > 1 || Math.abs(x + w - (lastX + lastW)) > 1) fail(`parity ${where}`, `scope does not fit its faces before the window actions: ${got.lane.rect}, last face ${got.face2.rect}`);
     }
+    result.problems = await scopeProblems(page, mock, result.problems, `parity ${where}`);
     report.parity[where] = { worst: result.worst, problems: result.problems.length, errors };
     for (const problem of result.problems) fail(`parity ${where}`, problem);
     for (const error of errors) fail(`errors ${where}`, error);

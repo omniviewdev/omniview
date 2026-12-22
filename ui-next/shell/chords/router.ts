@@ -1,6 +1,6 @@
 import { useEffectEvent, useLayoutEffect } from 'react';
 import { chordFromEvent, ignoresChord, isHostChord, platformOf, type Platform } from '../core/chords';
-import type { Keymap } from '../core/keymap/keymap';
+import { isPageSearchKey, type Keymap } from '../core/keymap/keymap';
 import { isNativeWindow } from '../core/native';
 import { keymapOf } from './bindings';
 
@@ -124,7 +124,7 @@ function createRouter(scope: Window): Register {
 
       // A key that nothing in the window is bound to, with the modifiers it is pressed with, is no route's: it costs one lookup, with no path to read and no document to query.
       const keymap = keymapOf(scope);
-      if (!keymap.binds(event)) {
+      if (!keymap.binds(event) && !isPageSearchKey(event)) {
         return;
       }
 

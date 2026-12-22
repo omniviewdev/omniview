@@ -1,4 +1,4 @@
-import { activateSession, activateTool, fitHeight, hide, reorderSession, resize, revealSession, setHeight, show, toggleMaximized, type ShowOptions } from './arrange';
+import { activateSession, activateTool, fitHeight, fitSidebar, hide, reorderSession, resetSidebar, resize, resizeSidebar, revealSession, setHeight, show, toggleMaximized, toggleSidebar, type ShowOptions } from './arrange';
 import { equalisePanes, fitPanes, focusPane, leavePane, moveSash, splitPane, type SplitOptions } from './panes';
 import { serialise } from './persist';
 import { createSelectors } from './selectors';
@@ -38,6 +38,14 @@ export type PanelStore = {
   readonly resetHeight: () => PanelResult;
   /** The window is this high (or the panel was read in a window this high): a remembered size that does not fit is brought within its limits, and stays so (the mock re-clamps on load and on resize). */
   readonly fitHeight: (viewport: number) => PanelResult;
+  /** The sidebar's separator, on release or by a key: a width (expanded at it), or collapse (the width is kept). */
+  readonly resizeSidebar: (change: Resize) => PanelResult;
+  /** Collapses an expanded sidebar, or expands a collapsed one at the width it had. */
+  readonly toggleSidebar: () => PanelResult;
+  /** The sidebar at its default width, expanded. */
+  readonly resetSidebar: () => PanelResult;
+  /** The window is this wide: a remembered sidebar width that does not fit is brought within its limits, and stays so (as `fitHeight`). */
+  readonly fitSidebar: (viewport: number) => PanelResult;
   readonly activateTool: (id: ToolId) => PanelResult;
   /** Chooses a session: its tool comes on screen. It does not open the panel. */
   readonly activateSession: (id: SessionId) => PanelResult;
@@ -162,6 +170,10 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     resize: (change) => run(resize(state, change)),
     resetHeight: () => run(setHeight(state, null)),
     fitHeight: (viewport) => run(fitHeight(state, viewport)),
+    resizeSidebar: (change) => run(resizeSidebar(state, change)),
+    toggleSidebar: () => run(toggleSidebar(state)),
+    resetSidebar: () => run(resetSidebar(state)),
+    fitSidebar: (viewport) => run(fitSidebar(state, viewport)),
     activateTool: (id) => run(activateTool(state, id)),
     activateSession: (id) => run(activateSession(state, id)),
     revealSession: (id) => run(revealSession(state, id)),

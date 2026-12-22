@@ -103,6 +103,7 @@ const KEYS: readonly KeySpec[] = [
   { name: ']', code: 'BracketRight', key: ']' },
   { name: '[', code: 'BracketLeft', key: '[' },
   { name: ',', code: 'Comma', key: ',' },
+  { name: '/', code: 'Slash', key: '/' },
   { name: '`', code: 'Backquote', key: '`' },
   { name: 'Space', code: 'Space', key: ' ' },
 ];

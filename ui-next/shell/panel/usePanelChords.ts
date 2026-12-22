@@ -30,6 +30,9 @@ export function usePanelChords(store: PanelStore | undefined): void {
       }
     } else if (hit.command === 'host.panel.toggle') {
       togglePanel(store);
+    } else if (hit.command === 'host.sidebar.toggle') {
+      // The window's layout model holds the sidebar's collapse with the panel's size (`PanelState.sidebar`).
+      store.toggleSidebar();
     } else {
       const shown = store.selectors.shown(store.getSnapshot());
       if (shown?.session === null || shown?.session === undefined) {

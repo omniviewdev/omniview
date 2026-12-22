@@ -1,8 +1,8 @@
 import type { RefObject } from 'react';
 import { useChordRoute, withinChordTarget } from './chords/router';
-import type { Keymap } from './core/keymap/keymap';
+import { isPageSearchKey, type Keymap } from './core/keymap/keymap';
 import { cycle, escapeTarget } from './core/regions';
-import { focusShownPage } from './tabs/pageFocus';
+import { focusPageSearch, focusShownPage } from './tabs/pageFocus';
 
 // The keyboard between the shell's regions (ch16 S12): F6 and Shift+F6 cycle them in reading order, Escape from any region but the page
 // returns the focus to the page. Reading order is the DOM order, and the DOM says what is a region and where its focus goes:
@@ -11,6 +11,7 @@ import { focusShownPage } from './tabs/pageFocus';
 // A region with no such element, or one that is hidden or inert, is not visited.
 // The right region (LH4b) is the one region Escape does not leave: from inside it, Escape asks the region's owner to close it (the shell does not close it) and the focus goes where the region's own cleanup sends it.
 // A key that a menu or a field inside took was prevented and never gets here; a dialog or a popover inside has its own Escape, which is not this one.
+// The page's search key (`/`, fixed: `isPageSearchKey`, not a scheme row) shares the route: the router leaves a key with no modifier to a text field, a terminal and an editor, and to a dialog or a menu, so it only gets here from a part that takes no text.
 
 const PAGE = 'island';
 const INSPECTOR = 'inspector';
@@ -56,7 +57,12 @@ function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
 
 function onKeyDown(root: HTMLElement, event: KeyboardEvent, target: Element | null, keymap: Keymap): Ask | undefined {
   const command = keymap.route('regions', event)?.command;
-  if (command === 'host.region.next' || command === 'host.region.previous') {
+  if (isPageSearchKey(event)) {
+    // A fixed key (`isPageSearchKey`). It is taken only when the page has a field to go to: on a page with none the key is left alone, so an action a plugin bound to `/` (the `actions` route runs after this one) or the page's own handling still gets it. Where there is a field the host wins: this route runs first and prevents the default.
+    if (focusPageSearch(target)) {
+      event.preventDefault();
+    }
+  } else if (command === 'host.region.next' || command === 'host.region.previous') {
     const stops = stopsOf(root);
     const next = cycle(stops.map((stop) => stop.id), regionOf(root, event.target), command === 'host.region.previous' ? -1 : 1);
     move(event, stops.find((stop) => stop.id === next)?.target);

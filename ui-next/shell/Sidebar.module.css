@@ -1,9 +1,13 @@
-/* The plugin sidebar (ch16 §B R6; ch12 SB1): an island with a 41 px header above the one scrolling tree. 244 px wide, set by the frame's track. */
+/* The plugin sidebar (ch16 §B R6; ch12 SB1): an island with a 41 px header above the one scrolling tree, or collapsed to a 40 px column of icons. The frame's track is
+   `auto`, so the sidebar's own inline size is the track: 244 px by default, or the width the user chose (`--_size`, one custom property on this element), within 180 px and min(480 px, 40% of the
+   window). The same expressions as core/panel/sidebar.ts, which is why the separator's `aria-valuenow` is true. A drag writes the inline `inline-size` and nothing else. */
 @layer ov.shell {
   .sidebar {
     grid-column: 2;
     display: flex;
     flex-direction: column;
+    box-sizing: border-box;
+    inline-size: clamp(180px, var(--_size, 244px), max(180px, min(480px, 40vw)));
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
@@ -11,15 +15,100 @@
     background-color: var(--ov-surface-content);
   }
 
+  .sidebar[data-collapsed] {
+    inline-size: 40px;
+  }
+
+  /* A drag that holds the expanded sidebar below the collapse line draws it at the column's width: what it holds is not drawn until the release collapses it. */
+  .sidebar[data-collapsing] > * {
+    visibility: hidden;
+  }
+
   .header {
     display: flex;
     flex: 0 0 41px;
     align-items: center;
+    gap: var(--ov-spacing-4);
     box-sizing: border-box;
     min-inline-size: 0;
     block-size: 41px;
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
     padding-block: var(--ov-spacing-4);
     overflow: hidden;
+  }
+
+  /* The title is as wide as its words; what is left of the header goes before the toggle. */
+  .title {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    margin-inline-end: auto;
+  }
+
+  /* The collapsed column: the toggle in the header's 41 px, then the items, 40 px each, scrolling when there are more than fit. */
+  .column {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .columnHeader {
+    display: flex;
+    flex: 0 0 41px;
+    align-items: center;
+    justify-content: center;
+    block-size: 41px;
+  }
+
+  /* The separator: the 5 px gutter after the sidebar (ch16 S98), the frame's third column. It draws nothing at rest; the pointer over it draws the toolbar's hover, and the keyboard's focus a 2 px
+     accent line in it. A ::before widens the hit area by 3 px over each neighbouring edge (11 px in all), as the panel's handle does. */
+  .handle {
+    position: relative;
+    grid-column: 3;
+    box-sizing: border-box;
+    background-color: transparent;
+    outline: 0;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .handle::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -3px;
+  }
+
+  .handle::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(50% - 1px);
+    inline-size: 2px;
+    pointer-events: none;
+  }
+
+  .handle:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .handle:focus-visible::after {
+    background-color: var(--ov-focus-ring);
+  }
+
+  /* A drag in progress. The window carries `data-resizing` (never <html>), so the cursor stays whatever the pointer is over; a pane's sash writes the same attribute, so the line is keyed on the handle's own. */
+  :global([data-shell-part='window'][data-resizing='x']) {
+    cursor: col-resize;
+  }
+
+  .handle[data-dragging] {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .handle[data-dragging]::after {
+    background-color: var(--ov-accent);
   }
 }

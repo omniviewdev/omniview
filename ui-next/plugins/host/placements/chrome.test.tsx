@@ -794,20 +794,20 @@ describe('the top row over the item controller', () => {
     expect(chunk).toHaveBeenCalledOnce();
     expect(topToolbar(world.row)).toBeNull();
     expect(world.row.hasAttribute('data-ov-menu')).toBe(false);
-    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'actions']);
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'scopeTrack', 'actions']);
   });
 
   it('is read for an offer at the top bar alone, once, and draws it between the scope and the window actions as one toolbar named Top bar items: a glyph in a square, with its tone and its count', async () => {
     const world = await mount([contributor('alpha', [{ id: 'alerts' }], TOP)], { open: false });
     expect(chunk).not.toHaveBeenCalled();
     expect(native).not.toHaveBeenCalled();
-    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'actions']);
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'scopeTrack', 'actions']);
 
     await world.pass();
     await world.emit('alpha/alerts', { icon: 'bell', tip: '3 firing', tone: 'error', count: 3 });
 
     expect(chunk).toHaveBeenCalledOnce();
-    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'barGroup', 'actions']);
+    expect(partsOf(world.row)).toEqual(['group', 'div', 'div', 'scopeTrack', 'barGroup', 'actions']);
     const item = within(topToolbar(world.row)!).getByRole('img', { name: 'alerts, 3 firing, 3' });
     expect(item.getAttribute('data-tone')).toBe('error');
     expect(item.getAttribute('data-ov-tip')).toBe('alerts, 3 firing, 3');

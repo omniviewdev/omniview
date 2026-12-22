@@ -31,6 +31,8 @@ export type MenuEntry = {
   /** Unavailable items never activate. Arrow and page keys skip them; typeahead can focus them. A reason is also shown as a tip. */
   readonly disabled?: boolean | string | undefined;
   readonly destructive?: boolean | undefined;
+  /** The pointer rests on the item (a mouse or a pen) or the focus is on it (`on`), or no longer (`off`), for work to begin before it is chosen. An item that goes away says `off` for what it said `on` to. */
+  readonly onIntent?: ((phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
   /** Key hints shown below the items while this item has focus. */
   readonly hints?: readonly MenuKeyHint[] | undefined;
 };

@@ -1,6 +1,7 @@
 import { limitsOf, MIN_HEIGHT } from './height';
-import { effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, visibleSessions, type Step } from './state';
-import type { PanelResult, PanelState, Resize, SessionId, ToolId } from './types';
+import { SIDEBAR_MIN, sidebarLimits } from './sidebar';
+import { DEFAULT_SIDEBAR, effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, visibleSessions, type Step } from './state';
+import type { PanelResult, PanelState, Resize, SessionId, SidebarLayout, ToolId } from './types';
 
 // What the user does to the panel itself: show and hide it, size it, choose a tool, choose a session. Each is a function from a state to a state; one that changes nothing returns the
 // same state.
@@ -63,6 +64,52 @@ export function fitHeight(state: PanelState, viewport: number): Step<PanelResult
   const { min, max } = limitsOf(viewport);
   const fitted = Math.min(max, Math.max(min, state.height));
   return fitted === state.height ? unchanged(state) : { state: patch(state, { height: fitted }), result: DONE };
+}
+
+function withSidebar(state: PanelState, sidebar: SidebarLayout): Step<PanelResult> {
+  if (sidebar.width === state.sidebar.width && sidebar.collapsed === state.sidebar.collapsed) {
+    return unchanged(state);
+  }
+
+  const next = sidebar.width === null && !sidebar.collapsed ? DEFAULT_SIDEBAR : Object.freeze({ ...sidebar });
+  return { state: patch(state, { sidebar: next }), result: DONE };
+}
+
+/**
+ * What the sidebar's separator says on release or by a key: a width (the sidebar is expanded at it), or collapse (it keeps the width it had, for when it is expanded again). A width is kept at the minimum
+ * at least and within the sanity bound; the window's own limit is the drawing's and `fitSidebar`'s.
+ */
+export function resizeSidebar(state: PanelState, change: Resize): Step<PanelResult> {
+  if ('collapse' in change) {
+    return withSidebar(state, { width: state.sidebar.width, collapsed: true });
+  }
+
+  if (!Number.isFinite(change.size)) {
+    return refuse(state, 'invalid', 'A width is a number of pixels.');
+  }
+
+  return withSidebar(state, { width: Math.min(MAX_REMEMBERED, Math.max(SIDEBAR_MIN, Math.round(change.size))), collapsed: false });
+}
+
+/** Collapses an expanded sidebar, or expands a collapsed one at the width it had (the toggle, its chord and its command). */
+export function toggleSidebar(state: PanelState): Step<PanelResult> {
+  return withSidebar(state, { width: state.sidebar.width, collapsed: !state.sidebar.collapsed });
+}
+
+/** The default width, expanded (a double click on the separator, Enter on it, the palette's reset). */
+export function resetSidebar(state: PanelState): Step<PanelResult> {
+  return withSidebar(state, DEFAULT_SIDEBAR);
+}
+
+/** The window changed width, or the sidebar was read in one: a remembered width that does not fit it is brought within its limits and kept so, as `fitHeight` does for the panel. */
+export function fitSidebar(state: PanelState, viewport: number): Step<PanelResult> {
+  const { width } = state.sidebar;
+  if (width === null || !(viewport > 0)) {
+    return unchanged(state);
+  }
+
+  const { min, max } = sidebarLimits(viewport);
+  return withSidebar(state, { ...state.sidebar, width: Math.min(max, Math.max(min, width)) });
 }
 
 /** Puts a tool on its tab as the one the user chose. It does not open the panel. */

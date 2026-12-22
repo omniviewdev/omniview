@@ -1,6 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
+import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
 import type { HostConnections } from './connections';
 import type { PluginSource } from './contributions';
 import type { SlotSwitch } from './slotSwitch';
@@ -70,9 +71,13 @@ export type HostPageDefinition = {
   /** The page, drawn in the tab. */
   readonly Page: (props: HostPageProps) => ReactNode;
   /**
-   * Whether the page is one tab in the whole window (ch16 S9, S26): Plugins is. Absent: it is. `false` is an ordinary tab, of which several may exist (Home), and the palette's command for it opens a new tab every time, as the design lab's does (`openHostPage`, `plain: 'new'`).
+   * Whether the page is one tab in the whole window (ch16 S9, S26): Plugins is. Absent: it is. `false` is an ordinary tab, of which several may exist (Home), and an entry to it opens a new tab, unless the page asks to show one that is open (`reuse`).
    */
   readonly singleton?: boolean | undefined;
+  /**
+   * An entry to a page that is not a singleton shows a tab that is already open on the page, the first in the strip's order, before it opens another one (the top row's Home button and the palette's command both do). Absent: every entry opens a tab. Moot for a singleton, which is always shown where it is.
+   */
+  readonly reuse?: boolean | undefined;
   /** How the shell presents the page: bounded `pane` by default, `document` to scroll it as a whole, or `split` when the page paints its own islands. */
   readonly layout?: ShellRegistration['layout'];
   /**
@@ -128,9 +133,23 @@ export function railPages(): readonly HostPageDefinition[] {
     .sort((a, b) => a.rail.order - b.rail.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** Opens a host page the way every entry to it does, the palette's command and the rail's entry: a singleton is shown where it is open, any other page opens a new tab. A page that asks (`opened`) is told which tab shows it. */
-export function openHostPage(tabs: TabsStore, page: HostPageDefinition, source: string): ReturnType<TabsStore['open']> {
-  const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source });
+/**
+ * Opens a host page the way every entry to it does, the palette's command, the top row's buttons and the rail's entry: a singleton is shown where it is open, a page that asks (`reuse`) is shown in the tab that already holds it, any other page opens a new tab.
+ * `how: 'new'` is for an entry that must not replace the page on screen (the top row's buttons): a singleton is still shown where it is open, else it gets a tab of its own.
+ * A page that asks (`opened`) is told which tab shows it.
+ */
+export function openHostPage(tabs: TabsStore, page: HostPageDefinition, source: string, how?: 'new'): OpenResult | TabResult {
+  const route = { plugin: HOST_PLUGIN, contribution: page.id };
+  const state = tabs.getSnapshot();
+  const holding = page.singleton === false && page.reuse === true
+    ? state.order.find((id) => {
+      const shown = state.tabs[id]?.location.route;
+      return shown?.kind === undefined && shown.plugin === HOST_PLUGIN && shown.contribution === page.id;
+    })
+    : undefined;
+  const opened = holding === undefined
+    ? tabs.open({ route }, { how: how ?? (page.singleton === false ? 'new' : 'smart'), source })
+    : tabs.activate(holding);
   if (opened.status === 'done') {
     page.opened?.(tabs, opened.id);
   }

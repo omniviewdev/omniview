@@ -85,6 +85,36 @@ const NO_GROUPS: ReadonlySet<string> = new Set();
 type Told = Map<string, { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }>;
 
 /**
+ * `onIntent` as entries tell it, remembered until it ends, or undefined when nobody listens. What goes away with the pointer or the focus on an entry (a sidebar built again, its plugin stopped, the other form of the sidebar) gets no leave and no blur: what it has not ended ends then.
+ */
+export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | undefined {
+  const [kept] = useState<Told>(() => new Map());
+  useEffect(() => {
+    return () => {
+      for (const { id, how, told: onEnd } of kept.values()) {
+        onEnd(id, 'off', how);
+      }
+
+      kept.clear();
+    };
+  }, [kept]);
+  return useMemo(() => onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
+    const key = `${how}\u0000${id}`;
+    if (phase === 'on') {
+      kept.set(key, { id, how, told: onIntent });
+      onIntent(id, 'on', how);
+      return;
+    }
+
+    const held = kept.get(key);
+    if (held !== undefined) {
+      kept.delete(key);
+      held.told(id, 'off', how);
+    }
+  }, [onIntent, kept]);
+}
+
+/**
  * The tree view of a sidebar: a roving tab stop on the current entry, the WAI-ARIA tree view keys (core/tree.ts holds every rule), and a
  * click on a group to open or close it. What a user opened or closed lives here, survives the screen registering again, and (with a `memory`) survives the tree going away and coming back: the groups
  * are the user's, and a plugin that stopped and was loaded again, or a rail that went to another entry and returned, shows them as they were left.
@@ -138,32 +168,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
     [onOpenChange],
   );
 
-  // The intent of an entry, told as the rows tell it, and remembered until it ends. The tree that goes away with the pointer or the focus on an entry (its sidebar built again, its plugin stopped) gets no leave and no blur: what it has not ended ends then.
-  const [kept] = useState<Told>(() => new Map());
-  const report = useMemo(() => onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
-    const key = `${how}\u0000${id}`;
-    if (phase === 'on') {
-      kept.set(key, { id, how, told: onIntent });
-      onIntent(id, 'on', how);
-      return;
-    }
-
-    const held = kept.get(key);
-    if (held !== undefined) {
-      kept.delete(key);
-      held.told(id, 'off', how);
-    }
-  }, [onIntent, kept]);
-
-  useEffect(() => {
-    return () => {
-      for (const { id, how, told: onEnd } of kept.values()) {
-        onEnd(id, 'off', how);
-      }
-
-      kept.clear();
-    };
-  }, [kept]);
+  const report = useToldIntent(onIntent);
 
   const handle = useRef<TreeHandle>(null);
   const leaves = auxiliary?.leaves;

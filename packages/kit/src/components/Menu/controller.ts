@@ -1,7 +1,6 @@
-import type { MenuTriggerMode } from './menuTrigger';
+import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import { buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
-const hosts = new WeakSet<Document>();
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
 const KEY = 'data-ov-menu-key';
@@ -11,6 +10,8 @@ const OVERLAY = 'dialog[open], [popover]';
 const NATIVE_EDIT = 'input, textarea, select, [contenteditable]';
 const ROW = 'tr, li, [role="row"], [role="option"], [role="listitem"]';
 const HOVER_DELAY = 250;
+/** How long a flyout the pointer opened stays after the pointer left its trigger and its menu: the time to cross the gap between them. */
+const FLYOUT_CLOSE_DELAY = 300;
 const NATIVE_BUTTON_INPUTS: Readonly<Record<string, true>> = { button: true, submit: true, reset: true, image: true };
 const TYPE_TIMEOUT = 700;
 const SCOPE_TOKENS = ['data-ov-theme', 'data-ov-density'] as const;
@@ -80,6 +81,10 @@ type Session = {
   anchored: Edges | undefined;
   focusBeforeUpdate?: HTMLElement;
   dismiss?: (selected?: MenuRow) => void;
+  /** A flyout the pointer opened and nothing else has claimed: it closes when the pointer leaves its trigger and its menu. A click on the trigger or a key keeps it. */
+  hovered?: boolean;
+  /** What had the focus when the menu opened, or null for none: where a flyout the pointer opened gives the focus back, for the pointer put it on a row. */
+  readonly origin: HTMLElement | null;
 };
 
 type Panel = {
@@ -131,7 +136,7 @@ function labelOf({ element, mode }: Trigger): string {
   const doc = element.ownerDocument;
   const references = element.getAttribute('aria-labelledby');
   const label = references?.trim().split(/\s+/).map((id) => doc.getElementById(id)?.textContent ?? '').join(' ').trim();
-  const name = [element.getAttribute('data-ov-menu-label'), label, element.getAttribute('aria-label'), mode === 'dropdown' ? element.textContent : null]
+  const name = [element.getAttribute('data-ov-menu-label'), label, element.getAttribute('aria-label'), mode === 'context' ? null : element.textContent]
     .find((candidate) => !!candidate?.trim())?.trim();
   return name ?? (mode === 'context' ? 'Context menu' : 'Menu');
 }
@@ -198,6 +203,13 @@ export function createMenuController(rootId: string): MenuController {
   let epoch = 0;
   let hover: { readonly level: MenuLevel; readonly row: MenuRow; x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // The pointer over a column of flyout triggers: what is scheduled (opening a trigger's menu, `null` closing the one the pointer opened), where the pointer last was on the open flyout's trigger,
+  // the trigger it is over, and the trigger whose menu closed under it (it does not open again until the pointer leaves it).
+  let flyoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let flyoutPending: Trigger | null | undefined;
+  let flyoutFrom: { x: number; y: number } | undefined;
+  let flyoutOver: HTMLElement | undefined;
+  let flyoutRest: HTMLElement | undefined;
 
   const publish = () => {
     for (const listener of listeners) {
@@ -211,6 +223,18 @@ export function createMenuController(rootId: string): MenuController {
     clearTimeout(hoverTimer);
     hoverTimer = undefined;
     hover = undefined;
+  }
+
+  function clearFlyout() {
+    clearTimeout(flyoutTimer);
+    flyoutTimer = undefined;
+    flyoutPending = undefined;
+  }
+
+  /** A click or a key on a flyout the pointer opened makes it the person's: the pointer no longer closes it. */
+  function claim(open: Session) {
+    open.hovered = false;
+    clearFlyout();
   }
 
   function inMenu(open: Session, target: Node): boolean {
@@ -246,15 +270,22 @@ export function createMenuController(rootId: string): MenuController {
     session = undefined;
     open.disconnect();
     clearHover();
+    clearFlyout();
+    flyoutRest = flyoutOver;
 
     const { element, mode } = open.trigger;
-    if (mode === 'dropdown') {
+    if (mode !== 'context') {
       element.removeAttribute('aria-expanded');
       element.removeAttribute('aria-controls');
     }
 
+    // Read before the menu goes: removing it moves the focus to the body.
+    const active = element.ownerDocument.activeElement;
+    const borrowed = !restore && open.hovered === true && active !== null && inMenu(open, active);
     open.view.mount.remove();
-    if (restore) {
+    if (borrowed) {
+      tryFocus(open.origin);
+    } else if (restore) {
       restoreFocus(open);
     }
 
@@ -319,7 +350,7 @@ export function createMenuController(rootId: string): MenuController {
           return;
         }
 
-        if (open.trigger.mode === 'dropdown' && element.contains(target)) {
+        if (open.trigger.mode !== 'context' && element.contains(target)) {
           // Safari can move focus to the surrounding region on the press before the toggle click.
           if (event.button === 0) {
             event.preventDefault();
@@ -332,6 +363,14 @@ export function createMenuController(rootId: string): MenuController {
       close();
     };
 
+    // A flyout the pointer opened covers what is below it and the focus is usually elsewhere, so Escape dismisses it from anywhere (WCAG 1.4.13), ahead of the page's own routes.
+    const dismissHovered = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && open.hovered === true && !event.defaultPrevented && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        close(false);
+      }
+    };
+
     const dismissForLayout = () => {
       if (open.trigger.key === null || win === null) {
         close();
@@ -342,7 +381,7 @@ export function createMenuController(rootId: string): MenuController {
       const at = epoch;
       close(false);
       win.requestAnimationFrame(() => {
-        if (epoch === at && session === undefined && hosts.has(doc)) {
+        if (epoch === at && session === undefined && menuHosts.has(doc)) {
           restoreFocus(open);
         }
       });
@@ -403,6 +442,10 @@ export function createMenuController(rootId: string): MenuController {
     win?.addEventListener('pointerdown', press, true);
     win?.addEventListener('scroll', scroll, true);
     win?.addEventListener('resize', resize);
+    if (open.trigger.mode === 'flyout') {
+      win?.addEventListener('keydown', dismissHovered, true);
+    }
+
     doc.addEventListener('focusin', focus);
     open.overlay?.addEventListener('toggle', ownerToggle);
     open.overlay?.addEventListener('close', ownerClose);
@@ -411,6 +454,7 @@ export function createMenuController(rootId: string): MenuController {
       win?.removeEventListener('pointerdown', press, true);
       win?.removeEventListener('scroll', scroll, true);
       win?.removeEventListener('resize', resize);
+      win?.removeEventListener('keydown', dismissHovered, true);
       doc.removeEventListener('focusin', focus);
       open.overlay?.removeEventListener('toggle', ownerToggle);
       open.overlay?.removeEventListener('close', ownerClose);
@@ -418,7 +462,19 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function openMenu(trigger: Trigger, focus: Focus, position: Position): boolean {
-    if (trigger.mode === 'dropdown' && session !== undefined && sameTrigger(session.trigger, trigger)) {
+    const shown = session;
+    if (trigger.mode !== 'context' && shown !== undefined && sameTrigger(shown.trigger, trigger)) {
+      // A click or a key on a flyout the pointer opened keeps it open: the person chose it. Any other second press closes the menu.
+      if (shown.hovered === true) {
+        claim(shown);
+        const root = shown.view.levels[0];
+        if (root !== undefined) {
+          focusInitial(shown, root, focus);
+        }
+
+        return true;
+      }
+
       close();
       return true;
     }
@@ -483,13 +539,14 @@ export function createMenuController(rootId: string): MenuController {
       overlay,
       view: { mount: portal, ownerId: trigger.id, rtl: dir === 'rtl', mode: trigger.mode, levels: [level] },
       contextKeyTime: undefined,
+      origin: active instanceof HTMLElement && active !== doc.body ? active : null,
       disconnect: () => undefined,
       anchored: undefined,
       pendingSource: source,
     };
     session = open;
     open.disconnect = observe(open);
-    if (trigger.mode === 'dropdown') {
+    if (trigger.mode !== 'context') {
       element.setAttribute('aria-expanded', 'true');
       element.setAttribute('aria-controls', rootId);
     }
@@ -691,9 +748,9 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  // Only protect motion inside the triangle from the previous pointer sample to the child's near edge.
-  function approaching(child: MenuLevel, x: number, y: number): boolean {
-    if (!hover || x === hover.x) {
+  // Only protect motion inside the triangle from the previous pointer sample to the near edge of the menu the pointer is heading for.
+  function approaching(child: MenuLevel, from: { readonly x: number; readonly y: number } | undefined, x: number, y: number): boolean {
+    if (!from || x === from.x) {
       return false;
     }
 
@@ -702,17 +759,92 @@ export function createMenuController(rootId: string): MenuController {
       return false;
     }
 
-    const edge = x > hover.x ? box.left : box.right;
-    const progress = (x - hover.x) / (edge - hover.x);
+    const edge = x > from.x ? box.left : box.right;
+    const progress = (x - from.x) / (edge - from.x);
     return progress > 0 && progress <= 1 &&
-      y >= hover.y + progress * (box.top - hover.y) &&
-      y <= hover.y + progress * (box.bottom - hover.y);
+      y >= from.y + progress * (box.top - from.y) &&
+      y <= from.y + progress * (box.bottom - from.y);
+  }
+
+  /**
+   * The pointer over a column of flyout triggers. Resting on a trigger opens its menu after `HOVER_DELAY`, with the focus left where it is; moving to another trigger while one is open switches at once,
+   * unless the pointer is heading for the open menu (the triangle from where it was on its trigger to the menu's near edge), when it waits the same delay so that a diagonal path keeps the menu. Leaving
+   * the triggers closes a menu the pointer opened after `FLYOUT_CLOSE_DELAY`, unless the pointer reaches the menu first. A menu opened by a click or a key is never closed by the pointer.
+   */
+  function hoverFlyout(target: EventTarget | null, x: number, y: number) {
+    const trigger = target === null ? null : triggerAt(target, 'flyout');
+    const over = trigger?.element;
+    if (over !== flyoutRest) {
+      flyoutRest = undefined;
+    }
+
+    flyoutOver = over;
+    const open = session;
+    const shown = open?.trigger.mode === 'flyout' ? open : undefined;
+    if (trigger !== null && shown !== undefined && sameTrigger(shown.trigger, trigger)) {
+      clearFlyout();
+      flyoutFrom = { x, y };
+      return;
+    }
+
+    if (trigger === null) {
+      if (flyoutPending !== null) {
+        clearFlyout();
+        if (shown?.hovered === true) {
+          flyoutPending = null;
+          flyoutTimer = setTimeout(() => {
+            flyoutTimer = undefined;
+            flyoutPending = undefined;
+            if (session === shown && shown.hovered === true) {
+              close(false);
+            }
+          }, FLYOUT_CLOSE_DELAY);
+        }
+      }
+
+      return;
+    }
+
+    // A trigger whose menu just closed under the pointer stays closed until the pointer leaves it; a menu the person opened is theirs.
+    if (over === flyoutRest || (flyoutPending != null && sameTrigger(flyoutPending, trigger)) || (open !== undefined && open.hovered !== true)) {
+      return;
+    }
+
+    clearFlyout();
+    const root = shown?.view.levels[0];
+    const run = () => {
+      flyoutTimer = undefined;
+      flyoutPending = undefined;
+      const now = session;
+      if ((now !== undefined && (now.hovered !== true || sameTrigger(now.trigger, trigger))) || !openMenu(trigger, 'none', { kind: 'trigger', element: trigger.element })) {
+        return;
+      }
+
+      if (session !== undefined) {
+        session.hovered = true;
+        flyoutFrom = { x, y };
+      }
+    };
+
+    // An open flyout with no root level has no menu to head for: the switch is at once.
+    if (shown !== undefined && (root === undefined || !approaching(root, flyoutFrom, x, y))) {
+      run();
+      return;
+    }
+
+    flyoutPending = trigger;
+    flyoutTimer = setTimeout(run, HOVER_DELAY);
   }
 
   function pointerMove(level: MenuLevel, row: MenuRow | undefined, x: number, y: number) {
     const open = live(level);
     if (open === undefined) {
       return;
+    }
+
+    if (open.trigger.mode === 'flyout') {
+      // The pointer reached the flyout: whatever its trip across the triggers scheduled is dropped.
+      clearFlyout();
     }
 
     if (row === undefined) {
@@ -722,7 +854,7 @@ export function createMenuController(rootId: string): MenuController {
 
     const child = open.view.levels[level.depth + 1];
     const otherBranch = child?.position.kind === 'branch' && child.position.parentIndex !== row.index;
-    const crossing = otherBranch && hover?.level === level && approaching(child, x, y);
+    const crossing = otherBranch && hover?.level === level && approaching(child, hover, x, y);
     if (hover?.level === level && hover.row === row && (!otherBranch || crossing)) {
       hover.x = x;
       hover.y = y;
@@ -784,6 +916,15 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function keyDown(level: MenuLevel, event: KeyboardEvent): boolean {
+    const handled = menuKey(level, event);
+    if (handled && session?.hovered === true) {
+      claim(session);
+    }
+
+    return handled;
+  }
+
+  function menuKey(level: MenuLevel, event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) {
       return false;
     }
@@ -821,6 +962,12 @@ export function createMenuController(rootId: string): MenuController {
       const deepest = open.view.levels.at(-1);
       if (deepest?.position.kind === 'branch') {
         closeBranch(open, deepest);
+        return true;
+      }
+
+      // The arrow back toward the column closes a flyout and gives the focus back to its trigger, as Escape does.
+      if (open.view.mode === 'flyout') {
+        close();
         return true;
       }
     }
@@ -901,11 +1048,11 @@ export function createMenuController(rootId: string): MenuController {
 
   function attach(container: HTMLDivElement): () => void {
     const doc = container.ownerDocument;
-    if (hosts.has(doc)) {
+    if (menuHosts.has(doc)) {
       throw new Error('Mount only one MenuHost per document');
     }
 
-    hosts.add(doc);
+    menuHosts.set(doc, hoverFlyout);
     portal = container;
 
     const click = (event: MouseEvent) => {
@@ -913,7 +1060,7 @@ export function createMenuController(rootId: string): MenuController {
         return;
       }
 
-      const trigger = triggerAt(event.target, 'dropdown');
+      const trigger = triggerAt(event.target, 'dropdown') ?? triggerAt(event.target, 'flyout');
       if (trigger === null) {
         return;
       }
@@ -969,6 +1116,17 @@ export function createMenuController(rootId: string): MenuController {
       const contextKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
       const dropdownKey = !event.shiftKey && (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown' || event.key === 'ArrowUp');
       if (!contextKey && !dropdownKey) {
+        // A flyout opens with the arrow that points away from its column (Enter and Space click it). The vertical arrows are the column's.
+        const flyout = !event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') ? triggerAt(event.target, 'flyout') : null;
+        if (flyout === null || flyout.element !== event.target) {
+          return;
+        }
+
+        const rtl = doc.defaultView?.getComputedStyle(flyout.element).direction === 'rtl';
+        if (event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') && !event.repeat && openMenu(flyout, 'first', { kind: 'trigger', element: flyout.element })) {
+          event.preventDefault();
+        }
+
         return;
       }
 
@@ -1011,7 +1169,7 @@ export function createMenuController(rootId: string): MenuController {
       doc.removeEventListener('click', click);
       doc.removeEventListener('contextmenu', context);
       doc.removeEventListener('keydown', key);
-      hosts.delete(doc);
+      menuHosts.delete(doc);
     };
   }
 
@@ -1078,6 +1236,11 @@ export function createMenuController(rootId: string): MenuController {
     pointerLeave(level: MenuLevel) {
       if (hover?.level.epoch === level.epoch) {
         clearHover();
+      }
+
+      // Leaving a flyout the pointer opened is leaving the triggers: it closes unless the pointer comes back to it or its trigger.
+      if (session?.view.levels[level.depth] === level && session.trigger.mode === 'flyout') {
+        hoverFlyout(null, 0, 0);
       }
     },
     select,

@@ -1,3 +1,4 @@
+import type { IconName } from '@omniviewdev/kit';
 import type { OpenPalette, PaletteStore } from '../core/palette';
 
 // What the shell asks of its host to draw the command palette. The model (../core/palette) is the host's: it makes the store with the seam it needs (the tab model, the plugins, the commands), and
@@ -40,6 +41,9 @@ export function createAnnouncer(): Announcer {
   };
 }
 
+/** A command of the host that the top row offers as a button of its own, beside Search: its id as the palette registers it (the chord in its tip is the keymap's for that id), what it is called and its glyph. */
+export type WindowCommand = { readonly id: string; readonly title: string; readonly icon: IconName };
+
 export type PaletteBindings = {
   readonly store: PaletteStore;
   readonly announcer: Announcer;
@@ -48,4 +52,9 @@ export type PaletteBindings = {
    * The shell does not know either: the host reads them from the tab on screen.
    */
   readonly opening: () => OpenPalette;
+  /**
+   * The commands the top row draws a button for, left of Search, in order, and the function that runs one as the palette's row does (an answer that says why it could not is said in the live region). Absent, or no item: the row has no such button.
+   * The shell knows no page: the host names the commands.
+   */
+  readonly windowCommands?: { readonly items: readonly WindowCommand[]; readonly run: (id: string) => void } | undefined;
 };
