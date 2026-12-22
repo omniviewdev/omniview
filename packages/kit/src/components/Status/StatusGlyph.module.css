@@ -48,15 +48,16 @@
     color: var(--_status-ink);
   }
 
-  /* Replace only the semantic ink. The pin in a filled glyph still has its original paint. */
+  /* Replace only the semantic ink: a status disc and its outline, and the line of play. A disc's mark keeps its own paint. */
   .paint > svg[data-ov-status-glyph] path:is([data-ov-fill='success'], [data-ov-fill='warning'], [data-ov-fill='error'], [data-ov-fill='info']) {
     fill: currentcolor;
   }
 
-  .paint > svg[data-ov-status-glyph] path[data-ov-stroke='success'] {
+  .paint > svg[data-ov-status-glyph] path:is([data-ov-stroke='success'], [data-ov-stroke='warning'], [data-ov-stroke='error'], [data-ov-stroke='info'], [data-ov-stroke='run']) {
     stroke: currentcolor;
   }
 
+  /* Intended: the running glyph is an outline in Icon, and inside Status it is filled with the tint of its role. */
   .paint > svg[data-ov-status-glyph][data-ov-glyph='play'] path {
     fill: var(--_status-tint);
   }

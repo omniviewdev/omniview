@@ -146,8 +146,8 @@ describe('the scales', () => {
 describe('the icons', () => {
   const glyphs = `
 export const GLYPHS = {
-  /* Int UI general/down_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Apache 2.0 license. */
-  'arrow-down': { box: 16, layers: [{ d: 'M0', fill: 'ink' }] },
+  /* Lucide arrow-down (ISC). */
+  'arrow-down': { box: 24, layers: [{ d: 'M0', fill: 'ink' }] },
   /* Lucide star (ISC; see NOTICE). The mock uses this outline. */
   star: { box: 24, layers: [{ d: 'M1', stroke: 'ink', width: 2 }] },
   'star-filled': { box: 24, layers: [{ d: 'M1', fill: 'ink', stroke: 'ink' }] },
@@ -155,19 +155,19 @@ export const GLYPHS = {
   'select-all': { box: 24, layers: [{ d: 'M2', stroke: 'ink' }] },
   /* A filled dot, drawn for the kit: the live mark. */
   dot: { box: 24, layers: [{ d: 'M3', fill: 'ink' }] },
-  /* Int UI general/status.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. */
-  'status-success': { box: 16, layers: [{ d: 'M4', fill: 'success' }, { d: 'M5', stroke: '#FFFFFF' }] },
+  /* Lucide circle-check (ISC). */
+  'status-success': { box: 24, layers: [{ d: 'M4', fill: 'success' }, { d: 'M5', stroke: '#FFFFFF' }] },
 };`;
 
   test('a glyph says where it comes from in the comment above it, and one with no comment is a variant of the one above', () => {
     const read = readGlyphs(glyphs);
     assert.deepEqual(read.map(({ name, box, source, origin }) => [name, box, source, origin]), [
-      ['arrow-down', 16, 'Int UI', 'general/down_dark.svg'],
+      ['arrow-down', 24, 'Lucide', 'arrow-down'],
       ['star', 24, 'Lucide', 'star'],
       ['star-filled', 24, 'Lucide', 'star'],
       ['select-all', 24, 'Lucide', 'text-select'],
       ['dot', 24, 'Kit', undefined],
-      ['status-success', 16, 'Int UI', 'general/status.svg'],
+      ['status-success', 24, 'Lucide', 'circle-check'],
     ]);
   });
 
@@ -182,13 +182,13 @@ export const GLYPHS = {
     assert.throws(() => buildIcons({ revision: 'x', glyphs, tags: { nope: ['a'] } }), /"nope"/);
   });
 
-  test('the registry of Kit has 184 glyphs from three sources, and every tag names one of them', () => {
+  test('the registry of Kit has 184 glyphs from two sources, and every tag names one of them', () => {
     const icons = buildIcons({ revision: 'abc', glyphs: readKit('src/components/Icon/glyphs.ts'), tags: iconTags });
     assert.equal(icons.icons.length, 184);
     assert.equal(icons.sources.reduce((sum, { count }) => sum + count, 0), 184);
-    assert.deepEqual(icons.sources.map(({ id }) => id), ['Int UI', 'Lucide', 'Kit']);
+    assert.deepEqual(icons.sources.map(({ id }) => id), ['Lucide', 'Kit']);
     const named = (name: string) => icons.icons.find((icon) => icon.name === name);
-    assert.deepEqual(named('arrow-down'), { name: 'arrow-down', box: 16, source: 'Int UI', origin: 'general/down_dark.svg' });
+    assert.deepEqual(named('arrow-down'), { name: 'arrow-down', box: 24, source: 'Lucide', origin: 'arrow-down' });
     assert.equal(named('chevron-down')?.fixed, true);
     assert.equal(named('dot')?.source, 'Kit');
     assert.deepEqual(named('trash')?.tags, iconTags.trash);

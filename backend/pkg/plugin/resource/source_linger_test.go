@@ -274,6 +274,33 @@ func TestAConnectionWhoseSessionsAreAllReadRefusesAnotherWithResourceLimit(t *te
 	require.Len(t, sc.sessions, maxSourceSessions)
 }
 
+func TestSourceCancellationAfterPublicationReturnsWindowSlot(t *testing.T) {
+	ctrl, _, _, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.KindWindow)
+	owner := window.Principal().Owner()
+	t.Cleanup(func() { ctrl.RetireSourceOwner(owner) })
+	ctx := window.Context(t.Context())
+	sc := ctrl.sources
+	for range viewdata.MaxWindowViews - 1 {
+		require.NoError(t, sc.delivery.TakeView(owner))
+	}
+	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+	opened, err := ctrl.openView(ctx, "p1", request)
+	require.NoError(t, err)
+	call, cancel := context.WithCancel(ctx)
+	cancel()
+	lost, err := sc.finishOpen(call, opened)
+	require.Error(t, err)
+	require.Empty(t, lost.ViewID)
+	sc.mu.Lock()
+	views, interests := len(sc.views), len(sc.interests)
+	sc.mu.Unlock()
+	require.Zero(t, views)
+	require.Zero(t, interests)
+	_, err = ctrl.openView(ctx, "p1", request)
+	require.NoError(t, err, "the next open can use the returned slot")
+}
+
 func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefusedForIt(t *testing.T) {
 	ctrl, _, _, target := sourceTestFixture(t)
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}

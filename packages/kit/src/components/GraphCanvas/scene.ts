@@ -211,7 +211,7 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const members = form === 'stack' || form === 'summary' ? originalsOf(shaped?.members.get(node.id), originals, drawn.members, form === 'stack' ? leaves : undefined) : undefined;
     const docked = form === 'card' ? originalsOf(shaped?.docked.get(node.id), originals, drawn.docked) : undefined;
     const sublabel = form !== undefined && drawn.fullSublabel === node.sublabel ? drawn.sublabel : secondLine(drawn.sublabel, node, form);
-    const changed = form !== undefined && (drawn.fullLabel !== node.label || drawn.stateLabel !== node.stateLabel || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
+    const changed = form !== undefined && (drawn.fullLabel !== node.label || drawn.stateLabel !== node.stateLabel || drawn.reason !== node.reason || drawn.fullSublabel !== node.sublabel || drawn.members !== members || drawn.docked !== docked);
     const status = form === undefined ? undefined : nodeStatus(node);
     const facts = form !== undefined && node.state === 'present' ? node : undefined;
     const chips = facts?.chips;
@@ -219,7 +219,7 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
     const statusChanged = !sameStatus(drawn.status, status)
-      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.total !== rollup?.total
+      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.observed !== rollup?.observed || drawn.rollup?.total !== rollup?.total
       || drawn.failures?.role !== failures?.role || drawn.failures?.count !== failures?.count;
     const chipsChanged = !sameChips(drawn.chips, chips);
     const findingsChanged = drawn.findings?.count !== findings?.count || drawn.findings?.severity !== findings?.severity;
@@ -227,7 +227,7 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
       nodes ??= scene.nodes.slice();
       const next = {
         ...drawn, sublabel, state: node.state, activity: node.activity, mark: node.mark, dimmed,
-        ...(changed ? { label: flowLabel(node.label, form), fullLabel: node.label, stateLabel: node.stateLabel, fullSublabel: node.sublabel, members, docked } : undefined),
+        ...(changed ? { label: flowLabel(node.label, form), fullLabel: node.label, stateLabel: node.stateLabel, reason: node.reason, fullSublabel: node.sublabel, members, docked } : undefined),
       };
       if (chipsChanged) {
         if (chips === undefined) {
@@ -386,7 +386,7 @@ export function buildScene(
       label: form === undefined || placed.label === node.label ? placed.label : flowLabel(node.label, form),
       sublabel: secondLine(placed.sublabel, node, form),
       ...(form === undefined ? undefined : {
-        form, box, fullLabel: node.label, fullSublabel: node.sublabel, stateLabel: node.stateLabel,
+        form, box, fullLabel: node.label, fullSublabel: node.sublabel, stateLabel: node.stateLabel, reason: node.reason,
         kindLabel: kind.label, scope: layout.groupPaths?.get(node.id)?.at(-1), members, docked, dockedBoxes, dockedVisuals,
       }),
       labelSide: placed.side,

@@ -377,7 +377,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	attemptNumber := len(s.attempts) + 1
 	s.mu.Unlock()
 	attempt := ctx
-	ctx, snapshot := startSourceSpan(ctx, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+	ctx, snapshot := tracer.Start(ctx, telemetrykeys.SpanResourceSourceSnapshot)
 	snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 	// End at the snapshot boundary, not when a long-lived watch closes.
 	// A later terminal failure gets a separate, short span on the same trace.
@@ -393,7 +393,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			if failure == "" {
 				return
 			}
-			_, snapshot = startSourceSpan(attempt, telemetrykeys.SpanResourceSourceSnapshot, s.pluginID, request.Target.Type)
+			_, snapshot = tracer.Start(attempt, telemetrykeys.SpanResourceSourceSnapshot)
 			snapshot.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 		} else if failure == "" {
 			failure = sourceCanceledCode
@@ -449,7 +449,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
 	// The plugin is asked only as the last check of who reads the session, and of how its object is read, allows.
 	stream, made, err := s.admitOpen(ctx, request.Generation, func(admitted context.Context) (resourcev2.SourceStream, error) {
-		openCtx, openSpan := startSourceSpan(admitted, telemetrykeys.SpanResourceSourceOpen, s.pluginID, request.Target.Type)
+		openCtx, openSpan := tracer.Start(admitted, telemetrykeys.SpanResourceSourceOpen)
 		openSpan.SetAttributes(telemetrykeys.AttrAttempt.Int(attemptNumber))
 		opened, openErr := opener.OpenSourceStream(openCtx, request)
 		code := ""

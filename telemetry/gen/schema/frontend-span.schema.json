@@ -130,20 +130,8 @@
       "x-class": "technical"
     },
     "omniview.resource.kind": {
-      "description": "Built-in resource category only. Custom and unknown kinds collapse to other.",
-      "enum": [
-        "pod",
-        "deployment",
-        "cronjob",
-        "statefulset",
-        "daemonset",
-        "replicaset",
-        "job",
-        "service",
-        "namespace",
-        "node",
-        "other"
-      ],
+      "description": "Provider-declared telemetry alias only. Unknown types collapse to other.",
+      "maxLength": 64,
       "type": "string",
       "x-class": "technical"
     },

@@ -21,7 +21,7 @@ import {
 import { arrangeFlow, type FlowMetadata } from './flow';
 import { withLaneBands } from './laneBands';
 import { compare, type GraphModel } from './model';
-import { pathArrow, pathPoint } from './path';
+import { cubicRange, pathArrow, pathPoint } from './path';
 import type { RoutingResult } from './route';
 import { steadyFlow, type SteadyState } from './steady';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind, GraphNodeForm } from './types';
@@ -832,8 +832,8 @@ function placedEdge(edge: CanvasEdge, route: Route, previous?: PlacedEdge): Plac
   return previous?.route === route && previous.label === label ? previous : { id, from, to, route, label };
 }
 
-/** A curve stays inside the hull of its controls, as do rounded elbows. Include the hull and
- * arrowheads in Fit, even when a loop or a long-edge corridor lies beyond the outermost frame. */
+/** What Fit has to hold: the cards, the frames, the arrowheads and the painted lines, even when a loop or a long-edge corridor lies beyond the outermost
+ * frame. A rounded elbow stays inside its points. A curve does not reach its controls, which can lie several times further out than the line. */
 function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGroup[], edges: readonly PlacedEdge[]): GraphRect {
   // Every update reads each point, and the first one runs cold: compare instead of calling Math.min and Math.max, and index instead of iterating.
   let x0 = Infinity;
@@ -880,6 +880,16 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
     }
   }
 
+  /** Most controls lie inside the drawing, and the curve with them. */
+  function curve(path: readonly GraphPoint[]) {
+    const [a, b, c, d] = path as [GraphPoint, GraphPoint, GraphPoint, GraphPoint];
+    if (b.x < x0 || b.x > x1 || c.x < x0 || c.x > x1 || b.y < y0 || b.y > y1 || c.y < y0 || c.y > y1) {
+      const [left, right] = cubicRange(a.x, b.x, c.x, d.x);
+      const [top, bottom] = cubicRange(a.y, b.y, c.y, d.y);
+      include({ x0: left, y0: top, x1: right, y1: bottom });
+    }
+  }
+
   for (const { box } of nodes) {
     include(box);
   }
@@ -889,7 +899,13 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   }
 
   for (const { route } of edges) {
-    points(route.path.points);
+    const { kind, points: line } = route.path;
+    if (kind === 'curve') {
+      curve(line);
+    } else {
+      points(line);
+    }
+
     points(route.arrow);
   }
 

@@ -239,6 +239,8 @@ type controller struct {
 	connectionRetireHook func(pluginID, connectionID string)
 	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
 	retirements routeRetirements
+	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
+	catalogRetired catalogRetirements
 	// credentialSources is the manager's credential hook (credential_hook.go). It is nil unless a manager installs one, is
 	// guarded by profilesMu like connectionChangeHook, and is read only under it.
 	credentialSources CredentialSources
@@ -404,6 +406,7 @@ func (c *controller) ServiceShutdown() error {
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
 	err := c.ShutdownActions(ctx)
+	c.catalogRetired.close(ctx)
 	cancel()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
@@ -490,6 +493,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	c.plugins[pluginID] = state
 	c.pluginsMu.Unlock()
 	c.Registry().Invalidate(pluginID, "")
+	c.queueCatalogRetirement(pluginID, "")
 	c.Runs().StartPlugin(pluginID)
 	c.sources.invalidate(pluginID, "")
 	defer func() {
@@ -526,6 +530,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 		c.Runs().StopPlugin(pluginID)
 		c.Registry().Invalidate(pluginID, "")
+		c.queueCatalogRetirement(pluginID, "")
 		c.clearAutoConnectAttempts(pluginID)
 		c.sources.invalidate(pluginID, "")
 		c.pluginsMu.Lock()
@@ -631,6 +636,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	}
 	c.pluginsMu.Unlock()
 	c.Registry().Invalidate(pluginID, "")
+	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
 	c.connsMu.Lock()

@@ -133,6 +133,7 @@ func TestPollEpochFencesRunningReadAndRetireIgnoresDeniedOwners(t *testing.T) {
 		fake.SetCatalog(catalog)
 		warm(t, h)
 		<-interest.Done()
+		require.Equal(t, hub.EndReconfigured, interest.Cause(), "another catalog is another configuration")
 		close(gate)
 		idle(t, h)
 		require.Empty(t, ch)
@@ -426,6 +427,67 @@ func TestPollSharesAreChargedOnceAndRotateWithOneShotReads(t *testing.T) {
 		_, err = h.Query(t.Context(), same, q)
 		require.NoError(t, err)
 	})
+}
+
+func TestAnInterestSaysWhyItEnded(t *testing.T) {
+	type observed struct {
+		interest *hub.Interest
+		hub      *hub.Hub
+		gone     *atomic.Bool
+		rules    *rules
+		who      invocation.Principal
+	}
+	for name, c := range map[string]struct {
+		end   func(observed)
+		want  error
+		cause hub.EndCause
+	}{
+		"closed by its holder": {func(o observed) { o.interest.Close() }, context.Canceled, hub.EndClosed},
+		"its plugin retired": {
+			func(o observed) { o.hub.Retire(hubtest.Alpha, "") }, hub.NewError(hub.ClassUnavailable), hub.EndRestarted,
+		},
+		"its connection retired": {
+			func(o observed) { o.hub.Retire(hubtest.Alpha, connection) }, hub.NewError(hub.ClassUnavailable), hub.EndReconfigured,
+		},
+		"the hub closed": {func(o observed) { o.hub.Close() }, hub.NewError(hub.ClassUnavailable), hub.EndClosed},
+		"its rule changed": {
+			func(o observed) { o.rules.refuse(o.who, route(hubtest.Alpha, connection)) }, hub.NewError(hub.ClassDenied), hub.EndDenied,
+		},
+		"its plugin is gone": {
+			func(o observed) { o.gone.Store(true) }, hub.NewError(hub.ClassUnavailable), hub.EndRestarted,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake, policy := hubtest.NewFake(), &rules{}
+				fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+				fake.OnQuery(echo)
+				gone := new(atomic.Bool)
+				h := configured(t, hub.Config{Providers: providersFunc(func(string) (signals.Provider, bool) {
+					if gone.Load() {
+						return nil, false
+					}
+					return fake, true
+				}), Policy: policy})
+				who := window()
+				interest, ch := observe(t, h, who, current("a", "cpu"), 0)
+				<-ch
+				synctest.Wait()
+				require.NoError(t, interest.Err())
+				require.Empty(t, interest.Cause())
+
+				c.end(observed{interest, h, gone, policy, who})
+				<-interest.Done()
+
+				require.ErrorIs(t, interest.Err(), c.want)
+				require.Equal(t, c.cause, interest.Cause())
+				interest.Close()
+				require.ErrorIs(t, interest.Err(), c.want, "the first reason stands")
+				require.Equal(t, c.cause, interest.Cause())
+				idle(t, h)
+			})
+		})
+	}
 }
 
 func TestPollBackgroundPairShareIncludesIdleIntervals(t *testing.T) {

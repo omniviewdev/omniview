@@ -20,7 +20,7 @@ export const Large = () => <Icon name="plus" size={20} />;
 /** A glyph that keeps a paint of its own: the chevron grey is pinned to a theme role, whatever colour the text around it has. */
 export const PinnedChevron = () => <Icon name="chevron-right" />;
 
-/** The four status glyphs: two paints each, in the status colours of the theme. */
+/** The four status glyphs: a solid disc or triangle in the status colour of the theme, with a contrasting mark. */
 export const Status = () => (
   <Stack direction="row" gap={8}>
     <Icon name="status-success" />

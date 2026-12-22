@@ -2,7 +2,7 @@ import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isIconName, type IconName } from '../Icon';
 import { attributePaint, rolePaint } from '../Icon/Icon';
 import iconStyles from '../Icon/Icon.module.css';
-import { GLYPHS } from '../Icon/glyphs';
+import { GLYPHS, STROKE } from '../Icon/glyphs';
 import { isLocalSource, type TileVisual } from '../KindTile/KindTile';
 import type { VisualSource } from '../ResourceGlyph/ResourceGlyph';
 import styles from './Editor.module.css';
@@ -29,10 +29,9 @@ export function iconNode(name: IconName): SVGSVGElement {
       ['data-ov-fill', rolePaint(layer.fill)],
       ['stroke', attributePaint(layer.stroke)],
       ['data-ov-stroke', rolePaint(layer.stroke)],
-      ['stroke-width', layer.width === undefined ? undefined : String(layer.width)],
+      ['stroke-width', layer.stroke === undefined ? undefined : String(STROKE)],
       ['stroke-linecap', layer.cap],
       ['stroke-linejoin', layer.join],
-      ['fill-rule', layer.evenodd === true ? 'evenodd' : undefined],
     ];
     for (const [attribute, value] of attributes) {
       if (value !== undefined) {

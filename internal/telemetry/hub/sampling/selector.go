@@ -216,7 +216,7 @@ func (s *Selector) hold(tid trace.TraceID, span sdktrace.ReadOnlySpan, mode Uplo
 	// the result, even if the interaction root has already ended.
 	switch span.Name() {
 	case telemetrykeys.SpanViewdataOpen, telemetrykeys.SpanViewdataSync, telemetrykeys.SpanViewdataRefresh,
-		telemetrykeys.SpanResourceSourceOpen, telemetrykeys.SpanResourceSourceSnapshot, telemetrykeys.SpanKubernetesResourceRequest:
+		telemetrykeys.SpanResourceSourceOpen, telemetrykeys.SpanResourceSourceSnapshot, telemetrykeys.SpanResourceProviderRequest:
 		p.sourceView = true
 	case telemetrykeys.SpanFrontendSourceViewSync:
 		return s.decide(tid, p, span.Name(), mode, now)

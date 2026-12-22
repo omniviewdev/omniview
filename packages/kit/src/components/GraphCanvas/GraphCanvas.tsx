@@ -139,6 +139,17 @@ function glideBetween(from: GraphViewport, to: GraphViewport, apply: GlideStep):
   };
 }
 
+/**
+ * The overview's blocks and marks keep their size on screen. Their scale is an attribute of the camera, in steps of a ratio of 1.25 (`FlowCard.module.css`), so that a gesture or a controlled camera restyles the cards only
+ * when the scale has moved by a step, and no React commit is made for it.
+ */
+function paintScale(camera: HTMLDivElement, k: number) {
+  const step = String(Math.round(Math.log(k) / Math.log(1.25)));
+  if (camera.dataset.ovZoom === 'overview' && camera.dataset.ovScale !== step) {
+    camera.dataset.ovScale = step;
+  }
+}
+
 /** A zoom-out can hide already mounted ring detail immediately. React changes membership only at rest. */
 function ringPreview(camera: HTMLDivElement, scale: number | undefined, crowded: boolean) {
   const show = scale ?? Infinity;
@@ -1510,6 +1521,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
       ringPreview(camera.current, stays ? live?.k : undefined, crowded);
+      paintScale(camera.current, at.k);
     } else if (rendering.current === undefined) {
       // A child engine can have mounted with the preceding gesture before the fit key reset.
       enginePaint.current?.();
@@ -1540,6 +1552,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       host();
     } else if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
+      paintScale(camera.current, at.k);
       if (settled.stays && at.k !== painted.current.k) {
         ringPreview(camera.current, at.k, settled.crowded);
       }
@@ -1701,6 +1714,12 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
+  /** Of the lines whose strokes for the pointer overlap at a point, the nearest. */
+  const nearestEdge = (point: GraphPoint, stroke: string): string => {
+    const world = toWorld(painted.current, point);
+    return hit?.edgeAt(world.x, world.y, painted.current.k, zoom) ?? stroke;
+  };
+
   const targetAt = (point: GraphPoint, target: EventTarget): GraphTarget | undefined => {
     // The nearest form wins, so a nested pill selects its own original, not the card behind it.
     if (!stays && !engineOn && target instanceof Element) {
@@ -1708,7 +1727,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       if (part !== null && camera.current?.contains(part)) {
         const { ovId, ovExpand, ovDockMore, ovGraphEdge } = part.dataset;
         if (ovGraphEdge !== undefined) {
-          return { kind: 'edge', id: ovGraphEdge };
+          // A word is what it says. A stroke is as wide as the reach of its line, over those of its neighbours.
+          return { kind: 'edge', id: part.localName === 'path' ? nearestEdge(point, ovGraphEdge) : ovGraphEdge };
         }
 
         if (ovExpand !== undefined) {
@@ -2367,6 +2387,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             focusedEdgeId={ring ? focusedEdge : undefined}
             hovered={hover}
             engine={engineOn}
+            nearestEdge={nearestEdge}
             renderNodeHover={canvas.renderNodeHover}
             renderEdgeHover={canvas.renderEdgeHover}
           />

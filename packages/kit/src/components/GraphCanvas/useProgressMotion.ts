@@ -7,7 +7,7 @@ const WINDOW_MS = 30_000;
 const TURN_MS = 1_200; // Same cadence as Icon's progress glyph, but never an infinite animation.
 const turn = [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }];
 
-type Observation = Pick<CanvasNode, 'id' | 'state' | 'stateLabel' | 'activity' | 'status' | 'label' | 'sublabel' | 'mark'> & Pick<GraphSceneNode, 'rollup' | 'fullLabel' | 'fullSublabel'>;
+type Observation = Pick<CanvasNode, 'id' | 'state' | 'stateLabel' | 'activity' | 'status' | 'label' | 'sublabel' | 'reason' | 'mark'> & Pick<GraphSceneNode, 'rollup' | 'fullLabel' | 'fullSublabel'>;
 type Clock = {
   seen: number;
   readonly until: number;
@@ -78,7 +78,7 @@ function progressController() {
 
     // Compare the observation, not a rebuilt scene object, shortened name, layout or selection.
     const name = node.fullLabel ?? node.label;
-    const detail = node.fullSublabel ?? node.sublabel;
+    const detail = node.reason ?? node.fullSublabel ?? node.sublabel;
     const word = node.status?.label;
     const affected = node.rollup?.affected;
     const total = node.rollup?.total;

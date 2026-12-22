@@ -337,3 +337,73 @@ describe('GraphCanvas live status', () => {
     }
   });
 });
+
+describe('the frame on a card’s second line', () => {
+  it('is left to the header of the drawn frame, a deeper frame included', () => {
+    const groups = [{ id: 'outer', label: 'Outer' }, { id: 'middle', label: 'Middle', parentId: 'outer' }, { id: 'deep', label: 'Deep', parentId: 'middle' }];
+    const nodes: CanvasNode[] = [['near', 'middle'], ['far', 'deep']].map(([id, groupId]) => ({ id: id!, groupId, kind: 'application', label: id!, step: 1, state: 'present' }));
+    const { container } = render(<GraphCanvas {...FLOW} nodes={nodes} edges={[]} groups={groups} onSelect={vi.fn()} />);
+    expect(container.textContent).toContain('Middle / Deep');
+    for (const name of [/near/, /far/]) {
+      expect(screen.getByRole('img', { name }).textContent).not.toMatch(/Middle|Deep/);
+      expect(screen.getByRole('img', { name }).getAttribute('aria-label')).toContain('Middle');
+    }
+  });
+});
+
+describe('the reason of a resource on the canvas', () => {
+  const node: CanvasNode = { id: 'store', kind: 'application', label: 'store', step: 1, state: 'present', activity: 'error', sublabel: 'shop', reason: 'Cannot reach replica' };
+
+  it('stands in the State cell of the list, and the sublabel not in the Kind cell', () => {
+    render(<GraphCanvas {...FLOW} view="list" onViewChange={vi.fn()} nodes={[node]} edges={[]} onSelect={vi.fn()} />);
+    expect(screen.getByRole('cell', { name: 'Error · Cannot reach replica' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Application' })).toBeTruthy();
+  });
+
+  it('is repainted when only it changes', () => {
+    const { rerender } = render(<GraphCanvas {...FLOW} nodes={[node]} edges={[]} onSelect={vi.fn()} />);
+    rerender(<GraphCanvas {...FLOW} nodes={[{ ...node, reason: 'Disk full' }]} edges={[]} onSelect={vi.fn()} />);
+    expect(screen.getByRole('img', { name: /store/ }).textContent).toContain('Disk full');
+  });
+});
+
+describe('the marks of the overview while the picture zooms', () => {
+  const camera = () => document.querySelector('[data-ov-camera]')!;
+  const props = { ...FLOW, nodes: [{ id: 'one', kind: 'application', label: 'one', step: 1, state: 'present' } as const], edges: [], onSelect: vi.fn() };
+
+  it('follows a controlled camera only when the scale moved by a set ratio', () => {
+    const at = (k: number) => <GraphCanvas {...props} viewport={{ x: 100, y: 100, k }} />;
+    const { rerender } = render(at(0.1));
+    const first = camera().getAttribute('data-ov-scale');
+    expect(first).not.toBeNull();
+    rerender(at(0.105));
+    expect(camera().getAttribute('data-ov-scale')).toBe(first);
+    rerender(at(0.2));
+    expect(camera().getAttribute('data-ov-scale')).not.toBe(first);
+  });
+
+  it('follows a wheel before the gesture settles', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      const { viewport: _controlled, ...uncontrolled } = props;
+      render(<GraphCanvas {...uncontrolled} />);
+      const graph = screen.getByRole('group', { name: LABEL });
+      const wheel = (deltaY: number, ms: number) => {
+        fireEvent.wheel(graph, { deltaY, clientX: 100, clientY: 100 });
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+      };
+
+      wheel(2000, 1000);
+      expect(camera().getAttribute('data-ov-zoom')).toBe('overview');
+      const out = Number(camera().getAttribute('data-ov-scale'));
+      wheel(-600, 20);
+      // Not settled yet: React has not drawn the new level.
+      expect(camera().getAttribute('data-ov-zoom')).toBe('overview');
+      expect(Number(camera().getAttribute('data-ov-scale'))).toBeGreaterThan(out);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

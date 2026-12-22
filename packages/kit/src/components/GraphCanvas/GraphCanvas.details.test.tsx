@@ -178,6 +178,35 @@ describe('GraphCanvas details', () => {
     expect(document.activeElement).toBe(graph);
   });
 
+  it('hovers, previews and picks the nearest of two lines, not the one whose stroke is on top', () => {
+    const second: CanvasEdge = { ...pipe, id: 'return-route', from: receiver.id, to: primary.id, label: 'answers' };
+    const onSelectEdge = vi.fn();
+    const renderEdgeHover = vi.fn((id: string) => ({ label: `Details of ${id}`, content: id }));
+    render(<HoverCardHost><GraphCanvas {...FLOW} nodes={[primary, receiver]} edges={[pipe, second]} onSelect={vi.fn()} onSelectEdge={onSelectEdge} renderEdgeHover={renderEdgeHover} /></HoverCardHost>);
+    const graph = canvas();
+    const strokeOf = (id: string) => [...graph.querySelectorAll('path[data-ov-graph-edge]')].find((path) => path.getAttribute('data-ov-graph-edge') === id)!;
+    const [k = NaN, x = NaN, y = NaN] = /matrix\(([^,]+),[^,]+,[^,]+,[^,]+,([^,]+),([^,]+)\)/u.exec(graph.querySelector<HTMLElement>('[data-ov-camera]')!.style.transform)!.slice(1).map(Number);
+    const at = (id: string) => {
+      const [fromX = NaN, fromY = NaN, toX = NaN, toY = NaN] = strokeOf(id).getAttribute('d')!.match(/-?[\d.]+/gu)!.map(Number);
+      return { clientX: x + (fromX + toX) / 2 * k, clientY: y + (fromY + toY) / 2 * k, pointerId: 1, button: 0, ...pointer };
+    };
+
+    // The pointer stays on the stroke of the first line while it goes to the second.
+    const top = strokeOf(pipe.id);
+    fireEvent.pointerOver(top, at(pipe.id));
+    fireEvent.pointerMove(top, at(pipe.id));
+    expect(top.closest('[data-ov-id]')?.getAttribute('data-ov-hovered')).toBe('true');
+    fireEvent.pointerMove(top, at(second.id));
+    expect(top.closest('[data-ov-id]')?.getAttribute('data-ov-hovered')).toBeNull();
+    expect(strokeOf(second.id).closest('[data-ov-id]')?.getAttribute('data-ov-hovered')).toBe('true');
+    advance(500);
+    expect(screen.getByRole('dialog', { name: 'Details of return-route' })).toBeTruthy();
+    expect(renderEdgeHover.mock.calls).toEqual([[second.id]]);
+    fireEvent.pointerDown(top, at(second.id));
+    fireEvent.pointerUp(top, at(second.id));
+    expect(onSelectEdge).toHaveBeenLastCalledWith(second.id);
+  });
+
   it('keeps a docked original’s full details and selection in the single-stop keyboard list', () => {
     const leaf = node('spare', 'Spare worker', {
       chips: [{ id: 'notes', text: '<button>Run</button>', tip: 'Eligibility checked' }],

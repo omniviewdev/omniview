@@ -288,7 +288,9 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 	return subjectID(subject.PluginID, address, &subject.Subject), nil
 }
 
-func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
+// claimFor chooses the claim that serves a signal of a subject among the sources of its route. Without one it says false, and the class of the subject's own provider
+// when that could not describe.
+func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string) (candidate, bool, Class) {
 	owner := ownerOf(subject)
 	var first [1]candidate
 	options := first[:0]
@@ -304,15 +306,23 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string,
 			}
 		}
 	}
-	var slot pairSlot
 	if len(options) == 0 {
+		var none candidate
+		return none, false, failure
+	}
+	return options[h.choose(owner, signal, options)], true, failure
+}
+
+func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
+	var slot pairSlot
+	chosen, found, failure := h.claimFor(r, subject, signal)
+	if !found {
 		if failure == "" {
 			failure = ClassUnsupported
 		}
 		slot.result = failureResult(windowOf(window).kind, failure)
 		return slot
 	}
-	chosen := options[h.choose(owner, signal, options)]
 	slot.provider = chosen.provider.key
 	kind, supported := chosen.desc.FrameKind(window)
 	if !supported {

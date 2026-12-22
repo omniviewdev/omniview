@@ -197,6 +197,16 @@ describe('a schema view', () => {
     void view.close();
   });
 
+  it('defers a lost schema view until shown, even within the hidden pause', async () => {
+    const view = await openSchemaView(open);
+    await view.visible(false);
+    reconnect();
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    await view.visible(true);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await view.close();
+  });
+
   it('opens another view after the window\'s socket was lost and came back', async () => {
     const view = await openSchemaView(open);
     tell('one', '1', 'schema', { schema: answer('a'), state: ready });
