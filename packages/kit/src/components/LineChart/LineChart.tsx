@@ -153,27 +153,46 @@ const momentText = (millis: number, timeZone: string) => {
 };
 
 /** The line of a series as runs between its gaps (a run of one sample is a dot), and the area under each run of two or more down to `base`. */
-function traceOf(points: readonly LineChartPoint[], xOf: (time: number) => number, yOf: (value: number) => number, base: number): { readonly line: string; readonly area: string } {
-  const runs: Array<Array<readonly [number, number]>> = [];
-  let run: Array<readonly [number, number]> = [];
-  for (const point of points) {
-    if (finite(point.value) && Number.isFinite(point.timeMs)) {
-      run.push([round(xOf(point.timeMs)), round(yOf(point.value))]);
-    } else if (run.length > 0) {
-      runs.push(run);
-      run = [];
+function traceOf(series: LineChartSeries, xOf: (time: number) => number, yOf: (value: number) => number, base: number): { readonly line: string; readonly area: string } {
+  let line = '';
+  let area = '';
+  let run = '';
+  let first = '';
+  let last = '';
+  let single = false;
+
+  // Reuse the run's coordinates for both paths. A lone point has no fill.
+  const flush = () => {
+    if (run === '') {
+      return;
     }
+
+    line += `M${run}${single ? 'h0' : ''}`;
+    if (series.area === true && !single) {
+      area += `M${first} ${String(base)}L${run}L${last} ${String(base)}Z`;
+    }
+
+    run = '';
+  };
+
+  for (const point of series.points) {
+    if (!finite(point.value) || !Number.isFinite(point.timeMs)) {
+      flush();
+      continue;
+    }
+
+    last = String(round(xOf(point.timeMs)));
+    single = run === '';
+    if (single) {
+      first = last;
+    } else {
+      run += 'L';
+    }
+
+    run += `${last} ${String(round(yOf(point.value)))}`;
   }
 
-  if (run.length > 0) {
-    runs.push(run);
-  }
-
-  const line = runs.map((each) => (each.length === 1 ? `M${String(each[0]?.[0])} ${String(each[0]?.[1])}h0` : `M${each.map(([x, y]) => `${String(x)} ${String(y)}`).join('L')}`)).join('');
-  const area = runs
-    .filter((each) => each.length > 1)
-    .map((each) => `M${String(each[0]?.[0])} ${String(base)}L${each.map(([x, y]) => `${String(x)} ${String(y)}`).join('L')}L${String(each.at(-1)?.[0])} ${String(base)}Z`)
-    .join('');
+  flush();
   return { line, area };
 }
 
@@ -181,8 +200,19 @@ type Column = { readonly left: number; readonly width: number; readonly guide: n
 
 /** A tip column for each instant any series has (or for the instants nearest the middles of `MAX_COLUMNS` columns): its time and each series' value at it. */
 function columnsOf(series: readonly LineChartSeries[], start: number, end: number, format: (value: number) => string, timeZone: string): Column[] {
-  const values = series.map((one) => new Map(one.points.map((point) => [point.timeMs, point.value])));
-  const all = [...new Set(series.flatMap((one) => one.points.map((point) => point.timeMs)))].filter((time) => Number.isFinite(time) && time >= start && time <= end).sort((a, b) => a - b);
+  const instants = new Set<number>();
+  const values = series.map((one) => {
+    const readings = new Map<number, number | null>();
+    for (const { timeMs, value } of one.points) {
+      if (timeMs >= start && timeMs <= end) {
+        instants.add(timeMs);
+        readings.set(timeMs, value);
+      }
+    }
+
+    return readings;
+  });
+  const all = [...instants].sort((a, b) => a - b);
   const times = all.length <= MAX_COLUMNS ? all : [...new Set(Array.from({ length: MAX_COLUMNS }, (_, index) => all[Math.round((index * (all.length - 1)) / (MAX_COLUMNS - 1))] ?? 0))];
   const at = (time: number) => (time - start) / (end - start);
   return times.map((time, index) => {
@@ -190,16 +220,15 @@ function columnsOf(series: readonly LineChartSeries[], start: number, end: numbe
     const next = times[index + 1];
     const left = previous === undefined ? 0 : (at(previous) + at(time)) / 2;
     const right = next === undefined ? 1 : (at(time) + at(next)) / 2;
-    const lines = series.flatMap((one, which) => {
-      const known = values[which];
-      if (!(known?.has(time))) {
-        return [];
+    let text = momentText(time, timeZone);
+    for (const [which, one] of series.entries()) {
+      const value = values[which]?.get(time);
+      if (value !== undefined) {
+        text += `\n${one.label}: ${finite(value) ? format(value) : 'no data'}`;
       }
+    }
 
-      const value = known.get(time) ?? null;
-      return [`${one.label}: ${finite(value) ? format(value) : 'no data'}`];
-    });
-    return { left: share(left), width: share(right - left), guide: right > left ? share((at(time) - left) / (right - left)) : 0, text: [momentText(time, timeZone), ...lines].join('\n') };
+    return { left: share(left), width: share(right - left), guide: right > left ? share((at(time) - left) / (right - left)) : 0, text };
   });
 }
 
@@ -291,10 +320,10 @@ export function LineChart({ label, series, range, format = plain, min, max, thre
               <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
             ))}
             {series.map((one) => {
-              const trace = traceOf(one.points, xOf, yOf, base);
+              const trace = traceOf(one, xOf, yOf, base);
               return (
                 <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
-                  {one.area === true && trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
+                  {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
                   <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
                 </g>
               );
