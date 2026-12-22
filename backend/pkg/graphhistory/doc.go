@@ -108,8 +108,8 @@
 // for a tally and Found false in its own position in a linked read. Judge coverage over the populations of found
 // roots and counted neighbours only. A list limit on one root affects neither its count nor another root.
 //
-// Apply the allow list before expansion, grouping or any limit. These reads do not cross key links or report hidden
-// matches. Result bounds are [MaxCount], or [MaxTally] for an attribute breakdown or a deeper walk. A further
+// Apply the allow list before expansion, grouping or any limit. A tally crosses no key link, a linked read crosses
+// them only with [LinkedQuery.Links], and neither reports a hidden match. Result bounds are [MaxCount], or [MaxTally] for an attribute breakdown or a deeper walk. A further
 // match, or a scan stopped by [MaxCountScan] steps of work across a read, sets [Count.AtLeast] and [CauseScan].
 // A cut count can therefore be below the result bound, even zero. Never use a neighbourhood's node or fan-out
 // cap to count. Coverage and Settled qualify these answers just as they qualify a list.
@@ -182,7 +182,7 @@
 // either end and judge [Link.Conflict] separately for each piece, hiding neither resource. A pair rule gives one link per pair of resources,
 // with the least shared value of each kind in byte order. Split it when the chosen evidence changes. See [KeyLinkRule].
 //
-// A neighbourhood, path, changes, diff or statement follows declared edges alone unless Links is set. With Links, it also follows strong
+// A neighbourhood, linked read, path, changes, diff or statement follows declared edges alone unless Links is set. With Links, it also follows strong
 // key links. Weak links are opt-in: only the host sets Weak. Otherwise they are neither walked nor reported and consume no part of any bound.
 // Apply reach and strength before the cap. From each visited node, [MaxLinksPerReference] takes the first eight other holders per reference,
 // per shared value of a holders rule, or per pair rule. For both the first eight and the lesser reference that holds a symmetric join, compare
@@ -329,6 +329,10 @@
 // of such a cell. It does not mean the graph holds a mark: nodes and edges carry their own. It is absent or false when no cell is
 // known to hold a bound, which is not known to hold none while "scan" is named. An instant that is a fact of the resource (a
 // timestamp attribute) is exact, and sets nothing.
+//
+// A statement only reads. A word that writes is refused as [ErrInvalid], with no envelope, wherever it stands, after a comment too, and
+// so is a second statement. A statement that calls a procedure is refused in the same way when the query says it runs none
+// ([StatementQuery.NoProcedures]). The history holds to both itself, whatever the host checked of the text before.
 //
 // A statement answers with the cost of its plan ([StatementResult.Cost]) as well as the envelope: what it may cost is known from its text and
 // the bounds of the request before anything is read, so a request that asks to explain the statement answers with its plan and its cost and reads nothing

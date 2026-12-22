@@ -14,7 +14,7 @@ const (
 )
 
 func linkedQuery(allow []graphhistory.Population, roots []graphhistory.Ref, kinds ...string) graphhistory.LinkedQuery {
-	return graphhistory.LinkedQuery{Roots: roots, At: "", Kinds: kinds, Relationships: nil, Attributes: nil, PerRoot: 0, Allow: allow}
+	return graphhistory.LinkedQuery{Roots: roots, At: "", Kinds: kinds, Relationships: nil, Attributes: nil, PerRoot: 0, Links: false, Weak: false, Allow: allow}
 }
 
 func (k *kit) linked(q graphhistory.LinkedQuery) graphhistory.LinkedResult {

@@ -196,6 +196,9 @@ func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) err
 		if !removalFits(match, asked) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
 		}
+		if !graphhistory.ValidText(match.Incarnation) {
+			return resourcev2.NewError("INTERNAL", "Graph history named an object by more than a name of one holds.")
+		}
 		if err := checkFacts(match.Attributes, asked.Attributes); err != nil {
 			return err
 		}
@@ -226,7 +229,7 @@ func removalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool 
 func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next string, said *trust) (Matches, error) {
 	matches := make([]Match, 0, len(found))
 	for _, match := range found {
-		resource, err := c.resourceOf(ctx, match.Ref, "")
+		resource, err := c.resourceOf(ctx, match.Ref, match.Incarnation)
 		if err != nil {
 			return Matches{}, err
 		}

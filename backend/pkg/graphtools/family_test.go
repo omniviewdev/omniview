@@ -294,7 +294,7 @@ func (s *switchingFinder) Find(_ context.Context, request graphquery.LiveRequest
 }
 
 func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
-	pod := resourceArg("pods", "web-0", "").hub()
+	pod := resourceArg("pods", "web-0", "uid-web-0").hub()
 	key, err := resourcev2.AddressKey(pod.Reference.Address)
 	require.NoError(t, err)
 	row := graphquery.Resource{PluginID: pod.PluginID, Subject: resourcev2.Subject{Route: pod.Route, Reference: pod.Reference}, AddressKey: key}

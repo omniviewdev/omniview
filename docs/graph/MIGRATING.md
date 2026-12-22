@@ -3,6 +3,13 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## A find match names the object it found, and the history takes more of a read (seam)
+
+Nothing is renamed or removed.
+
+- **Changed: the reference of a recorded find match carries an incarnation**, as that of a neighbourhood node does: in `Find`, in the agent's `find` tool, in a `hostgraph` find and in the palette's identifier rows. A read about that reference is held to that object, as it is for a reference from a neighbourhood: where it followed the name before, it now says that the object was replaced or is not found. A view-data binding with `read: 'path'`, `'explain'` or `'diff'` refuses a reference that names an incarnation (`UNSUPPORTED`): drop `incarnation` to read about the name.
+- **Added to the history seam**, for who implements `graphhistory.Backend`: `LinkedQuery.Links` and `.Weak`, `StatementQuery.NoProcedures` and `Match.Incarnation`. An implementation that does not honour them still compiles. The `linked:`, `statement:` and `find:` sentences of `graphhistorytest` say what each must do.
+
 ## The Relationships section lists the links of other plugins (G5b PR 11a)
 
 Nothing is renamed or removed. A resource detail page's Relationships section now asks the hub for the links that keys make, and draws what the hub says.

@@ -671,6 +671,9 @@ type Match struct {
 	RemovedGap Instant `json:"removedGap"`
 	// Attributes holds only the requested facts of the matching state, the last state for a removed match. See [Node.Attributes].
 	Attributes json.RawMessage `json:"attributes,omitempty"`
+	// Incarnation is the plugin's identifier of the object in the state returned, the last state for a removed match, and empty when
+	// none was given ([Upsert.Incarnation]). It is valid text ([ValidText]).
+	Incarnation string `json:"incarnation"`
 }
 
 // FindResult is a page of the resources a find matched, in ascending order of environment, type, scope key and then name, byte for byte, as [FindQuery] says. Its
@@ -816,7 +819,19 @@ type TallyResult struct {
 }
 
 // LinkedQuery asks for the first hop in both directions from each of Roots at one instant (now when At is empty).
-// It follows declared relationships only. Kinds is required. Apply reach and both filters before counting or listing.
+// It follows declared relationships, and with Links the links that keys make too. Kinds is required. Apply reach and both filters
+// before counting or listing.
+//
+// With Links, the first hop of a root holds the links that keys make between it and recorded resources, joined as
+// [NeighbourhoodQuery.Links] says: in the sense of their rule, limited by Relationships and Kinds as an edge is, with reach applied
+// before the cap on a reference. The link of [LinkedRoot.Links] says what joined the two ([Link.Via]). A link is one more step of
+// the walk, in the order the walk has: far resource, relationship, label, start, sense, holder. A declared edge comes before a link
+// that ties with it, and of two links that tie the one whose rule has the lesser name, then the one whose value is the lesser, byte
+// for byte, comes first. A far resource is counted and listed once, however many edges and links reach it. A link that holds at the
+// instant costs one step of [MaxCountScan] in each direction it reads in, and a read with no step left for it sets [Count.AtLeast]
+// and [CauseScan]. A reference that was joined to more holders than [MaxLinksPerReference] names [CauseFanOut] in the truncation,
+// which does not set AtLeast. A read with Links depends on the start of the history of every environment of Allow, and says so as a
+// neighbourhood that crosses links does.
 type LinkedQuery struct {
 	Roots         []Ref    `json:"roots"`
 	At            Instant  `json:"at"`
@@ -825,8 +840,12 @@ type LinkedQuery struct {
 	// Attributes selects the facts of the far ends as in [NeighbourhoodQuery.Attributes].
 	Attributes []string `json:"attributes,omitempty"`
 	// PerRoot limits the list, never the count. Zero takes DefaultLinkedPerRoot.
-	PerRoot int          `json:"perRoot"`
-	Allow   []Population `json:"allow"`
+	PerRoot int `json:"perRoot"`
+	// Links says whether the first hop crosses the links that keys make: see above. Only the host sets it.
+	Links bool `json:"links"`
+	// Weak opts into weak as well as strong links when Links is set, as [NeighbourhoodQuery.Weak] does. Only the host sets it.
+	Weak  bool         `json:"weak"`
+	Allow []Population `json:"allow"`
 }
 
 // Validate checks the roots, filters, projection, per-root limit, instant and allow list. A root outside Allow is
@@ -1072,6 +1091,10 @@ type StatementQuery struct {
 	// with the plan and its cost ([StatementResult.Cost]): it is how a caller learns what a statement may cost before it pays, and refuses one that costs
 	// more than it will.
 	Explain bool `json:"explain"`
+	// NoProcedures refuses a statement that calls a procedure (CALL) before it is planned or anything of the history is read, whether it
+	// is to run or to be explained: [ErrInvalid], with a [Diagnostic] of code UNSUPPORTED_CLAUSE whose place is the word CALL. Only the
+	// host sets it, from the kind of the caller of this call.
+	NoProcedures bool `json:"noProcedures"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
 	MaxRows int `json:"maxRows"`
 	// Allow is what the caller may read, and what selects the environments the statement reads: the host narrows it to the
