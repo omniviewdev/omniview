@@ -8,16 +8,16 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { cellAt, readWhole, valueAt } from './cells';
+import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
 import { listedByHost } from './claims';
 import { CatalogRead, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
 //
-// The columns that identify a row are the name, the dimensions that identify an object and, where the type says where its creation time is, the age; the columns the type hints at follow. The view takes of a body only what those columns draw, and of
-// a record that its source read only partly the hinted columns draw nothing. A hint is a value the host may stop vouching for: the set is fixed when the visit begins, from a catalog that is not being read, and a hint that is withdrawn takes its
-// column away at once. None is added until the page is visited again.
+// The columns that identify a row are the name, the dimensions that identify an object, the status where the type says how to read one, and the age where it says where its creation time is; the columns the type hints at follow. The view takes of a
+// body only what those columns draw, and of a record that its source read only partly the hinted columns draw nothing. A hint is a value the host may stop vouching for: the set is fixed when the visit begins, from a catalog that is not being read,
+// and a hint that is withdrawn takes its column away at once. None is added until the page is visited again, but for a visit that began before the host could say anything of the type: it takes the first it is told.
 //
 // What a record holds is plugin data. A path is walked over own data members alone (no getter is run, no member of a prototype is found), a value that is no scalar of the kind the column draws is a dash, a long text is cut by the host's rules, and
 // every text is drawn as text.
@@ -106,31 +106,50 @@ function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: bool
   };
 }
 
+/** How a visit reads the status of a record. */
+type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField'>;
+
 /** The hints a visit of the page draws: fixed when it begins, and only ever fewer. */
-type Visit = { readonly hints: readonly ColumnHint[]; readonly created: FieldPath | undefined; readonly wide: boolean };
+type Visit = {
+  readonly hints: readonly ColumnHint[];
+  readonly status: Status | undefined;
+  readonly created: FieldPath | undefined;
+  readonly wide: boolean;
+  /** Whether the host could say of the type what it may draw when the visit took its columns. */
+  readonly told: boolean;
+};
 
 const samePath = (a: FieldPath, b: FieldPath): boolean => a.length === b.length && a.every((name, at) => name === b[at]);
 
-function visitOf(presentation: TypePresentation | undefined, wide: boolean): Visit {
+const statusOf = (presentation: TypePresentation | undefined): Status | undefined => (hasStatus(presentation)
+  ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField }
+  : undefined);
+
+function visitOf({ presentation, writeOnly }: ResourceType, wide: boolean): Visit {
   const hints = presentation?.columns ?? [];
   const created = presentation?.createdField;
-  // A hint that draws the creation time is the age: it is not drawn twice.
+  // A hint that draws the creation time is the age, and one that draws the status field alone is the status: neither is drawn twice.
   const hinted = created !== undefined && hints.some((hint) => (hint.cell === 'age' || hint.cell === 'time') && samePath(hint.path, created));
-  return { hints, created: hinted ? undefined : created, wide };
+  const status = statusOf(presentation);
+  const field = status?.conditionsField === undefined ? status?.statusField : undefined;
+  const drawn = field !== undefined && hints.some((hint) => hint.cell === 'status' && samePath(hint.path, field));
+  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide, told: writeOnly !== undefined };
 }
 
 /** The visit without the hints that the catalog no longer has; the same object when it has them all. */
 function stillHeld(visit: Visit, presentation: TypePresentation | undefined): Visit {
   const hints = visit.hints.filter((hint) => presentation?.columns?.some((now) => now.id === hint.id && now.cell === hint.cell && samePath(now.path, hint.path)) === true);
   const created = visit.created !== undefined && presentation?.createdField !== undefined && samePath(visit.created, presentation.createdField) ? visit.created : undefined;
-  return hints.length === visit.hints.length && created === visit.created ? visit : { hints, created, wide: visit.wide };
+  const status = visit.status !== undefined && JSON.stringify(statusOf(presentation)) === JSON.stringify(visit.status) ? visit.status : undefined;
+  return hints.length === visit.hints.length && created === visit.created && status === visit.status ? visit : { ...visit, hints, status, created };
 }
 
 /** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
-function projectionOf({ hints, created }: Visit): BindingProjection {
+function projectionOf({ hints, status, created }: Visit): BindingProjection {
   const fields = new Set<string>();
   let bytes = 0;
-  for (const path of created === undefined ? hints.map((hint) => hint.path) : [created, ...hints.map((hint) => hint.path)]) {
+  const identifying = [status?.statusField, status?.conditionsField?.path, created].filter((path) => path !== undefined);
+  for (const path of [...identifying, ...hints.map((hint) => hint.path)]) {
     const pointer = path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
     const size = JSON.stringify(pointer).length;
     // The host refuses a pointer that holds a control character.
@@ -164,15 +183,22 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
   // Only the dimension the lane shows narrows the list: a choice the page does not say must not take rows away.
   const narrowed = context.scope?.find((one): one is Narrowed => one.match === 'oneOf' && one.dimension === dimension?.dimension);
   const { data, state, refresh } = useBinding({ source: 'resources', plugin, connection, type, ...(narrowed === undefined ? {} : { scope: [narrowed] }) }, projection);
+  // The rows last read of this narrowing: drawn while a view of the same records opens again, as when the fields of its columns are known.
+  const [last, setLast] = useState<{ readonly narrowed: Narrowed | undefined; readonly rows: readonly HostRecord[] }>();
+  if (data.length > 0 && (last?.rows !== data || last.narrowed !== narrowed)) {
+    setLast({ narrowed, rows: data });
+  }
+
   const source = useMemo<ListSource<HostRecord>>(() => {
     // A refresh that failed is told by the state; the promise of the page's Refresh never rejects.
     const again = async (): Promise<void> => refresh().catch(() => undefined);
     const listed = listSourceStateOf(state, () => {
       again().catch(() => undefined);
     });
-    const reading = listed.kind === 'loading' && data.length > 0;
-    return { state: reading ? { kind: 'ready' } : listed, rows: data, complete: state.phase === 'ready' && state.coverage === 'complete', refreshing: reading, refresh: again };
-  }, [data, state, refresh]);
+    const rows = data.length === 0 && listed.kind === 'loading' && last !== undefined && last.narrowed === narrowed ? last.rows : data;
+    const reading = listed.kind === 'loading' && rows.length > 0;
+    return { state: reading ? { kind: 'ready' } : listed, rows, complete: state.phase === 'ready' && state.coverage === 'complete', refreshing: reading, refresh: again };
+  }, [data, state, refresh, last, narrowed]);
   const typeTarget = useMemo<TypeActionTarget>(
     () => ({ provider: target.provider, authority: target.authority, type, scope: target.scope.map((one) => (one.dimension === narrowed?.dimension ? narrowed : one)) }),
     [target, type, narrowed],
@@ -199,8 +225,8 @@ type SchemaListPageProps = {
 };
 
 function SchemaListPage({ plugin, contribution, connection, connectionName, type, target, children }: SchemaListPageProps) {
-  const [began, setVisit] = useState(() => visitOf(type.presentation, window.innerWidth >= WIDE_WINDOW));
-  const visit = stillHeld(began, type.presentation);
+  const [began, setVisit] = useState(() => visitOf(type, window.innerWidth >= WIDE_WINDOW));
+  const visit = !began.told && type.writeOnly !== undefined ? visitOf(type, began.wide) : stillHeld(began, type.presentation);
   if (visit !== began) {
     setVisit(visit);
   }
@@ -208,8 +234,11 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
   const roles = type.presentation?.statusRoles;
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
-    const { created } = visit;
-    const age: readonly ValueColumn[] = created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row) => cellAt(valueAt(row.record.body, created), 'age', roles) }];
+    const { status, created } = visit;
+    const identifying: readonly ValueColumn[] = [
+      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell(row.record.body, { ...status, statusRoles: roles }) : undefined) } as const]),
+      ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(valueAt(row.record.body, created), 'age', roles) } as const]),
+    ];
     const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
       id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
       read: (row) => (readWhole(row) ? cellAt(valueAt(row.record.body, path), cell, roles) : undefined),
@@ -221,7 +250,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       columns: [
         nameColumn(plugin, connection),
         ...type.identityDimensions.map(({ name }) => scopeColumn(name)),
-        ...age.map((column) => valueColumn(column, false)),
+        ...identifying.map((column) => valueColumn(column, false)),
         ...hinted.map((column) => valueColumn(column, column.hidden)),
       ],
       defaultSort: { column: 'name', direction: 'ascending' },
@@ -231,6 +260,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       searchText: (row) => [
         nameOf(row),
         ...type.identityDimensions.map(({ name }) => scopeOf(row, name)),
+        ...identifying.filter(({ id }) => id === 'status').map(({ read }) => wordsOf(read(row))),
         ...hinted.map(({ read }) => wordsOf(read(row))),
       ].filter((word) => word !== undefined).join(' ').toLowerCase(),
     };

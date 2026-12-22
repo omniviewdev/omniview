@@ -243,7 +243,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	if catalog.Coverage.Kind != readCoverageComplete {
 		return none, errIngestCatalogIncomplete
 	}
-	provider, generation, work, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission)
+	provider, generation, work, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission.catalogAdmission)
 	if err != nil {
 		return none, err
 	}

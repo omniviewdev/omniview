@@ -43,8 +43,8 @@ func TestCatalogClonesAndComparesDeclaredEnvironment(t *testing.T) {
 		"shared CA, another UID":      {with(environmentFingerprint("fixture.cluster-uid.v1", "uid-B", true), admin[1]), false},
 		"every fingerprint withdrawn": {with(), false},
 	} {
-		if got := sameTargetContract(declared, tc.changed); got != tc.same {
-			t.Errorf("%s: sameTargetContract = %v, want %v", name, got, tc.same)
+		if got := SameTargetContract(declared, tc.changed); got != tc.same {
+			t.Errorf("%s: SameTargetContract = %v, want %v", name, got, tc.same)
 		}
 	}
 }

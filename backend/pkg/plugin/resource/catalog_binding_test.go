@@ -259,7 +259,7 @@ func TestCatalogBindingInvalidRevisionFailsClosed(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }})
 			route := bindingTestRequest().Route
 			generation := ctrl.plugins["p1"]
-			_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}, nil)
+			_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", route, catalog, ctrl.readNow(catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}), nil)
 			require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 			require.Empty(t, generation.catalogBindings)
 			require.Empty(t, ctrl.finite.authorities)
@@ -616,7 +616,7 @@ func TestCatalogBindingChangingSourceRejectsObservation(t *testing.T) {
 	request := bindingTestRequest()
 	generation := ctrl.plugins["p1"]
 	generation.sourceChanging = map[string]bool{request.Route.Connection: true}
-	_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}, nil)
+	_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, catalog, ctrl.readNow(catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}), nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, generation.catalogBindings)
 	require.Empty(t, ctrl.finite.authorities)

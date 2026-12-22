@@ -15,6 +15,9 @@ type store struct {
 	documents     map[[32]byte]*storedDocument
 	retainedBytes int64
 	normalizing   singleflight.Group
+	// reclaim releases what nothing reads any more. It is asked when a document does not fit, and takes the locks of
+	// whoever holds documents, so the store calls it under none of its own.
+	reclaim func()
 }
 
 type storedDocument struct {
@@ -45,6 +48,12 @@ func (s *store) acquire(dialect string, raw []byte, policy Policy) (*Document, e
 		return nil, err
 	}
 	normalized := result.(*Document)
+	s.mu.Lock()
+	full := s.documents[digest] == nil && (len(s.documents)+1 > policy.MaxRetainedDocuments || normalized.retainedBytes > policy.MaxRetainedBytes-s.retainedBytes)
+	s.mu.Unlock()
+	if full && s.reclaim != nil {
+		s.reclaim()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stored, ok := s.documents[digest]; ok {

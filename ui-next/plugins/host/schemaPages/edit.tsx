@@ -3,11 +3,12 @@ import { jsonToValue, type HostRecord, type ResourceType, type Value } from '@om
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyResource, previewAction, type ActionPreview, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
-import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
+import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, pointerOf, rebase, shownPath, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
-import { formModelOf, formValueOf, maskWriteOnly, readOnlyChange, type FormModelRead, type Masked } from './typeSchema';
+import { declaresMember, formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { keepingWithheld, withheldOf, withholdWriteOnly } from './withheld';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
 // object with only the places the person changed put onto it. Review asks the host what the write would change; Continue runs the host's apply, which asks the person in its own window. Nothing here writes by another path, and no sentence here holds
@@ -87,16 +88,21 @@ function Conflicts({ conflicts, waiting, onKeep }: { readonly conflicts: readonl
 export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onClose, onSaved }: EditSheetProps) {
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
-  // The schema is taken once: the form, the text and the checks of one draft are those of one schema. The text is made only then, when what is write-only is known.
-  const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly masked: Masked; readonly text: string }>();
+  // What is write-only is taken when the draft begins: the draft is made of the record without those values, and its changes are saved around them.
+  const [began] = useState(() => type.writeOnly ?? { everything: true });
+  const [places] = useState(() => withheldOf(began));
+  // A draft made under another answer may hold what is write-only now: it is not drawn, and nothing of it is sent.
+  const stale = type.writeOnly === undefined || JSON.stringify(type.writeOnly) !== JSON.stringify(began);
+  const [mask] = useState(() => withholdWriteOnly(base.record.body, places));
+  // The schema is taken once: the form, the text and the checks of one draft are those of one schema.
+  const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly text: string }>();
   if (captured === undefined && !schema.pending) {
-    const form = schema.document === undefined ? undefined : formModelOf(schema.document, readOnly, base.record.body);
-    const masked = maskWriteOnly(form === 'incomplete' ? undefined : schema.document, base.record.body);
-    setCaptured({ document: schema.document, form, masked, text: yamlTextOf(masked.body) });
+    const form = schema.document === undefined ? undefined : formModelOf(schema.document, readOnly, mask.body);
+    setCaptured({ document: schema.document, form, text: yamlTextOf(mask.body) });
   }
 
   const baseText = captured?.text;
-  const [formBase] = useState(() => formValueOf(base.record.body));
+  const [formBase] = useState(() => formValueOf(mask.body));
   // What the person typed over the text, once they did.
   const [typed, setTyped] = useState<string>();
   const text = typed ?? baseText ?? '';
@@ -125,7 +131,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
   const lost = lostOf(type, base, latest, gone);
   const form = formBase === undefined || typeof captured?.form !== 'object' ? undefined : captured.form;
-  const mode = chosen ?? (captured === undefined || form !== undefined ? 'form' : 'yaml');
+  // Text is the whole object, so a record that holds a value the page does not show is edited in the form only.
+  const mode = mask.held ? 'form' : chosen ?? (captured === undefined || form !== undefined ? 'form' : 'yaml');
   const formEdited = useMemo(
     () => formBase !== undefined && formDraft !== formBase && editsOf(jsonToValue(formBase), jsonToValue(formDraft)).length > 0,
     [formBase, formDraft],
@@ -148,9 +155,27 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     setStep(EDITING);
   };
 
+  /** The edits as they may be put onto `now`, or why not: none that empties or writes over a value the page does not show. */
+  const keeping = (now: HostRecord, edits: readonly Edit[]): readonly Edit[] | string => {
+    const safe = keepingWithheld(edits, now.record.body, places, (path) => declaresMember(captured?.document, path));
+    if (!('path' in safe)) {
+      return safe;
+    }
+
+    const at = shownPath(pointerOf(safe.path));
+    return safe.stored === true
+      ? `Not sent: ${at} is stored already and is not shown here. Give what you add another name.`
+      : `Not sent: this edit would write over ${at}, which holds a write-only value that is not shown here.`;
+  };
+
   /** The write of `edits` onto the latest record, or why none is made. Nothing for a conflict or where there is nothing to write, which the sheet says. */
   const writeOf = (now: HostRecord, edits: readonly Edit[]): { readonly request: ApplyRequest; readonly revision: string } | { readonly refusal: string } | undefined => {
-    const { document, conflicts: unanswered } = rebase(base.record.body, now.record.body, edits, kept);
+    const safe = keeping(now, edits);
+    if (typeof safe === 'string') {
+      return { refusal: safe };
+    }
+
+    const { document, conflicts: unanswered } = rebase(base.record.body, now.record.body, safe, kept);
     if (unanswered.length > 0 || document === now.record.body) {
       return undefined;
     }
@@ -188,11 +213,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return written.refusal;
     }
 
-    if ('refusal' in began || captured === undefined) {
-      return 'refusal' in began ? began.refusal : [];
-    }
-
-    return captured.masked.restore(editsOf(began.value, written.value));
+    return 'refusal' in began ? began.refusal : editsOf(began.value, written.value);
   };
 
   const review = async (submitted?: SchemaFormObject): Promise<void> => {
@@ -201,7 +222,8 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     }
 
     setProblem(undefined);
-    const edits = editsOfDraft(submitted);
+    const drafted = editsOfDraft(submitted);
+    const edits = typeof drafted === 'string' ? drafted : keeping(latest, drafted);
     if (typeof edits === 'string' || edits.length === 0) {
       setProblem({ message: typeof edits === 'string' ? edits : 'There are no changes to review.' });
       return;
@@ -372,6 +394,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   }
 
   let formNote: string | undefined;
+  const unformed = mask.held && captured !== undefined && form === undefined;
   if (captured !== undefined && form === undefined) {
     if (captured.document === undefined) {
       formNote = 'The form needs the schema of the type, which is not available. Edit the object as YAML.';
@@ -380,6 +403,31 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     } else {
       formNote = formBase === undefined ? 'This object holds a whole number that the form cannot keep exactly. Edit the object as YAML.' : 'This type has no form. Edit the object as YAML.';
     }
+  }
+
+  // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
+  const leave = (): void => {
+    if (edited) {
+      setAsking(true);
+    } else {
+      close();
+    }
+  };
+
+  const confirm = asking ? (
+    <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
+      setAsking(false);
+    }} />
+  ) : null;
+  if (stale) {
+    return (
+      <>
+        <Sheet title={`Edit ${name}`} size="wide" data-ov-form="" onClose={leave} footer={<FormActions cancel={cancel} />}>
+          <Notice tone="error" live="alert">What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.</Notice>
+        </Sheet>
+        {confirm}
+      </>
+    );
   }
 
   const uri = `file:///omniview-schema-edit/${encodeURIComponent(JSON.stringify([plugin, connection, base.record.reference, base.record.sourceRevision]))}.yaml`;
@@ -391,14 +439,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
         meta={inReview ? 'Review' : undefined}
         size="wide"
         data-ov-form=""
-        // Escape and Close may be a slip, and ask where something was typed; the Cancel command does not.
-        onClose={() => {
-          if (edited) {
-            setAsking(true);
-          } else {
-            close();
-          }
-        }}
+        onClose={leave}
         footer={footer}
       >
         <div ref={body}>
@@ -432,7 +473,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                   }}
                   options={[
                     { value: 'form', label: 'Form', disabledReason: formNote ?? (edited && mode !== 'form' ? switching : undefined) },
-                    { value: 'yaml', label: 'YAML', disabledReason: edited && mode !== 'yaml' ? switching : undefined },
+                    { value: 'yaml', label: 'YAML', disabledReason: mask.held ? 'This object holds a write-only value, so it is edited in the form only.' : edited && mode !== 'yaml' ? switching : undefined },
                   ]}
                 />
                 {edited ? (
@@ -446,12 +487,12 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                     }}>Discard changes</Button>
                   </div>
                 ) : null}
-                {formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
+                {unformed ? <Notice>There is no form for this object, and it holds a write-only value, so it cannot be edited here.</Notice> : formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
+                {mask.held && !unformed ? <Text as="p" tone="muted">Write-only values are not shown. Leave a field empty to keep its value, or type a new one.</Text> : null}
                 {mode === 'yaml' ? (
                   captured === undefined ? <LoadingRegion label="Loading the object" /> : (
                     <>
                       <Text as="p" tone="muted">Comments in the YAML are not saved.</Text>
-                      {captured.masked.hidden === 0 ? null : <Text as="p" tone="muted">A write-only value shows as a placeholder. Leave it to keep the value, or type a new one.</Text>}
                       <div className={styles.editor}>
                         <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" schema={captured.document as EditorSchema | undefined} onChange={(next) => {
                           setTyped(next);
@@ -460,7 +501,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                       </div>
                     </>
                   )
-                ) : form === undefined ? <LoadingRegion label="Loading the form" /> : (
+                ) : form === undefined ? (unformed ? null : <LoadingRegion label="Loading the form" />) : (
                   <SchemaForm
                     key={drafts}
                     label="Object"
@@ -480,11 +521,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
           </Stack>
         </div>
       </Sheet>
-      {asking ? (
-        <ConfirmDialog title="Discard your changes?" message="The draft is kept nowhere else." confirmLabel="Discard" tone="danger" onConfirm={close} onCancel={() => {
-          setAsking(false);
-        }} />
-      ) : null}
+      {confirm}
     </>
   );
 }

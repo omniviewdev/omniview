@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -41,6 +42,9 @@ const (
 	ApplyNoPreviewWarning   = "This plugin cannot preview a write."
 	ApplyStoresOtherWarning = "The server's dry run stores something other than these changes."
 )
+
+// ApplyWriteOnlyRefusal is why a write that would touch a stored write-only value is not made.
+const ApplyWriteOnlyRefusal = "This write would remove, replace or move a value that can only be written, so it is not made."
 
 // applyOperation names an apply's span and its refusals before admission.
 const applyOperation = "resource.Apply"
@@ -168,6 +172,8 @@ type ApplyPlan struct {
 	Privacy ApplyScope
 	// ReadOnly are the places the type says the server owns.
 	ReadOnly []resourcev2.FieldPath
+	// WriteOnly are the places the type's schema says hold values that can only be written.
+	WriteOnly resourcecatalog.WriteOnly
 	// Patches says that the plugin takes a field patch for this update, Previews that it answers a dry run of the whole-object update, and
 	// PreviewsPatches a dry run of the patch. Each is true only for a plugin that states the trait and declares it for this object.
 	Patches, Previews, PreviewsPatches bool
@@ -342,7 +348,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	write := applyWriteOf(plan, request)
 	var review applyReview
 	review.sent = write.diff(plan)
-	if refusal := cmp.Or(ownedRefusal(plan, request.Input), review.sent.refusal()); refusal != "" {
+	if refusal := cmp.Or(ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()); refusal != "" {
 		return record, invalidApply(refusal)
 	}
 	// The question's place is held before the plugin is asked anything for it, and a page's apply can be withdrawn from here on.
@@ -589,7 +595,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 	var review applyReview
 	review.sent = write.diff(plan)
 	var blockers, warnings []string
-	for _, refusal := range []string{ownedRefusal(plan, request.Input), review.sent.refusal()} {
+	for _, refusal := range []string{ownedRefusal(plan, request.Input), writeOnlyRefusal(plan, write), review.sent.refusal()} {
 		if refusal != "" {
 			blockers = append(blockers, refusal)
 		}

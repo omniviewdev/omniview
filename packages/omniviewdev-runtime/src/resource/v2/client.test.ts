@@ -76,12 +76,23 @@ describe('target-qualified schema Wails calls', () => {
   it('passes ordinary catalog observation and explicit refresh without changing either request', () => {
     const observation = { route: request.route };
     const refresh = { route: request.route, refresh: true };
-    Catalog('provider', observation);
-    Catalog('provider', refresh);
+    transport.call.mockReturnValue(Promise.resolve({ catalog: { revision: 'r1', types: [] } }));
+    void Catalog('provider', observation);
+    void Catalog('provider', refresh);
     expect(transport.call.mock.calls).toEqual([
       [`${service}.Catalog`, 'provider', observation],
       [`${service}.Catalog`, 'provider', refresh],
     ]);
+  });
+
+  it('gives each type of a catalog what the host found of its write-only values, and no other type anything', async () => {
+    const writeOnly = { paths: [[{ Kind: 'field', Name: 'code' }]] };
+    const types = [{ type: 'widgets' }, { type: 'constructor' }, { type: 'gadgets' }];
+    transport.call.mockReturnValue(Promise.resolve({ catalog: { revision: 'r1', types }, writeOnly: { widgets: writeOnly, gadgets: {} } }));
+
+    await expect(Catalog('provider', { route: request.route })).resolves.toEqual({
+      revision: 'r1', types: [{ type: 'widgets', writeOnly }, { type: 'constructor' }, { type: 'gadgets', writeOnly: {} }],
+    });
   });
 });
 

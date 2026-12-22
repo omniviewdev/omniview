@@ -1,5 +1,6 @@
 import { jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import { parseDocument, stringify } from 'yaml';
+import { withheldOf, withholdWriteOnly } from './withheld';
 
 // The draft of an edit, as data: what the person typed read into an exact value, the places they changed, and those places put onto the latest record. Only the changed places travel, so that a draft based on an older revision takes what
 // changed elsewhere, and a place that changed underneath is a conflict the person answers against the value they were shown. The typed text is read and never written. No sentence here holds a value of the object.
@@ -245,8 +246,22 @@ export function shownPath(pointer: string): string {
  * would make the draft a copy of something else (another form, a part of the object, no identity that outlives a replacement).
  */
 export function editRefusal(type: ResourceType, { record }: HostRecord): string | undefined {
-  if (!type.capabilities.some(({ operation }) => operation === 'mutationUpdate')) {
+  const update = type.capabilities.find(({ operation }) => operation === 'mutationUpdate');
+  if (update === undefined) {
     return 'This plugin does not declare that it can update objects of this type, so it cannot be edited here.';
+  }
+
+  if (type.writeOnly?.everything === true) {
+    return 'The host cannot list where the write-only values of this type are, so it cannot be edited here.';
+  }
+
+  if (type.writeOnly === undefined) {
+    return 'The host cannot say which values of this type are write-only, so it cannot be saved now.';
+  }
+
+  // A plugin that takes the whole object would be sent values the page does not show as if the person had put them there.
+  if (update.patch !== true && withholdWriteOnly(record.body, withheldOf(type.writeOnly)).held) {
+    return 'This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.';
   }
 
   const whole = type.defaultRepresentation ?? (type.representations.length === 1 ? type.representations[0]?.id : undefined);

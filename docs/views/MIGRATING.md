@@ -472,3 +472,18 @@ What a plugin changes: one that works out which snapshot its rows are of, from t
 Changed, in the new UI (`ui-next`): while the rows of a list load, are the first page of a snapshot, are read again or are stale, the table keeps the selection column that the page offered on its last current rows, and its checkboxes do nothing. Before, the column went whenever the page withdrew its actions, and a page that withdrew them on a first page was remembered as one that offers none.
 
 What a plugin changes: nothing for a list that was seen before. For the first time a list opens there is nothing to remember, so a page that will offer an action on current rows offers it from its first rows, and refuses it for each row (`delete` answers `false`) until they are current.
+
+## Column hints are kept, and write-only values are not drawn
+
+Changed:
+
+- The host keeps what it found of a type's presentation for as long as the catalog's revision, the type's representation and the authority are the same. It no longer asks for the schema to be fresh. A new reading that says otherwise, or fails, takes it back.
+- Opening a list reads the schema of the type beside it, once for every reader, where the type's presentation names a value and its history is not sensitive. No row waits for it. A list visited before the host has read the schema takes its columns when the host says, once.
+- `Presentation.StatusConditions` is served with `ConditionsField`. The list has a Status column and the object's page a status, from the word of the first listed condition that the record has, else from `StatusField`.
+- The host lists where the schema marks values `writeOnly`, and its pages of one object do not draw them: the overview, Raw and the edit form. A record that holds one is not edited as YAML. Saving it needs a plugin that takes field patches (`mutationUpdate` with `patch`). Until the host has read the schema, or where it cannot, the page of an object draws no value of it. This is what the screens draw, not an access boundary.
+- A write through the host (`apply`) of an object whose plugin reads schemas is refused, before the person is asked, when the schema cannot be read and the host has no earlier reading of the type as it is now. A typed value may replace a write-only value that is stored empty.
+- The write-only guard is the host's `apply` only. An update sent through the `Mutate` call is not checked against the type's write-only places; this is as it was before, and is to be closed separately.
+- The answer of the bound `Catalog` call is `{ catalog, writeOnly }`. In `@omniviewdev/runtime`, a type has `writeOnly` and a `mutationUpdate` capability `patch`.
+- The host's apply refuses, at preview and at run, a write that would remove, replace or move a stored write-only value: of an object that holds one it sends a patch only, and no change in it may cover such a value but a new one at the marked leaf. This holds whoever builds the object.
+
+What a plugin changes: nothing. To have a status read from conditions, a plugin built on an SDK that has `StatusConditions` declares them.

@@ -8,6 +8,7 @@ import type {
   ActionRequest,
   Catalog as CatalogResult,
   CatalogRequest,
+  WriteOnlyValues,
   GetRequest,
   MutationRequest,
   Record,
@@ -70,8 +71,14 @@ export const GetConnectionMetadata = (pluginID: string, connectionID: string) =>
   invoke<ConnectionMetadataEnvelope>('GetConnectionMetadata', pluginID, connectionID);
 export const RefreshConnectionMetadata = (pluginID: string, connectionID: string) =>
   invoke<ConnectionMetadataEnvelope>('RefreshConnectionMetadata', pluginID, connectionID);
+/** A catalog as the host answers a window: what it found of the types' write-only values travels beside them. */
+interface WindowCatalog { catalog: CatalogResult; writeOnly?: { readonly [type: string]: WriteOnlyValues } }
+/** The plugin's catalog as the host admits it, each type with what the host found of its write-only values. */
 export const Catalog = (pluginID: string, request: CatalogRequest) =>
-  invoke<CatalogResult>('Catalog', pluginID, request);
+  invoke<WindowCatalog>('Catalog', pluginID, request).then(({ catalog, writeOnly }): CatalogResult => !writeOnly ? catalog : {
+    ...catalog,
+    types: catalog.types.map((type) => Object.hasOwn(writeOnly, type.type) ? { ...type, writeOnly: writeOnly[type.type] } : type),
+  });
 // A read's records hand their visuals to the window's store before its caller sees them; the cancellable promise itself is what is returned.
 const admitRecord = (record: HostRecord) => {
   visualStore.admit(record.addressKey, record.visuals);

@@ -339,7 +339,7 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if err != nil {
 		return fail(err)
 	}
-	if captured := captureCatalogAdmission(opctx, generation); captured != admission {
+	if captured := captureCatalogAdmission(opctx, generation); captured != admission.catalogAdmission {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Source admission changed during catalog acquisition."))
 	}
 	authority, err := c.resolveAuthority(ctx, pluginID, target.Route, catalog, admission, target.Type)
@@ -1052,6 +1052,7 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataOpen)
 	var err error
 	defer func() { endSourceOpen(span, err) }()
+	caller := ctx
 	object, isObject := request.binding.(viewdata.ObjectBinding)
 	switch {
 	case isObject && request.point:
@@ -1078,6 +1079,10 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 		return viewdata.Opened{}, wireErr
 	}
 	opened, err = c.sources.finishOpen(ctx, opened)
+	if err == nil && !isObject {
+		// Beside the list, never before it: the columns a schema allows are no reason to hold a row.
+		c.readHintSchema(caller, pluginID, request.Target.Route, request.Target.Type)
+	}
 	return opened, err
 }
 

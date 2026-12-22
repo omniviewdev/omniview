@@ -43,7 +43,29 @@ export interface Dimension {
 }
 // "sourceUpdates" describes source sessions; "mutationUpdate" is a native write.
 export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
-export interface ResourceCapability { operation: Operation; scope: QueryScope; guarantee?: string }
+export interface ResourceCapability {
+  operation: Operation;
+  scope: QueryScope;
+  guarantee?: string;
+  /** On `'mutationUpdate'`: the plugin takes a write as changes to the fields a person changed, not as the whole object. */
+  patch?: boolean;
+}
+/** A step from a record's body to a member of it, any item of a list, or any member of a map. */
+export interface WriteOnlyStep {
+  Kind: 'field' | 'mapValue' | 'item';
+  Name?: string;
+  /** On a `'mapValue'`: the members the schema names, which the step does not take. */
+  Except?: readonly string[];
+}
+/**
+ * Where the write-only values of a type's records are, as the type's schema marks them. It is what the host's screens do
+ * not draw, not an access boundary: a record holds what it held.
+ */
+export interface WriteOnlyValues {
+  /** The places cannot all be listed: no value of a record is to be drawn. */
+  everything?: boolean;
+  paths?: readonly (readonly WriteOnlyStep[])[];
+}
 /** Native query schema metadata for display. The host validates queries against exact bounds. */
 export interface NativeQueryDescriptor { language: string; description?: string; inputSchema: Schema<number> }
 export interface ResourceType {
@@ -60,6 +82,8 @@ export interface ResourceType {
   nativeAuthorityHint?: NativeAuthorityHint;
   /** How the type's list and detail read, as data the plugin declared and the host admitted. */
   presentation?: TypePresentation;
+  /** Added by the host. Missing while it cannot yet say: it has not read the type's schema, or could not. */
+  writeOnly?: WriteOnlyValues;
   /** What the plugin declared of the type's history. `sensitive`: the values of its objects are not to be recorded or shown where the host draws them on its own. */
   history?: { readonly sensitive?: boolean };
 }
@@ -85,12 +109,18 @@ export interface ConditionsHint {
   message?: string;
   time?: string;
 }
+/** The word a condition of one type reads as, for each of its two states. A state with no word has none. */
+export interface StatusCondition {
+  type: string;
+  true?: string;
+  false?: string;
+}
 /**
  * The presentation of a type, as far as the host may draw it. `columns`, `createdField`, `statusField` and
- * `conditionsField` name values of a record, so the host serves them only while it can tell that the values are not
- * secret: from a schema of the type that it read a short time ago. A type with no schema has none. A catalog read before
- * anything read the schema has none, and a later read may have them. When a hint no longer holds, the window drops it
- * from the catalog it keeps. A missing member has no default.
+ * `conditionsField` name values of a record, so the host serves them only once it has found from the type's schema that
+ * the values are not secret; `statusConditions` travels only with `conditionsField`. A type with no schema has none. A
+ * catalog read before anything read the schema has none, and a later read may have them: opening a list reads the schema
+ * beside it. When a hint no longer holds, the window drops it from the catalog it keeps. A missing member has no default.
  */
 export interface TypePresentation {
   columns?: readonly ColumnHint[];
@@ -99,6 +129,11 @@ export interface TypePresentation {
   /** A status word's role. A word that is not named has none. */
   statusRoles?: { readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info' };
   conditionsField?: ConditionsHint;
+  /**
+   * The words read from a record's conditions, in order: the first listed type that the record has decides, by the word
+   * for its status. With no such word `statusField` applies, and no later entry is tried.
+   */
+  statusConditions?: readonly StatusCondition[];
   /** Paths the server owns: a person never writes them. */
   readOnlyPaths?: readonly FieldPath[];
   /** The plugin's own grouping word. The host reads nothing from it. */

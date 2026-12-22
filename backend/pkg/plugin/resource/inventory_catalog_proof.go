@@ -30,18 +30,21 @@ const (
 
 var errInventoryCatalogChanged = resourcev2.NewError(scopeCodeResetRequired, "Inventory catalog content changed without a new revision.")
 
+// errCatalogSuperseded says that a read which began later has bound something else.
+var errCatalogSuperseded = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed while this was read.")
+
 func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.EnumerateRequest, run *inventorySearchRun) (context.Context, resourcev2.ResourceType, error) {
 	target := request.Target
 	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	expectedCatalog := &run.scope.key.catalog
 	if run.proof == nil || catalog.Revision != expectedCatalog.revision {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, read, target.Authority, target.Provider, request, expectedCatalog)
 	}
 	if err = checkObservedCatalog(ctx, pluginID, target.Route, catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -59,7 +62,7 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	if !current {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, read, target.Authority, target.Provider, request, expectedCatalog)
 	}
 
 	// The complete catalog was validated when the plan was admitted. SDK

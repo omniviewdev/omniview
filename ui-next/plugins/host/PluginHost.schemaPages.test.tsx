@@ -48,13 +48,18 @@ const wire = await vi.hoisted(async () => {
     ids.set(Number(id), String(name));
   }
 
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[] };
+  const writeOnly: Record<string, unknown> = {};
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, views: 0, unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[] };
 });
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
     case 'CheckConnection': case 'StartConnection': return { status: 'CONNECTED', connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
-    case 'Catalog': return { provider: 'acme', revision: '1', types: wire.types, coverage: { kind: 'complete', paths: [] } };
+    case 'Catalog': return {
+      catalog: { provider: 'acme', revision: '1', types: wire.types, coverage: { kind: 'complete', paths: [] } },
+      // The host knows of every type that it has no write-only value, unless a test says otherwise; `null` is a type it cannot yet say it of.
+      writeOnly: Object.fromEntries((wire.types as ReadonlyArray<{ readonly type: string }>).flatMap(({ type }) => (wire.writeOnly[type] === null ? [] : [[type, wire.writeOnly[type] ?? {}]]))),
+    };
     case 'ResolveTarget': {
       if (wire.unresolved) {
         throw new Error('The backend said no.');
@@ -257,6 +262,7 @@ beforeEach(() => {
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
   wire.types = [...TYPES];
+  wire.writeOnly = {};
   wire.unresolved = false;
   held = entries;
   hub.use = undefined;
@@ -1146,117 +1152,6 @@ describe('an edit on the schema page of one object', () => {
     expect(sent('Preview')).toHaveLength(2);
   });
 
-  // Values the schema marks write-only: the form masks them, and the YAML to edit holds a placeholder for each.
-  const SECRETS_SCHEMA = {
-    definitions: {
-      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, password: { $ref: '#/definitions/n3' }, keys: { $ref: '#/definitions/n6' }, slots: { $ref: '#/definitions/n4' } } },
-      n6: { type: 'object', additionalProperties: { $ref: '#/definitions/n3' } },
-      n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
-      n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
-      n5: { type: 'object', properties: { name: { $ref: '#/definitions/n2' }, key: { $ref: '#/definitions/n3' } } },
-    },
-  };
-  const keyed = (name: string, key: string): Value => map({ name: text(name), key: text(key) });
-  const SECRETS = map({ label: text('old'), token: text('top-secret'), slots: list([keyed('a', 'key-of-a'), keyed('b', 'key-of-b')]) });
-  const HELD = /top-secret|key-of-a|key-of-b/;
-
-  const editSecrets = async () => {
-    const shown = await openRack(SECRETS);
-    return { ...shown, editor: await editYaml(shown.user, SECRETS_SCHEMA) };
-  };
-
-  const reviewed = async (user: ReturnType<typeof userEvent.setup>) => {
-    await press(user, 'Review');
-    await screen.findByRole('button', { name: 'Continue' }, LONG);
-    return sent('Preview')[0]?.request.input.value.object;
-  };
-
-  it('puts no stored write-only value into the text to edit, and sends each as it was', async () => {
-    const { user, editor } = await editSecrets();
-    expect(editor.value).not.toMatch(HELD);
-    expect(editor.value).toContain('token: <kept write-only value 1>');
-    expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
-    await says('A write-only value shows as a placeholder. Leave it to keep the value, or type a new one.');
-
-    type(editor, 'label: old', 'label: new');
-    expect(await reviewed(user)).toEqual(map({ label: text('new'), token: text('top-secret'), slots: list([keyed('a', 'key-of-a'), keyed('b', 'key-of-b')]) }));
-  });
-
-  it('takes a value typed over a placeholder as a change', async () => {
-    const { user, editor } = await editSecrets();
-    type(editor, '<kept write-only value 1>', 'another');
-    expect(await reviewed(user)).toEqual(map({ label: text('old'), token: text('another'), slots: list([keyed('a', 'key-of-a'), keyed('b', 'key-of-b')]) }));
-  });
-
-  it.each([
-    ['moved with their elements', '  - name: a\n    key: <kept write-only value 2>\n  - name: b\n    key: <kept write-only value 3>\n', '  - name: b\n    key: <kept write-only value 3>\n  - name: a\n    key: <kept write-only value 2>\n', [keyed('b', 'key-of-b'), keyed('a', 'key-of-a')]],
-    ['left in an element that was renamed, the one before it taken away', '  - name: a\n    key: <kept write-only value 2>\n  - name: b\n', '  - name: z\n', [keyed('z', 'key-of-b')]],
-  ])('keeps the value of each placeholder %s', async (_case, from, to, slots) => {
-    const { user, editor } = await editSecrets();
-    type(editor, from, to);
-    expect(await reviewed(user)).toEqual(map({ label: text('old'), token: text('top-secret'), slots: list(slots) }));
-  });
-
-  const misplaced = (pointer: string) => `A placeholder of a write-only value stands where it cannot mean that value, at ${pointer}. Put it back, or type a value.`;
-  const refusedAt = async (user: ReturnType<typeof userEvent.setup>, pointer: string) => {
-    await press(user, 'Review');
-    await says(misplaced(pointer));
-    expect(sent('Preview')).toEqual([]);
-  };
-
-  it.each([
-    ['where no write-only value is', 'label: old', 'label: <kept write-only value 1>', '/label'],
-    ['in the place of another field\'s value', 'key: <kept write-only value 2>', 'key: <kept write-only value 1>', '/slots/0/key'],
-    ['twice', '  - name: b\n', '  - name: c\n    key: <kept write-only value 2>\n  - name: b\n', '/slots/1/key'],
-  ])('never sends a placeholder put %s', async (_case, from, to, pointer) => {
-    const { user, editor } = await editSecrets();
-    type(editor, from, to);
-    await refusedAt(user, pointer);
-  });
-
-  it.each([
-    ['before it, in a write-only field', 'token: <kept write-only value 1>', 'token: Bearer <kept write-only value 1>', '/token'],
-    ['after it, in a write-only field', 'token: <kept write-only value 1>', 'token: <kept write-only value 1>-next', '/token'],
-    ['as a block of text, in a write-only field', 'token: <kept write-only value 1>', 'token: |\n  <kept write-only value 1>', '/token'],
-    ['before it, in a plain field', 'label: old', 'label: Bearer <kept write-only value 1>', '/label'],
-    ['after it, in a plain field', 'label: old', 'label: <kept write-only value 1>-next', '/label'],
-    ['as a block of text, in a plain field', 'label: old', 'label: |\n  <kept write-only value 1>', '/label'],
-    ['before it, in an element of a list', 'key: <kept write-only value 2>', 'key: Bearer <kept write-only value 2>', '/slots/0/key'],
-    ['in the name of a field', 'label: old', 'label: old\nnot <kept write-only value 1>: x', '/not <kept write-only value 1>'],
-    ['in the name of a field of an element', '  - name: a\n', '  - name: a\n    <kept write-only value 2>: x\n', '/slots/0/<kept write-only value 2>'],
-  ])('never sends text that holds a placeholder %s', async (_case, from, to, pointer) => {
-    const { user, editor } = await editSecrets();
-    type(editor, from, to);
-    await refusedAt(user, pointer);
-  });
-
-  it.each([
-    ['under another name of its map', '  a: <kept write-only value 2>', '  b: <kept write-only value 2>', '/keys/b'],
-    ['in another field', 'token: <kept write-only value 1>', 'password: <kept write-only value 1>', '/password'],
-    ['of no stored value, over a stored one', 'token: <kept write-only value 1>', 'token: <kept write-only value 9>', '/token'],
-  ])('keeps the stored value from being removed by its placeholder %s', async (_case, from, to, pointer) => {
-    const { user } = await openRack(map({ label: text('old'), token: text('top-secret'), keys: map({ a: text('key-of-a') }) }));
-    type(await editYaml(user, SECRETS_SCHEMA), from, to);
-    await refusedAt(user, pointer);
-  });
-
-  it('reads a placeholder in a write-only place as no change', async () => {
-    const { user } = await openRack(map({ label: text('old') }));
-    type(await editYaml(user, SECRETS_SCHEMA), 'label: old', 'label: old\ntoken: <kept write-only value 1>');
-    await press(user, 'Review');
-    await says('There are no changes to review.');
-    expect(sent('Preview')).toEqual([]);
-  });
-
-  it('shows no YAML before the marks of the schema are read', async () => {
-    const { user } = await openRack(SECRETS);
-    await press(user, 'Edit');
-    await user.click(await screen.findByRole('radio', { name: 'YAML' }, LONG));
-    expect(screen.queryByRole('textbox', { name: 'Object as YAML' })).toBeNull();
-    await answerSchema(SECRETS_SCHEMA);
-    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Object as YAML' }, LONG)).value).not.toMatch(HELD);
-  });
-
   it('discards the changes on command, and only then lets the person switch', async () => {
     const { user } = await openValve(map({ bore: int('3'), label: text('old'), uid: text('u-1') }));
     const editor = await typedLabel(user, SCHEMA);
@@ -1344,5 +1239,282 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Review');
     await screen.findByRole('button', { name: 'Continue' }, LONG);
     expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ bore: int('3'), label: text('new'), seal: text('s'), uid: text('u-1') }));
+  });
+});
+
+const CONDITIONED: TypePresentation = {
+  statusField: ['phase'], statusRoles: { Ready: 'healthy', Waiting: 'attention' },
+  conditionsField: { path: ['checks'], type: 'name', status: 'ok' },
+  statusConditions: [{ type: 'Silent', true: '' }, { type: 'Settled', true: 'Ready', false: 'Waiting' }, { type: 'Second', true: 'Later' }],
+};
+const check = (name: string, ok: Value): Value => map({ name: text(name), ok });
+const changed = async (type: string) => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type, withdrawn: false });
+
+describe('the status of a type that reads it from conditions', () => {
+  it('draws the word of the first listed condition the record has, else the status field', async () => {
+    wire.types = [typed('cogs', 'Cog', CONDITIONED)];
+    show(at('cogs'));
+    await rows([
+      record('cogs', 'one', map({ phase: text('Plain'), checks: list([check('Second', text('True')), check('Settled', text('TRUE'))]) })),
+      record('cogs', 'two', map({ phase: text('Plain'), checks: list([check('Settled', { kind: 'bool', value: false })]) })),
+      record('cogs', 'three', map({ phase: text('Odd'), checks: list([check('Settled', text('Unsure')), check('Second', text('True'))]) })),
+      record('cogs', 'four', map({ phase: text('Held'), checks: list([check('Second', text('False'))]) })),
+      record('cogs', 'five', map({ phase: text('Bare') })),
+      // The first listed condition it has gives no word for its status: no later one is tried.
+      record('cogs', 'six', map({ phase: text('Quiet'), checks: list([check('Settled', text('True')), check('Silent', text('True'))]) })),
+    ]);
+
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'bay', 'Status']);
+    expect(['one', 'two', 'three', 'four', 'five', 'six'].map((name) => cellsOf(region, name).at(-1))).toEqual(['Ready', 'Waiting', 'Odd', 'Held', 'Bare', 'Quiet']);
+    expect(within(region).getByText('Waiting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/phase', '/checks'], displayName: true });
+  });
+
+  it('draws one status where a hint is the status field', async () => {
+    wire.types = [typed('cogs', 'Cog', { statusField: ['phase'], columns: [{ id: 'phase', title: 'Phase', path: ['phase'], cell: 'status', priority: 0 }] })];
+    show(at('cogs'));
+    await rows([record('cogs', 'one', map({ phase: text('Open') }))]);
+    expect(headers(await table('Cog'))).toEqual(['Name', 'bay', 'Phase']);
+  });
+
+  it('says the same word on the page of one object', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...CONDITIONED, statusConditions: [{ type: 'Settled', true: 'Ready' }] } })];
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', map({ phase: text('Plain'), checks: list([check('Settled', text('True'))]) })));
+    expect(pair('Status')).toHaveTextContent('Ready');
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'healthy');
+  });
+});
+
+describe('the first visit of a list whose schema is not read yet', () => {
+  it('takes the columns of the first verdict, with its rows still drawn, and no column after that', async () => {
+    wire.writeOnly = { sprockets: null };
+    wire.types = [typed('sprockets', 'Sprocket')];
+    show(at('sprockets'));
+    await rows([record('sprockets', 'alpha', map({ state: text('Up'), made: { kind: 'timestamp', value: '2026-12-20T00:00:00Z' } }))]);
+    expect(headers(await table('Sprocket'))).toEqual(['Name', 'bay']);
+
+    wire.writeOnly = {};
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, statusField: ['state'] })];
+    await changed('sprockets');
+    await waitFor(() => {
+      expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).toContain('Size');
+    }, LONG);
+    // The view with the new fields has told nothing yet: the rows of the last one stand, and draw what they hold.
+    const drawn = () => screen.getByRole('region', { name: 'Sprocket' });
+    expect(headers(drawn()).slice(0, 4)).toEqual(['Name', 'bay', 'Status', 'Age']);
+    expect(cellsOf(drawn(), 'alpha')[2]).toBe('Up');
+    expect(cellsOf(drawn(), 'alpha')[3]).toMatch(/\d/);
+
+    wire.types = [typed('sprockets', 'Sprocket', { ...hints, columns: [...hints.columns!, { id: 'late', title: 'Late', path: ['late'], cell: 'text', priority: 0 }] })];
+    await changed('sprockets');
+    await waitFor(() => {
+      expect(wire.calls.filter((call) => call.method === 'Catalog')).toHaveLength(3);
+    }, LONG);
+    expect(headers(screen.getByRole('region', { name: 'Sprocket' }))).not.toContain('Late');
+  });
+});
+
+describe('write-only values on the host pages of one object', () => {
+  const field = (name: string) => ({ Kind: 'field', Name: name });
+  const VERDICT = { paths: [[field('token')], [field('accounts'), { Kind: 'item' }, field('code')], [field('byName'), { Kind: 'mapValue' }, field('phrase')]] };
+  const HELD = /hush-token|hush-code|hush-phrase/;
+  const account = (name: string, code: string): Value => map({ name: text(name), code: text(code) });
+  const SAFE = map({ label: text('old'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) });
+  const SAFE_SCHEMA = {
+    definitions: {
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, token: { $ref: '#/definitions/n3' }, accounts: { $ref: '#/definitions/n4' } } },
+      n2: { type: 'string' }, n3: { type: 'string', writeOnly: true },
+      n4: { type: 'array', items: { $ref: '#/definitions/n5' } },
+      n5: { type: 'object', properties: { name: { $ref: '#/definitions/n2' }, code: { $ref: '#/definitions/n3' } } },
+    },
+  };
+  const PATCHED: ResourceType['capabilities'] = [{ operation: 'enumerate', scope: [] }, { operation: 'mutationUpdate', scope: [], patch: true }];
+  const safe = (body: Value) => {
+    const told = valve(body);
+
+    return { ...told, record: { ...told.record, reference: { ...told.record.reference, address: { ...told.record.reference.address, type: 'safes' } } } };
+  };
+
+  const openSafe = async (capabilities: ResourceType['capabilities'] = PATCHED, body: Value = SAFE) => {
+    wire.types = [addressed('safes', 'Safe', { capabilities })];
+
+    return openValve(body, 'safes', safe(body));
+  };
+
+  const inputs = () => [...document.querySelectorAll('input, textarea')].map((input) => (input as HTMLInputElement).value).join('\n');
+  const editing = async () => {
+    wire.preview = preview();
+    const shown = await openSafe();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema(SAFE_SCHEMA);
+
+    return shown;
+  };
+
+  let user: ReturnType<typeof userEvent.setup>;
+  beforeEach(() => {
+    wire.writeOnly = { safes: VERDICT };
+    user = userEvent.setup();
+  });
+
+  it('draws none of them in the overview or in Raw, inside list items and map values too', async () => {
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:accounts');
+    }, LONG);
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).toContain('(write-only, not shown)');
+    await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
+    const raw = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
+    expect(raw.value).not.toMatch(HELD);
+    expect(raw.value).toContain('token: (write-only, not shown)');
+    expect(raw.value).toContain('name: ops');
+  });
+
+  it('draws no value at all where the places cannot be listed', async () => {
+    wire.writeOnly = { safes: { everything: true } };
+    await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('draws no value before the host can say which are write-only, and reads the schema so that it can', async () => {
+    wire.writeOnly = { safes: null };
+    await openSafe();
+    await says('Reading the schema of this type before its values are shown.');
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+    }, LONG);
+
+    wire.writeOnly = { safes: VERDICT };
+    await changed('safes');
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    expect(document.body.textContent).toContain('old');
+    expect(document.body.textContent).not.toMatch(HELD);
+  });
+
+  it('keeps the values back, and says so, where the schema cannot be read', async () => {
+    wire.writeOnly = { safes: null };
+    await openSafe();
+    await waitFor(() => {
+      expect(schemaCalls()).toHaveLength(1);
+      expect(wire.calls.filter((call) => call.method === 'Sync').length).toBeGreaterThan(1);
+    }, LONG);
+    await schemaEvent('1', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await says('The host cannot say which values of this type are write-only, so they are not shown.');
+    expect(document.body.textContent).not.toMatch(HELD);
+    expect(document.body.textContent).not.toContain('old');
+  });
+
+  it('puts none of them into the form, offers no YAML, and saves another field with each as it was', async () => {
+    await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    expect(inputs()).not.toMatch(HELD);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(HELD);
+    expect(screen.getByRole('radio', { name: 'YAML' })).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(label);
+    await user.type(label, 'new');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('new'), token: text('hush-token'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('sends a new value typed into a write-only field', async () => {
+    await editing();
+    await user.type(await screen.findByLabelText('token', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), token: text('typed'), accounts: list([account('ops', 'hush-code')]), byName: map({ main: map({ phrase: text('hush-phrase') }) }) }));
+  });
+
+  it('keeps the stored value when a typed one is cleared again', async () => {
+    await editing();
+    const token = await screen.findByLabelText('token', { selector: 'input' }, LONG);
+    await user.type(token, 'x');
+    await user.clear(token);
+    await press(user, 'Review');
+    await says('There are no changes to review.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('sends no change that would write over a list which holds one', async () => {
+    await editing();
+    const name = await screen.findByRole('textbox', { name: /^name/ }, LONG);
+    await user.clear(name);
+    await user.type(name, 'dev');
+    await press(user, 'Review');
+    await says('Not sent: this edit would write over /accounts, which holds a write-only value that is not shown here.');
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('changes one member of a write-only object and keeps the others', async () => {
+    wire.writeOnly = { safes: { paths: [[field('creds')]] } };
+    wire.preview = preview();
+    await openSafe(PATCHED, map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('hush-pass') }) }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }, LONG));
+    await answerSchema({ definitions: {
+      n1: { type: 'object', properties: { label: { $ref: '#/definitions/n2' }, creds: { $ref: '#/definitions/n3' } } },
+      n2: { type: 'string' },
+      n3: { type: 'object', writeOnly: true, properties: { username: { $ref: '#/definitions/n2' }, password: { $ref: '#/definitions/n2' } } },
+    } });
+    await user.type(await screen.findByLabelText('password', { selector: 'input' }, LONG), 'typed');
+    await press(user, 'Review');
+    await screen.findByRole('button', { name: 'Continue' }, LONG);
+    expect(sent('Preview')[0]?.request.input.value.object).toEqual(map({ label: text('old'), creds: map({ username: text('hush-user'), password: text('typed') }) }));
+  });
+
+  const withdrawn = async () => tell('resource/catalog/presentation', { pluginId: 'acme', connectionId: 'north', type: 'safes', withdrawn: true });
+
+  it.each([
+    ['is taken back', null],
+    ['changes', { paths: [...VERDICT.paths, [field('label')]] }],
+  ])('stops drawing an open draft, and sends nothing of it, when what is write-only %s', async (_case, next) => {
+    await editing();
+    const label = await screen.findByRole('textbox', { name: /^label/ }, LONG);
+    await user.clear(label);
+    await user.type(label, 'typed-here');
+
+    wire.writeOnly = { safes: next };
+    await withdrawn();
+
+    await within(screen.getByRole('dialog')).findByText('What is write-only of this type changed or is not known, so this draft is not shown and cannot be saved. It is kept until you close it.', undefined, LONG);
+    expect(within(screen.getByRole('dialog')).queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+    expect(sent('Preview')).toEqual([]);
+  });
+
+  it('reads the schema for a Raw tab that has no answer of what is write-only, and says there that it failed', async () => {
+    const shown = await openSafe();
+    await waitFor(() => {
+      expect(sections()).toContain('field:label');
+    }, LONG);
+    await shown.user.click(screen.getByRole('tab', { name: 'Raw' }));
+    await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Raw object' }, LONG);
+
+    wire.writeOnly = { safes: null };
+    await withdrawn();
+    await says('Reading the schema of this type before its values are shown.');
+    expect(screen.queryByRole('textbox', { name: 'Raw object' })).toBeNull();
+    await waitFor(() => {
+      expect(opens().filter(({ binding }) => binding.source === 'schema').length).toBeGreaterThan(0);
+    }, LONG);
+    await schemaEvent('1', { phase: 'failed', freshness: 'stale', coverage: 'unknown' });
+    await says('The host cannot say which values of this type are write-only, so they are not shown.');
+  });
+
+  it('offers no edit of an object that holds one to a plugin that takes the whole object', async () => {
+    await openSafe(EDITABLE);
+    await says('This object holds a write-only value and its plugin takes only the whole object, so it cannot be edited here.');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 });

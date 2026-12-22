@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -24,6 +25,7 @@ func ancillaryUnsupported() error {
 type ancillaryCatalogAdmission struct {
 	catalog   resourcev2.Catalog
 	authority string
+	read      uint64 // the number of the read that got catalog
 }
 
 // admitAncillaryCatalog binds metadata admission without requiring Get support.
@@ -38,6 +40,8 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 			return c.admitCachedAncillaryCatalog(ctx, pluginID, generation, route, typ, reference, entry)
 		}
 	}
+	defer c.beginCatalogRead()()
+	order := c.hintOrder.Add(1)
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
@@ -48,14 +52,19 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if err == nil {
 		err = c.currentGeneration(ctx, pluginID, generation)
 	}
-	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
+	admission := ancillaryCatalogAdmission{catalog: catalog, authority: "", read: order}
 	if err != nil {
 		return ctx, admission, err
 	}
+	// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
+	if graphextract.AdmitKeys(pluginID, catalog) == nil {
+		c.observeHintCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
+	}
 	if typ != "" {
-		authority, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), typ)
-		if err != nil {
-			return ctx, admission, err
+		acquisition := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: order}
+		authority, resolveErr := c.resolveAuthority(ctx, pluginID, route, catalog, acquisition, typ)
+		if resolveErr != nil {
+			return ctx, admission, resolveErr
 		}
 		if err = checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
 			return ctx, admission, err

@@ -396,7 +396,7 @@ func assertRetirementBeforeReplay(t *testing.T, retirement string) {
 	require.True(t, unavailable, "retirement clears the old answer before replacement")
 }
 
-func TestOpeningAListReadsNoSchema(t *testing.T) {
+func TestOpeningAListOfATypeWithNoValueHintReadsNoSchema(t *testing.T) {
 	var calls atomic.Int64
 	ctrl, _, provider, target := sourceTestFixture(t, func(provider *scriptedSourceProvider) {
 		provider.ResolveSchemaFunc = func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
@@ -407,7 +407,7 @@ func TestOpeningAListReadsNoSchema(t *testing.T) {
 	opened := sourceTestOpen(t, ctrl, target)
 	require.NotEmpty(t, opened.ViewID)
 	sourceNextOpen(t, provider)
-	require.Zero(t, calls.Load(), "a list shows the columns the plugin declares: opening one makes no call for a schema")
+	require.Zero(t, calls.Load(), "a type with no member that names a value has nothing for a schema to judge")
 	require.Zero(t, ctrl.SchemaArm().Upstreams())
 }
 

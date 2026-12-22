@@ -31,7 +31,7 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 	if generationErr := generation.ctx.Err(); generationErr != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, generationErr
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
 	}
@@ -45,7 +45,7 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	admission := captureCatalogAdmission(ctx, generation)
-	_, err = c.resolveCatalogAuthorities(ctx, pluginID, route, catalog, admission)
+	_, err = c.resolveCatalogAuthorities(ctx, pluginID, route, catalog, catalogAcquisition{catalogAdmission: admission, read: read})
 	if err == nil {
 		return admission, catalog, c.currentGeneration(ctx, pluginID, generation)
 	}

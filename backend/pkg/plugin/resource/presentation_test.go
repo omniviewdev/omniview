@@ -175,6 +175,12 @@ func (f *presentationFixture) signals(*testing.T) []string {
 // readAs reads the catalog of a connection as the runtime of a window does.
 func (f *presentationFixture) readAs(t *testing.T, window application.Window, connection string) resource.Catalog {
 	t.Helper()
+	return f.answerTo(t, window, connection).Catalog
+}
+
+// answerTo is the whole of what a window is answered.
+func (f *presentationFixture) answerTo(t *testing.T, window application.Window, connection string) WindowCatalog {
+	t.Helper()
 	ctx := context.WithValue(context.Background(), application.WindowKey, window)
 	catalog, err := f.wrapper.Catalog(ctx, "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: connection}})
 	require.NoError(t, err)
@@ -330,11 +336,10 @@ func TestAHeldSchemaOfAnOlderRepresentationRevisionServesNoHint(t *testing.T) {
 	assert.Equal(t, withheld(declared), presentationOf(t, f.catalog(t), "widgets"))
 }
 
-// The hints are served from a schema that the host would still act on: read under this catalog revision, and fresh.
-func TestAHeldSchemaThatIsNoLongerCurrentServesNoHint(t *testing.T) {
+// A verdict is served under the catalog revision it was made under, and goes with a later read that fails.
+func TestAVerdictThatNoLongerHoldsServesNoHint(t *testing.T) {
 	declared := declaredPresentation(column("size", "spec", "size"))
 	for name, change := range map[string]func(t *testing.T, f *presentationFixture){
-		"it is older than a schema stays fresh": func(*testing.T, *presentationFixture) { time.Sleep(resourcecatalog.Freshness) },
 		"the catalog moved to another revision": func(_ *testing.T, f *presentationFixture) { f.revision = "r2" },
 		"the read after it failed": func(t *testing.T, f *presentationFixture) {
 			time.Sleep(resourcecatalog.Freshness)
@@ -357,20 +362,20 @@ func TestAHeldSchemaThatIsNoLongerCurrentServesNoHint(t *testing.T) {
 	}
 }
 
-// A catalog can be read after a new schema is published and before the host has compared it with what windows were
-// served. That read must not make the new schema pass for the one another window's hints were served from.
-func TestACatalogReadThatSeesANewSchemaFirstStillWithdrawsWhatOtherWindowsWereServed(t *testing.T) {
+// A catalog can be read after a new schema is published and before the host has judged it. That read is answered with
+// the verdict there is, and is told when that one is replaced.
+func TestAReadBetweenANewSchemaAndItsVerdictIsToldOfTheReplacement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		declared := declaredPresentation(column("size", "spec", "size"))
 		f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
 		var park atomic.Bool
 		parked, release := make(chan struct{}), make(chan struct{})
-		f.ctrl.schemas.OnResolved(func(key resourcecatalog.ConnectionKey, typ, representation string, schema *resourcecatalog.Schema) {
+		f.ctrl.schemas.OnResolved(func(published resourcecatalog.Publication) {
 			if park.Load() {
 				close(parked)
 				<-release
 			}
-			f.ctrl.schemaResolved(key, typ, representation, schema)
+			f.ctrl.schemaResolved(published)
 		})
 		f.catalog(t)
 		f.readSchema(t, "widgets")
@@ -387,12 +392,15 @@ func TestACatalogReadThatSeesANewSchemaFirstStillWithdrawsWhatOtherWindowsWereSe
 		}()
 		<-parked
 		other := &hintWindow{id: 2}
-		assert.Empty(t, presentationOf(t, f.readAs(t, other, "conn-1"), "widgets").Columns)
+		assert.Len(t, presentationOf(t, f.readAs(t, other, "conn-1"), "widgets").Columns, 1)
 		close(release)
 		require.NoError(t, <-read)
+		synctest.Wait()
 
-		assert.Equal(t, []string{`{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":true}`}, f.signals(t)[len(before):])
-		assert.Empty(t, other.heard(&other.told), "the window that was answered from the new schema holds nothing to drop")
+		const withdrawn = `{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":true}`
+		assert.Equal(t, []string{withdrawn}, f.signals(t)[len(before):])
+		assert.Equal(t, []string{withdrawn}, other.heard(&other.told))
+		assert.Empty(t, presentationOf(t, f.readAs(t, other, "conn-1"), "widgets").Columns)
 	})
 }
 
@@ -485,16 +493,7 @@ func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
 			assert.Equal(t, []string{added}, f.signals(t))
 		})
 	})
-	t.Run("that there is more after a catalog read that found the schema too old", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			f := serve(t)
-			time.Sleep(resourcecatalog.Freshness)
-			f.catalog(t)
-			read(f)
-			assert.Equal(t, []string{added, added}, f.signals(t))
-		})
-	})
-	t.Run("when the schema changed, after a catalog read that withheld meanwhile", func(t *testing.T) {
+	t.Run("when the schema changed, after a catalog read of the old verdict", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := serve(t)
 			time.Sleep(resourcecatalog.Freshness)
@@ -526,7 +525,7 @@ func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
 			f.revision = "r2"
 			_, err := f.ctrl.ResolveTarget(testInvocationContext(), "p1", ResolveTargetRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"})
 			require.NoError(t, err)
-			assert.Equal(t, []string{added, `{"pluginId":"p1","connectionId":"conn-1","withdrawn":true}`}, f.signals(t))
+			assert.Equal(t, []string{added, withdrawn}, f.signals(t))
 		})
 	})
 }
@@ -649,6 +648,7 @@ func TestACatalogWithNoPresentationIsServedAsThePluginSentIt(t *testing.T) {
 // that another server sends.)
 func TestAPluginSendsPresentationOverTheWire(t *testing.T) {
 	kept := declaredPresentation(column("size", "spec", "size"))
+	kept.StatusConditions = conditionWords()
 	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", kept))
 
 	listener := bufconn.Listen(1 << 20)

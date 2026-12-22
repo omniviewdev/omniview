@@ -171,8 +171,8 @@ func TestAcceptanceIdenticalTypeIsolationAcrossScopeAndRevision(t *testing.T) {
 		t.Fatal("different documents must not share a CEL content key or revision")
 	}
 
-	// Presentation and unrelated support changes do not retire target ownership
-	// or cause a fresh schema observation to be resolved again.
+	// Presentation and unrelated support changes do not retire target ownership. The target is asked again under the
+	// new revision, which may say otherwise, and keeps its document when it does not.
 	updatedType := p07Type("instance", []string{"account"})
 	updatedType.DisplayName = "renamed instance"
 	updated := catalog.Observe(alphaFixture.key, p07Catalog("c2", updatedType, p07Type("unrelated", []string{"account"})))
@@ -184,9 +184,11 @@ func TestAcceptanceIdenticalTypeIsolationAcrossScopeAndRevision(t *testing.T) {
 	if err != nil || descriptor.DisplayName != updatedType.DisplayName || updated.Revision() != "c2" {
 		t.Fatalf("support update was not observed: %+v, %v", descriptor, err)
 	}
-	if again := resolveEntry(alphaFixture); again.Observation != alphaResult.Observation || again.Schema != alpha {
-		t.Fatal("unrelated support change invalidated a fresh schema observation")
+	reread := resolveEntry(alphaFixture)
+	if reread.Schema.Document != alpha.Document {
+		t.Fatal("unrelated support change replaced the document")
 	}
+	alphaResult = reread
 
 	// Generation, epoch and selected-format changes retire only their owners.
 	previous, previousResult := alphaFixture, alphaResult

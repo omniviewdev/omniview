@@ -20,6 +20,14 @@ type catalogAdmission struct {
 	epoch      sourceEpochSnapshot
 }
 
+// catalogAcquisition is the admission a catalog was read under, with the number the read took as it began. A catalog
+// binds only if no read that began later has bound something else.
+type catalogAcquisition struct {
+	catalogAdmission
+
+	read uint64
+}
+
 func captureCatalogAdmission(ctx context.Context, generation *pluginState) catalogAdmission {
 	epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
 	if !ok {
@@ -29,19 +37,19 @@ func captureCatalogAdmission(ctx context.Context, generation *pluginState) catal
 	return catalogAdmission{generation: generation, epoch: epoch}
 }
 
-func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error) {
+func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAcquisition, resourcev2.Catalog, error) {
 	return c.routeCatalogExpected(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false}, nil, nil)
 }
 
 // Only inventory plans with equivalent provider grants can share a catalog.
-func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission, share *estateInventoryShare) (catalogAdmission, resourcev2.Catalog, error) {
+func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, request resourcev2.CatalogRequest, expected *catalogAdmission, share *estateInventoryShare) (catalogAcquisition, resourcev2.Catalog, error) {
 	route := request.Route
 	if route.Connection == "" {
-		return catalogAdmission{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
+		return catalogAcquisition{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
 	}
 	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, expected)
 	if err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	defer cleanup()
 	epoch, _ := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
@@ -53,29 +61,33 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		}
 		key = estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch, grant: grant}
 	}
-	catalog, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
-		return provider.Catalog(ctx, request)
+	defer c.beginCatalogRead()()
+	// An answer shared from another read keeps the number of that read.
+	catalog, order, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, uint64, error) {
+		return c.askCatalog(ctx, provider, request)
 	})
 	if err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	// The SDK holds the kinds a catalog adds to the name the catalog says for itself: the host holds them to the name it knows the plugin by.
 	if err = graphextract.AdmitKeys(pluginID, catalog); err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	if err = checkObservedCatalog(ctx, pluginID, route, catalog); err != nil {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAcquisition{}, resourcev2.Catalog{}, err
 	}
 	if c.visuals != nil {
 		c.visuals.ObserveCatalog(pluginID, route.Connection, catalog)
 	}
-	return captureCatalogAdmission(ctx, generation), catalog, nil
+	admission := captureCatalogAdmission(ctx, generation)
+	c.observeHintCatalog(pluginID, route, admission, catalog, order)
+	return catalogAcquisition{catalogAdmission: admission, read: order}, catalog, nil
 }
 
 // validatedTypeCatalog narrows an already validated catalog for SDK checks
@@ -93,7 +105,7 @@ func validatedTypeCatalog(catalog resourcev2.Catalog, typ string) resourcev2.Cat
 	return catalog
 }
 
-func (c *controller) resolveAuthority(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, resourceType string) (AuthorityResolution, error) {
+func (c *controller) resolveAuthority(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAcquisition, resourceType string) (AuthorityResolution, error) {
 	found := false
 	for _, descriptor := range catalog.Types {
 		if descriptor.Type == resourceType {
@@ -120,16 +132,16 @@ type catalogAuthoritySet struct {
 	actionCurrent    bool
 }
 
-func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
+func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAcquisition) (map[string]AuthorityResolution, error) {
 	set, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, admission, nil)
 	return set.byType, err
 }
 
-func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expected *observedSearchCatalog) (catalogAuthoritySet, error) {
+func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAcquisition, expected *observedSearchCatalog) (catalogAuthoritySet, error) {
 	return c.resolveCatalogAuthoritySetWithProof(ctx, pluginID, route, catalog, admission, catalogBindingExpectation{revision: expected, authorityChanges: nil, input: nil})
 }
 
-func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expected catalogBindingExpectation) (catalogAuthoritySet, error) {
+func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAcquisition, expected catalogBindingExpectation) (catalogAuthoritySet, error) {
 	if err := ctx.Err(); err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -140,7 +152,7 @@ func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pl
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	resolver, needsRestartProof, hasActions, err := c.catalogResolverFor(ctx, pluginID, admission, expected.revision)
+	resolver, needsRestartProof, hasActions, err := c.catalogResolverFor(ctx, pluginID, admission.catalogAdmission, expected.revision)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -173,17 +185,17 @@ func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pl
 		}
 	}
 	commit := catalogAuthorityCommit{
-		admission: admission, stamp: state.stamp(), authorityChanges: expected.authorityChanges, background: background, input: input,
+		admission: admission.catalogAdmission, stamp: state.stamp(), authorityChanges: expected.authorityChanges, background: background, input: input,
 	}
 	resolutions, err := c.commitCatalogAuthorities(ctx, resolver, authority, catalog, commit)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
 	if state.refreshPending {
-		c.queueCatalogSearchRefresh(pluginID, admission, catalog, commit.stamp, resolutions.byType)
+		c.queueCatalogSearchRefresh(pluginID, admission.catalogAdmission, catalog, commit.stamp, resolutions.byType)
 	}
 	if expected.revision == nil && resolutions.actionCurrent {
-		c.warmActionCatalog(ctx, pluginID, route, catalog, admission, resolutions, state.refreshPending)
+		c.warmActionCatalog(ctx, pluginID, route, catalog, admission.catalogAdmission, resolutions, state.refreshPending)
 	}
 	return resolutions, nil
 }
@@ -211,6 +223,7 @@ type catalogBindingState struct {
 	active         string
 	retired        map[string]struct{}
 	revision       string
+	read           uint64 // the latest-begun read that bound
 	changes        uint64
 	refreshPending bool
 	refreshRunning bool
@@ -410,7 +423,7 @@ func (c *controller) supportsActionCatalog(generation *pluginState) bool {
 
 // A catalog read can retire action evidence, but cannot issue authority or
 // replace the native source binding. Those changes require full admission.
-func (c *controller) observePublicCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) error {
+func (c *controller) observePublicCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAcquisition) error {
 	generation := admission.generation
 	hasActions := c.supportsActionCatalog(generation)
 	var input catalogActionInput
@@ -420,8 +433,8 @@ func (c *controller) observePublicCatalog(ctx context.Context, plugin string, ro
 
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
-	state, err := c.catalogStateLocked(ctx, plugin, admission, nil)
-	if err != nil || !hasActions {
+	state, err := c.catalogStateLocked(ctx, plugin, admission.catalogAdmission, nil)
+	if err != nil || !hasActions || admission.read < state.read && state.revision != catalog.Revision {
 		return err
 	}
 	if state.active == "" {
@@ -450,7 +463,7 @@ func (c *controller) observePublicCatalog(ctx context.Context, plugin string, ro
 	return nil
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool, objectTypes map[string]objectRead) (catalogBindingState, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAcquisition, expected catalogBindingExpectation, retireRestart bool, objectTypes map[string]objectRead) (catalogBindingState, error) {
 	background := expected.background()
 	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
 		return catalogBindingState{}, err
@@ -458,9 +471,13 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	pluginID, connection := route.key.plugin, route.key.connection
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
-	state, err := c.catalogStateLocked(ctx, pluginID, admission, expected.revision)
+	state, err := c.catalogStateLocked(ctx, pluginID, admission.catalogAdmission, expected.revision)
 	if err == nil {
 		err = state.checkActionAuthority(expected.authorityChanges, false)
+	}
+	// A read that answered late binds nothing over what a later one found. The same binding again changes nothing.
+	if err == nil && admission.read < state.read && (state.active != binding || state.revision != revision) {
+		err = errCatalogSuperseded
 	}
 	if err != nil {
 		route.catalogCommitMu.Unlock()
@@ -480,6 +497,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		// The binding committed this revision, even when it asks for a fresh catalog: record how its objects read in the same critical section.
 		if committed, ok := generation.catalogBindings[connection]; ok && committed.active == binding && committed.revision == revision {
 			committed.observeObjectReads(objectTypes)
+			committed.read = max(committed.read, admission.read)
 			generation.catalogBindings[connection] = committed
 		}
 		if err != nil {
@@ -495,11 +513,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		state.refreshPending = true
 		state.refreshQueued = nil
 		delete(generation.routeBindings, connection)
-		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
+		c.estateInventory.Load().catalogObserved(pluginID, admission.catalogAdmission, state.stamp())
 		c.schemaViews.catalogObserved(pluginID, connection, true)
 		c.withdrawPresentations(pluginID, connection)
 	}
 	state.observeObjectReads(objectTypes)
+	state.read = max(state.read, admission.read)
 	generation.catalogBindings[connection] = state
 	return state, nil
 }
@@ -688,7 +707,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if seed, _ := actionWarmupFromContext(ctx); seed != nil {
 		return seed.catalog, nil
 	}
-	catalog, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
+	catalog, read, err := s.ctrl.askCatalog(ctx, s.provider, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
 	if err != nil {
 		return actions.Catalog{}, err
 	}
@@ -708,7 +727,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 		authorityChanges: &before.AuthorityChanges,
 		input:            nil,
 	}
-	set, err := s.ctrl.resolveCatalogAuthoritySetWithProof(ctx, s.plugin, s.route, catalog, s.admission, expected)
+	set, err := s.ctrl.resolveCatalogAuthoritySetWithProof(ctx, s.plugin, s.route, catalog, catalogAcquisition{catalogAdmission: s.admission, read: read}, expected)
 	if err != nil {
 		return actions.Catalog{}, err
 	}

@@ -67,7 +67,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	ctx := context.WithValue(context.WithoutCancel(oldCtx), sourceEpochKey{}, sourceEpochSnapshot{Connection: target.Route.Connection, Epoch: epoch})
 	admission, catalog, err := sc.ctrl.routeCatalog(ctx, s.pluginID, target.Route)
 	if err == nil {
-		err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission)
+		err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission.catalogAdmission)
 	}
 	if err == nil {
 		var authority AuthorityResolution
@@ -91,7 +91,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		if closed {
 			continue
 		}
-		if observed, pinned := interest.ctx.Value(observationKey{}).(Observation); pinned && observed.admission != admission {
+		if observed, pinned := interest.ctx.Value(observationKey{}).(Observation); pinned && observed.admission != admission.catalogAdmission {
 			retired = append(retired, interest)
 			continue
 		}

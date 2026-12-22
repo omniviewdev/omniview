@@ -154,6 +154,7 @@ type estateInventoryCatalogKey struct {
 
 type estateInventorySharedCatalog struct {
 	catalog   resourcev2.Catalog
+	read      uint64 // the number of the read that got it
 	refreshed bool
 }
 
@@ -347,7 +348,7 @@ func (cost *estateInventoryCost) catalogFits(v reflect.Value, depth int) bool {
 }
 
 // A refresh must never be answered by an ordinary observation.
-func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key estateInventoryCatalogKey, refresh bool, read func(context.Context) (resourcev2.Catalog, error)) (resourcev2.Catalog, error) {
+func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key estateInventoryCatalogKey, refresh bool, read func(context.Context) (resourcev2.Catalog, uint64, error)) (resourcev2.Catalog, uint64, error) {
 	if share == nil {
 		return read(ctx)
 	}
@@ -360,30 +361,30 @@ func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key 
 	wave := share.wave
 	share.mu.Unlock()
 	if ok {
-		return held.catalog, nil
+		return held.catalog, held.read, nil
 	}
 	reach, release := share.reach(ctx, plugin)
 	defer release()
-	catalog, err := read(reach)
+	catalog, number, err := read(reach)
 	if err != nil {
-		return catalog, err
+		return catalog, number, err
 	}
 	share.mu.Lock()
 	eligible := share.multiple && share.wave == wave
 	share.mu.Unlock()
 	cost := estateInventoryCost{entries: 1, bytes: estateInventoryEntryBytes + len(key.generation)}
 	if !eligible || !cost.catalogFits(reflect.ValueOf(catalog), 0) {
-		return catalog, nil
+		return catalog, number, nil
 	}
 	share.mu.Lock()
 	if share.wave == wave && share.budget.reserve(&share.planCost, cost) {
 		if share.catalogs == nil {
 			share.catalogs = make(map[estateInventoryCatalogKey]estateInventorySharedCatalog)
 		}
-		share.catalogs[key] = estateInventorySharedCatalog{catalog: catalog, refreshed: refresh}
+		share.catalogs[key] = estateInventorySharedCatalog{catalog: catalog, read: number, refreshed: refresh}
 	}
 	share.mu.Unlock()
-	return catalog, nil
+	return catalog, number, nil
 }
 
 // Discovery results are immutable. Do not copy an unbounded provider reply

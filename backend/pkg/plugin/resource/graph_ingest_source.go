@@ -525,7 +525,7 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 	}
 	target := s.typ.target
 	target.Route, target.Provider, target.Authority = route, catalog.Provider, authority.Authority
-	observed := WithObservation(work, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
+	observed := WithObservation(work, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
 	admitted, err := c.admit(observed, viewdata.OperationOpen, readTarget(pluginID, target))
 	if err != nil {
 		return nil, err

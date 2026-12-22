@@ -18,11 +18,16 @@ interface PresentationChange {
 
 const EVERY_CATALOG: PresentationChange = { pluginId: '', connectionId: '', withdrawn: true };
 
-/** The members of a presentation that name a value of a record are the ones the host can take back. */
+/**
+ * What the host can take back of a type: the members of its presentation that name a value of a record, and what it
+ * found of the type's write-only values.
+ */
 function withoutValueHints(type: ResourceType): ResourceType {
-  if (!type.presentation) return type;
-  const { columns: _columns, createdField: _created, statusField: _status, conditionsField: _conditions, ...rest } = type.presentation;
-  return { ...type, presentation: rest };
+  if (!type.presentation && !type.writeOnly) return type;
+  const { writeOnly: _writeOnly, presentation, ...kept } = type;
+  if (!presentation) return kept;
+  const { columns: _columns, createdField: _created, statusField: _status, conditionsField: _conditions, statusConditions: _words, ...rest } = presentation;
+  return { ...kept, presentation: rest };
 }
 
 /** The catalogs a change is about. A catalog's key is (plugin, 'resource-v2', 'catalog', route, generation): see `catalogQueryKey`. */
@@ -41,15 +46,11 @@ const drop = (client: QueryClient, change: PresentationChange) =>
 
 async function apply(client: QueryClient, change: PresentationChange) {
   const filters = catalogsOf(change);
-  if (!change.withdrawn) {
-    // There is only more to show: a screen that is up keeps its columns, and the next visit reads the catalog again.
-    await client.invalidateQueries({ ...filters, refetchType: 'none' });
-    return;
-  }
-  drop(client, change);
+  if (change.withdrawn) drop(client, change);
   // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
+  // What a screen does with more to show is its own to decide.
   await client.cancelQueries(filters);
-  drop(client, change);
+  if (change.withdrawn) drop(client, change);
   await client.invalidateQueries(filters);
 }
 

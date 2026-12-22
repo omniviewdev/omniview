@@ -84,17 +84,40 @@ describe('a signal about the presentation of a catalog', () => {
     expect(next.result.current.data?.map((type) => type.presentation)).toEqual([status, status]);
   });
 
-  it('leaves a screen as it is when there is only more to show, and reads it on the next visit', async () => {
+  it('reads the catalog again for a screen that is up when there is more to show', async () => {
     native.catalog.mockResolvedValueOnce(answer(status)).mockResolvedValue(answer(hinted));
-    const first = mount();
-    await waitFor(() => expect(first.result.current.data?.[0]?.presentation).toEqual(status));
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
 
     await signal({ type: 'widgets', withdrawn: false });
-    expect(native.catalog).toHaveBeenCalledTimes(1);
-    first.unmount();
 
-    const next = mount();
-    await waitFor(() => expect(next.result.current.data?.[0]?.presentation).toEqual(hinted));
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+    expect(native.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not take a first read that was on its way when there came to be more to show', async () => {
+    const early = Promise.withResolvers<unknown>();
+    native.catalog.mockReturnValueOnce(early.promise).mockResolvedValue(answer(hinted));
+    const screen = mount();
+    await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+
+    await signal({ type: 'widgets', withdrawn: false });
+    await act(async () => early.resolve(answer(status)));
+
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+  });
+
+  it('takes back the write-only places of a type with its value hints', async () => {
+    const writeOnly = { paths: [[{ Kind: 'field', Name: 'code' }]] };
+    const conditions = { statusConditions: [{ type: 'Settled', true: 'Ready' }], conditionsField: { path: ['status', 'conditions'], type: 'type', status: 'status' } };
+    const known = { revision: 'r1', types: [{ type: 'widgets', writeOnly, presentation: { ...hinted, ...conditions } }, { type: 'gadgets', writeOnly }] };
+    native.catalog.mockResolvedValueOnce(known).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data).toEqual(known.types));
+
+    await signal({ withdrawn: true });
+
+    await waitFor(() => expect(screen.result.current.data).toEqual([{ type: 'widgets', presentation: status }, { type: 'gadgets' }]));
   });
 
   it('reads every catalog again for a signal that names none, which is what a page of a browser is told', async () => {
