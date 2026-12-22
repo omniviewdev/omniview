@@ -41,7 +41,7 @@ const useViewportWidth = (): number => useSyncExternalStore(subscribeResize, () 
 
 /**
  * The sidebar: a navigation landmark named by the registration. Expanded, it is the header's title and toggle above the tree; collapsed, a 40 px column of the toggle and one icon for each top-level
- * node, whose groups open their entries in a flyout (status/ux-sidebar.md). In a window with a panel model its width and collapse are the model's (`PanelState.sidebar`, saved with the panel), and
+ * node, whose groups open their entries in a flyout. In a window with a panel model its width and collapse are the model's (`PanelState.sidebar`, saved with the panel), and
  * its inline end is a separator in the gutter after it; without one it is the default width, with no separator and no toggle. While the frame is pending it is the same element, busy and empty, so the
  * entries arrive in it without anything moving.
  */

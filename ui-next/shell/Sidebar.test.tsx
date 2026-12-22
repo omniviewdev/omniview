@@ -9,7 +9,7 @@ import type { ShellRegistration } from './registration';
 import { Shell } from './Shell';
 import { staticTabs, STATIC_RAIL } from './testing';
 
-// The sidebar's separator and its collapsed column (UX findings 2026-12, status/ux-sidebar.md). Plugin-agnostic: an invented plugin and tree.
+// The sidebar's separator and its collapsed column (UX findings 2026-12). Plugin-agnostic: an invented plugin and tree.
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
   rail: STATIC_RAIL,

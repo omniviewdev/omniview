@@ -73,7 +73,7 @@ const RESOURCE_PAGE_LUCIDE_GLYPHS = [
   'shield-alert', 'shield-half', 'shield-off', 'square', 'square-stack', 'tag', 'tags', 'users', 'webhook', 'workflow', 'zap',
 ];
 const RESOURCE_PAGE_INT_UI_GLYPHS = ['circle-help', 'file-text', 'list', 'user'];
-// The sidebar's toggle in its header and at the top of its collapsed column (status/ux-sidebar.md). Lucide, 24 artboard, one ink stroke of 2.
+// The sidebar's toggle in its header and at the top of its collapsed column. Lucide, 24 artboard, one ink stroke of 2.
 const SIDEBAR_GLYPHS = ['panel-left'];
 
 describe('the glyph registry', () => {

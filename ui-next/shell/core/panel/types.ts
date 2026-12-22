@@ -139,7 +139,7 @@ export type PanelState = {
    */
   readonly height: number | null;
   /**
-   * The window's sidebar, sized with the panel and saved with it (status/ux-sidebar.md): one width for the window, whatever plugin's sidebar is on screen. The model is the window's layout of its
+   * The window's sidebar, sized with the panel and saved with it: one width for the window, whatever plugin's sidebar is on screen. The model is the window's layout of its
    * two resizable regions; the sidebar is not part of the panel otherwise.
    */
   readonly sidebar: SidebarLayout;

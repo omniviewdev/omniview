@@ -3,7 +3,7 @@ import { restorePanel, serialise } from './persist';
 import { resolveWidth, sidebarCollapses, sidebarLimits } from './sidebar';
 import { boot } from './testing';
 
-// The sidebar's width and collapse (status/ux-sidebar.md): 244 px by default, 180 at least, min(480, 40% of the window) at most, collapsed to its column below two thirds of the minimum; one layout
+// The sidebar's width and collapse: 244 px by default, 180 at least, min(480, 40% of the window) at most, collapsed to its column below two thirds of the minimum; one layout
 // for the window, saved with the panel and read back as it was left.
 
 describe('the sidebar\'s limits', () => {

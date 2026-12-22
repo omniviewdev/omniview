@@ -1,4 +1,4 @@
-// What a key on a splitter asks, for either axis (ch16 S102; the sidebar's separator, status/ux-sidebar.md). Pure: the panel's height and the sidebar's width are each one size within
+// What a key on a splitter asks, for either axis (ch16 S102; the sidebar's separator). Pure: the panel's height and the sidebar's width are each one size within
 // limits, and the keys move it the same way.
 
 const STEP = 16;
