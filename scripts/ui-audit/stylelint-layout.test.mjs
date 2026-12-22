@@ -34,6 +34,9 @@ const cases = [
   ['a negative margin on a page', PAGE, '.rows { margin-inline: calc(-1 * var(--ov-spacing-12)); }', ['ov/page-layout:1']],
   ['a size that subtracts an inset on a page', PAGE, '.a { height: calc(100% - 12px); }', ['ov/page-layout:1']],
   ['a literal padding on a page', PAGE, '/* stylelint-disable-next-line declaration-property-value-allowed-list */\n.a { padding: 3px var(--ov-spacing-8); }', ['ov/page-layout:2']],
+  ['grid rows set on a data view (the old Problems and Operations rule)', PAGE, '.view > [data-ov-state] {\n  grid-template-rows: minmax(0, 1fr) auto;\n}', ['ov/page-layout:2']],
+  ['a lane set on a part in a selector list and an at-rule', PAGE, ".a, .page [data-ov-part='body']:has(> .x) {\n  @container (width > 1px) { grid-row: 2; }\n}", ['ov/page-layout:2']],
+  ['the grid shorthand on a part in a nested rule', PAGE, ".page {\n  & [data-ov-view='table'] { grid: auto / auto; }\n}", ['ov/page-layout:2']],
   ['a ring that is not the token', KIT, '.a:focus-visible { outline: 1px solid var(--ov-accent); }', ['ov/focus-ring:1']],
   ['a ring offset off the list', KIT, '.a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -1px; }', ['ov/focus-ring:1']],
 ];
@@ -70,6 +73,17 @@ test('accepts what the contract allows', async () => {
     @media (forced-colors: active) {
       .list:focus-visible { outline: 2px solid Highlight; outline-style: dashed; }
     }`;
+  assert.deepEqual(await lint(css, PAGE), []);
+});
+
+test('accepts columns on a part, and rows on an element of the page', async () => {
+  const css = `
+    .rows [data-ov-part='control'] { grid-template-columns: minmax(0, 1fr) auto; }
+    .view { grid-template-rows: minmax(0, 1fr); }
+    .numbers[data-ov-state='short'] { grid-template-rows: auto; }
+    [data-ov-part='body'] > .own { grid-row: 2; }
+    .own:has(> [data-ov-part='body']) { grid-template-rows: auto; }
+    [data-ov-tone] { grid-row: 1; }`;
   assert.deepEqual(await lint(css, PAGE), []);
 });
 

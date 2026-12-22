@@ -20,11 +20,6 @@
     min-block-size: 0;
   }
 
-  /* The data view lays out three lanes, a header, the body and a footer, and this slice draws no header: the footer took the `1fr` track and stood under the rows, out of the panel with a full table (see ../problems/Problems.module.css). */
-  .view > [data-ov-state] {
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
   /* The words of a cell that may be cut: the title and the source (the target has its own cell, ../TargetCell.module.css). The kit's tooltip says them whole while they are cut (data-ov-clip). */
   .clip {
     display: block;

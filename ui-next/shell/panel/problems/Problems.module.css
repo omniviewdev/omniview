@@ -15,12 +15,6 @@
     min-block-size: 0;
   }
 
-  /* The data view lays out three lanes, a header, the body and a footer, and this slice draws no header (no filter row, no toolbar): its two children took the first two tracks, the body the `auto` one and the footer the `1fr` one, so
-     the footer stood under the rows and, with a full table, under the panel (the probe saw it 33 px out). The two lanes it has: the body takes what is left and the footer is the pane's last lane, as the mock's `.data-view` is. */
-  .view > [data-ov-state] {
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
   /* The Condition cell's status is an inline-flex box, an atomic inline, and the cell's ellipsis is not drawn for one: a word wider than the cell was cut with none (the probe saw it in both engines). Made an inline box, the glyph and the
      word are the cell's own line and the table's ellipsis cuts it; the 4 px the status's flex gap put between them are the glyph's margin. */
   .view td > [data-ov-role] {

@@ -719,6 +719,31 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
         if (kind === 'problems') await tabs(page, where);
       },
     });
+    // One row fills the body too: 30 rows overflow it, and hide a lane that sits in the wrong track. Read at two heights of the panel, so that the lanes follow a resize.
+    await scene({
+      browser,
+      origin: production.origin,
+      viewport,
+      where,
+      assertion: 'geometry.fill',
+      name: `${kind} geometry, one row`,
+      query: `tool=${kind}`,
+      body: async (page) => {
+        await page.evaluate((name) => window.__po.arrive(name, 1), kind);
+        await page.waitForSelector(regionOf(kind), { timeout: WAIT });
+        for (const size of [270, 500]) {
+          await page.evaluate((height) => window.__po.store.resize({ size: height }), size);
+          await quiet(page, SETTLED, 300);
+          await plant(page, 'read');
+          const read = await page.evaluate(READ_BODY);
+          const [, deckTop, , deckHeight] = read.deck;
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: header top against the body's`, deckTop, read.head?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: first row top against the header's bottom`, (read.head?.[1] ?? 0) + (read.head?.[3] ?? 0), read.rows[0]?.[1]);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer top against the table region's bottom`, (read.region?.[1] ?? 0) + (read.region?.[3] ?? 0), read.footer?.[1], 1);
+          near('geometry.fill', where, `${kind}, one row, panel ${String(size)}: footer bottom against the body's`, deckTop + deckHeight, (read.footer?.[1] ?? 0) + (read.footer?.[3] ?? 0), 1);
+        }
+      },
+    });
   }
 }
 
