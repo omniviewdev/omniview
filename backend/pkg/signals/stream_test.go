@@ -40,7 +40,7 @@ func streamer(plugin string) *hubtest.StreamFake {
 	return fake
 }
 
-// rules is a policy whose answers a test changes: it refuses a connection to a caller, and runs a hook for every question.
+// rules is a policy whose answers a test changes: it refuses a connection to a caller, and runs a hook for every question, after its answer is decided.
 type rules struct {
 	mu      sync.Mutex
 	refused map[invocation.Principal]map[access.Key]bool
@@ -55,6 +55,12 @@ func (r *rules) Permits(caller invocation.Principal, key access.Key) bool {
 		asked()
 	}
 	return !refused
+}
+
+func (r *rules) onAsk(hook func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = hook
 }
 
 func (r *rules) refuse(caller invocation.Principal, key access.Key) {
@@ -253,14 +259,154 @@ func TestASessionThatEndsWhileItIsOpenedIsReturnedEnded(t *testing.T) {
 			return report(t, s, endedBy(signals.EndCompleted))
 		})
 
-		session, sink, at := l.open(t, window(), connection)
+		who := window()
+		session, sink, at := l.open(t, who, connection)
 		synctest.Wait()
 
 		require.Equal(t, []string{"frame", "taken", "end"}, sink.got)
 		require.Equal(t, 1, at.Closes())
-		_, err := session.Update(t.Context(), window(), signals.DefaultSelection())
+		_, err := session.Update(t.Context(), who, signals.DefaultSelection())
 		require.ErrorIs(t, err, hub.NewError(hub.ClassNotFound))
 	})
+}
+
+// A provider that ends its session while it opens does not answer for what the host did meanwhile.
+func TestAProvidersEndDoesNotHideWhatTheHostDidDuringTheOpen(t *testing.T) {
+	for name, c := range map[string]struct {
+		host func(*live, invocation.Principal)
+		want hub.Class
+	}{
+		"the plugin is retired": {func(l *live, _ invocation.Principal) { l.hub.Retire(hubtest.Alpha, "") }, hub.ClassUnavailable},
+		"the rule changed": {
+			func(l *live, who invocation.Principal) { l.policy.refuse(who, route(hubtest.Alpha, connection)) }, hub.ClassDenied,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l, who := newLive(t), window()
+				l.alpha.OnOpen(func(_ context.Context, s *hubtest.Session) error {
+					require.NoError(t, report(t, s, endedBy(signals.EndCompleted)))
+					c.host(&l, who)
+					return nil
+				})
+
+				session, err := l.hub.Open(t.Context(), who, liveLogs(connection), &recorder{})
+
+				require.ErrorIs(t, err, hub.NewError(c.want))
+				require.Nil(t, session)
+				synctest.Wait()
+				require.Equal(t, 1, l.alpha.Sessions()[0].Closes())
+				require.Zero(t, l.hub.Diagnostics().LiveSessions)
+			})
+		})
+	}
+}
+
+// The context of the open is the session's: the caller that gives it up ends the session and the plugin's stream, as Close does.
+func TestTheCallersCancellationEndsTheSessionAndThePluginStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		sink, who := &recorder{}, window()
+		session, err := l.hub.Open(ctx, who, liveLogs(connection), sink)
+		require.NoError(t, err)
+		at := l.alpha.Sessions()[0]
+
+		cancel()
+		synctest.Wait()
+
+		require.Error(t, at.Context.Err())
+		require.Equal(t, 1, at.Closes())
+		require.ErrorIs(t, send(t, at, "after"), signals.ErrSessionEnded)
+		require.Empty(t, sink.got, "a holder that gives the session up is told nothing")
+		_, err = session.ListSources(t.Context(), who, signals.SourcesRequest{})
+		require.ErrorIs(t, err, signals.ErrSessionEnded)
+		require.Zero(t, l.hub.Diagnostics().LiveSessions)
+	})
+}
+
+// A rule that changes while a frame is being admitted keeps the frame from the sink: the rules are asked again when it is about to be handed over.
+func TestARuleThatChangesWhileAFrameIsAdmittedKeepsItBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, who := newLive(t), window()
+		_, sink, at := l.open(t, who, connection)
+		l.policy.onAsk(func() { l.policy.refuse(who, route(hubtest.Alpha, connection)) })
+
+		require.ErrorIs(t, send(t, at, "a"), signals.ErrSessionEnded)
+
+		require.Zero(t, sink.taken())
+		require.Equal(t, []hub.EndCause{hub.EndDenied}, sink.ended())
+	})
+}
+
+// ownedStream is a streaming provider that owns the stream of its sessions, as the SDK's client does.
+type ownedStream struct {
+	*hubtest.StreamFake
+	ended chan struct{}
+}
+
+func (o ownedStream) Close(context.Context) error {
+	close(o.ended)
+	return nil
+}
+
+func TestACloseThatRunsOutOfTimeEndsTheTransportAndIsJoined(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := ownedStream{StreamFake: streamer(hubtest.Alpha), ended: make(chan struct{})}
+		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: owner}, Policy: &rules{}})
+		session, err := h.Open(t.Context(), window(), liveLogs(connection), &recorder{})
+		require.NoError(t, err)
+		joined := false
+		// The provider's session lets go only when its stream has ended.
+		owner.Sessions()[0].OnClose = func(ctx context.Context) error {
+			select {
+			case <-owner.ended:
+				joined = true
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+
+		session.Close()
+		advance(hub.CloseDeadline - time.Nanosecond)
+		require.Equal(t, 1, h.Diagnostics().LiveSessions)
+		advance(time.Nanosecond)
+
+		select {
+		case <-owner.ended:
+		default:
+			t.Fatal("the transport was not ended")
+		}
+		require.True(t, joined, "the close is joined before the place is free")
+		require.Zero(t, h.Diagnostics().LiveSessions)
+	})
+}
+
+func TestASessionThatCannotBeMadeToLetGoKeepsItsPlace(t *testing.T) {
+	for name, owned := range map[string]bool{"a provider with no transport": false, "a transport that does not free it": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := streamer(hubtest.Alpha)
+				var provider signals.Provider = fake
+				if owned {
+					provider = ownedStream{StreamFake: fake, ended: make(chan struct{})}
+				}
+				h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: provider}, Policy: &rules{}})
+				session, err := h.Open(t.Context(), window(), liveLogs(connection), &recorder{})
+				require.NoError(t, err)
+				fake.Sessions()[0].OnClose = func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+
+				session.Close()
+				h.Close() // It gives up as the close does, and does not wait for ever.
+
+				require.Equal(t, 1, h.Diagnostics().LiveSessions)
+			})
+		})
+	}
 }
 
 func TestARetiredPluginEndsItsSessionsAsRestarted(t *testing.T) {
@@ -583,8 +729,8 @@ func TestAProviderThatSendsTwiceAtOnceEndsAsFailed(t *testing.T) {
 
 func TestCloseTellsTheSinkNothingMore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l := newLive(t)
-		session, sink, at := l.open(t, window(), connection)
+		l, who := newLive(t), window()
+		session, sink, at := l.open(t, who, connection)
 		at.OnClose = func(context.Context) error {
 			require.ErrorIs(t, send(t, at, "while it closes"), signals.ErrSessionEnded)
 			require.ErrorIs(t, report(t, at, endedBy(signals.EndClosed)), signals.ErrSessionEnded)
@@ -597,7 +743,7 @@ func TestCloseTellsTheSinkNothingMore(t *testing.T) {
 
 		require.Equal(t, 1, at.Closes())
 		require.Empty(t, sink.got)
-		_, err := session.ListSources(t.Context(), window(), signals.SourcesRequest{})
+		_, err := session.ListSources(t.Context(), who, signals.SourcesRequest{})
 		require.ErrorIs(t, err, hub.NewError(hub.ClassNotFound))
 	})
 }
@@ -614,20 +760,20 @@ func TestTheProvidersCloseHasItsOwnTimeAndBlocksNoRetirement(t *testing.T) {
 		l.alpha.Sessions()[0].OnClose = func(closing context.Context) error {
 			deadline, _ := closing.Deadline()
 			allowed = time.Until(deadline)
-			<-closing.Done()
+			<-time.After(hub.CloseDeadline / 2)
 			return closing.Err()
 		}
-		cancel()
 
 		started := time.Now()
+		cancel()
+		synctest.Wait()
 		l.hub.Retire(hubtest.Alpha, "")
 		require.Zero(t, time.Since(started))
-		synctest.Wait()
 		require.Equal(t, hub.CloseDeadline, allowed)
 		require.Equal(t, 1, l.hub.Diagnostics().LiveSessions, "a session counts until its provider has let go of it")
 
 		l.hub.Close()
-		require.Equal(t, hub.CloseDeadline, time.Since(started), "the hub's close waits for the closes it started")
+		require.Equal(t, hub.CloseDeadline/2, time.Since(started), "the hub's close waits for the closes it started")
 		require.Zero(t, l.hub.Diagnostics().LiveSessions)
 	})
 }

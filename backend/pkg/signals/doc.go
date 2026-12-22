@@ -40,9 +40,10 @@
 // # Live sessions
 //
 // [Hub.Open] opens one logs or events signal of one origin for a caller of the host or of a window, from the source that a read would choose, when that source streams it.
-// A session has one holder and one provider session, and is never reopened by the host. Its frames are admitted one by one against the session: their order, their kind and
-// source, the numbers and the subjects of their new table entries, and the tables that the SDK bounds. A frame or a report that fails ends the session. Its sink is called
-// one call at a time and keeps nothing waiting, and is told why the session ended in the host's words. [MaxLiveSessions] and [MaxPrincipalLiveSessions] bound them.
+// A session has one holder and one provider session, and is never reopened by the host. It lasts no longer than the context it was opened with. Its frames are admitted one
+// by one against the session: their order, their kind and source, the numbers and the subjects of their new table entries, and the tables that the SDK bounds. A frame or a
+// report that fails ends the session. Its sink is called one call at a time and keeps nothing waiting, and is told why the session ended in the host's words.
+// [MaxLiveSessions] and [MaxPrincipalLiveSessions] bound them, counting a session until its provider has let go of it.
 //
 // # Lifetime and diagnostics
 //

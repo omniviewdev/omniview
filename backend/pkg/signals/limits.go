@@ -65,7 +65,8 @@ const (
 	ReadRows = 5_000
 
 	// MaxLiveSessions bounds the live sessions of the hub, as the SDK bounds those of one plugin's client. A session counts until
-	// its provider has let go of it, so a provider that is slow to close cannot be made to hold more.
+	// its provider has let go of it, so a provider that is slow to close cannot be made to hold more: one that has not let go within
+	// CloseDeadline has its stream ended, and one that cannot be made to let go counts for as long as the hub lives.
 	MaxLiveSessions = 256
 	// MaxPrincipalLiveSessions is the share of one caller, the cap on the sessions of one window.
 	MaxPrincipalLiveSessions = 64

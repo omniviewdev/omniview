@@ -3,12 +3,14 @@ package signals_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -156,6 +158,65 @@ func TestAFrameOfNoDataCarriesTheHostsSentence(t *testing.T) {
 		require.Equal(t, hub.Table()[len(hub.Table())-1].Sentence, sink.frames[0].Meta.Message)
 		require.Equal(t, "the provider's words", frame.Meta.Message)
 		session.Close()
+	})
+}
+
+// A host whose clock is slow finds every new event ahead. Making only the far ones right would put a valid frame out of its newest-first order, on every open.
+func TestEventsAheadOfTheClockKeepTheirOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		sink, request := &recorder{}, liveLogs(connection)
+		request.Signal = eventsSignal
+		session, err := l.hub.Open(t.Context(), window(), request, sink)
+		require.NoError(t, err)
+		at := l.alpha.Sessions()[0]
+		now := time.Now()
+		ahead := func(by time.Duration) int64 { return now.Add(by).UnixMicro() }
+		numbers := at.Sink.Next()
+		builder := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source(hubtest.Alpha), Stream: &numbers})
+		n, err := builder.AddSubject(at.Request.Origin.PluginID, at.Request.Origin.Subject)
+		require.NoError(t, err)
+		builder.Event(signals.Event{ID: "a", Severity: "warning", Subject: n, Time: ahead(10 * time.Second), Last: ahead(time.Minute)})
+		builder.Event(signals.Event{ID: "b", Severity: "warning", Subject: n, Time: ahead(20 * time.Second)})
+		frame, err := builder.Frame()
+		require.NoError(t, err)
+
+		require.NoError(t, at.Sink.Send(t.Context(), frame))
+
+		require.Empty(t, sink.ended())
+		got := sink.frames[0]
+		require.Equal(t, []int64{now.UnixMicro(), now.UnixMicro()}, got.Fields[0].Times)
+		require.Equal(t, now.UnixMicro(), got.Fields[1].Times[0])
+		require.True(t, got.Fields[1].IsNull(1))
+		require.Equal(t, signals.Cut(signals.CauseClockSkew), got.Meta.Truncated)
+		require.Equal(t, ahead(20*time.Second), frame.Fields[0].Times[1], "the provider's frame is not changed")
+		session.Close()
+	})
+}
+
+// The sink is given the origin's route, so it is what the byte caps are charged for: a longer id than the provider's counts.
+func TestTheCapsChargeTheOriginsRoute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		alpha, beta := streamer(hubtest.Alpha), streamer(hubtest.Beta)
+		alpha.SetCatalog(signals.Catalog{})
+		h := configured(t, hub.Config{
+			Providers: hubtest.Providers{hubtest.Alpha: alpha, hubtest.Beta: beta}, Policy: &rules{},
+			Sources: func(access.Key) []access.Key { return []access.Key{route(hubtest.Beta, "store")} },
+		})
+		origin := strings.Repeat("c", signals.MaxIDBytes)
+		sink := &recorder{}
+		_, err := h.Open(t.Context(), window(), liveLogs(origin), sink)
+		require.NoError(t, err)
+		at := beta.Sessions()[0]
+		// Within the cap of a subject's entry on the provider's connection, and over it on the origin's.
+		subject := hubtest.Subject(hubtest.Alpha, "store", "things", strings.Repeat("i", signals.MaxSubjectEntryBytes-signals.MaxIDBytes/2))
+
+		err = at.Sink.Send(t.Context(), hubtest.LogsFrame(hubtest.Source(hubtest.Beta), at.Sink.Next(), subject, "s", "line"))
+
+		require.ErrorIs(t, err, signals.ErrSessionEnded)
+		require.Zero(t, sink.taken())
+		require.Equal(t, []hub.EndCause{hub.EndFailed}, sink.ended())
+		h.Close()
 	})
 }
 

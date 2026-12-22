@@ -601,6 +601,9 @@ func (h *Hub) abortLocked(r *reader, err error) {
 	r.err = err
 	if p := h.pollers[r]; p != nil {
 		p.interest.err = err
+		if p.interest.cause == "" {
+			p.interest.cause = readCause(err)
+		}
 	}
 	close(r.aborted)
 	h.detachLocked(r)

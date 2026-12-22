@@ -131,8 +131,8 @@ func (h *Hub) Diagnostics() Diagnostics {
 	return d
 }
 
-// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when the providers have let go of their sessions,
-// each within [CloseDeadline]. It is safe to call more than once, and must not be called from a sink.
+// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when it is done with the providers' sessions: each
+// within [CloseDeadline], and within three times that for one that has to be made to let go. It is safe to call more than once, and must not be called from a sink.
 func (h *Hub) Close() {
 	for _, l := range h.shut() {
 		l.sink.End(EndClosed)
@@ -152,7 +152,7 @@ func (h *Hub) shut() []*Live {
 		}
 	}
 	for r := range h.readers {
-		h.abortLocked(r, NewError(ClassUnavailable))
+		h.retireReaderLocked(r, EndClosed)
 	}
 	clear(h.catalogs)
 	h.cache.clear()
@@ -183,12 +183,12 @@ func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 	}
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {
-			h.abortLocked(r, NewError(ClassUnavailable))
+			h.retireReaderLocked(r, cause)
 			continue
 		}
 		for key := range r.catalogs {
 			if matches(key) {
-				h.abortLocked(r, NewError(ClassUnavailable))
+				h.retireReaderLocked(r, cause)
 				break
 			}
 		}
@@ -213,7 +213,7 @@ func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 	for r := range h.readers {
 		if d := r.catalogs[key]; d != nil && d != keep {
-			h.abortLocked(r, NewError(ClassUnavailable))
+			h.retireReaderLocked(r, EndReconfigured)
 		}
 	}
 	h.cache.invalidate(key)

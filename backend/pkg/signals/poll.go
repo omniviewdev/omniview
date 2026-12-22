@@ -2,6 +2,7 @@ package signals
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -28,7 +29,9 @@ type Interest struct {
 	hub  *Hub
 	r    *reader // Cleared on detach under hub.mu; a closed handle retains no query or sink.
 	done <-chan struct{}
-	err  error // Guarded by hub.mu.
+	// Guarded by hub.mu.
+	err   error
+	cause EndCause
 }
 
 // Done closes when the interest ends, including on retirement or loss of permission.
@@ -40,6 +43,36 @@ func (i *Interest) Err() error {
 	i.hub.mu.Lock()
 	defer i.hub.mu.Unlock()
 	return i.err
+}
+
+// Cause says how the interest ended in the words of a live session's end, and is empty while it has not: [EndRestarted] for a plugin that is retired or has no provider,
+// [EndReconfigured] for a connection that is retired or whose catalog is another, [EndClosed] after Close of the interest or of the hub, [EndDenied] for a lost rule and
+// [EndFailed] for any other read that could not be made.
+func (i *Interest) Cause() EndCause {
+	i.hub.mu.Lock()
+	defer i.hub.mu.Unlock()
+	return i.cause
+}
+
+// readCause is the cause of an end that a read brought about itself. An unavailable one is a plugin that has no provider.
+func readCause(err error) EndCause {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return EndClosed
+	case ClassOf(err) == ClassDenied:
+		return EndDenied
+	case ClassOf(err) == ClassUnavailable:
+		return EndRestarted
+	}
+	return EndFailed
+}
+
+// retireReaderLocked ends a reader whose ground is gone, as unavailable, and an observation with the cause.
+func (h *Hub) retireReaderLocked(r *reader, cause EndCause) {
+	if p := h.pollers[r]; p != nil {
+		p.interest.cause = cause
+	}
+	h.abortLocked(r, NewError(ClassUnavailable))
 }
 
 // Close stops the read and releases its share. It may be called from the sink or more than once.

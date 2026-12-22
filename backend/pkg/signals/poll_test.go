@@ -133,6 +133,7 @@ func TestPollEpochFencesRunningReadAndRetireIgnoresDeniedOwners(t *testing.T) {
 		fake.SetCatalog(catalog)
 		warm(t, h)
 		<-interest.Done()
+		require.Equal(t, hub.EndReconfigured, interest.Cause(), "another catalog is another configuration")
 		close(gate)
 		idle(t, h)
 		require.Empty(t, ch)
@@ -429,25 +430,31 @@ func TestPollSharesAreChargedOnceAndRotateWithOneShotReads(t *testing.T) {
 }
 
 func TestAnInterestSaysWhyItEnded(t *testing.T) {
+	type observed struct {
+		interest *hub.Interest
+		hub      *hub.Hub
+		gone     *atomic.Bool
+		rules    *rules
+		who      invocation.Principal
+	}
 	for name, c := range map[string]struct {
-		end  func(*hub.Interest, *hub.Hub, *rules, invocation.Principal)
-		want error
+		end   func(observed)
+		want  error
+		cause hub.EndCause
 	}{
-		"closed by its holder": {
-			func(i *hub.Interest, _ *hub.Hub, _ *rules, _ invocation.Principal) { i.Close() }, context.Canceled,
-		},
+		"closed by its holder": {func(o observed) { o.interest.Close() }, context.Canceled, hub.EndClosed},
 		"its plugin retired": {
-			func(_ *hub.Interest, h *hub.Hub, _ *rules, _ invocation.Principal) { h.Retire(hubtest.Alpha, "") },
-			hub.NewError(hub.ClassUnavailable),
+			func(o observed) { o.hub.Retire(hubtest.Alpha, "") }, hub.NewError(hub.ClassUnavailable), hub.EndRestarted,
 		},
-		"the hub closed": {
-			func(_ *hub.Interest, h *hub.Hub, _ *rules, _ invocation.Principal) { h.Close() }, hub.NewError(hub.ClassUnavailable),
+		"its connection retired": {
+			func(o observed) { o.hub.Retire(hubtest.Alpha, connection) }, hub.NewError(hub.ClassUnavailable), hub.EndReconfigured,
 		},
+		"the hub closed": {func(o observed) { o.hub.Close() }, hub.NewError(hub.ClassUnavailable), hub.EndClosed},
 		"its rule changed": {
-			func(_ *hub.Interest, _ *hub.Hub, r *rules, who invocation.Principal) {
-				r.refuse(who, route(hubtest.Alpha, connection))
-			},
-			hub.NewError(hub.ClassDenied),
+			func(o observed) { o.rules.refuse(o.who, route(hubtest.Alpha, connection)) }, hub.NewError(hub.ClassDenied), hub.EndDenied,
+		},
+		"its plugin is gone": {
+			func(o observed) { o.gone.Store(true) }, hub.NewError(hub.ClassUnavailable), hub.EndRestarted,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -455,19 +462,28 @@ func TestAnInterestSaysWhyItEnded(t *testing.T) {
 				fake, policy := hubtest.NewFake(), &rules{}
 				fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
 				fake.OnQuery(echo)
-				h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: fake}, Policy: policy})
+				gone := new(atomic.Bool)
+				h := configured(t, hub.Config{Providers: providersFunc(func(string) (signals.Provider, bool) {
+					if gone.Load() {
+						return nil, false
+					}
+					return fake, true
+				}), Policy: policy})
 				who := window()
 				interest, ch := observe(t, h, who, current("a", "cpu"), 0)
 				<-ch
 				synctest.Wait()
 				require.NoError(t, interest.Err())
+				require.Empty(t, interest.Cause())
 
-				c.end(interest, h, policy, who)
+				c.end(observed{interest, h, gone, policy, who})
 				<-interest.Done()
 
 				require.ErrorIs(t, interest.Err(), c.want)
+				require.Equal(t, c.cause, interest.Cause())
 				interest.Close()
 				require.ErrorIs(t, interest.Err(), c.want, "the first reason stands")
+				require.Equal(t, c.cause, interest.Cause())
 				idle(t, h)
 			})
 		})
