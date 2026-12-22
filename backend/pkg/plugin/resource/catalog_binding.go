@@ -53,6 +53,7 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		}
 		key = estateInventoryCatalogKey{generation: generation.generationID, epoch: epoch.Epoch, grant: grant}
 	}
+	defer c.beginCatalogRead()()
 	// The order of the read, taken as the plugin is asked: an answer shared from another read has none of its own.
 	var order uint64
 	catalog, err := share.readCatalog(ctx, generation.ctx, key, request.Refresh, func(ctx context.Context) (resourcev2.Catalog, error) {
@@ -416,6 +417,9 @@ func (c *controller) supportsActionCatalog(generation *pluginState) bool {
 // A catalog read can retire action evidence, but cannot issue authority or
 // replace the native source binding. Those changes require full admission.
 func (c *controller) observePublicCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) error {
+	if c.revisionSuperseded(plugin, route.Connection, catalog.Revision) {
+		return nil
+	}
 	generation := admission.generation
 	hasActions := c.supportsActionCatalog(generation)
 	var input catalogActionInput
@@ -466,6 +470,10 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 	state, err := c.catalogStateLocked(ctx, pluginID, admission, expected.revision)
 	if err == nil {
 		err = state.checkActionAuthority(expected.authorityChanges, false)
+	}
+	// A read that answered late binds nothing over what a later one found.
+	if err == nil && c.revisionSuperseded(pluginID, connection, revision) {
+		err = errCatalogSuperseded
 	}
 	if err != nil {
 		route.catalogCommitMu.Unlock()
@@ -693,7 +701,7 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 	if seed, _ := actionWarmupFromContext(ctx); seed != nil {
 		return seed.catalog, nil
 	}
-	catalog, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
+	catalog, err := s.ctrl.askCatalog(ctx, s.plugin, s.provider, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
 	if err != nil {
 		return actions.Catalog{}, err
 	}

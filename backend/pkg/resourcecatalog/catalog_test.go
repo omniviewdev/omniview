@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -416,6 +417,25 @@ func TestAFullStoreReclaimsDocumentsThatAreStaleAndUnused(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// The members a map step excepts are said with every path through it: past a bound, the places are not listed.
+func TestWriteOnlyListingOfManyExceptedNamesIsBounded(t *testing.T) {
+	var named, marked []string
+	for i := range 200 {
+		named = append(named, fmt.Sprintf(`"%0200d":{"type":"string"}`, i))
+		marked = append(marked, fmt.Sprintf(`"m%d":{"type":"string","writeOnly":true}`, i))
+	}
+	document := `{"type":"object","properties":{` + strings.Join(named, ",") + `},"additionalProperties":{"type":"object","properties":{` + strings.Join(marked, ",") + `}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	encoded, err := json.Marshal(schema.WriteOnly(context.Background())) //nolint:musttag // Its size is asked, not its names.
+
+	if err != nil || len(encoded) > 128<<10 {
+		t.Fatalf("%d bytes, %v", len(encoded), err)
+	}
 }
 
 func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {

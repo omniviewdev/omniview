@@ -53,7 +53,7 @@ func (c *controller) ResolveReference(ctx context.Context, pluginID string, inpu
 		return _result, err
 	}
 	defer cleanup()
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: input.Route})
+	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: input.Route, Refresh: false})
 	if err != nil {
 		return _result, err
 	}

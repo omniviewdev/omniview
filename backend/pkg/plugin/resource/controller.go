@@ -227,6 +227,7 @@ type controller struct {
 	presentationMu sync.Mutex
 	hintRoutes     map[schemaRoute]*routeHints
 	hintOrder      atomic.Uint64
+	catalogReads   int // under presentationMu: while there are any, retired hint records are kept
 
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu

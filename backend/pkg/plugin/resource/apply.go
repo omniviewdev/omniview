@@ -77,8 +77,13 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	case schema != nil:
 		writeOnly = schema.WriteOnly(ctx)
 	case withheld:
-		// A schema that cannot be read now takes back nothing of what an earlier reading of it marked.
-		writeOnly = c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type)
+		// A schema that cannot be read now takes back nothing of what an earlier reading of it marked. With no such
+		// reading of the type as it is now, what the write may touch cannot be said, and it is not asked about.
+		var known bool
+		writeOnly, known = c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, stored.Representation)
+		if !known && c.resolvesSchemas(ctx, pluginID) {
+			return actions.ApplyPlan{}, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
+		}
 	}
 	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,

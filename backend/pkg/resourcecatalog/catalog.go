@@ -198,7 +198,8 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 			fetches: map[documentKey]*documentFetch{}, documents: map[documentKey]documentAssociation{}}
 		c.connections[slot] = s
 	}
-	if s.revision == catalog.Revision {
+	// A plugin may describe a type otherwise and keep its revision: the targets follow what it says now.
+	if s.revision == catalog.Revision && s.describesLocked(catalog.Types) {
 		return s
 	}
 	descriptors := make(map[string]resourcev2.ResourceType, len(catalog.Types))
@@ -230,9 +231,23 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 			delete(s.aux, id)
 		}
 	}
+	if s.revision != catalog.Revision {
+		s.version++
+	}
 	s.entries, s.descriptors, s.revision = next, descriptors, catalog.Revision
-	s.version++
 	return s
+}
+
+func (s *Snapshot) describesLocked(types []resourcev2.ResourceType) bool {
+	if len(types) != len(s.descriptors) {
+		return false
+	}
+	for _, typ := range types {
+		if described, ok := s.descriptors[typ.Type]; !ok || !reflect.DeepEqual(described, typ) {
+			return false
+		}
+	}
+	return true
 }
 
 // Schema access has no native operation capability. Identity dimensions and the
@@ -555,6 +570,9 @@ retry:
 	version := e.snapshot.version
 	if cached := e.outcome; cached != nil && (!view || cached.version == version && cached.err == nil) && time.Since(cached.observed) < Freshness {
 		result, err, publication := cached.result, cached.err, cached.publication
+		if publication.Sequence != 0 {
+			publication.Descriptor = e.snapshot.descriptors[e.Type]
+		}
 		c.mu.Unlock()
 		// Whoever dropped what it made of this answer makes it again.
 		if publication.Sequence != 0 {

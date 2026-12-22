@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -38,6 +39,8 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 			return c.admitCachedAncillaryCatalog(ctx, pluginID, generation, route, typ, reference, entry)
 		}
 	}
+	defer c.beginCatalogRead()()
+	order := c.hintOrder.Add(1)
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
@@ -51,6 +54,10 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
 	if err != nil {
 		return ctx, admission, err
+	}
+	// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
+	if graphextract.AdmitKeys(pluginID, catalog) == nil {
+		c.observeHintCatalog(pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
 	}
 	if typ != "" {
 		authority, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), typ)

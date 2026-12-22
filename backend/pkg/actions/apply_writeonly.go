@@ -1,6 +1,8 @@
 package actions
 
 import (
+	"fmt"
+
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -15,6 +17,9 @@ func writeOnlyRefusal(plan ApplyPlan, write applyWrite) string {
 	}
 	// The whole object writes every value again.
 	if write.sent.Patch == nil {
+		if plan.WriteOnly.Everything {
+			return applyUnlistedWhole
+		}
 		return ApplyWriteOnlyRefusal
 	}
 	for _, change := range write.sent.Patch {
@@ -30,7 +35,11 @@ func writeOnlyRefusal(plan ApplyPlan, write applyWrite) string {
 		if !found || !holdsWriteOnly(place, stored) {
 			continue
 		}
-		if change.Remove || !place.Marked() || !leafValue(stored) || !leafValue(*change.Value) {
+		// What is stored may be empty: it is the proposed value that must be one a person typed.
+		if change.Remove || !place.Marked() || !scalarValue(stored) || !leafValue(*change.Value) {
+			if plan.WriteOnly.Everything {
+				return fmt.Sprintf(applyUnlistedAt, fieldPointer(change.Path))
+			}
 			return ApplyWriteOnlyRefusal
 		}
 	}
@@ -58,14 +67,30 @@ func holdsWriteOnly(place resourcecatalog.WriteOnlyPlace, value resourcev2.Value
 	return false
 }
 
-// leafValue says that the value is one a person types: not a map, a list, a null or an empty text.
-func leafValue(value resourcev2.Value) bool {
-	switch value.Kind {
-	case mcpMapKind, applyListKind, valueKindNull:
-		return false
-	case applyStringKind:
-		return value.String != ""
-	default:
-		return true
+// Where the write-only places cannot be listed, nothing says that a change would touch one: the refusal says only that.
+const (
+	applyUnlistedAt    = "The write-only values of this type cannot be listed, so %s cannot be changed here. Change the object outside Omniview."
+	applyUnlistedWhole = "The write-only values of this type cannot be listed, so the whole object cannot be sent. Change the object outside Omniview."
+)
+
+// fieldPointer names a place of a patch as the change list would, or as no more than a field where its names cannot be shown.
+func fieldPointer(path resourcev2.FieldPath) string {
+	at := ""
+	for _, segment := range path {
+		next, ok := childPointer(at, segment)
+		if !ok {
+			return "a field"
+		}
+		at = next
 	}
+	return at
+}
+
+func scalarValue(value resourcev2.Value) bool {
+	return value.Kind != mcpMapKind && value.Kind != applyListKind && value.Kind != valueKindNull
+}
+
+// leafValue says that the value is one a person types: a scalar, and not an empty text.
+func leafValue(value resourcev2.Value) bool {
+	return scalarValue(value) && (value.Kind != applyStringKind || value.String != "")
 }

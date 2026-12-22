@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -119,6 +120,113 @@ func TestASchemaThatCanNoLongerBeReadStillKeepsItsWriteOnlyValues(t *testing.T) 
 
 		assert.Contains(t, preview.Blockers, actions.ApplyWriteOnlyRefusal)
 	})
+}
+
+func unreadableSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "no schema now")
+}
+
+func requireRefusedUnchecked(t *testing.T, f *applyFixture, input actions.ApplyRequest) {
+	t.Helper()
+	_, err := f.preview(t, input)
+	require.ErrorContains(t, err, "The schema could not be read, so this write cannot be checked. Try again.")
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.ErrorContains(t, err, "The schema could not be read, so this write cannot be checked. Try again.")
+	assert.Empty(t, f.asked)
+	assert.Empty(t, f.mutations)
+}
+
+// A verdict goes with its catalog revision: after it, a failed read leaves nothing known of the type.
+func TestAWriteIsRefusedWhenTheSchemaCannotBeReadUnderANewRevision(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, _, input := writeOnlyApply(t, applyModes{}, nil)
+		_, err := f.preview(t, input)
+		require.NoError(t, err)
+
+		catalog := f.provider.currentCatalog()
+		f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			out, readErr := catalog(ctx, request)
+			out.Revision = "moved"
+			return out, readErr
+		})
+		time.Sleep(resourcecatalog.Freshness)
+		f.provider.ResolveSchemaFunc = unreadableSchema
+		input = f.request(t, "r1", nil)
+
+		requireRefusedUnchecked(t, f, input)
+	})
+}
+
+func TestAWriteOfATypeWhoseSchemaWasNeverReadIsRefused(t *testing.T) {
+	f, _, input := writeOnlyApply(t, applyModes{patch: true}, nil)
+	f.provider.ResolveSchemaFunc = unreadableSchema
+
+	requireRefusedUnchecked(t, f, input)
+}
+
+// resolverless is a plugin that states it resolves no schema.
+type resolverless struct{ ResourceProvider }
+
+func (r resolverless) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, r.ResourceProvider)
+	features.Traits = slices.DeleteFunc(features.Traits, func(f resourcev2.Feature) bool { return f == resourcev2.FeatureSchemaResolver })
+	return features, err
+}
+
+func (f *applyFixture) withoutResolver(t *testing.T) {
+	t.Helper()
+	f.provider.ResolveSchemaFunc = unreadableSchema
+	f.ctrl.pluginsMu.Lock()
+	defer f.ctrl.pluginsMu.Unlock()
+	state := f.ctrl.plugins["p1"]
+	state.provider = struct {
+		resolverless
+		resourcev2.Getter
+		resourcev2.Mutator
+	}{resolverless{state.provider}, f.provider, f.provider}
+	state.featuresReady = false
+}
+
+func TestAPluginThatResolvesNoSchemaStillWrites(t *testing.T) {
+	f := newApplyFixture(t)
+	f.withoutResolver(t)
+
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+
+	require.NoError(t, err)
+	assert.Len(t, f.mutations, 1)
+}
+
+// What is stored may be empty: a typed value still replaces it.
+func TestATypedValueReplacesAStoredEmptyWriteOnlyValue(t *testing.T) {
+	f, provider, _ := writeOnlyApply(t, applyModes{patch: true}, nil)
+	f.stored.Body.Map["box"] = object(map[string]resourcev2.Value{"code": text(""), "7": text("seven")})
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"creds": f.stored.Body.Map["creds"], "accounts": f.stored.Body.Map["accounts"], "7": text("root"),
+		"box": object(map[string]resourcev2.Value{"code": text(applySecretNew), "7": text("seven")}),
+	})
+
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+
+	require.NoError(t, err)
+	assert.Len(t, provider.patches, 1)
+}
+
+// Where the places cannot be listed the refusal does not claim to know what the field holds.
+func TestAnUnlistableTypeSaysWhichChangeItRefuses(t *testing.T) {
+	f, _, _ := writeOnlyApply(t, applyModes{patch: true}, nil)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"spec":{"$ref":"https://example.test/s.json"}}}`), nil
+	}
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"creds": f.stored.Body.Map["creds"], "accounts": f.stored.Body.Map["accounts"], "7": text("root"),
+		"box": object(map[string]resourcev2.Value{"code": text(applySecret)}),
+	})
+
+	preview, err := f.preview(t, input)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"The write-only values of this type cannot be listed, so /box cannot be changed here. Change the object outside Omniview."}, preview.Blockers)
 }
 
 func TestATypedWriteOnlyValueAndAChangeElsewhereAreSentAsAPatch(t *testing.T) {

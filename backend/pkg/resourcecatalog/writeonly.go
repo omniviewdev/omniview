@@ -13,6 +13,8 @@ const (
 	maxWriteOnlyPaths  = 256
 	maxWriteOnlyDepth  = 32
 	maxWriteOnlyVisits = 20_000
+	// The names a map step excepts are said again with every path through it: this bounds them over a whole listing.
+	maxWriteOnlyExceptBytes = 32 << 10
 )
 
 // WriteOnlyStep is one step of a path to a write-only place of a record: a member by its name (SegmentField), any item
@@ -90,7 +92,7 @@ func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
 	if s.Document.scopeUnmodelled {
 		return everything
 	}
-	walk := writeOnlyWalk{ctx: ctx, doc: s.Document, above: map[NodeID]int{}, listed: map[string]bool{}, paths: nil, visits: 0}
+	walk := writeOnlyWalk{ctx: ctx, doc: s.Document, above: map[NodeID]int{}, listed: map[string]bool{}, paths: nil, visits: 0, excepted: 0}
 	if !walk.node(s.Root, nil) {
 		return everything
 	}
@@ -105,6 +107,8 @@ type writeOnlyWalk struct {
 	listed map[string]bool
 	paths  [][]WriteOnlyStep
 	visits int
+	// excepted counts the bytes of excepted names of the paths listed and offered.
+	excepted int
 }
 
 // node lists the places at and beneath path that the node marks. It says false when they cannot all be listed.
@@ -184,6 +188,14 @@ func (w *writeOnlyWalk) step(id NodeID, path []WriteOnlyStep, step WriteOnlyStep
 func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
 	// A record's body is its root: a schema that marks the root marks everything.
 	if len(path) == 0 {
+		return false
+	}
+	for _, step := range path {
+		for _, name := range step.Except {
+			w.excepted += len(name)
+		}
+	}
+	if w.excepted > maxWriteOnlyExceptBytes {
 		return false
 	}
 	// Every string is led by its length, so that no name can read as another path.

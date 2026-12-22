@@ -30,12 +30,14 @@ const (
 
 var errInventoryCatalogChanged = resourcev2.NewError(scopeCodeResetRequired, "Inventory catalog content changed without a new revision.")
 
+var errCatalogSuperseded = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed while this was read.")
+
 func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.EnumerateRequest, run *inventorySearchRun) (context.Context, resourcev2.ResourceType, error) {
 	target := request.Target
 	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
+	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}

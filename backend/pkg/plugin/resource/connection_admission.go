@@ -31,7 +31,7 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 	if generationErr := generation.ctx.Err(); generationErr != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, generationErr
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
 	}

@@ -105,7 +105,7 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 }
 
 func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -702,7 +702,7 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	catalog, err := c.askCatalog(ctx, source.plugin, source.provider, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -742,7 +742,7 @@ func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp
 	if err := source.checkStamp(ctx, stamp); err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	catalog, err := source.ctrl.askCatalog(ctx, source.plugin, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}

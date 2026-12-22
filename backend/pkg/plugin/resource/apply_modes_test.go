@@ -378,9 +378,7 @@ func TestApplyOwnedRefusalFitsABlocker(t *testing.T) {
 // A type whose values are not shown shows none in the question either, and still every change.
 func TestApplyQuestionOfASensitiveTypeShowsNoValue(t *testing.T) {
 	f := newApplyFixture(t)
-	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
-		return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "no schema now")
-	}
+	f.withoutResolver(t)
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.NoError(t, err)
 	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace"}}, f.asked[0].Context.Changes)

@@ -45,7 +45,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: first.Route, Refresh: false})
+	catalog, err := c.askCatalog(ctx, pluginID, provider, resourcev2.CatalogRequest{Route: first.Route, Refresh: false})
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}

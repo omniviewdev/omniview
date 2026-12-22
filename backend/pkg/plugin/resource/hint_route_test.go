@@ -3,13 +3,16 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -140,6 +143,158 @@ func TestADroppedVerdictIsJudgedAgainWithoutAskingThePlugin(t *testing.T) {
 	})
 }
 
+// parkNextCatalog holds the next catalog answer, of the catalog as it is now, until release is closed.
+func (f *presentationFixture) parkNextCatalog() (chan struct{}, chan struct{}) {
+	current := f.provider.CatalogFunc
+	parked, release := make(chan struct{}), make(chan struct{})
+	var taken atomic.Bool
+	f.provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+		answer, err := current(ctx, request)
+		if taken.CompareAndSwap(false, true) {
+			close(parked)
+			<-release
+		}
+		return answer, err
+	}
+	return parked, release
+}
+
+// The binding of a route moves only forward: a read that began earlier and answers late commits nothing.
+func TestALateResolveTargetReplacesNoNewerBinding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := judged(t, "widgets")
+		target := ResolveTargetRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"}
+		_, err := f.ctrl.ResolveTarget(testInvocationContext(), "p1", target)
+		require.NoError(t, err)
+		parked, release := f.parkNextCatalog()
+		late := make(chan error, 1)
+		go func() {
+			_, resolveErr := f.ctrl.ResolveTarget(testInvocationContext(), "p1", target)
+			late <- resolveErr
+		}()
+		<-parked
+		f.revision = "r2"
+		_, err = f.ctrl.ResolveTarget(testInvocationContext(), "p1", target)
+		require.NoError(t, err)
+		f.catalog(t)
+		time.Sleep(resourcecatalog.Freshness)
+		f.readSchema(t, "widgets")
+		require.NotEmpty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
+		before := f.signals(t)
+
+		close(release)
+
+		require.Error(t, <-late)
+		assert.Equal(t, before, f.signals(t))
+		assert.NotEmpty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
+	})
+}
+
+// A window whose answer is late is given the catalog the route holds, with what was found of it.
+func TestALateCatalogAnswerIsTheRoutesCurrentOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := judged(t, "widgets")
+		parked, release := f.parkNextCatalog()
+		other := &hintWindow{id: 2}
+		late := make(chan resource.Catalog, 1)
+		go func() {
+			ctx := context.WithValue(context.Background(), application.WindowKey, application.Window(other))
+			answer, err := f.wrapper.Catalog(ctx, "p1", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "conn-1"}})
+			assert.NoError(t, err)
+			late <- answer.Catalog
+		}()
+		<-parked
+		f.revision = "r2"
+		f.catalog(t)
+		time.Sleep(resourcecatalog.Freshness)
+		f.readSchema(t, "widgets")
+
+		close(release)
+		answer := <-late
+
+		assert.Equal(t, f.catalog(t).Revision, answer.Revision)
+		assert.NotEmpty(t, presentationOf(t, answer, "widgets").Columns)
+	})
+}
+
+// A reading of a schema that is judged after its route moved on installs nothing.
+func TestAnObsoletePublicationInstallsNoVerdict(t *testing.T) {
+	for name, move := range map[string]func(t *testing.T, f *presentationFixture){
+		"the catalog was replaced": func(t *testing.T, f *presentationFixture) {
+			f.revision = "r2"
+			f.catalog(t)
+		},
+		"the route was retired": func(_ *testing.T, f *presentationFixture) {
+			f.ctrl.forgetPresentations("p1", "conn-1")
+		},
+		"the route was retired and read again": func(t *testing.T, f *presentationFixture) {
+			f.ctrl.forgetPresentations("p1", "conn-1")
+			f.revision = "r2"
+			f.catalog(t)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", nil))
+				parked, release := make(chan struct{}), make(chan struct{})
+				var taken atomic.Bool
+				f.ctrl.schemas.OnResolved(func(published resourcecatalog.Publication) {
+					if taken.CompareAndSwap(false, true) {
+						close(parked)
+						<-release
+					}
+					f.ctrl.schemaResolved(published)
+				})
+				f.catalog(t)
+				read := make(chan struct{})
+				go func() {
+					defer close(read)
+					_, _ = f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "widgets"))
+				}()
+				<-parked
+				move(t, f)
+
+				close(release)
+				<-read
+
+				_, known := f.ctrl.lastWriteOnly("p1", "conn-1", "widgets", presentedType("widgets", nil).Representations[0])
+				assert.False(t, known)
+			})
+		})
+	}
+}
+
+// A type that changes under one catalog revision is judged again when its schema is read.
+func TestATypeThatChangesUnderOneRevisionIsJudgedAgain(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	for name, change := range map[string]func(typ *resource.ResourceType){
+		"its presentation": func(typ *resource.ResourceType) {
+			typ.Presentation = declaredPresentation(column("other", "spec", "size"))
+		},
+		"its representation's revision": func(typ *resource.ResourceType) {
+			typ.Representations = []resource.Representation{{ID: "native", Revision: "r2"}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+				f.catalog(t)
+				f.readSchema(t, "widgets")
+				changed := presentedType("widgets", declared)
+				change(&changed)
+				f.declared = []resource.ResourceType{changed}
+				require.Empty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
+
+				typ := changed.Representations[0]
+				_, err := f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", resource.SchemaRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets", Target: resource.SchemaTarget{Representation: &typ}})
+				require.NoError(t, err)
+
+				assert.NotEmpty(t, presentationOf(t, f.catalog(t), "widgets").Columns)
+			})
+		})
+	}
+}
+
 func TestARetiredRouteKeepsNothingOfItsTypes(t *testing.T) {
 	f := newPresentationFixture(t, nil, presentedType("widgets", declaredPresentation(column("size", "spec", "size"))))
 	// A read that no window made: nothing but the types is kept of the route.
@@ -150,4 +305,5 @@ func TestARetiredRouteKeepsNothingOfItsTypes(t *testing.T) {
 	f.ctrl.forgetPresentations("p1", "conn-1")
 
 	assert.False(t, f.ctrl.hasHints("p1", "conn-1", "widgets"))
+	assert.Empty(t, f.ctrl.hintRoutes, "with no read outstanding nothing is kept of a retired route")
 }

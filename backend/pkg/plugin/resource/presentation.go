@@ -100,6 +100,11 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 	if answer != nil {
 		c.holdCatalogLocked(ctx, record, answer.window)
 	}
+	// An answer that a later read has replaced is not handed out: the route's own catalog is, with what was found of it.
+	if record.connection == connection && slices.Contains(record.superseded, catalog.Revision) {
+		catalog = record.catalog
+		catalog.Types = slices.Clone(catalog.Types)
+	}
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		declared := descriptor.Presentation
