@@ -1,6 +1,7 @@
 package toolcatalog
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
@@ -24,6 +25,60 @@ func CleanSchema(node any) {
 			CleanSchema(child)
 		}
 	}
+}
+
+// boundedSchema is schema with every description that is too long to be read replaced by the sentence that says so, before
+// it is written out. It is schema itself when there is none; a declaration is never changed.
+func boundedSchema(schema *sdkaction.Schema) *sdkaction.Schema {
+	if schema == nil {
+		return nil
+	}
+	properties, changed := boundedProperties(schema.Properties)
+	if !changed && len(schema.Description) <= agentout.TextBytes {
+		return schema
+	}
+	bounded := *schema
+	bounded.Properties = properties
+	if len(bounded.Description) > agentout.TextBytes {
+		bounded.Description = agentout.TooLong
+	}
+	return &bounded
+}
+
+// boundedProperties is [boundedSchema] for the properties of a node, and whether any was changed.
+func boundedProperties(properties map[string]sdkaction.SchemaProperty) (map[string]sdkaction.SchemaProperty, bool) {
+	var out map[string]sdkaction.SchemaProperty
+	for name := range properties {
+		property := properties[name]
+		if !boundProperty(&property) {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(properties)
+		}
+		out[name] = property
+	}
+	if out == nil {
+		return properties, false
+	}
+	return out, true
+}
+
+// boundProperty bounds the descriptions of a copy of a property and of what is below it, and says whether any was too long.
+func boundProperty(property *sdkaction.SchemaProperty) bool {
+	changed := false
+	if len(property.Description) > agentout.TextBytes {
+		property.Description, changed = agentout.TooLong, true
+	}
+	if nested, ok := boundedProperties(property.Properties); ok {
+		property.Properties, changed = nested, true
+	}
+	if property.Items != nil {
+		if items := *property.Items; boundProperty(&items) {
+			property.Items, changed = &items, true
+		}
+	}
+	return changed
 }
 
 // ShowableSchema says whether every name and value that a caller sends back, as the input that a schema declares, can be

@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
 func TestTextIsCleanedAndRedacted(t *testing.T) {
@@ -114,6 +116,13 @@ func TestADocumentIsNotMangled(t *testing.T) {
 	assert.NotContains(t, titleText(`{"a":"{\"Bearer abcdef0123456789\":1}"}`), "abcdef0123456789", "a key of a nested document")
 	assert.NotContains(t, titleText("{\"a\":\"Bearer\nabcdef0123456789\"}"), "abcdef0123456789",
 		"what is a document only once its lines are joined is read as the flat text it was")
+}
+
+// A title that is too long to be read is no title, so that the name stands for it; a summary says so.
+func TestATitleTooLongToReadIsNone(t *testing.T) {
+	long := strings.Repeat("a", agentout.TextBytes+1)
+	assert.Empty(t, titleText(long))
+	assert.Equal(t, agentout.TooLong, summaryText(long))
 }
 
 // A title is one line, and a credential that a line break split is found on it.

@@ -155,6 +155,41 @@ func TestAMetricLeftOutIsSaidInTheSingular(t *testing.T) {
 	require.True(t, strings.HasSuffix(description, ". 1 more metric is not listed. 1 metric has an id this tool cannot offer."), description)
 }
 
+// A name, a title or a description that a relay lists shows no credential that a line break or another character splits
+// from its name.
+func TestNoListingShowsASplitCredential(t *testing.T) {
+	const token = "abcdef0123456789abcdef"
+	for _, between := range []string{"\n", "\r\n", "\u2028", "\v", "\u00a0"} {
+		words := "Send Bearer" + between + token
+		spec := ResourceSpec{Area: AreaSkills, Plugin: "fixture-plugin", URI: "omniview://skills/fixture-plugin/x", Name: words, Title: words, Description: words}
+		info := toolInfo("fixture-plugin", words, sdkaction.Descriptor{
+			ID: "mark", Label: words, Description: words, Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}}),
+		}, toolcatalog.PluginKind)
+		require.Equal(t, StatusOK, info.Status)
+		shown, err := json.Marshal([]any{
+			mcpResource(spec), mcpTool(info), listConnectionsInfo("fixture-plugin", words).Title,
+			mcpPrompt(listedPrompt{name: "fixture-plugin_x", spec: PromptSpec{Plugin: "fixture-plugin", Name: "x", Title: words, Description: words}}),
+		})
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+	}
+}
+
+// A provider's resources and prompts, described plainly, are listed as they are described.
+func TestANormalDescriptionOfAProviderIsUnchanged(t *testing.T) {
+	const description = "First line.\nSecond  line: é 中 ✓ https://example.test/docs."
+	spec := ResourceSpec{Area: AreaSkills, Plugin: "fixture-plugin", URI: "omniview://skills/fixture-plugin/x", Name: "x", Title: "Guide", Description: description}
+	require.Equal(t, description, mcpResource(spec).Description)
+	require.Equal(t, description, mcpResourceTemplate(spec).Description)
+	prompt := mcpPrompt(listedPrompt{name: "fixture-plugin_x", spec: PromptSpec{
+		Plugin: "fixture-plugin", Name: "x", Title: "Guide", Description: description, Arguments: []PromptArgument{{Name: "a", Description: description}},
+	}})
+	require.Equal(t, description, prompt.Description)
+	require.Equal(t, description, prompt.Arguments[0].Description)
+	require.Equal(t, "Guide", prompt.Title)
+}
+
 // Text with nothing to clean reaches an agent byte for byte, so no listing changes for a plugin that writes plainly.
 func TestCleanPluginTextIsUnchanged(t *testing.T) {
 	const line, paragraph = " Rollout  restart (all) - é 中 ✓: a_b.c ", "First line.\nSecond  line.\t"

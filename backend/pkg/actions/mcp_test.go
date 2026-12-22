@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -144,6 +145,35 @@ func TestMCPResourceActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) 
 			require.Equal(t, c.bounded, schema.Properties.Input.Properties.Value.Properties.Count.Description)
 			require.Equal(t, descriptor, *projected.Descriptor, "the pinned declaration is the provider's own")
 		})
+	}
+}
+
+// No text of a provider's that is in a resource action shows a credential that a line break or another character splits
+// from its name.
+func TestMCPResourceActionShowsNoSplitCredential(t *testing.T) {
+	const token = "abcdef0123456789abcdef"
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: "widgets", Provider: "native", Authority: "authority-a"}
+	for _, between := range []string{"\n", "\r\n", "\u2028", "\v"} {
+		words := "Send Bearer" + between + token
+		descriptor := sdkaction.Descriptor{
+			ID: "restart", Scope: sdkaction.ScopeType, Label: words, Description: words, Effect: sdkaction.EffectWrite,
+			ParamsSchema: &sdkaction.Schema{
+				Description: words, AdditionalProperties: new(false),
+				Properties: map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}},
+			},
+		}
+		projected, ok := ProjectMCPResourceAction(&descriptor, &resourcev2.ResourceType{Type: "widgets", DisplayName: words}, &target)
+		require.True(t, ok)
+		shown, err := json.Marshal([]any{projected.Title, projected.Description, projected.InputSchema})
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+
+		cleaned, valid := toolcatalog.ObjectSchema(descriptor.ParamsSchema)
+		require.True(t, valid)
+		toolcatalog.CleanSchema(cleaned)
+		shown, err = json.Marshal(cleaned)
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
 	}
 }
 

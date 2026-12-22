@@ -41,9 +41,7 @@ func plainShown(text string) string { return agentout.Plain(agentout.RedactText(
 
 // label makes a name or a title of an entry of a provider into what an agent is given: cleaned as [agentout.Clean] says,
 // its words on one line, and cut to [agentout.LabelBytes].
-func label(text string) string {
-	return cut(strings.Join(strings.Fields(agentout.Description(text)), " "), agentout.LabelBytes)
-}
+func label(text string) string { return agentout.Label(text) }
 
 // titleName is a plugin's name in a title that the host writes, else its id. A title is read by a person too, so it has the
 // name where a sentence for the agent has the id.

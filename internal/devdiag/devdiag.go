@@ -130,15 +130,12 @@ func lineEnd[T ~string | ~[]byte](text T, start int) int {
 	return len(text)
 }
 
-// redactPatterns applies every pattern, in this order, to text.
+// redactPatterns applies every rule, in order, to text.
 func redactPatterns(text string) string {
-	text = urlUserinfo.ReplaceAllString(text, "${1}"+redacted+"@")
-	text = urlQuery.ReplaceAllString(text, "${1}"+redacted)
-	text = bearer.ReplaceAllString(text, "${1}"+redacted)
-	text = keyQuotedDouble.ReplaceAllString(text, "${1}"+redacted)
-	text = keyQuotedSingle.ReplaceAllString(text, "${1}"+redacted)
-	text = keyValue.ReplaceAllString(text, "${1}"+redacted)
-	return tokenShape.ReplaceAllString(text, redacted)
+	for _, r := range rules() {
+		text = r.pattern.ReplaceAllString(text, r.with)
+	}
+	return text
 }
 
 // Tail returns the last limit bytes of text, marked with a leading "..." when it
