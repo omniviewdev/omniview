@@ -168,6 +168,7 @@ export type ListFilterSource<TRow> = ListSource<TRow> & {
   readonly filtering: {
     /** Opaque identity of the authorized target and catalog, stable through page-to-snapshot handoff. */
     readonly contextKey: string;
+    /** What the rows are of: no reply yet, the first rows of a snapshot that is still read, or the snapshot. The rows of a `page` are listed and filtered, and none can be selected until the snapshot replaces them. */
     readonly received: 'none' | 'page' | 'snapshot';
     readonly enumeration: 'unknown' | 'partial' | 'exhausted';
     /**
