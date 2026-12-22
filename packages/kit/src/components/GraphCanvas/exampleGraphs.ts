@@ -451,7 +451,7 @@ function checkoutRelease(): FlowGraph {
       const id = `${pool}-${suffix}`;
       const groupId = hosts[index % hosts.length];
       const isReady = index < ready;
-      nodes.push(member(id, 'instance', id, isReady ? 'Running' : 'Restarting · 14 restarts', { groupId, tier: 2, activity: isReady ? 'healthy' : 'error' }));
+      nodes.push(member(id, 'instance', id, isReady ? 'Running' : undefined, { groupId, tier: 2, activity: isReady ? 'healthy' : 'error', reason: isReady ? undefined : 'Restarting · 14 restarts' }));
       edges.push(edge(`owns-${id}`, pool, id, 'owns', hierarchy));
       if (serves) {
         edges.push(edge(`selects-${id}`, 'service', id, isReady ? '8080' : 'Not ready', weakFlow));
@@ -532,7 +532,7 @@ function dependencies(): FlowGraph {
     nodes: [
       member('web', 'service', 'web', 'Orders failing', degraded),
       member('gateway', 'gateway', 'api-gateway', 'Orders failing', degraded),
-      member('orders', 'service', 'orders', 'Store unreachable', degraded),
+      member('orders', 'service', 'orders', undefined, { ...degraded, reason: 'Store unreachable' }),
       member('inventory', 'service', 'inventory', 'Orders failing', degraded),
       member('payments', 'service', 'payments', undefined),
       member('catalog', 'service', 'catalog', undefined),
@@ -584,7 +584,7 @@ function networkPath(): FlowGraph {
     const blocked = zone === '1b';
     for (let i = 0; i < (blocked ? 2 : 3); i += 1) {
       const id = `shop-${zone}-${i}`;
-      nodes.push(member(id, 'host', id, blocked ? 'Cannot reach replica' : 'Ready', { tier: 3, groupId: `private-${zone}`, activity: blocked ? 'attention' : 'healthy' }));
+      nodes.push(member(id, 'host', id, blocked ? undefined : 'Ready', { tier: 3, groupId: `private-${zone}`, activity: blocked ? 'attention' : 'healthy', reason: blocked ? 'Cannot reach replica' : undefined }));
       edges.push(
         edge(`serve-${id}`, 'lb', id, '8080', flow),
         edge(`read-${id}`, id, `db-${zone}`, blocked ? '5432 blocked' : '5432', flow),

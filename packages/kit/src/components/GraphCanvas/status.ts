@@ -3,7 +3,7 @@ import type { GraphModel } from './model';
 import type { ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole } from './types';
 
-type Rollup = { readonly role: StatusRole; readonly affected: number; readonly total: number };
+type Rollup = { readonly role: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
 type Failures = { readonly role: StatusRole; readonly count: number };
 type EdgeStatus = NonNullable<CanvasEdge['status']>;
 
@@ -57,6 +57,7 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     const stack = !shaped.groupForSummary.has(id);
     let total = 0;
     let affected = 0;
+    let observed = 0;
     let role: StatusRole | undefined;
     for (const member of members) {
       if (stack && leaves?.has(member)) {
@@ -66,6 +67,7 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       total += 1;
       const known = nodeStatus(model.byId.get(member)!)?.role;
       if (known !== undefined) {
+        observed += 1;
         role = worse(role, known);
         // A member that runs, waits, is stopped or only informs is no fault: only a problem is counted, as the failures below a card are.
         if (known === 'attention' || known === 'error') {
@@ -75,7 +77,7 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     }
 
     if (role !== undefined) {
-      rollups.set(id, { role, affected, total });
+      rollups.set(id, { role, affected, observed, total });
     }
   }
 

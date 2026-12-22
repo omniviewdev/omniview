@@ -229,8 +229,23 @@ export function nodeStatusLabel({ label, role }: NonNullable<CanvasNode['status'
   return source.toLowerCase() === meaning.toLowerCase() ? label : `${label} (${meaning})`;
 }
 
-export function statusRollupLabel(affected: number, total: number): string {
-  return `${String(affected)} of ${String(total)} not healthy`;
+export function statusRollupLabel(affected: number, total: number, observed: number): string {
+  const problems = `${String(affected)} of ${String(total)} not healthy`;
+  return observed < total ? `${problems}, ${String(observed)} of ${String(total)} observed` : problems;
+}
+
+/** What the count beside a stack or a summary shows. A part observation says so: its plain count would read as all of them being well. */
+export function statusRollupCount(affected: number, total: number, observed: number): string {
+  if (affected > 0) {
+    return `${String(affected)} of ${String(total)}`;
+  }
+
+  return observed < total ? `${String(observed)} of ${String(total)} observed` : String(total);
+}
+
+/** The caller's reason, unless one of the `said` words is already the whole of it. */
+export function unsaidReason(reason: string | undefined, ...said: ReadonlyArray<string | undefined>): string | undefined {
+  return reason === undefined || reason === '' || said.includes(reason) ? undefined : reason;
 }
 
 export function statusFailuresLabel(count: number): string {

@@ -143,26 +143,49 @@ describe('what a card says at a glance', () => {
     }
   });
 
-  it('puts the caller’s line first on the second line', () => {
-    const { container } = render(<FlowCard node={{ ...card, sublabel: 'Restarting', fullSublabel: 'Restarting · 14 restarts' }} zoom="full" onImageError={vi.fn()} />);
-    expect(container.textContent).toContain('Restarting · 14 restarts · Worker · East');
+  it('puts the reason first on the second line and leaves the sublabel last', () => {
+    const { container } = render(<FlowCard node={{ ...card, reason: 'Restarting · 14 restarts', sublabel: 'shop', fullSublabel: 'shop' }} zoom="full" onImageError={vi.fn()} />);
+    expect(container.textContent).toContain('Restarting · 14 restarts · Worker · East · shop');
+    expect(screen.getByRole('img', { name: /Restarting · 14 restarts · Worker · East · shop/ })).toBeTruthy();
+  });
+
+  it('says a reason once where the card already says it, on the line and aloud', () => {
+    const { container } = render(<FlowCard node={{ ...card, reason: 'Last known · 3/3 ready', stateLabel: 'Last known · 3/3 ready' }} zoom="full" onImageError={vi.fn()} />);
+    expect(screen.getByRole('img').getAttribute('aria-label')!.split('Last known · 3/3 ready')).toHaveLength(2);
+    expect(container.textContent).toContain('Last known · 3/3 ready');
+  });
+
+  it('keeps the name of a drawn frame aloud and leaves it off the line', () => {
+    const { container } = render(<FlowCard node={card} framed zoom="full" onImageError={vi.fn()} />);
+    expect(container.textContent).not.toContain('East');
+    expect(screen.getByRole('img', { name: /East/ })).toBeTruthy();
+  });
+
+  it('says how many of the affected are of how many, and how many were observed when not all were', () => {
+    const node = (affected: number, observed: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: affected === 0 ? 'healthy' as const : 'error' as const, affected, observed, total: 12 } });
+    const { container, rerender } = render(<FlowCard node={node(3, 12)} zoom="full" onImageError={vi.fn()} />);
+    const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
+    expect(count().textContent).toBe('3 of 12');
+    rerender(<FlowCard node={node(0, 3)} zoom="full" onImageError={vi.fn()} />);
+    expect(count().textContent).toBe('3 of 12 observed');
+    expect(screen.getByRole('img', { name: /3 of 12 observed/ })).toBeTruthy();
   });
 
   it('counts a stack with nothing affected plainly, and otherwise names the number affected beside the glyph', () => {
-    const node = (affected: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: affected === 0 ? 'healthy' as const : 'error' as const, affected, total: 12 } });
+    const node = (affected: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: affected === 0 ? 'healthy' as const : 'error' as const, affected, observed: 12, total: 12 } });
     const { container, rerender } = render(<FlowCard node={node(0)} zoom="full" onImageError={vi.fn()} />);
     const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
     expect(count().textContent).toBe('12');
     expect(count().querySelector('[data-ov-glyph]')).toBeNull();
     expect(screen.getByRole('img', { name: /0 of 12 not healthy/ })).toBeTruthy();
     rerender(<FlowCard node={node(3)} zoom="full" onImageError={vi.fn()} />);
-    expect(count().textContent).toBe('3');
+    expect(count().textContent).toBe('3 of 12');
     expect(count().querySelector('[data-ov-glyph="status-error"]')).not.toBeNull();
     expect(screen.getByRole('img', { name: /3 of 12 not healthy/ })).toBeTruthy();
   });
 
   it('leaves the second line without a tip of its own when the card has a hover card', () => {
-    const node: GraphSceneNode = { ...card, fullSublabel: 'Store unreachable', status: { role: 'error', label: 'Failed' } };
+    const node: GraphSceneNode = { ...card, reason: 'Store unreachable', status: { role: 'error', label: 'Failed' } };
     const { container, rerender } = render(<FlowCard node={node} zoom="full" onImageError={vi.fn()} />);
     const tips = () => [...container.querySelectorAll('[data-ov-part="status"], [data-ov-part="status"] ~ span')].map((each) => each.getAttribute('data-ov-tip'));
     expect(tips()).toEqual(['Failed', 'Store unreachable · Worker · East']);

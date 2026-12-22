@@ -14,7 +14,7 @@ function failureDescription({ count, role }: NonNullable<GraphSceneNode['failure
 /** The ancestor's own observation and the failures below it are independent. */
 export function statusDescription(status: GraphSceneNode['status'], rollup: GraphSceneNode['rollup'], failures: GraphSceneNode['failures']): string | undefined {
   const own = rollup !== undefined
-    ? `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`
+    ? `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total, rollup.observed)}`
     : status === undefined ? undefined : nodeStatusLabel(status);
   if (failures === undefined) {
     return own;

@@ -397,17 +397,23 @@ it('names the boundaries of an original that waits for room, though its set has 
   expect(context('queued-b')).toBe('Parent: room-0');
 });
 
-describe('the caller’s sublabel in rows', () => {
-  it('is in the row and its spoken sentences, and not repeated when the state already says it', () => {
-    const nodes: CanvasNode[] = [
-      { ...member('store'), activity: 'error', sublabel: 'Cannot reach replica' },
-      { ...member('echo'), stateLabel: 'Ready', sublabel: 'Ready' },
-    ];
-    const rows = graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] });
-    const store = rows.find(({ node }) => node.id === 'store')!;
-    expect(store.sublabel).toBe('Cannot reach replica');
-    expect(describeRow(store, wordsFor(SAMPLE_NOUNS), false)).toMatch(/error\. Cannot reach replica\./i);
-    expect(rows.find(({ node }) => node.id === 'echo')!.sublabel).toBeUndefined();
+describe('the reason in rows', () => {
+  it('is in the row and its spoken sentences, apart from the sublabel', () => {
+    const nodes: CanvasNode[] = [{ ...member('store'), activity: 'error', sublabel: 'shop', reason: 'Cannot reach replica' }];
+    const row = graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] }).at(0)!;
+    expect(row.reason).toBe('Cannot reach replica');
+    expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).toMatch(/error\. Cannot reach replica\./i);
+    expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).not.toContain('shop');
   });
 
+  it('is not repeated where the state or status already says the whole of it', () => {
+    const nodes: CanvasNode[] = [
+      { ...member('known'), stateLabel: 'Last known · 3/3 ready', reason: 'Last known · 3/3 ready' },
+      { ...member('live'), status: { role: 'error', label: 'Crash · loop' }, reason: 'Crash · loop' },
+      { ...member('echo'), activity: 'healthy', reason: 'Healthy' },
+    ];
+    for (const row of graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] })) {
+      expect(row.reason, row.node.id).toBeUndefined();
+    }
+  });
 });

@@ -106,7 +106,7 @@ function flowRowsOf(model: GraphModel, input: GraphRowsInput, shaped: ShapedGrap
     const failures = status?.failures.get(card);
     let note = path === undefined ? WORDS.stackOf(heads.length) : WORDS.collapsedGroup(path, members.length);
     if (rollup !== undefined) {
-      note += ` · ${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total)}`;
+      note += ` · ${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total, rollup.observed)}`;
     }
 
     if (failures !== undefined) {

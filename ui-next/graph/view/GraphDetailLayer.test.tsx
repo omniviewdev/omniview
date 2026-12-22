@@ -68,6 +68,7 @@ it('says in the card what the inspector says of the same resource: its status si
   }
 
   expect(nodeCard(made.model, 'UTC')('not a resource'), 'a resource the picture does not hold has no card').toBeUndefined();
+  expect(shown.container.textContent, 'the whole of where it is, which its card on the canvas may cut').toContain('checkout');
   // The card follows the model while it is open, so it is closed before the model lets go.
   shown.unmount();
   made.detach();

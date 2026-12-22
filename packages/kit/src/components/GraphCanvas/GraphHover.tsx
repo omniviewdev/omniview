@@ -147,6 +147,19 @@ function put(element: HTMLElement, target: Target, rect: GraphRect) {
   element.style.height = `${String(rect.y1 - rect.y0)}px`;
 }
 
+/** A card's second line has no tip where the canvas has hover cards. Where the caller has none for a node, the rest itself shows the line that is cut. */
+function cutLine(box: Element | null, id: string): HoverCardContent | undefined {
+  for (const card of box?.querySelectorAll('[data-ov-graph-node]') ?? []) {
+    if (card.getAttribute('data-ov-graph-node') === id) {
+      const line = card.querySelector('[data-ov-line]');
+      const text = line?.textContent ?? '';
+      return line !== null && line.scrollWidth > line.clientWidth ? { label: text, content: <p>{text}</p> } : undefined;
+    }
+  }
+
+  return undefined;
+}
+
 function pointOf(box: Element, { clientX, clientY }: PointerEvent): GraphPoint {
   const { left, top } = box.getBoundingClientRect();
   return { x: clientX - left, y: clientY - top };
@@ -212,7 +225,11 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     const rect = placeOf(current.target, current.point, scene, viewport, zoom);
     // A card is not opened for what the person cannot see; a drawing that has no size yet shows everything.
     const seen = rect !== undefined && (size.width === 0 || size.height === 0 || (rect.x1 > 0 && rect.x0 < size.width && rect.y1 > 0 && rect.y0 < size.height));
-    return render === undefined || !seen ? undefined : render(current.target.id);
+    if (render === undefined || !seen) {
+      return undefined;
+    }
+
+    return render(current.target.id) ?? (current.target.kind === 'node' ? cutLine(box.current, current.target.id) : undefined);
   });
 
   const begin = useEffectEvent((target: Target, entry: Entry, point: GraphPoint | undefined) => {

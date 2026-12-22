@@ -17,7 +17,7 @@ import type { GraphZoom } from './levels';
 import { nodeStatus } from './status';
 import type { CanvasNode, GraphMark } from './types';
 import { useProgressTarget } from './useProgressMotion';
-import { FINDINGS_NOUN, nodeStatusLabel, statusRoleLabel, statusRollupLabel, WORDS } from './words';
+import { FINDINGS_NOUN, nodeStatusLabel, statusRoleLabel, statusRollupCount, statusRollupLabel, unsaidReason, WORDS } from './words';
 
 type FlowCardProps = {
   readonly node: GraphSceneNode;
@@ -29,6 +29,8 @@ type FlowCardProps = {
   readonly hover?: boolean | undefined;
   readonly muted?: boolean | undefined;
   readonly inGap?: boolean | undefined;
+  /** The frame that `node.scope` names is drawn: its header says it to the eye, so the second line leaves it out. */
+  readonly framed?: boolean | undefined;
   readonly onImageError: (src: string) => void;
 };
 
@@ -226,7 +228,7 @@ function dockName(text: string, box: GraphRect): string {
   return characters.length <= room ? text : `…${characters.slice(1 - room).join('')}`;
 }
 
-function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap = false, onImageError }: FlowCardProps) {
+function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap = false, framed, onImageError }: FlowCardProps) {
   const { form, members, docked } = node;
   // Only non-dot flow nodes reach this layer. Their box is the same at every level.
   const box = node.box!;
@@ -251,16 +253,18 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const role = aggregate?.role ?? status?.role;
   const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
   const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
-  // The caller's own line is often the reason of a failure, so it leads: the kind repeats the icon and the line may be cut. A status that already says the same word does not say it twice.
+  // The reason leads: the line may be cut, and the kind repeats the icon. What the card already says, by its status word or aloud by its state, is not said twice.
   const sublabel = node.fullSublabel ?? node.sublabel;
-  const detail = rollup === undefined ? [sublabel === word ? undefined : sublabel, node.kindLabel, node.scope].filter(Boolean).join(' · ') : '';
-  const description = rollup?.report ?? detail;
+  const state = describe(node, activity);
+  const secondLine = (reason: string | undefined, scope: string | undefined) => (rollup === undefined ? [reason, node.kindLabel, scope, sublabel].filter(Boolean).join(' · ') : '');
+  const detail = secondLine(unsaidReason(node.reason, word), framed ? undefined : node.scope);
+  const description = rollup?.report ?? secondLine(unsaidReason(node.reason, word, node.stateLabel, node.status?.label, ...state.split(/, | · /)), node.scope);
   const tone = zoom === 'overview' ? blockTone(activity, role) : undefined;
   const alarm = tone === 'attention' || tone === 'error' ? tone : undefined;
-  const spoken = [title, description, describe(node, activity), statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
+  const spoken = [title, description, state, statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
   const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} quiet={hover && full} />;
-  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} {...dataAttributes(tip(hover ? undefined : detail))}>{detail}</span> : null;
+  const detailLine = full && !small && detail !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{detail}</span> : null;
   return (
     <>
       <Item
@@ -309,10 +313,10 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
                   className={aggregate.affected === 0 ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
                   data-ov-part="status-rollup"
                   data-ov-role={aggregate.affected === 0 ? undefined : aggregate.role}
-                  {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total)))}
+                  {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total, aggregate.observed)))}
                 >
                   {aggregate.affected === 0 ? null : <StatusGlyph role={aggregate.role} size={12} />}
-                  {String(aggregate.affected === 0 ? aggregate.total : aggregate.affected)}
+                  {statusRollupCount(aggregate.affected, aggregate.total, aggregate.observed)}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
@@ -320,7 +324,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
             {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
-              <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total)}</span>
+              <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total, aggregate.observed)}</span>
             ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
             {findings === undefined ? null : <Findings findings={findings} />}
             {failures === undefined ? null : <FailurePip failures={failures} />}
@@ -351,7 +355,8 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
         const visual = node.dockedVisuals!.at(index)!;
         const leafStatus = leaf.status === undefined ? undefined : nodeStatus(leaf);
         const leafWord = leafStatus === undefined ? undefined : nodeStatusLabel(leafStatus);
-        const leafName = leafWord === undefined ? leaf.label : `${leaf.label}, ${leafWord}`;
+        const leafReason = unsaidReason(leaf.reason, leafWord, leaf.stateLabel);
+        const leafName = [leaf.label, leafWord, leafReason].filter(Boolean).join(', ');
         return (
           <Item
             key={`leaf:${leaf.id}`}
