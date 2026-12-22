@@ -104,6 +104,8 @@ export type GraphSceneEdge = {
   readonly to: string;
   /** Flow only: whether this connection belongs to the chosen spine, including back edges and loops. */
   readonly spine?: boolean | undefined;
+  /** Flow only: a reference or placement connection off the spine. It is drawn faintly until an end of it, or the line, is pointed at, focused or selected. */
+  readonly quiet?: boolean | undefined;
   /** Draw this path as given: its ends already account for the node shapes. */
   readonly path: GraphScenePath;
   /** The tip at the end of the path and the two base corners, or none for a line without an arrow. */

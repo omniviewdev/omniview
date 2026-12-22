@@ -43,6 +43,8 @@ export type Words = {
   /** Generic names when a group cannot disclose metadata about all its members. */
   readonly frame: string;
   readonly frameToggle: (label: string, collapsed: boolean) => string;
+  /** The command that closes an opened stack or docked set again. */
+  readonly restack: (count: string, docked: boolean) => string;
   readonly frameMembers: (count: number) => string;
   readonly inFrame: (path: string) => string;
   readonly boundary: string;
@@ -150,6 +152,7 @@ export const WORDS: Omit<Words, 'more' | 'cycles' | 'listResource' | 'listConnec
   ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,
   frame: 'Frame',
   frameToggle: (label, collapsed) => `${collapsed ? 'Expand' : 'Collapse'} ${label}`,
+  restack: (count, docked) => `${docked ? 'Dock' : 'Stack'} ${count} again`,
   frameMembers: (count) => `${String(count)} ${plural(count, 'member', 'members')}`,
   inFrame: (path) => `in ${path}`,
   boundary: 'Boundary',

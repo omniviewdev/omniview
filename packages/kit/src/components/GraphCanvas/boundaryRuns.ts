@@ -1,6 +1,7 @@
 import { CELL, crowded, emptyGrid, put, STRIDE, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect } from './engine';
 import { BOLD_CHAR_WIDTH, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
+import { LABEL_ROW } from './flowFrames';
 import type { LaneBand } from './laneBands';
 import type { GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
@@ -23,7 +24,7 @@ type Options = {
   readonly direction?: GraphFlowDirection | undefined;
   /** Absent selects the first three drawable boundaries by id. An empty set hides them all. */
   readonly visibleIds?: ReadonlySet<string> | undefined;
-  /** The lane headers drawn with the flow. A tag never sits on one. */
+  /** The lane headers drawn with the flow. A tag never sits on one, nor on the header strip of a frame of the layout. */
   readonly bands?: readonly LaneBand[] | undefined;
 };
 
@@ -35,6 +36,8 @@ const TAG_HEIGHT = 14;
 const TAG_INSET = 6;
 // The tag's own room round its text.
 const TAG_PAD = 3;
+// A tag that only meets the strip of a frame's name still reads as part of it.
+const HEADING_GAP = 2;
 
 /** The list uses all public originals. The toolbar and tags use only drawn ones, but a folded
  * stub still rules out displaying a name or key derived from the whole set. Never copy a raw
@@ -172,7 +175,7 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
 
 /** Try both ends of both horizontal borders. Keep the part count even when the name has
  * to shorten. In a crowded corner prefer sharing room with a tag to covering a node, and
- * never sit on a lane header, which is nothing to share. */
+ * never sit on a lane header or on the strip of a frame's name, which are nothing to share. */
 function tag(part: Part, name: string, parts: number, cards: Grid, tags: Grid, headings: readonly GraphRect[]) {
   const { box, margin } = part;
   const room = Math.floor((box.x1 - box.x0 - 2 * (TAG_INSET + TAG_PAD)) / BOLD_CHAR_WIDTH) - lengthOf(WORDS.boundaryTag('', parts));
@@ -205,8 +208,6 @@ function tag(part: Part, name: string, parts: number, cards: Grid, tags: Grid, h
   return { label, tag: best!, labelAt: { x: (best!.x0 + best!.x1) / 2, y: best!.y1 - 4 } };
 }
 
-const NO_HEADINGS: readonly GraphRect[] = [];
-
 /** Build a safe menu independently of the visible set. Only selected choices allocate
  * outlines, and all of them are tested against the final placed footprints. */
 export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
@@ -216,7 +217,11 @@ export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoun
 
   const choices = boundaryChoices(boundaries, options.model ?? layout, layout);
   const down = options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
-  const headings = options.bands === undefined ? NO_HEADINGS : options.bands.map(({ heading }) => heading);
+  const headings: GraphRect[] = (options.bands ?? []).map(({ heading }) => heading);
+  for (const { box } of layout.groups ?? []) {
+    headings.push({ x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + LABEL_ROW + HEADING_GAP });
+  }
+
   const runs: BoundaryRun[] = [];
   const tags = emptyGrid();
   let cards: Grid | undefined;

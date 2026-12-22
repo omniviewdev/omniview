@@ -377,3 +377,96 @@ describe('GraphCanvas flow cycles', () => {
     expect(live()?.textContent).toBe('Read at 12:02');
   });
 });
+
+describe('closing what was opened', () => {
+  const members = endpoints('Local');
+  const props = { ...FLOW, edges: routes(members), onSelect: vi.fn() };
+  const stacked = () => screen.queryByRole('button', { name: /resources? stacked/i });
+
+  it('stacks an opened stack again, leaving out the selected and the failing member, and puts the focus on it', () => {
+    const { rerender } = render(<GraphCanvas {...props} nodes={[ROUTER, ...members]} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    fireEvent.keyDown(graph, { key: 'n' });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    expect(stacked()).toBeNull();
+
+    const failing = members.map((member, index) => index === 1 ? { ...member, activity: 'error' as const } : member);
+    rerender(<GraphCanvas {...props} nodes={[ROUTER, ...failing]} selectedId="Local-0" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stack 2 again' }));
+    expect(screen.getByRole('button', { name: /1 resource stacked/i })).toBeTruthy();
+    for (const id of ['Local-0', 'Local-1']) {
+      expect(graph.querySelector(`[data-ov-form="card"][data-ov-id="${id}"]`)).not.toBeNull();
+    }
+
+    expect(document.activeElement).toBe(graph);
+    expect(graph.querySelector('[data-ov-form="stack"][data-ov-focused="true"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /again/i })).toBeNull();
+  });
+
+  it('closes an opened stack from the keyboard', () => {
+    render(<GraphCanvas {...props} nodes={[ROUTER, ...members]} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.keyDown(graph, { key: 'n' });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    fireEvent.keyDown(graph, { key: '-' });
+    expect(screen.getByRole('button', { name: /3 resources stacked/i })).toBeTruthy();
+  });
+
+  it('docks an opened docked set again', () => {
+    render(<GraphCanvas {...FLOW} nodes={NODES.slice(0, 2)} edges={EDGES.slice(0, 1)} onSelect={vi.fn()} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.keyDown(graph, { key: '+' });
+    expect(screen.queryByRole('button', { name: /resources? docked/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dock 1 again' }));
+    expect(screen.getByRole('button', { name: /1 resources? docked/i })).toBeTruthy();
+    expect(graph.querySelector('[data-ov-id="router"][data-ov-focused="true"]')).not.toBeNull();
+  });
+});
+
+describe('reference and placement lines', () => {
+  const nodes = [ROUTER, NODES.at(1)!, NODES.at(2)!];
+  const edges: readonly CanvasEdge[] = [
+    { id: 'serve-east', from: 'router', to: 'east', role: 'flow', state: 'present' },
+    { id: 'serve-key', from: 'router', to: 'key', role: 'flow', state: 'present' },
+    { id: 'uses', from: 'east', to: 'key', role: 'reference', state: 'present' },
+  ];
+  const props = { ...FLOW, nodes, edges, onSelect: vi.fn(), onSelectEdge: vi.fn() };
+  const line = (container: HTMLElement, id: string) => container.querySelector(`g[data-ov-id="${id}"][data-ov-state]`)!;
+  const quiet = (container: HTMLElement, id = 'uses') => line(container, id).getAttribute('data-ov-quiet') === 'true';
+
+  it('are quiet at rest, and the spine is not', () => {
+    const { container } = render(<GraphCanvas {...props} />);
+    expect(quiet(container)).toBe(true);
+    expect(quiet(container, 'serve-east')).toBe(false);
+  });
+
+  it('are at full strength while an end is selected, or the line is', () => {
+    const { container, rerender } = render(<GraphCanvas {...props} selectedId="key" />);
+    expect(quiet(container)).toBe(false);
+    rerender(<GraphCanvas {...props} selectedEdgeId="uses" />);
+    expect(quiet(container)).toBe(false);
+    rerender(<GraphCanvas {...props} />);
+    expect(quiet(container)).toBe(true);
+  });
+
+  it('are at full strength while the pointer or the keyboard is on an end', () => {
+    const { container } = render(<GraphCanvas {...props} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.pointerMove(graph.querySelector('[data-ov-form="card"][data-ov-id="key"]')!, { pointerType: 'mouse' });
+    expect(quiet(container)).toBe(false);
+    fireEvent.pointerLeave(graph);
+    expect(quiet(container)).toBe(true);
+    fireEvent.keyDown(graph, { key: 'n' });
+    expect(quiet(container)).toBe(false);
+  });
+
+  it('keep full strength when weak or failing', () => {
+    const { container, rerender } = render(<GraphCanvas {...props} edges={[...edges.slice(0, 2), { ...edges[2]!, strength: 'weak' }]} />);
+    expect(quiet(container)).toBe(false);
+    rerender(<GraphCanvas {...props} edges={[...edges.slice(0, 2), { ...edges[2]!, status: { role: 'error' } }]} />);
+    expect(quiet(container)).toBe(false);
+  });
+});

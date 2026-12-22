@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boundaryChoices, boundaryRuns, type BoundaryRun } from './boundaryRuns';
 import type { GraphRect } from './engine';
+import { LABEL_ROW } from './flowFrames';
 import { overlaps } from './geometry';
 import { laneBands } from './laneBands';
 import { layoutGraph, type GraphLayout } from './layout';
@@ -230,4 +231,18 @@ describe('a join in the corners beside a narrower member', () => {
       expect(overlaps(box, corner)).toBe(false);
     }
   });
+});
+
+it.each(['right', 'down'] as const)('keeps every tag off the header strip of a frame, flowing %s', (direction) => {
+  const groups: GraphGroup[] = [{ id: 'frame', label: 'Billing' }];
+  const { layout, model } = draw([node('a', { groupId: 'frame' }), node('b', { groupId: 'frame' })], direction, [], groups);
+  const { runs } = boundaryRuns(layout, [boundary('team', ['a', 'b'])], { model, direction });
+  expect(runs.length).toBeGreaterThan(0);
+  const [{ box } = { box: undefined }] = layout.groups!;
+  for (const { tag } of runs) {
+    // Clear of it, not merely touching.
+    expect(overlaps(tag, { ...box!, y1: box!.y0 + LABEL_ROW + 1 })).toBe(false);
+  }
+
+  expectOnlyMembers(layout, runs);
 });

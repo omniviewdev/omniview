@@ -72,6 +72,16 @@
     stroke-width: 1.25;
   }
 
+  /* A reference or placement line at rest, so that it reads as background to the spine. It stays solid, which tells it from a weak line. It fades its own ink into the ground: the weak ink is no use for this, as in the
+     high-contrast themes it is the strongest ink there is. */
+  .edge[data-ov-quiet='true'] .line {
+    stroke-width: 1;
+  }
+
+  .edge[data-ov-quiet='true'] :is(.line, .arrow) {
+    opacity: 0.6;
+  }
+
   .arrow {
     fill: var(--_ink);
   }

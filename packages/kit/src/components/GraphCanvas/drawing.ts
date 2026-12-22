@@ -187,6 +187,10 @@ function foldIntent(before: ShapeInput | undefined, after: ShapeInput | undefine
     }
   }
 
+  if ((after.expanded?.size ?? 0) < (before.expanded?.size ?? 0)) {
+    return 'collapse';
+  }
+
   return sameExpansion(before.expanded, after.expanded) && sameExpansion(before.expandedGroups, after.expandedGroups) ? 'live' : 'expand';
 }
 

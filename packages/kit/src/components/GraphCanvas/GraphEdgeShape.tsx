@@ -19,6 +19,8 @@ export type GraphEdgeShapeProps = {
   readonly hovered?: boolean | undefined;
   /** The keyboard is on it: a dashed ring along the line. */
   readonly focused?: boolean | undefined;
+  /** The pointer or the keyboard is on one of its ends: a quiet line is drawn at full strength. */
+  readonly endLit?: boolean | undefined;
   /** Draw the arrowhead. Default yes. */
   readonly showArrow?: boolean | undefined;
 } & DataAttributes;
@@ -39,11 +41,14 @@ function HitLine({ id, path }: { readonly id: string; readonly path: string }) {
   );
 }
 
-function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
+function Edge({ edge, selected = false, picked = false, hovered = false, focused = false, endLit = false, showArrow = true, ...rest }: GraphEdgeShapeProps) {
   const path = useMemo(() => pathData(edge.path), [edge.path]);
   const arrow = useMemo(() => showArrow ? edge.arrow?.map((point) => `${String(point.x)},${String(point.y)}`).join(' ') : undefined, [edge.arrow, showArrow]);
   const role = edge.status?.role;
   const status = (role === 'error' || role === 'attention') && !edge.weak && edge.state === 'present' ? role : undefined;
+  // A weak, marked, dimmed, failing or no longer present line keeps the look that says so.
+  const quiet = edge.quiet === true && !(selected || picked || hovered || focused || endLit || edge.weak || edge.dimmed)
+    && status === undefined && edge.mark === undefined && edge.state === 'present';
   return (
     <g
       {...dataAttributes(rest)}
@@ -54,6 +59,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
       data-ov-mark={edge.mark}
       data-ov-spine={edge.spine === true ? 'true' : undefined}
       data-ov-strength={edge.weak ? 'weak' : undefined}
+      data-ov-quiet={quiet ? 'true' : undefined}
       data-ov-equivalent={edge.equivalent === true ? 'true' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-picked={picked ? 'true' : undefined}
