@@ -106,6 +106,8 @@ The [renderer comparison](DECISIONS.md#graph-canvas-renderer-f0) is separate. Th
 
 ### Smart Graph budgets, row by row (F13)
 
+**Rows 702 to 705 are judged with the page's thread slowed 4 times, not on the machine as it is** ([the decision](DECISIONS.md#the-graphs-time-budgets-are-judged-on-a-slowed-page-decided)). The figures below come from an Apple M5 Max, which is far faster than what most people use. Each one that was taken without the slowdown compares one build with another, and a "holds" beside it is not a budget met. The verdicts of these rows are in [the page's thread, slowed](#the-pages-thread-slowed-4-times).
+
 The twelve rows of the performance table of the Smart Graph layout and live status plan (lines 702 to 713), each with a number or a dated "not yet measured". Rows 702 to 706 and 708 were measured twice on 2026-12-20: at `d4be74019` (`main` with F0 to F10 and F12, cards 44 high) and at `e7f36e86d` (`main` with F11, cards 64 high). Both are kept; the second is the figure of the row. The machine is an Apple M5 Max (18 CPUs), macOS 27.0.1 and Node 26.12.0; the browser rows ran in Playwright's Chromium with production React. It ran other work: the one-minute load average is given for each run and **none was under 4** (5.8 to 16.5 for the runs with 64-high cards, with 15-minute averages of 24 to 33), so a row that sits within a millisecond of its budget is marked and is not shown met or missed until a quiet run repeats it. The benches give p95 in ms (the browser bench gives the mean and p99), and the first call and the steady state are apart.
 
 | Plan line | Budget (p95) | Measured, 2026-12-20 | Verdict |
@@ -200,7 +202,7 @@ Measured on 2026-12-21 on the kit of `3c9dcab43` against `8ab91d334` (main then;
 
 Every median is under its target at these loads; the highest of nine is over it at 702 and 703 in both engines. With the props the Graph page gives (it says it is loading first, then a key, a direction choice, outside views, selectable lines; 5 rounds, loads 31 to 53), the longest task goes from 14.4 to 6.9 ms in Chromium and 14 to 8 in WebKit at 250 cards, 22.0 to 7.6 and 26 to 12 at 4,096 inputs, and the update from 5.0 to 4.1 (**over 4 ms**) and 8 to 3 at 250, 6.7 to 3.2 and 13 to 3 at 1,000 inputs.
 
-**The same page at a quiet load.** Measured on the merged build of #1555, 9 rounds, every sample at a one-minute load under 4 (at most 3.2 for Chromium and 2.6 for WebKit), so these are budget verdicts. **They predate the UX changes of ux-routes and of the lanes beside it.** Longest task on the page's thread, median and highest, ms:
+**The same page at a quiet load.** Measured on the merged build of #1555, 9 rounds, every sample at a one-minute load under 4 (at most 3.2 for Chromium and 2.6 for WebKit), which was the condition for a verdict then. It is not one now: the machine is too fast ([slowed](#the-pages-thread-slowed-4-times)). **They predate the UX changes of ux-routes and of the lanes beside it.** Longest task on the page's thread, median and highest, ms:
 
 | Case (target) | Chromium | WebKit |
 | --- | --- | --- |
@@ -231,6 +233,25 @@ What each change did ([decision](DECISIONS.md#the-first-mount-in-short-tasks-and
 **Not measured:** the native WKWebView, WebKitGTK and WebView2, and a screen of 2 pixels to the point. The worker's file is 80,681 bytes, 29,758 gzip (row 712: 80,201 and 29,576).
 
 The page, the scripts and the raw results of the alternating runs (`final`, `final-host`, `a1` to `a4`, `v`) are outside the repository in `~/Repos/omniviewdev/worktrees/smart-graph/artifacts/perf7`, with the settled pictures of both builds (`pictures`). Of the gestures, the repaint by part, the wire forms and the boxes in every frame only the scripts were kept (`gesture.mjs`, `paint.mjs`, `clone.mjs`, `shift.mjs`): run them again to see their output.
+
+### The page's thread, slowed 4 times
+
+The verdicts of rows 702 to 705. Measured on 2026-12-22 on `main` at `8ce7882be`, with the UX changes in, in Playwright's Chromium: a Vite build over the kit's `dist`, `GraphCanvas` alone at 1280 by 900. `Emulation.setCPUThrottlingRate` slows the page's thread; 21 rounds, a fresh page for each case, the rates taking turns. Each cell is the longest task on the page's thread, **median / p95**, ms.
+
+| Case | Budget (p95) | As it is | Slowed 2 times | Slowed 4 times | Verdict at 4 times |
+| --- | --- | --- | --- | --- | --- |
+| 702: first drawing, 250 cards | 8 | 8.2 / 10.2 | 16.6 / 20.6 | 37.3 / 46.4 | **Does not hold** |
+| 703: update of 20 changes on 250 | 4 | 3.0 / 9.2 | 5.4 / 8.3 | 9.1 / 12.7 | **Does not hold** |
+| 704: update of 20 changes on 1,000 inputs, 240 cards | 12 | 3.3 / 7.4 | 5.4 / 7.5 | 10.2 / 14.0 | **Does not hold**; the median does |
+| 705: first drawing, 4,096 inputs, 235 cards | 16 | 9.3 / 11.7 | 20.7 / 31.5 | 45.0 / 67.0 | **Does not hold** |
+
+- **Where the time is.** In every case the longest task comes after the worker's answer, when the cards and lines are put on the page. Before it, the longest at 4 times is 17.5 ms at 702 and 23.1 at 705 (medians), so a first drawing has two parts to cut and not one. In the middle sample of 702 the longest is one task of 37 ms, the first after the answer; the batches of cards after it take 8 to 9 ms each.
+- **How slow it was.** A fixed loop, timed on the page and in a worker of the same page, took 88.8 ms as it is, 184 slowed 2 times and 376 slowed 4 times. **The worker is not slowed**: its loop took 88 to 89 ms at every rate. So these figures say how long the page is held, and not how long a person on a slow machine waits for the picture.
+- **The load of the machine** was 16 to 46. A longer loop shows a disturbed sample, and the medians of the loop stayed within 7% of a trial at a load of 19 to 27. The p95s hold some of that noise and the medians little.
+- **1,000 drawn nodes** (the plan's words for row 704) cannot be measured on the canvas, which draws at most 250.
+- **Not covered:** WebKit, which has no such slowdown, and the native app.
+
+The script is `slow.mjs` and the raw results are `slow-main-8ce7882.json`, in the perf7 folder named above.
 
 #### Cards 44 high against 64 high (F11)
 
