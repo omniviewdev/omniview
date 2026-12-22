@@ -112,23 +112,24 @@ func applyFormProperty() sdkaction.SchemaProperty {
 	return form
 }
 
-// applyReadIn is the representation the parameters say the object was read in, or nil when they say none. A shape that is not one is refused.
-func applyReadIn(params resourcev2.Value) (*resourcev2.Representation, error) {
+// applyReadIn is the representation the parameters say the object was read in, and whether they say one. A shape that is not one is refused.
+func applyReadIn(params resourcev2.Value) (resourcev2.Representation, bool, error) {
+	var none resourcev2.Representation
 	form, said := params.Map[applyFormParam]
 	if !said {
-		return nil, nil
+		return none, false, nil
 	}
 	id, revision := form.Map[applyFormID], form.Map[applyFormRevision]
 	if form.Kind != mcpMapKind || len(form.Map) != 2 || id.Kind != applyStringKind || id.String == "" || revision.Kind != applyStringKind || revision.String == "" {
-		return nil, invalidApply("The form the object was read in needs its id and its revision.")
+		return none, false, invalidApply("The form the object was read in needs its id and its revision.")
 	}
-	return &resourcev2.Representation{ID: id.String, Revision: revision.String}, nil
+	return resourcev2.Representation{ID: id.String, Revision: revision.String}, true, nil
 }
 
 // readElsewhere refuses an edit made in another representation than the stored object was read in: the same revision would mean something else there.
 func readElsewhere(params resourcev2.Value, stored resourcev2.Representation) error {
-	pinned, err := applyReadIn(params)
-	if err != nil || pinned == nil || *pinned == stored {
+	pinned, said, err := applyReadIn(params)
+	if err != nil || !said || pinned == stored {
 		return err
 	}
 	return resourcev2.NewError("CONFLICT", applyReadElsewhere)
@@ -217,12 +218,12 @@ func invalidApply(message string) error {
 // ownApply reads the parameters of an apply and builds the one update it sends: the whole object, fenced by its revision. It copies what it keeps.
 func ownApply(input ApplyRequest) (resourcev2.MutationRequest, error) {
 	params := input.Input
-	pinned, err := applyReadIn(params)
+	_, pinned, err := applyReadIn(params)
 	if err != nil {
 		return resourcev2.MutationRequest{}, err
 	}
 	members := 2
-	if pinned != nil {
+	if pinned {
 		members++
 	}
 	object, hasObject := params.Map[applyObjectParam]
