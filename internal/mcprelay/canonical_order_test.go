@@ -19,7 +19,7 @@ func TestTheTextOfAProviderAndTheInstructionsIsRedactedAsItIsShown(t *testing.T)
 	} {
 		for kind, shownText := range map[string]string{
 			"label":        label("name " + spelling),
-			"description":  describe("about " + spelling),
+			"description":  agentout.Description("about " + spelling),
 			"plugin reply": shown("fixture-plugin", "text", "line "+spelling),
 			"instruction":  instructionField("text " + spelling),
 		} {

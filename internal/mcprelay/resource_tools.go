@@ -313,16 +313,12 @@ func routeLaneTools(
 	}
 	var lane ResourceBinding
 	lane.PluginID, lane.Route, lane.Observation, lane.Types = route.PluginID, route.Route, observation, types
-	pluginTitle := route.PluginName
-	if pluginTitle == "" {
-		pluginTitle = route.PluginID
-	}
 	var out []ToolInfo
 	add := func(operation, label, description string) {
 		next := lane
 		next.Operation = operation
 		info := resourceToolInfo(route, next, label)
-		info.Title = pluginTitle + " " + label
+		info.Title = titleName(route.PluginID, route.PluginName) + " " + label
 		info.Description = description
 		out = append(out, info)
 	}

@@ -138,7 +138,7 @@ The host knows the capability `agent` and the manifest key `agent:` of SDK v0.59
 
 ## A resource action's description is the plugin's words (TC2)
 
-In the `catalog` answer of a plugin, the `description` of a resource action is the plugin's own text and then `Values use canonical tagged resource Value encoding.`. The host writes nothing else into it.
+In the `catalog` answer of a plugin, the `description` of a resource action is the plugin's own text, then on a line of its own `Values use canonical tagged resource Value encoding.`. The host writes nothing else into it.
 
 | Before | Now |
 | --- | --- |
@@ -146,3 +146,17 @@ In the `catalog` answer of a plugin, the `description` of a resource action is t
 | `The provider marks this action destructive: it can disrupt workloads or lose data.` in the description | Read the entry's `destructive`. |
 
 An action with no text of its own has only the sentence about the encoding. A list too large to answer in full (`compact`) carries no `description` and no `destructive`, as before: ask for one action with `arguments` `{"action":"<action id>"}`. The question that a person is asked before a destructive action runs is unchanged.
+
+## Plugin text in a description is cleaned, and the host names a plugin by its id (TC2)
+
+**A description that a plugin wrote** (of a resource, connection or plugin action, a resource, a resource template, a prompt or a prompt argument) has its credentials removed, has the control and format characters left out (the invisible ones such as U+200B and the joiners too), has a tag of the reply envelope defused, has no space at either end and is at most 2 KiB. Before, the description of an action was the plugin's text as it was declared. A digest and an approval are still bound to the declaration.
+
+**The host's own descriptions name a plugin by its id**, never by the name of its manifest:
+
+| Where | Before | Now |
+| --- | --- | --- |
+| `<id>_list_connections`, description | `List <name> connections …` | `List <id> connections …` |
+| `resource_type` of a grouped tool, schema description | `… from the <name> resource catalog.` | `… from the <id> resource catalog.` |
+| `connection_id` of a connection action, schema description | `ID of the <name> connection …` | `ID of the <id> connection …` |
+
+A tool name is unchanged. A title keeps the plugin's name (`List <name> connections`, `<name> resource <group>`), cleaned as a description is, on one line and at most 256 bytes; the id stands in for a name with nothing to show.

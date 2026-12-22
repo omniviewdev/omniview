@@ -2,8 +2,8 @@ package actions
 
 import (
 	"context"
-	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
@@ -85,10 +85,12 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 	}
 	hints := MCPHintsForDescriptor(&retained)
 	// The provider's words, then how to write `input`. The id, the type and the
-	// destructive mark are members of the catalog entry, not text.
+	// destructive mark are members of the catalog entry, not text. The host's
+	// sentence is added after the cleaning and on a line of its own, so that no
+	// words of a provider change it, whatever redacts the reply.
 	description := "Values use canonical tagged resource Value encoding."
-	if text := strings.TrimSpace(retained.Description); text != "" {
-		description = text + " " + description
+	if text := agentout.Description(retained.Description); text != "" {
+		description = text + "\n" + description
 	}
 	return MCPResourceAction{
 		MCPHints: hints, Title: typ.DisplayName + separator + label, Description: description,

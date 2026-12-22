@@ -59,15 +59,22 @@ func TestMCPResourceActionRejectsIneligibleDirectCalls(t *testing.T) {
 	}
 }
 
-// The description an agent reads is the provider's own, with the host's one sentence on how to write the input. The host
-// writes no id, type, route or destructive notice into it: those are members of the catalog entry.
+// The description an agent reads is the provider's own, cleaned, and then on a line of its own the host's one sentence on
+// how to write the input. The host writes no id, type, route or destructive notice into it: those are members of the
+// catalog entry.
 func TestMCPResourceActionDescriptionIsTheProvidersWords(t *testing.T) {
 	const encoding = "Values use canonical tagged resource Value encoding."
 	typ := resourcev2.ResourceType{Type: "widgets", DisplayName: "Widgets"}
 	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: typ.Type, Provider: "native", Authority: "authority-a"}
 	for name, c := range map[string]struct{ provider, want string }{
-		"with words":    {provider: "  Restart every widget. ", want: "Restart every widget. " + encoding},
-		"without words": {provider: "  ", want: encoding},
+		"with words":        {provider: "  Restart every widget. ", want: "Restart every widget.\n" + encoding},
+		"no final period":   {provider: "Add a mark to the widget", want: "Add a mark to the widget\n" + encoding},
+		"ends in a scheme":  {provider: "Sends the Bearer", want: "Sends the Bearer\n" + encoding},
+		"hidden characters": {provider: "Re\u200bstart\u202e every\x1b[31m widget\x00.", want: "Restart every widget.\n" + encoding},
+		"split credential":  {provider: "Uses Bear\u200ber abc123secretvalue", want: "Uses Bearer [REDACTED]\n" + encoding},
+		"over the bound":    {provider: strings.Repeat("w", 6<<10), want: strings.Repeat("w", 2<<10) + "\n" + encoding},
+		"only hidden":       {provider: "\u200b\u2060", want: encoding},
+		"without words":     {provider: "  ", want: encoding},
 	} {
 		t.Run(name, func(t *testing.T) {
 			descriptor := sdkaction.Descriptor{

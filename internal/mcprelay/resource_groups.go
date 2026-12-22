@@ -75,7 +75,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 		properties := map[string]any{
 			connectionIDArg:   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1},
 			groupOperationArg: map[string]any{actions.SchemaKeyType: actions.SchemaTypeString},
-			"resource_type":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginName + " resource catalog."},
+			"resource_type":   map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyMinLength: 1, actions.SchemaKeyDescription: "Exact resource type from the " + pluginID + " resource catalog."},
 			"arguments":       map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
@@ -101,7 +101,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 		}
 		out = append(out, ToolInfo{
 			MCPName: ident.MCPName(pluginID, "resource_"+group), PluginID: pluginID, PluginName: pluginName, Name: "resource_" + group,
-			Title: pluginName + " resource " + group,
+			Title: titleName(pluginID, pluginName) + " resource " + group,
 			Description: "Call " + ident.MCPName(pluginID, "resource_discover") + " with operation catalog to discover live types, operations and argument schemas. " +
 				"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
 			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,

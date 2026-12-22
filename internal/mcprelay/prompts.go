@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 )
 
 // This file serves the MCP prompts of the providers: the only place that gives a server a prompt.
@@ -28,11 +30,11 @@ func (r *Relay) projectPrompts(s *surface, prompts []listedPrompt, cfg *Config) 
 func mcpPrompt(item listedPrompt) *mcp.Prompt {
 	prompt := new(mcp.Prompt)
 	prompt.Name, prompt.Title = item.name, label(item.spec.Title)
-	prompt.Description = describe(item.spec.Description)
+	prompt.Description = agentout.Description(item.spec.Description)
 	for _, argument := range item.spec.Arguments {
 		declared := new(mcp.PromptArgument)
 		declared.Name, declared.Required = argument.Name, argument.Required
-		declared.Description = describe(argument.Description)
+		declared.Description = agentout.Description(argument.Description)
 		prompt.Arguments = append(prompt.Arguments, declared)
 	}
 	return prompt

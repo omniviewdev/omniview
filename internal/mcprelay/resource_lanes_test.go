@@ -277,7 +277,7 @@ func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 	}
 	info := actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "Items: Rollout Restart", info.Title)
-	require.Equal(t, "Restart all widgets. Values use canonical tagged resource Value encoding.", info.Description)
+	require.Equal(t, "Restart all widgets.\nValues use canonical tagged resource Value encoding.", info.Description)
 	require.False(t, info.ReadOnly)
 	require.True(t, info.Destructive)
 	require.True(t, info.Idempotent)

@@ -7,6 +7,10 @@ package agentout
 // and body timeouts and the size and time of a headless read bound work and input, and
 // stay with the code that does the work.
 const (
+	// DescriptionBytes is the most bytes of one description that a plugin wrote: of a
+	// tool, an action, a resource, a prompt or an argument (see [Description]).
+	DescriptionBytes = 2 << 10
+
 	// ListDefault is how many records of a list a call gets when it names no limit. It
 	// came from the literal 200 in internal/mcprelay/resource_collection.go.
 	ListDefault = 200
