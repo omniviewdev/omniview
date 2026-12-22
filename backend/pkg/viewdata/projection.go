@@ -30,11 +30,12 @@ const (
 // projection that names anything ([Projection.CheckFor]).
 //
 // A reader that names no fields takes the whole body of a record. A reader that names some takes the record's key and revision, and only those fields of the body, with the display name
-// ([Projection.TakesDisplayName]) and the facts that it names. A reader that says it takes no body is told an empty one: the identity of the record, and what else it names.
+// ([Projection.TakesDisplayName]) and the facts that it names. A reader that says it takes no body is told only the fields that it names of one, and an empty body when it names none:
+// the identity of the record, and what else it names.
 type Projection struct {
 	// Fields are the parts of the record's body that the reader draws, each an RFC 6901 pointer into the body.
 	Fields []string `json:"fields,omitempty"`
-	// NoBody says that the reader draws nothing of the record's body. It names no field with it: no pointer stands for no part of a body.
+	// NoBody says that the reader draws nothing of the record's body but its Fields, and so nothing when it names none: no pointer stands for no part of a body.
 	NoBody bool `json:"noBody,omitempty"`
 	// Facts are the names of the derived facts of the record that the reader draws.
 	Facts []string `json:"facts,omitempty"`
@@ -93,9 +94,6 @@ func DecodeProjection(data []byte) (Projection, error) {
 func (p Projection) Validate() error {
 	if err := checkNames(memberFields, p.Fields, MaxProjectionFields, validField); err != nil {
 		return err
-	}
-	if p.NoBody && len(p.Fields) > 0 {
-		return refuseIn("Projection", memberNoBody, "is given with fields")
 	}
 	return checkNames(memberFacts, p.Facts, MaxProjectionFacts, validFactName)
 }

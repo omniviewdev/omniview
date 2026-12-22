@@ -265,7 +265,8 @@ export type ObservedTarget = {
 };
 
 function isScopeEntry(value: unknown): value is ScopeEntry {
-  return isPlainObject(value) && shownText(value.dimension) && shownText(value.value);
+  // A dimension's value may be empty, and identifies the object as any other does.
+  return isPlainObject(value) && shownText(value.dimension) && typeof value.value === 'string';
 }
 
 /** The host verifies the handle with an authorized Get of the exact reference and incarnation. */

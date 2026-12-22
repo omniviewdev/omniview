@@ -623,13 +623,11 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		if err != nil {
 			return event, err
 		}
-		if item.projection.NoBody {
-			// A body that is no map has no member for the mask to take out.
+		if !item.fields.keep(&record.Body) && item.projection.NoBody {
+			// Nothing of the body is named, or it is no map or list, which has no member for the mask to take out.
 			var empty resourcev2.Value
 			empty.Kind, empty.Map = packedSourceMapKind, map[string]resourcev2.Value{}
 			record.Body = empty
-		} else {
-			item.fields.keep(&record.Body)
 		}
 		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,

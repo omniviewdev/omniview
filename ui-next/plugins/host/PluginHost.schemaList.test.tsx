@@ -208,7 +208,7 @@ describe('the schema list of a type no page claims', () => {
 
     expect(opens()).toEqual([{
       binding: expect.objectContaining({ source: 'resources', plugin: 'acme', connection: 'north', type: 'sprockets' }),
-      projection: { fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
+      projection: { noBody: true, fields: ['/made', '/config/size', '/phase', '/config/owner', '/constructor'], displayName: true },
     }]);
     expect(wire.calls.map((call) => call.method).filter((method) => /schema/i.test(method))).toEqual([]);
   });
@@ -263,7 +263,7 @@ describe('the schema list of a type no page claims', () => {
     show(at('stamps'));
     await rows([record('stamps', 'gamma', map({ made: text('2026-12-20T00:00:00Z') }))]);
     expect(headers(await table('Stamp'))).toEqual(['Name', 'bay', 'Age']);
-    expect(opens()[0]?.projection).toEqual({ fields: ['/made'], displayName: true });
+    expect(opens()[0]?.projection).toEqual({ noBody: true, fields: ['/made'], displayName: true });
   });
 
   it('draws one age where a hint is the age of the creation time', async () => {

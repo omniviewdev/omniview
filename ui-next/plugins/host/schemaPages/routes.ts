@@ -12,6 +12,23 @@ export const SCHEMA_OBJECT_PAGE = 'omniview.schema-object';
 export const isSchemaPage = (page: string): boolean => page === SCHEMA_LIST_PAGE || page === SCHEMA_OBJECT_PAGE;
 
 /**
+ * Whether the query of an address of an object's page, as it came in, names one object: no parameter twice, and each dimension with a name and a value written after its `=`. It is read before the query is made a route, which keeps the first of a
+ * name and drops an empty value.
+ */
+export function namesOneObject(query: URLSearchParams): boolean {
+  const seen = new Set<string>();
+  for (const [name, value] of query) {
+    if (seen.has(name) || (name.startsWith('scope.') && (name === 'scope.' || !value.startsWith('=')))) {
+      return false;
+    }
+
+    seen.add(name);
+  }
+
+  return true;
+}
+
+/**
  * The host's page of the object at an address, as a target of the plugin that serves it. Nothing for a scope that does not identify one object: an entry that is not a dimension with a name and a text, or a dimension named twice. An address is
  * plugin data: its type says more than it holds to.
  */

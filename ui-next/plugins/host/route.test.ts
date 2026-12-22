@@ -53,6 +53,24 @@ describe('parseRoute', () => {
   });
 });
 
+describe('the address of the host’s page of an object', () => {
+  const object = (query: string) => parseRoute(`#/acme/omniview.schema-object?type=gears&id=g&${query}connection=north`);
+
+  it('is read with every dimension of the identity, an empty one among them', () => {
+    expect(object('scope.bay=%3D&scope.rack=%3Deast&')).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { 'type': 'gears', 'id': 'g', 'scope.bay': '=', 'scope.rack': '=east' } });
+  });
+
+  it.each([
+    ['names a dimension twice', 'scope.bay=%3Deast&scope.bay=%3Dwest&'],
+    ['writes a value without its mark', 'scope.bay=east&'],
+    ['writes an empty value without its mark', 'scope.bay=&'],
+    ['names a dimension with no name', 'scope.=%3Deast&'],
+    ['names the object twice', 'id=h&'],
+  ])('names no object when it %s', (_case, query) => {
+    expect(object(query)).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type: 'gears' } });
+  });
+});
+
 describe('addressOf: the address a link carries is the one parseRoute reads', () => {
   it('writes the plugin, the page and the parameters in the order given', () => {
     expect(addressOf({ plugin: 'acme', page: 'widget', params: { connection: 'north', name: 'lathe-4' } })).toBe('#/acme/widget?connection=north&name=lathe-4');

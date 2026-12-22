@@ -206,7 +206,7 @@ function projectionOf({ hints, created }: Visit): BindingProjection {
     }
   }
 
-  return fields.size === 0 ? { noBody: true, displayName: true } : { fields: [...fields], displayName: true };
+  return { noBody: true, displayName: true, ...(fields.size === 0 ? {} : { fields: [...fields] }) };
 }
 
 /** What the data hook of the page is made of. */

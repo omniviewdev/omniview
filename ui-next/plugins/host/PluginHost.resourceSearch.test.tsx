@@ -754,6 +754,24 @@ describe('observed resources through the host palette', () => {
     ]);
   });
 
+  it('opens an object whose identity has an empty dimension value, and keeps the dimension', async () => {
+    const item = { ...hit('opaque-pick', 'valve'), scopeValue: '', addressKey: JSON.stringify(['omniview.address.v1', 'catalog', 'north', 'catalog::v1::Widget', [['area', '']], 'object-valve']) };
+    const { tabs } = mount({ search: async () => searchAnswer([item]), resolve: async () => resolution(item) }, false, [acmeEntry]);
+    show();
+    query('valve');
+    await advance(40);
+    enter();
+    await advance(0);
+
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    act(() => {
+      tabs.keep();
+    });
+    expect(tabs.serialise().tabs.map(({ route }) => route)).toEqual([
+      { plugin: 'acme', contribution: 'omniview.schema-object', params: { 'connection': 'north', 'id': 'object-valve', 'scope.area': '=', 'type': 'catalog::v1::Widget' } },
+    ]);
+  });
+
   it('keeps the result in the palette without an owner mapping for a type that a detail page claims', async () => {
     const entry = { ...nativeEntry, contribution: { ...nativeEntry.contribution, palette: undefined } };
     const item = hit('opaque-pick', 'valve');

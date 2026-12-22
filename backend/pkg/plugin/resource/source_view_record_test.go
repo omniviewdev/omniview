@@ -153,9 +153,43 @@ func TestAReaderThatTakesNoBodyIsToldTheIdentityOfARecordAndNoMemberOfIt(t *test
 	}
 }
 
-func TestAProjectionThatTakesNoBodyNamesNoField(t *testing.T) {
-	_, err := viewdata.DecodeProjection([]byte(`{"noBody":true,"fields":["/score"]}`))
-	require.ErrorContains(t, err, "noBody")
+func TestWhatAReaderIsToldOfABodyIsWhatItsProjectionNames(t *testing.T) {
+	number := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "int64", Int: value} }
+	text := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+	whole := map[string]resourcev2.Value{"score": number("3"), "outside": text("kept")}
+	for name, combination := range map[string]struct {
+		projection string
+		body       map[string]resourcev2.Value
+		coverage   string
+	}{
+		"no body and no field: the identity alone":   {projection: `{"noBody":true}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"no body and empty fields: the same":         {projection: `{"noBody":true,"fields":[]}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"no body but the fields: those fields":       {projection: `{"noBody":true,"fields":["/score"]}`, body: map[string]resourcev2.Value{"score": number("3")}, coverage: "partial"},
+		"no body but a field it has not: none of it": {projection: `{"noBody":true,"fields":["/absent"]}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"empty fields and no flag: the whole body":   {projection: `{"fields":[]}`, body: whole, coverage: "complete"},
+	} {
+		for _, kind := range []string{"resources", "object"} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					rig := newAudienceRig(t, nil)
+					_, ctx := rig.window(t)
+					projection, err := viewdata.DecodeProjection([]byte(combination.projection))
+					require.NoError(t, err)
+					view := openReader(ctx, t, rig, bindingOfKind(kind, rig), viewdata.Reader{Projection: projection})
+					open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+					row := podRow(open.request.Target, "a", "3", true, "1")
+					row.Record.Body.Map = maps.Clone(whole)
+					sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+					sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+					synctest.Wait()
+
+					told := toldRows(t, rig, view)["a"]
+					require.Equal(t, combination.body, told.Record.Body.Map)
+					require.Equal(t, combination.coverage, told.Record.Coverage.Kind)
+				})
+			})
+		}
+	}
 }
 
 func TestViewProjectionKeepsAcquisitionUncertainty(t *testing.T) {
