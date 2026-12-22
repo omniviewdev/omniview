@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -62,6 +63,9 @@ type ingestType struct {
 	// leave untracked, and none for a sensitive type. A fact the type does not declare is never recorded, whatever the
 	// plugin derived.
 	facts []ingestFact
+	// declared types the facts of the type for the checks: every fact its plugin declares, recorded or not. It is nil for
+	// declarations past the bounds of the protocol, whose facts are read as dyn.
+	declared *eval.Facts
 	// details is what Info says of the labels and the facts the host records of the type.
 	details GraphHistoryDetails
 	// reader reads the edges of the members of the type: the recorded declarations of the type, and the derived links its
@@ -436,6 +440,7 @@ func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Oper
 		identity:    ingestDimensionNames(descriptor.IdentityDimensions),
 		history:     ingestPolicyOf(descriptor.History),
 		facts:       ingestFactsOf(descriptor),
+		declared:    ingestDeclaredOf(descriptor),
 		details:     ingestDetailsOf(descriptor),
 		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil, Facts: nil}},
 		selector:    false,
@@ -444,6 +449,15 @@ func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Oper
 		polled:      false,
 		keysOnly:    false,
 	}, ""
+}
+
+func ingestDeclaredOf(descriptor resourcev2.ResourceType) *eval.Facts {
+	// The only errors are a descriptor with no type, which is refused above, and one past the bounds of the protocol.
+	declared, err := eval.NewFacts(descriptor)
+	if err != nil {
+		return nil
+	}
+	return declared
 }
 
 // ingestFact is a derived fact the history records of a type, as the plugin of the type declares it.

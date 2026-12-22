@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -70,7 +71,7 @@ type pass struct {
 	restale  map[digest]struct{}
 	accounts map[*checkRun]*account
 	// out collects what modeEvery found.
-	out []Evaluation
+	out []eval.Evaluation
 	// capRuns are the checks that fired in the turns since their open findings were last counted.
 	capRuns []*checkRun
 	// epoch is the epoch of the connection when the turn that is running read the runs.
@@ -136,6 +137,11 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	accts := p.accountsFor(runs)
 	w.programs = p.e.programs(ts, runs, w.programs[:0])
 	defer p.release(w)
+	for i, run := range runs {
+		if refused := w.programs[i].refused; len(refused) > 0 {
+			p.e.store.Refuse(p.c.conn.ID, ts.typ, run.fc.ID, refused)
+		}
+	}
 	evaluations, consumed := 0, 0
 	for consumed < len(subjects) && consumed < p.e.turn && evaluations < p.e.turn && len(w.evals) < p.e.turn {
 		count, err := p.subject(ctx, w, &subjects[consumed], runs, accts)
@@ -150,7 +156,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 		ts.table[w.updates[i].key] = w.updates[i].entry
 	}
 	p.e.evaluations.Add(uint64(evaluations))
-	p.e.prefiltered.Add(w.bind.takePrefiltered())
+	p.e.prefiltered.Add(w.eval.TakePrefiltered())
 	if p.mode == modeEvery {
 		p.out = append(p.out, w.evals...)
 	}
@@ -165,7 +171,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 
 // release lets go of everything a turn lent the worker, so that the worker keeps no object of the adapter.
 func (p *pass) release(w *worker) {
-	w.bind.release()
+	w.eval.Release()
 	clear(w.verdicts)
 	clear(w.evals)
 	clear(w.programs)
@@ -201,7 +207,7 @@ func (p *pass) subject(ctx context.Context, w *worker, s *Subject, runs []*check
 	n := p.need(s, d, rev, held, known)
 	count := 0
 	if n != 0 {
-		w.bind.reset(*s)
+		w.eval.Reset(eval.Subject{Source: s, Sensitive: s.Sensitive, Facts: s.Facts, Body: s.Body, Bindings: nil})
 		var err error
 		if count, err = p.judge(ctx, w, s, n, held.seen, runs, accts); err != nil {
 			return count, err
@@ -249,7 +255,8 @@ func (p *pass) need(s *Subject, d digest, rev uint64, held entry, known bool) ne
 func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen uint32, runs []*checkRun, accts []*account) (int, error) {
 	count := 0
 	for i, run := range runs {
-		if run.retired.Load() || !n.judges(run, seen) {
+		// A check that the facts of the type refuse judges none of its objects: the coverage says so once.
+		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
 			continue
 		}
 		a := accts[i]
@@ -259,11 +266,12 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		}
 		start := len(w.evals)
 		var spent uint64
-		if prog := w.programs[i]; prog == nil {
+		if prog := w.programs[i].program; prog == nil {
 			w.evals = append(w.evals, p.unavailable(run))
 		} else {
 			var err error
-			w.evals, spent, err = w.bind.evaluate(ctx, prog, request{params: run.params, now: p.now, fired: p.fired(s, run)}, w.evals)
+			request := eval.Request{Params: run.params, Now: p.now, Fired: p.fired(s, run)}
+			w.evals, spent, err = w.eval.Evaluate(ctx, prog, request, w.evals)
 			if err != nil {
 				return count, err
 			}
@@ -278,7 +286,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 
 // fired returns the parts of the subject that the check has a live finding on, for a check that has parts.
 func (p *pass) fired(s *Subject, run *checkRun) []resourcev2.Part {
-	if run.c.data.Each == nil {
+	if !run.each {
 		return nil
 	}
 	return p.e.store.Parts(p.c.conn.ID, s.Key, run.fc.ID)
@@ -286,16 +294,18 @@ func (p *pass) fired(s *Subject, run *checkRun) []resourcev2.Part {
 
 // unavailable is the evaluation of a check that has no program for the type: its schema is not available, or the check does
 // not compile against it.
-func (p *pass) unavailable(run *checkRun) Evaluation {
-	fail := failure{reason: check.ReasonInvalid, detail: detailCompile}
-	if p.ts.envErr != nil && run.c.needsBody {
-		fail = failure{reason: check.ReasonUnavailable, detail: detailSchema}
+func (p *pass) unavailable(run *checkRun) eval.Evaluation {
+	result := check.Result{
+		Outcome: check.OutcomeUnknown, Reason: check.ReasonInvalid, Detail: detailCompile, Message: "", Evidence: nil, Cost: 0,
 	}
-	return Evaluation{Check: run.fc.ID, Part: nil, Result: unknownResult(fail)}
+	if p.ts.envErr != nil && run.c.NeedsBody() {
+		result.Reason, result.Detail = check.ReasonUnavailable, detailSchema
+	}
+	return eval.Evaluation{Check: run.fc.ID, Part: nil, Result: result}
 }
 
 // record counts an evaluation against the check's account, and stops the check when it has spent its budget.
-func (p *pass) record(a *account, evals []Evaluation, spent uint64) {
+func (p *pass) record(a *account, evals []eval.Evaluation, spent uint64) {
 	a.spent += spent
 	if p.budgeted && a.spent > p.allow {
 		a.exhausted = true

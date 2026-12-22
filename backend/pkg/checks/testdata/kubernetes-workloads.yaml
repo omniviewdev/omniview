@@ -1,0 +1,13 @@
+schema: omniview.checks/v1
+checks:
+  - id: kubernetes/pod.restarts
+    version: 1.0.0
+    title: Pod reports more than five container restarts in total
+    description: The count is cumulative across the pod's regular containers. It does not show when they restarted.
+    category: reliability
+    severity: warning
+    maturity: stable
+    target:
+      provider: kubernetes
+      type: "k8s:/pods"
+    when: self.facts.restarts > 5.0

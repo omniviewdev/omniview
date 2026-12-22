@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -140,17 +141,17 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 // LoadPacks loads the checks of the packs of a plugin, replacing what the plugin had loaded, and returns what could not
 // be loaded. The connections change to match: a check that is new is judged on the objects the engine knows, one that is
 // gone or whose major version changed has its findings withdrawn, and one that changed is judged again.
-func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []LoadError {
-	errs := e.lib.load(plugin, packs)
+func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
+	issues := e.lib.load(plugin, packs)
 	e.reconcileMu.Lock()
 	defer e.reconcileMu.Unlock()
 	if e.ctx.Err() != nil {
-		return errs
+		return issues
 	}
 	for _, c := range e.connections() {
 		_ = e.reconcile(c)
 	}
-	return errs
+	return issues
 }
 
 // connections returns the connections the engine watches, ordered by id.
@@ -240,7 +241,7 @@ func (e *Engine) forget(c *connState) {
 	e.store.Forget(c.conn.ID)
 	for _, ts := range c.typeStates() {
 		ts.mu.Lock()
-		e.dropEnv(envKey(ts.env))
+		e.dropEnvs(ts.env)
 		ts.mu.Unlock()
 	}
 	now := e.ports.Clock.Now()
@@ -259,7 +260,7 @@ func (e *Engine) forget(c *connState) {
 // finds like any other evaluation. It returns the evaluations, which the caller must not change: the findings hold
 // the evidence of the ones that fired. It is the re-check after a fix, a tool's question and the tests'. The subject is
 // lent for the call, as everywhere. The connection must be observed.
-func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]Evaluation, error) {
+func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]eval.Evaluation, error) {
 	e.mu.Lock()
 	c := e.conns[subject.Connection]
 	e.mu.Unlock()
@@ -461,8 +462,8 @@ func (f *feed) Schema(typ string) {
 	ts.mu.Lock()
 	changed := f.e.readSchema(f.e.ctx, f.c, ts)
 	ts.mu.Unlock()
-	if changed {
-		f.e.scanBody(f.c, typ)
+	if changed.facts || changed.body {
+		f.e.scanSchema(f.c, typ, changed)
 	}
 }
 
@@ -542,23 +543,42 @@ func (p *pass) gone() {
 	}
 }
 
-// readSchema asks for the schema of a type and makes it the one the checks judge bodies of the type with. It reports
-// whether the schema changed after it had been read once. ts.mu is held.
-func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) bool {
+// readSchema asks for the schema of a type and makes it the one the checks judge the objects of the type with. It reports
+// what changed after it had been read once: the declarations of the facts, those of the body. ts.mu is held.
+func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) schemaChange {
 	env, err := e.ports.Inputs.Schema(ctx, c.conn, ts.typ)
-	changed := !ts.envRead || !sameEnvironment(ts.env, ts.envErr, env, err)
-	retired := envKey(ts.env)
-	read := ts.envRead
-	ts.env, ts.envErr, ts.envRead = env, err, true
-	if changed {
-		e.useEnv(envKey(env))
-		e.dropEnv(retired)
+	if err != nil {
+		env = eval.Env{Facts: nil, Body: nil}
 	}
-	return changed && read
+	oldFacts, oldBody := envKeys(ts.env)
+	newFacts, newBody := envKeys(env)
+	read := ts.envRead
+	factsChanged := !read || oldFacts != newFacts
+	bodyChanged := !read || oldBody != newBody || (ts.envErr == nil) != (err == nil)
+	ts.env, ts.envErr, ts.envRead = env, err, true
+	if factsChanged {
+		e.useEnv(newFacts)
+		e.dropEnv(oldFacts)
+	}
+	if bodyChanged {
+		e.useEnv(newBody)
+		e.dropEnv(oldBody)
+	}
+	return schemaChange{facts: read && factsChanged, body: read && bodyChanged}
 }
 
-// useEnv and dropEnv count the types that declare their bodies with a schema revision. When the last one lets go, the
-// programs that the checks compiled for the revision are forgotten.
+// schemaChange says which declarations of a type are not the ones it had.
+type schemaChange struct{ facts, body bool }
+
+// dropEnvs lets go of the declarations of a type.
+func (e *Engine) dropEnvs(env eval.Env) {
+	facts, body := envKeys(env)
+	e.dropEnv(facts)
+	e.dropEnv(body)
+}
+
+// useEnv and dropEnv count the types that declare their facts or bodies with a content key. When the last one lets go,
+// the programs that the checks compiled for it are forgotten.
 func (e *Engine) useEnv(key string) {
 	if key == "" {
 		return
@@ -581,18 +601,31 @@ func (e *Engine) dropEnv(key string) {
 	e.mu.Unlock()
 	if retired {
 		for _, c := range e.lib.checks() {
-			c.release(key)
+			c.Release(key)
 		}
 	}
 }
 
-// programs returns the program of each run for the type: nil where the check has none, because the schema of the type is not
+// typeProgram is what a check has for one type: its program, or why the facts of the type refuse it.
+type typeProgram struct {
+	program *eval.Program
+	// refused says which facts the check reads that the type does not declare.
+	refused []check.Issue
+}
+
+// programs returns the program of each run for the type: none where the check has none, because the schema of the type is not
 // available to a check that reads the body, or the check does not compile against it.
-func (e *Engine) programs(ts *typeState, runs []*checkRun, dst []*program) []*program {
+func (e *Engine) programs(ts *typeState, runs []*checkRun, dst []typeProgram) []typeProgram {
 	for _, run := range runs {
-		var p *program
-		if !run.c.needsBody || ts.envErr == nil {
-			p, _ = run.c.programFor(ts.env)
+		var p typeProgram
+		if !run.c.NeedsBody() || ts.envErr == nil {
+			p.program, _ = run.c.Program(ts.env)
+		}
+		// Without the body, only the facts can refuse a check that compiled when it was loaded.
+		if p.program == nil && ts.env.Facts != nil {
+			if typed, issues := run.c.Program(eval.Env{Facts: ts.env.Facts, Body: nil}); typed == nil {
+				p.refused = issues
+			}
 		}
 		dst = append(dst, p)
 	}
@@ -679,7 +712,7 @@ func (e *Engine) reconcile(c *connState) error {
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
-			if run.c.matches(c.conn.Provider, ts.typ) {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
 				e.requestScan(c, ts.typ, run.fc.ID)
 			}
 		}
@@ -725,11 +758,12 @@ func (e *Engine) desiredRuns(c *connState) map[string]*checkRun {
 	c.mu.Unlock()
 	desired := make(map[string]*checkRun)
 	for _, ck := range e.lib.checks() {
-		if ck.data.Target.Provider != c.conn.Provider {
+		data := ck.Data()
+		if data.Target.Provider != c.conn.Provider {
 			continue
 		}
-		if run := e.runOf(c, ck, held[ck.data.ID]); run != nil {
-			desired[ck.data.ID] = run
+		if run := e.runOf(c, ck, held[data.ID]); run != nil {
+			desired[data.ID] = run
 		}
 	}
 	return desired
@@ -737,21 +771,22 @@ func (e *Engine) desiredRuns(c *connState) map[string]*checkRun {
 
 // runOf returns the run of a check on a connection from what the settings say: nil when it is off, and the run it had
 // when the settings cannot be read or its parameters cannot be bound, if that run is of the same check.
-func (e *Engine) runOf(c *connState, ck *compiled, held *checkRun) *checkRun {
+func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 	keep := func() *checkRun {
 		if held != nil && held.c == ck {
 			return held
 		}
 		return nil
 	}
-	settings, err := e.ports.Settings.Check(e.ctx, c.conn.ID, CheckInfo{ID: ck.data.ID, Maturity: ck.data.Maturity})
+	data := ck.Data()
+	settings, err := e.ports.Settings.Check(e.ctx, c.conn.ID, CheckInfo{ID: data.ID, Maturity: data.Maturity})
 	if err != nil {
 		return keep()
 	}
 	if !settings.Enabled {
 		return nil
 	}
-	params, err := ck.params.bind(settings.Params)
+	params, err := ck.BindParams(settings.Params)
 	if err != nil {
 		return keep()
 	}
@@ -763,13 +798,14 @@ func (e *Engine) runOf(c *connState, ck *compiled, held *checkRun) *checkRun {
 }
 
 // findingCheck is what a finding of a check records of it on a connection: the declared severity, or the one a person gave.
-func findingCheck(ck *compiled, given severity.Severity) FindingCheck {
+func findingCheck(ck *eval.Check, given severity.Severity) FindingCheck {
+	data := ck.Data()
 	fc := FindingCheck{
-		Plugin: ck.owner, ID: ck.data.ID, Version: ck.data.Version, Major: ck.major,
-		Severity: ck.data.Severity, Declared: "",
+		Plugin: ck.Owner(), ID: data.ID, Version: data.Version, Major: ck.Major(),
+		Severity: data.Severity, Declared: "",
 	}
-	if given != "" && given != ck.data.Severity && check.ValidSeverity(given) == nil {
-		fc.Severity, fc.Declared = given, ck.data.Severity
+	if given != "" && given != data.Severity && check.ValidSeverity(given) == nil {
+		fc.Severity, fc.Declared = given, data.Severity
 	}
 	return fc
 }
@@ -785,7 +821,7 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			continue
 		}
 		pl.retired = append(pl.retired, old)
-		if next == nil || next.c.major != old.c.major {
+		if next == nil || next.c.Major() != old.c.Major() {
 			pl.withdraw = append(pl.withdraw, id)
 		}
 	}
@@ -795,7 +831,7 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 		if c.runs[id] != next {
 			pl.scan = append(pl.scan, next)
 		}
-		patterns[next.c.data.Target.Type] = struct{}{}
+		patterns[next.c.Data().Target.Type] = struct{}{}
 	}
 	if len(pl.scan) > 0 {
 		c.epoch++
@@ -889,8 +925,8 @@ func (e *Engine) dropTypes(c *connState) {
 		delete(c.types, ts.typ)
 		c.mu.Unlock()
 		ts.mu.Lock()
-		e.dropEnv(envKey(ts.env))
-		ts.env = nil
+		e.dropEnvs(ts.env)
+		ts.env = eval.Env{Facts: nil, Body: nil}
 		ts.mu.Unlock()
 	}
 }
@@ -899,18 +935,18 @@ func (e *Engine) dropTypes(c *connState) {
 func (e *Engine) scanRuns(c *connState, run *checkRun) {
 	c.rejudge(run)
 	for _, ts := range c.typeStates() {
-		if run.c.matches(c.conn.Provider, ts.typ) {
+		if run.c.Matches(c.conn.Provider, ts.typ) {
 			e.requestScan(c, ts.typ, run.fc.ID)
 		}
 	}
 }
 
-// scanBody judges the objects of a type again with the checks that read the body, after its schema changed.
-func (e *Engine) scanBody(c *connState, typ string) {
+// scanSchema judges the objects of a type again with the checks that read what its schema changed: the facts, the body.
+func (e *Engine) scanSchema(c *connState, typ string, changed schemaChange) {
 	var runs []*checkRun
 	var ids []string
 	for _, run := range c.runsFor(typ) {
-		if run.c.needsBody {
+		if (changed.body && run.c.NeedsBody()) || (changed.facts && run.facts) {
 			runs = append(runs, run)
 			ids = append(ids, run.fc.ID)
 		}
@@ -1017,8 +1053,8 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	for _, c := range e.conns {
 		c.mu.Lock()
 		for _, run := range c.runs {
-			if run.c.step > 0 {
-				steps[run.c.step] = struct{}{}
+			if step := run.c.ClockStep(); step > 0 {
+				steps[step] = struct{}{}
 			}
 		}
 		c.mu.Unlock()
@@ -1113,7 +1149,7 @@ func (e *Engine) tick(step time.Duration) {
 		for _, ts := range c.typeStates() {
 			var ids []string
 			for _, run := range c.runsFor(ts.typ) {
-				if run.c.step == step && !run.quarantined.Load() {
+				if run.c.ClockStep() == step && !run.quarantined.Load() {
 					ids = append(ids, run.fc.ID)
 				}
 			}

@@ -120,7 +120,7 @@ func TestCheckPackEngineRejectsUndeclaredBodyReads(t *testing.T) {
 	engine, _ := readerPackEngine(t)
 	for _, tc := range []struct{ field, from, to string }{
 		{"when", "self.facts.status ==", "self.body.status =="},
-		{"evidence.observed", "observed: self.facts.status", "observed: self.body.status"},
+		{"evidence.*", "observed: self.facts.status", "observed: self.body.status"},
 		{"message", "{evidence.observed}", "{self.body.status}"},
 		{"each.in", "    when:", "    each: {in: self.body.items, as: item}\n    when:"},
 	} {

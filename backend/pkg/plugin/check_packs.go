@@ -108,8 +108,15 @@ func (pm *pluginManager) publishCheckPacks(id string, machine *lifecycle.PluginS
 
 	issues := pm.checkPacks.engine.LoadPacks(id, packs)
 	close(owner.loaded)
-	if len(issues) != 0 {
-		pm.warnCheckPacks(id, 0, len(issues))
+	// Advice about a check that was loaded is for its author, not a refusal.
+	refusals := 0
+	for _, issue := range issues {
+		if !issue.AuthorOnly {
+			refusals++
+		}
+	}
+	if refusals != 0 {
+		pm.warnCheckPacks(id, 0, refusals)
 	}
 }
 

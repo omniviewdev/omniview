@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -29,14 +30,14 @@ func TestStoreKeepsTheLatestTransitionsAndAFindingStaysUnderTwoKiB(t *testing.T)
 	longest := strings.Repeat("p", resourcev2.MaxPartTextBytes)
 	subject := storeSubject(storeConnection, "subject-1")
 	rule := storeCheck("rule-one")
-	fires := onPart(fireOn(subject, rule, strings.Repeat("m", checks.MaxMessageBytes)), longest, longest)
+	fires := onPart(fireOn(subject, rule, strings.Repeat("m", check.MaxMessageBytes)), longest, longest)
 	clears := onPart(clearOn(subject, rule), longest, longest)
 	const cycles = 6
 	for range cycles {
 		fx.clock.Advance(time.Minute)
 		fx.apply(fires, clears)
 	}
-	fx.apply(fires, onPart(unknownOn(subject, rule, check.ReasonOverBudget, strings.Repeat("d", checks.MaxDetailBytes)), longest, longest))
+	fx.apply(fires, onPart(unknownOn(subject, rule, check.ReasonOverBudget, strings.Repeat("d", eval.MaxDetailBytes)), longest, longest))
 
 	finding := fx.one(t, checks.Query{})
 	if got := len(finding.Transitions); got != checks.MaxTransitions {

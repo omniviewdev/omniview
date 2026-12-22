@@ -22,13 +22,13 @@ func TestChecksImportBoundary(t *testing.T) {
 		host = "github.com/omniviewdev/omniview/backend/pkg/"
 	)
 	allowed := map[string]bool{
-		sdk + "resource/v2":               true,
-		sdk + "check":                     true,
-		sdk + "severity":                  true,
-		sdk + "action":                    true,
-		host + "resourcecatalog":          true,
-		host + "resourcecatalog/celtypes": true,
-		sdk + "celprofile":                true,
+		sdk + "resource/v2":      true,
+		sdk + "check":            true,
+		sdk + "check/eval":       true,
+		sdk + "severity":         true,
+		sdk + "action":           true,
+		host + "resourcecatalog": true,
+		sdk + "celprofile":       true,
 	}
 	checked := 0
 	for file, imports := range sourceImports(t) {

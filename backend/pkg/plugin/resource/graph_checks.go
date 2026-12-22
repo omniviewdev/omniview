@@ -100,6 +100,11 @@ func (g *graphChecks) observe(c *ingestConnection, types []ingestType) {
 	}
 	if old := g.owners[c.key]; old != nil {
 		if old == c && old.checkConnection().Provider == provider {
+			// A new catalog can declare other facts of a type the engine knows.
+			connection := old.checkConnection()
+			for _, typ := range g.feed.describe(connection, types) {
+				g.feed.redescribed(connection, typ)
+			}
 			return
 		}
 		g.forgetLocked(old)
@@ -113,7 +118,9 @@ func (g *graphChecks) observe(c *ingestConnection, types []ingestType) {
 		g.policy.forget(connection)
 		return
 	}
+	g.feed.describe(connection, types)
 	if err := g.engine.Observe(connection); err != nil {
+		g.feed.undescribe(connection)
 		g.policy.forget(connection)
 		g.ingest.log.Warnw(c.ctx, "graph checks could not observe a connection", "errorClass", telemetryutil.ErrorClass(err))
 		return
@@ -171,6 +178,7 @@ func (g *graphChecks) forgetLocked(c *ingestConnection) {
 	c.checkPass.Unlock()
 	delete(g.owners, c.key)
 	g.engine.Forget(connection.ID)
+	g.feed.undescribe(*connection)
 	g.policy.forget(*connection)
 }
 

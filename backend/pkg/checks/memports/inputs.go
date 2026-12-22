@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -44,7 +44,7 @@ type population struct {
 	connection checks.Connection
 	typ        string
 	objects    map[string]*stored
-	env        *celtypes.Environment
+	env        eval.Env
 	envErr     error
 }
 
@@ -176,10 +176,10 @@ func (in *Inputs) Subjects(_ context.Context, connection checks.Connection, typ 
 }
 
 // Schema implements checks.Inputs.
-func (in *Inputs) Schema(_ context.Context, connection checks.Connection, typ string) (*celtypes.Environment, error) {
+func (in *Inputs) Schema(_ context.Context, connection checks.Connection, typ string) (eval.Env, error) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	var env *celtypes.Environment
+	var env eval.Env
 	var err error
 	if pop := in.populations[populationKey{connection: connection.ID, typ: typ}]; pop != nil {
 		env, err = pop.env, pop.envErr
@@ -201,7 +201,7 @@ func (in *Inputs) population(connection checks.Connection, typ string) *populati
 	key := populationKey{connection: connection.ID, typ: typ}
 	pop := in.populations[key]
 	if pop == nil {
-		pop = &population{connection: connection, typ: typ, objects: make(map[string]*stored), env: nil, envErr: nil}
+		pop = &population{connection: connection, typ: typ, objects: make(map[string]*stored), env: eval.Env{Facts: nil, Body: nil}, envErr: nil}
 		in.populations[key] = pop
 	}
 	return pop
@@ -313,9 +313,9 @@ func (in *Inputs) Reset(connection checks.Connection, typ string) {
 	}
 }
 
-// SetSchema sets the CEL declarations of the bodies of a type of a connection, or the error that says they are not
+// SetSchema sets what the CEL declarations of a type of a connection are made of, or the error that says they are not
 // available, and tells the observations that want the type.
-func (in *Inputs) SetSchema(connection checks.Connection, typ string, env *celtypes.Environment, err error) {
+func (in *Inputs) SetSchema(connection checks.Connection, typ string, env eval.Env, err error) {
 	order := in.order(connection.ID, typ)
 	order.Lock()
 	defer order.Unlock()

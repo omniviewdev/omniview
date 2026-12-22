@@ -69,6 +69,7 @@ type coverageRow struct {
 	typ, checkID                            string
 	fired, cleared, skipped, evidenceErrors uint64
 	unknown                                 unknownCounts
+	refused                                 []string
 }
 
 func newCoverageRow(typ, checkID string) *coverageRow {
@@ -101,6 +102,9 @@ type CoverageRow struct {
 	EvidenceErrors uint64
 	// Quarantined says the check does not run on the connection.
 	Quarantined bool
+	// Refused says why the check judges no object of the type: each fact it reads that the type does not declare. It is
+	// empty for a check that runs.
+	Refused []string
 }
 
 // Coverage says what the engine covered for one connection and what it could not: the Problems panel, the settings page
@@ -132,6 +136,22 @@ func (s *Store) PassDone(connection string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.partition(connection).passes++
+}
+
+// Refuse records that a check does not judge the objects of a type, because it reads what the type does not declare.
+// The issues are of the check, and name each fact.
+func (s *Store) Refuse(connection, typ, checkID string, issues []check.Issue) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := s.partition(connection).row(typ, checkID)
+	if row.refused != nil {
+		return
+	}
+	for _, issue := range issues {
+		if reason := issue.Field + ": " + issue.Message; !slices.Contains(row.refused, reason) {
+			row.refused = append(row.refused, reason)
+		}
+	}
 }
 
 // Skipped counts subjects of a type that a pass of a check did not reach because the check went over its budget.
@@ -195,6 +215,7 @@ func (s *Store) Coverage(connection string) Coverage {
 			Skipped:        row.skipped,
 			EvidenceErrors: row.evidenceErrors,
 			Quarantined:    quarantined,
+			Refused:        slices.Clone(row.refused),
 		})
 	}
 	for _, checkID := range slices.Sorted(maps.Keys(p.quarantined)) {

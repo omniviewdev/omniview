@@ -14,8 +14,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -125,6 +125,15 @@ func benchPack(types, perType int, hide bool) []check.Check {
 	return list
 }
 
+// benchPacks splits checks into packs of as many as a pack takes.
+func benchPacks(list []check.Check) []check.Pack {
+	var packs []check.Pack
+	for chunk := range slices.Chunk(list, check.MaxChecksPerPack) {
+		packs = append(packs, check.Pack{Schema: check.PackSchema, Checks: chunk})
+	}
+	return packs
+}
+
 // benchInputs is an adapter that holds prebuilt subjects, and feeds the engine with the lists as one Snapshot of each type, from
 // a goroutine for each, as sources do.
 type benchInputs struct {
@@ -173,8 +182,8 @@ func (in *benchInputs) Subjects(_ context.Context, _ checks.Connection, typ stri
 	return nil
 }
 
-func (in *benchInputs) Schema(context.Context, checks.Connection, string) (*celtypes.Environment, error) {
-	return nil, nil
+func (in *benchInputs) Schema(context.Context, checks.Connection, string) (eval.Env, error) {
+	return eval.Env{}, nil
 }
 
 // countingSink counts what it is told and keeps nothing.
@@ -193,7 +202,7 @@ func benchEngine(b *testing.B, in *benchInputs, pack []check.Check, options chec
 	engine := checks.New(b.Context(), checks.Ports{
 		Inputs: in, Settings: memports.NewSettings(), Clock: memports.NewClock(rigEpoch()), Sink: sink, Redactor: memports.NewRedactor(),
 	}, options)
-	if errs := engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: pack}}); len(errs) != 0 {
+	if errs := engine.LoadPacks(demo, benchPacks(pack)); len(errs) != 0 {
 		b.Fatal(errs)
 	}
 	return engine, sink
@@ -394,7 +403,7 @@ func BenchmarkCompilePackLoad(b *testing.B) {
 		engine := checks.New(b.Context(), checks.Ports{
 			Inputs: nil, Settings: memports.NewSettings(), Clock: memports.NewClock(rigEpoch()), Sink: nil, Redactor: memports.NewRedactor(),
 		}, checks.Options{})
-		if errs := engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: pack}}); len(errs) != 0 {
+		if errs := engine.LoadPacks(demo, benchPacks(pack)); len(errs) != 0 {
 			b.Fatal(errs[0])
 		}
 		_ = engine.Close()

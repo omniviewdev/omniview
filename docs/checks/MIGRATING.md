@@ -40,4 +40,25 @@ The CEL profile, the conversion of resource values and the reader of pack files 
 What a pack file may say changed in two ways.
 
 - A check that declares a binding (`bind`) is refused at load with `unsupported binding kind <kind>`, whether or not an expression names it. Before, the engine loaded it and ignored the declaration.
-- `check.DecodePack` holds every member to the shape of the format. It refuses a param that is null, a binding that does not declare exactly one kind and a count that is written with a fraction, which the typed YAML decoder took. Its refusals name a line and a path of the format, and never a name or a value from the file.
+- `check.DecodePack` holds every member to the shape of the format. It refuses a param that is null, a binding that does not declare exactly one kind, a count that is written with a fraction and a `rollback.none` written as `yes`, `on`, `off` or `n` (write `true` or `false`), which the typed YAML decoder took. Its refusals name a line and a path of the format, and never a name or a value from the file.
+
+## The host engine runs the SDK's evaluator (C1)
+
+The engine compiles and runs checks with `plugin-sdk/pkg/check/eval`, the code the SDK's check harness runs. `backend/pkg/checks` keeps the scheduler, the findings store and the ports.
+
+| Before | Now |
+| --- | --- |
+| `checks.LoadError`; `Engine.LoadPacks` returns `[]LoadError` | `check.Issue`; `Engine.LoadPacks` returns `[]check.Issue`. An issue that is `AuthorOnly` is advice about a check that is loaded |
+| `checks.Evaluation` | `eval.Evaluation` |
+| `checks.MinClockStep`, `MaxEachElements`, `MaxDetailBytes`, `MaxEvidenceItems`, `MaxEvidenceBytes`, `MaxMessageBytes` | `check.MinClockStep`, `eval.MaxEachElements`, `eval.MaxDetailBytes`, `check.MaxEvidenceItems`, `eval.MaxEvidenceBytes`, `check.MaxMessageBytes` |
+| `Inputs.Schema` returns `*celtypes.Environment` | `Inputs.Schema` returns `eval.Env`: the declarations of the facts and of the body, each nil when not known |
+
+What the engine admits and finds changed in these ways.
+
+- The rules of the check format (`check.Validate`) apply when a pack loads. A check they refuse is left out, and the other checks of its pack load. For example, a fix that is eligible for automation and has no rollback is refused.
+- A check that reads a fact the resource type does not declare does not run for that type. Coverage says why, once for each type, in `CoverageRow.Refused`. Before, every object was unknown (`missing`), and a predicate that tested the fact with `has` could fire.
+- A field of a map in an issue is written without the name the pack gave: `evidence.*`, `bind`.
+- Literal message text, values that a message quotes and fact names in details have control, format and line separator characters written as `\uXXXX`.
+- A body over the protocol's value limits is unknown (`over-budget`), and a malformed one is unknown (`invalid`).
+- When the last element of an `each` list passes the cost limit, the whole list is unknown.
+- An evaluation whose context has ended gives an error and no result.

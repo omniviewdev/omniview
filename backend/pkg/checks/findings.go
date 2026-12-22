@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
@@ -21,7 +22,7 @@ import (
 const Retention = 7 * 24 * time.Hour
 
 // MaxTransitions is how many of its latest transitions a finding keeps. A finding owns less than 2 KiB of memory without
-// its evidence when its sentence is at MaxMessageBytes, the detail of its stale mark at MaxDetailBytes, its part at the
+// its evidence when its sentence is at check.MaxMessageBytes, the detail of its stale mark at eval.MaxDetailBytes, its part at the
 // longest text the SDK allows and it holds MaxTransitions transitions: 7 is the most that fits. The store does not clip
 // the sentence or the detail, because the evaluator holds them to those bounds, and it caps the evidence there too. What
 // a finding shares with the others of its subject and its check is held once.
@@ -57,7 +58,7 @@ const CauseRelist Cause = "relist"
 type Stale struct {
 	// Cause says why.
 	Cause Cause
-	// Detail is the detail of the evaluation that was unknown: at most MaxDetailBytes.
+	// Detail is the detail of the evaluation that was unknown: at most eval.MaxDetailBytes.
 	Detail string
 	// At is when the finding went stale, by the injected clock. It does not move while the mark stays.
 	At time.Time
@@ -94,7 +95,7 @@ type Finding struct {
 	Severity severity.Severity
 	// Declared is the severity the check declares, set only when a person overrode it and Severity says otherwise.
 	Declared severity.Severity
-	// Message is the sentence of the finding at the last firing: at most MaxMessageBytes.
+	// Message is the sentence of the finding at the last firing: at most check.MaxMessageBytes.
 	Message string
 	// Evidence is the evidence of the last firing, ordered by name. It is the storage of the evaluation that gave it,
 	// which nothing changes again.
@@ -148,7 +149,7 @@ type Verdict struct {
 	// Evaluations are what the check gave for the subject, in the order it gave them. The store reads the id of the check
 	// from Check, and does not read Evaluation.Check. It keeps the evidence of a result that fires, and a part by a copy
 	// of it. An unknown evaluation with no part concerns every part the check has a finding on, as Evaluation.Part says.
-	Evaluations []Evaluation
+	Evaluations []eval.Evaluation
 }
 
 // SuppressionScope says what a suppression covers.
@@ -446,7 +447,7 @@ func (s *Store) Apply(verdicts []Verdict) {
 	s.sweep(now)
 }
 
-func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	switch ev.Result.Outcome {
 	case check.OutcomeFire:
 		row.fired++
@@ -475,7 +476,7 @@ func failedEvidence(items []check.EvidenceItem) uint64 {
 	return failed
 }
 
-func (s *Store) fire(p *partition, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) fire(p *partition, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	recs := p.bySubject[v.Subject.Key]
 	at, found := findSlot(recs, v.Check.ID, ev.Part)
 	if !found {
@@ -494,7 +495,7 @@ func (s *Store) fire(p *partition, v *Verdict, ev *Evaluation, now time.Time) {
 // and at is where the new one belongs among them. A plugin that holds as many findings on the connection as the budget
 // allows has none: the store notes it for the engine, which quarantines the plugin's checks, and keeps nothing of the
 // firing.
-func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	if p.held[v.Check.Plugin] >= s.budget {
 		p.refused[v.Check.Plugin] = struct{}{}
 		return
@@ -531,7 +532,7 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *Eval
 }
 
 // reopen opens a resolved finding again, with its id and its history.
-func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	next := *prev
 	observeFiring(&next, v, ev, now)
 	next.State = StateOpen
@@ -545,7 +546,7 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *Evaluation, 
 
 // confirm takes a firing of a check on a live finding. It lifts a stale mark, and tells a change of sentence or
 // severity. A firing that changes neither still refreshes the observation without announcing a transition.
-func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	next := *prev
 	observeFiring(&next, v, ev, now)
 	var kind TransitionKind
@@ -566,7 +567,7 @@ func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *Evaluation,
 }
 
 // observeFiring copies what the latest firing says into next, which is a copy of the finding it replaces.
-func observeFiring(next *Finding, v *Verdict, ev *Evaluation, now time.Time) {
+func observeFiring(next *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	next.Version = v.Check.Version
 	next.inputVersion = v.Subject.Version
 	next.Severity = v.Check.Severity
@@ -579,7 +580,7 @@ func observeFiring(next *Finding, v *Verdict, ev *Evaluation, now time.Time) {
 	}
 }
 
-func (s *Store) clear(p *partition, v *Verdict, ev *Evaluation, now time.Time) {
+func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	recs := p.bySubject[v.Subject.Key]
 	if len(recs) == 0 {
 		return
@@ -606,7 +607,7 @@ func (s *Store) resolve(p *partition, prev *Finding, kind TransitionKind, now ti
 	s.announce(p, kind, &next, now)
 }
 
-func (s *Store) unknown(p *partition, v *Verdict, ev *Evaluation, reason check.Reason, now time.Time) {
+func (s *Store) unknown(p *partition, v *Verdict, ev *eval.Evaluation, reason check.Reason, now time.Time) {
 	recs := p.bySubject[v.Subject.Key]
 	if len(recs) == 0 {
 		return
