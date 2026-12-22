@@ -63,8 +63,8 @@ func TestTheMembersOfSDK059AreProvedWhenSet(t *testing.T) {
 	} {
 		catalog := legacyMembersCatalog(1)
 		set(&catalog)
-		fingerprint, proved := inventoryCatalogFingerprint(catalog)
-		require.True(t, proved, name)
+		fingerprint, ok := inventoryCatalogFingerprint(catalog)
+		require.True(t, ok, name)
 		require.NotEqual(t, unset, fingerprint, name)
 	}
 }
