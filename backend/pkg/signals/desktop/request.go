@@ -19,8 +19,19 @@ const maxRequestBytes = 4 << 20
 // maxRequestDepth is deeper than the deepest member of a request, a scope entry of a subject's address.
 const maxRequestDepth = 8
 
-// memberSubjects is the list whose every element is a subject.
-const memberSubjects = "subjects"
+// The names of the members whose values the scanner holds to bounds of their own.
+const (
+	memberSubjects = "subjects"
+	memberSignals  = "signals"
+	memberPluginID = "pluginId"
+)
+
+const (
+	// maxMemberBytes is longer than the longest member name of a request.
+	maxMemberBytes = 16
+	// maxEscape is the most bytes of JSON that one byte of a text is written as, as \u0000 writes it.
+	maxEscape = 6
+)
 
 type catalogRequest struct {
 	Subject subjectRequest `json:"subject"`
@@ -78,7 +89,7 @@ func decode(encoded string, out any) error {
 		return classError(hub.ClassTooLarge)
 	}
 	// Before anything is decoded into a value, so that no list or text over its bound is ever allocated as one.
-	scan := scanner{decoder: json.NewDecoder(strings.NewReader(encoded))}
+	scan := scanner{decoder: json.NewDecoder(strings.NewReader(encoded)), encoded: encoded}
 	scan.decoder.UseNumber()
 	if err := scan.value("", 0, nil); err != nil {
 		return err
@@ -95,23 +106,69 @@ func decode(encoded string, out any) error {
 }
 
 // scanner walks the tokens of a request and refuses what the decoder of a value would accept or would only refuse after
-// it had allocated it: a member name that is not written as the contract writes it, a list over its cap and a subject
-// over the bounds of the signals wire. It keeps nothing of the request.
-type scanner struct{ decoder *json.Decoder }
+// it had allocated it: a member name that is not written as the contract writes it, a string or a list over its cap and a
+// subject over the bounds of the signals wire. It keeps nothing of the request.
+type scanner struct {
+	decoder *json.Decoder
+	encoded string
+}
+
+// fits says whether the next token is not a string, or is one whose literal is no longer than a text of limit bytes can
+// be written. [json.Decoder.Token] builds a whole string before it returns it, so the literal is measured first: what
+// the decoder then builds is at most maxEscape times the limit.
+func (s scanner) fits(limit int) bool {
+	rest := strings.TrimLeft(s.encoded[s.decoder.InputOffset():], " \t\r\n,:")
+	if rest == "" || rest[0] != '"' {
+		return true
+	}
+	for i := 1; i < len(rest); i++ {
+		if i-1 > limit*maxEscape {
+			return false
+		}
+		switch rest[i] {
+		case '\\':
+			i++
+		case '"':
+			return true
+		}
+	}
+	// The literal is not ended: the decoder reads what there is of it before it says so.
+	return len(rest)-1 <= limit*maxEscape
+}
+
+// textBound is the most bytes of a string value of the member. The texts of a subject are bounded together as well, and
+// no other string of a request may be longer than that.
+func textBound(member string) int {
+	switch member {
+	case memberSignals:
+		return signals.MaxNameBytes
+	case memberPluginID:
+		return signals.MaxIDBytes
+	}
+	return signals.MaxSubjectEntryBytes
+}
 
 // subjectText counts the bytes of the texts of one subject, as the SDK counts those of a subject table entry: every text
 // of its route, its address and its part. The plugin id has its own bound.
 type subjectText struct{ bytes int }
 
-// value reads the value of the member name, which is inside the subject when subject is not nil.
+// value reads the value of the member name, or an element of its list, which is inside the subject when subject is not
+// nil.
 func (s scanner) value(name string, depth int, subject *subjectText) error {
+	limit := textBound(name)
+	if !s.fits(limit) {
+		return classError(hub.ClassTooLarge)
+	}
 	token, err := s.decoder.Token()
 	if err != nil {
 		return classError(hub.ClassInvalid)
 	}
 	switch token := token.(type) {
 	case string:
-		if subject != nil && name != "pluginId" {
+		if len(token) > limit {
+			return classError(hub.ClassTooLarge)
+		}
+		if subject != nil && name != memberPluginID {
 			if subject.bytes += len(token); subject.bytes > signals.MaxSubjectEntryBytes {
 				return classError(hub.ClassTooLarge)
 			}
@@ -131,6 +188,9 @@ func (s scanner) value(name string, depth int, subject *subjectText) error {
 
 func (s scanner) object(depth int, subject *subjectText) error {
 	for s.decoder.More() {
+		if !s.fits(maxMemberBytes) {
+			return classError(hub.ClassInvalid)
+		}
 		token, err := s.decoder.Token()
 		name, named := token.(string)
 		if err != nil || !named || !isMember(name) {
@@ -152,7 +212,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 	switch name {
 	case memberSubjects:
 		limit = signals.MaxSubjects
-	case "signals":
+	case memberSignals:
 		limit = signals.MaxSignals
 	case "scope":
 		limit = signals.MaxSubjectScope
@@ -165,7 +225,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		if inside == nil && name == memberSubjects {
 			inside = new(subjectText)
 		}
-		if err := s.value("", depth+1, inside); err != nil {
+		if err := s.value(name, depth+1, inside); err != nil {
 			return err
 		}
 	}
@@ -183,8 +243,8 @@ func (s scanner) close() error {
 // its case, so without this a member could be written twice under two spellings. No two of these differ in case only.
 func isMember(name string) bool {
 	switch name {
-	case "subject", memberSubjects, "signals", "window", "maxRows", "cursor", "mode",
-		"pluginId", "route", "connection", "reference", "part", "kind", "name",
+	case "subject", memberSubjects, memberSignals, "window", "maxRows", "cursor", "mode",
+		memberPluginID, "route", "connection", "reference", "part", "kind", "name",
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order":
 		return true

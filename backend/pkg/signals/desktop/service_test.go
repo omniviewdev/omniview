@@ -491,6 +491,32 @@ func TestASubjectOverTheSignalsBoundsIsRefusedBeforeDecoding(t *testing.T) {
 	assert.Empty(t, f.provider.Calls())
 }
 
+// A string over its bound is refused before the decoder builds it. Each literal here is not ended, which the decoder would
+// refuse as invalid if it read it: the class says that the host did not ask it to.
+func TestAStringOverItsBoundIsNeverRead(t *testing.T) {
+	f := newFixture(t, options{})
+	// One byte of a text is written as six of JSON at most.
+	over := func(bound int) string { return `"` + strings.Repeat("a", 6*bound+1) }
+	for name, request := range map[string]string{
+		"a signal id":     `{"signals":[` + over(signals.MaxNameBytes),
+		"a plugin id":     `{"subjects":[{"pluginId":` + over(signals.MaxIDBytes),
+		"a subject text":  `{"subjects":[{"route":{"connection":` + over(signals.MaxSubjectEntryBytes),
+		"any other value": `{"cursor":` + over(signals.MaxSubjectEntryBytes),
+	} {
+		_, err := f.service.Read(f.window(t), request)
+		t.Log(name)
+		requireRefusal(t, err, "RESOURCE_LIMIT", hub.ClassTooLarge)
+	}
+	_, err := f.service.Read(f.window(t), `{`+over(signals.MaxNameBytes))
+	requireRefusal(t, err, "INVALID_REQUEST", hub.ClassInvalid)
+
+	// A string that is within the literal bound and over the bound of its text is refused as well.
+	long := strings.Repeat("a", signals.MaxNameBytes+1)
+	_, err = f.service.Query(f.window(t), queryOf(subjectOne, `"`+long+`"`, currentWindow)+"not JSON")
+	requireRefusal(t, err, "RESOURCE_LIMIT", hub.ClassTooLarge)
+	assert.Empty(t, f.admissions())
+}
+
 // Every member that a request may hold, and a subject at its scope bound, are accepted.
 func TestEveryMemberOfARequestIsAccepted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -499,6 +525,8 @@ func TestEveryMemberOfARequestIsAccepted(t *testing.T) {
 			`},"incarnation":"first"},"part":{"kind":"port","name":"http"}}`
 
 		for _, request := range []string{
+			// Written with every byte escaped, a text is six times as long as it is and within its bound.
+			queryOf(subject, `"`+strings.Repeat(`\u0061`, signals.MaxNameBytes)+`"`, `{"current":{"at":1,"maxSampleAge":1}}`),
 			queryOf(subject, `"load"`, `{"current":{"at":1,"maxSampleAge":1}}`),
 			queryOf(subject, `"load"`, rangeWindow),
 			strings.TrimSuffix(queryOf(subject, `"lines"`, rowsWindow), "}") + `,"maxRows":1,"cursor":"","mode":""}`,
@@ -506,7 +534,7 @@ func TestEveryMemberOfARequestIsAccepted(t *testing.T) {
 			_, err := f.service.Read(f.window(t), request)
 			require.NoError(t, err, request)
 		}
-		assert.Len(t, f.admissions(), 3)
+		assert.Len(t, f.admissions(), 4)
 	})
 }
 
