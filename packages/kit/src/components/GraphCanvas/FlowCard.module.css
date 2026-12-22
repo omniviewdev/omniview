@@ -569,7 +569,7 @@
   .item[data-ov-block] {
     --_px: calc(1px / var(--_zoom, 1));
 
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
   }
 
   .item[data-ov-block]:where(:not([data-ov-mark])) {
@@ -625,7 +625,7 @@
     width: var(--_size);
     height: var(--_size);
     border-radius: 50%;
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
     transform: translate(-50%, -50%) scale(calc(1 / var(--_zoom, 1)));
     pointer-events: none;
   }
