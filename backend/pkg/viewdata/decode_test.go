@@ -127,10 +127,13 @@ func TestAnObjectBindingCanRequireAPointReadOfATypeThatIsNotSensitive(t *testing
 	require.NoError(t, err)
 	require.Contains(t, string(written), `"require":"pointNotSensitive"`, "the requirement is part of the binding, and so of its key")
 
-	_, err = Decode([]byte(strings.Replace(objectJSON, `"source":"object"`, `"source":"object","require":"anything"`, 1)))
-	code, message := refusal(t, err)
-	require.Equal(t, codeInvalid, code)
-	require.Equal(t, `Binding field "require" must be "pointNotSensitive".`, message)
+	// A member that is written asks for something: an empty one is not the omission that asks for nothing.
+	for _, asked := range []string{`"anything"`, `""`} {
+		_, err = Decode([]byte(strings.Replace(objectJSON, `"source":"object"`, `"source":"object","require":`+asked, 1)))
+		code, message := refusal(t, err)
+		require.Equal(t, codeInvalid, code, asked)
+		require.Equal(t, `Binding field "require" must be "pointNotSensitive".`, message, asked)
+	}
 }
 
 func TestAnArmThatIsLeftToItsDefaultsReadsThem(t *testing.T) {

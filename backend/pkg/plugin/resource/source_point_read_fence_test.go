@@ -125,7 +125,7 @@ func TestAGuardedObjectBindingIsRefusedForATypeItDoesNotAllow(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target, catalog := pointWidgetsCatalogFixture(t, is.selects)
 				if is.sensitive {
-					catalog.setSensitive()
+					catalog.setSensitive(true)
 					catalog.observe(t, ctrl)
 				}
 				_, ctx := windowScope(t, ctrl)
@@ -157,7 +157,7 @@ func TestAGuardedObjectReadEndsWhenItsTypeBecomesSensitive(t *testing.T) {
 				synctest.Wait()
 				require.Equal(t, viewdata.PhaseReady, lastState(t, events, opened).Phase)
 
-				catalog.setSensitive()
+				catalog.setSensitive(true)
 				learn(t, ctrl, catalog)
 				synctest.Wait()
 				noOpens(t, provider, "the retirement")

@@ -177,11 +177,11 @@ func (s *sourceSession) objectReadFencedLocked() bool {
 	return s.pluginGeneration.catalogBindings[s.target.Route.Connection].objectReadCurrent(s.target.Type, binding.ObjectReads, s.object.guarded)
 }
 
-// objectReadCurrent is catalogBindingState.objectReadCurrent for an object read of target that took captured, under pluginsMu.
-func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, captured uint64, guarded bool) bool {
+// objectReadCurrent is catalogBindingState.objectReadCurrent for an object read of target that took taken, under pluginsMu.
+func (c *controller) objectReadCurrent(generation *pluginState, target resourcev2.ReadTarget, taken objectCounts, guarded bool) bool {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, captured, guarded)
+	return generation.catalogBindings[target.Route.Connection].objectReadCurrent(target.Type, taken, guarded)
 }
 
 // objectReadCurrentLocked is objectReadFencedLocked for a caller that holds the session's lock and not pluginsMu.

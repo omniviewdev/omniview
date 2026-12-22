@@ -247,8 +247,8 @@ type sourceBinding struct {
 	Descriptor      resourcev2.ResourceType
 	CatalogRevision string
 	Epoch           sourceEpochSnapshot
-	// ObjectReads is the count of the commits that changed how a type reads (catalogBindingState.objectChanges), taken before an object session's catalog was read.
-	ObjectReads uint64
+	// ObjectReads is the counts of the commits that changed how a type reads (catalogBindingState.objectCounts), taken before an object session's catalog was read.
+	ObjectReads objectCounts
 }
 
 func boundSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string, binding sourceBinding, viewKey viewdata.Key, object *sourceObject) string {
@@ -262,7 +262,10 @@ func boundSourceKey(pluginID string, audience access.Audience, target resourcev2
 	parts := []any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch, selection}
 	if object != nil {
 		// An object session is of the catalog it read (sourceBinding.ObjectReads): a reader that read a later one never joins it.
-		parts = append(parts, binding.ObjectReads)
+		parts = append(parts, binding.ObjectReads.changes)
+		if object.guarded {
+			parts = append(parts, binding.ObjectReads.losses)
+		}
 	}
 	b, err := json.Marshal(parts)
 	if err != nil {
@@ -306,10 +309,10 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 		return nil, nil, nil, nil, "", err
 	}
 	// Taken before the catalog is read: a commit that changes how the object reads after this is seen by the session (objectReadFencedLocked).
-	var objectReads uint64
+	var objectReads objectCounts
 	if object != nil {
 		c.pluginsMu.RLock()
-		objectReads = generation.catalogBindings[target.Route.Connection].objectChanges
+		objectReads = generation.catalogBindings[target.Route.Connection].objectCounts()
 		c.pluginsMu.RUnlock()
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)

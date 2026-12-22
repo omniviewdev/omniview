@@ -116,11 +116,11 @@ func (c *pointCatalog) declare(t *testing.T, ctrl *controller, selects bool) {
 	c.observe(t, ctrl)
 }
 
-// setSensitive makes the plugin declare the type's history sensitive, in a new revision that the host reads when it next asks.
-func (c *pointCatalog) setSensitive() {
+// setSensitive makes the plugin declare the type's history sensitive (or stop declaring it), in a new revision that the host reads when it next asks.
+func (c *pointCatalog) setSensitive(sensitive bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sensitive, c.label = true, c.label+"+"
+	c.sensitive, c.label = sensitive, c.label+"+"
 }
 
 // observe has the host read the catalog.

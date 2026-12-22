@@ -274,7 +274,12 @@ func (r *reader) object() Binding {
 	readText(r, "plugin", &b.Plugin)
 	r.value("subject", &b.Subject)
 	readText(r, "representation", &b.Representation)
+	// A member that is written asks for something: empty, it is refused, so that only its omission reads with no requirement.
+	_, written := r.members["require"]
 	readText(r, "require", &b.Require)
+	if written && b.Require == "" {
+		r.fail(r.refuse("require", requireReason))
+	}
 	return b
 }
 
@@ -336,6 +341,9 @@ func (b ResourcesBinding) validate() error {
 	return nil
 }
 
+// requireReason is why a requirement that is not one the host knows is refused.
+const requireReason = `must be "` + string(RequirePointNotSensitive) + `"`
+
 func (b ObjectBinding) validate() error {
 	if err := checkText("plugin", b.Plugin, true); err != nil {
 		return err
@@ -347,7 +355,7 @@ func (b ObjectBinding) validate() error {
 		return err
 	}
 	if b.Require != "" && b.Require != RequirePointNotSensitive {
-		return refuse("require", "must be "+strconv.Quote(string(RequirePointNotSensitive)))
+		return refuse("require", requireReason)
 	}
 	return nil
 }

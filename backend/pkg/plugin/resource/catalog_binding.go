@@ -231,6 +231,18 @@ type catalogBindingState struct {
 	objectTypes     map[string]objectRead
 	objectChanges   uint64
 	objectChangedAt map[string]uint64
+	// What only a guarded session (viewdata.RequirePointNotSensitive) is also fenced by. guardedLosses counts the commits that took from such sessions a type
+	// they could read, and guardedLostAt holds, for a type of the committed catalog, the count of the last commit that took it. A guarded session takes
+	// guardedLosses with objectChanges: it is fenced for good once its type was lost since, even when a later commit allows the type again.
+	guardedLosses uint64
+	guardedLostAt map[string]uint64
+}
+
+// objectCounts is what an object session takes of its catalogBindingState before it reads its catalog.
+type objectCounts struct{ changes, losses uint64 }
+
+func (state catalogBindingState) objectCounts() objectCounts {
+	return objectCounts{changes: state.objectChanges, losses: state.guardedLosses}
 }
 
 // objectRead is how the objects of one type read.
@@ -260,6 +272,7 @@ func (state *catalogBindingState) observeObjectReads(types map[string]objectRead
 	if previous == nil {
 		return
 	}
+	state.observeGuardedLosses(previous, types)
 	var changed []string
 	for typ, selects := range types {
 		if was, known := previous[typ]; !known || was.selectsID != selects.selectsID {
@@ -291,18 +304,52 @@ func (state *catalogBindingState) observeObjectReads(types map[string]objectRead
 	state.objectChangedAt = at
 }
 
-// objectReadCurrent says that an object session of the type that took captured (objectChanges) before it read its catalog still reads as the committed catalog says:
-// no commit since changed the type, and the type is still in the catalog. A guarded session (viewdata.RequirePointNotSensitive) is current only while the committed
-// catalog allows it. Before any catalog is committed nothing has changed.
-func (state catalogBindingState) objectReadCurrent(typ string, captured uint64, guarded bool) bool {
+// observeGuardedLosses records the types that a guarded session could read before this commit and cannot now. A type that left the catalog is forgotten: its
+// sessions are fenced by its absence, and by its return (objectChangedAt). Copies of the state share the map, so it is replaced and never changed.
+func (state *catalogBindingState) observeGuardedLosses(previous, types map[string]objectRead) {
+	var lost []string
+	for typ, read := range types {
+		if previous[typ].plainPoint() && !read.plainPoint() {
+			lost = append(lost, typ)
+		}
+	}
+	forgotten := false
+	for typ := range state.guardedLostAt {
+		if _, kept := types[typ]; !kept {
+			forgotten = true
+			break
+		}
+	}
+	if len(lost) == 0 && !forgotten {
+		return
+	}
+	at := make(map[string]uint64, len(state.guardedLostAt)+len(lost))
+	for typ, count := range state.guardedLostAt {
+		if _, kept := types[typ]; kept {
+			at[typ] = count
+		}
+	}
+	if len(lost) != 0 {
+		state.guardedLosses++
+		for _, typ := range lost {
+			at[typ] = state.guardedLosses
+		}
+	}
+	state.guardedLostAt = at
+}
+
+// objectReadCurrent says that an object session of the type that took taken (objectCounts) before it read its catalog still reads as the committed catalog says:
+// no commit since changed the type, and the type is still in the catalog. A guarded session is current only while the committed catalog allows it and no commit
+// since took the type from it. Before any catalog is committed nothing has changed.
+func (state catalogBindingState) objectReadCurrent(typ string, taken objectCounts, guarded bool) bool {
 	if state.objectTypes == nil {
 		return true
 	}
 	read, present := state.objectTypes[typ]
-	if !present || guarded && !read.plainPoint() {
+	if !present || guarded && (!read.plainPoint() || state.guardedLostAt[typ] > taken.losses) {
 		return false
 	}
-	return state.objectChangedAt[typ] <= captured
+	return state.objectChangedAt[typ] <= taken.changes
 }
 
 func (state catalogBindingState) stamp() observedSearchCatalog {
