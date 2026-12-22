@@ -287,6 +287,7 @@ func exactReadTarget(request resourcev2.GetRequest, descriptor resourcev2.Resour
 }
 
 func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostEnumerateRequest) (HostSourcePage, error) {
+	defer c.pageLoading(ctx, pluginID, input.Request.Target.Route.Connection)()
 	return c.enumerate(ctx, pluginID, input, nil, nil)
 }
 

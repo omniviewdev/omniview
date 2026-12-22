@@ -15,7 +15,7 @@ func TestDefaultPolicyUsesRegisteredTypes(t *testing.T) {
 	cfg, err := Load(fstest.MapFS{}, false)
 	require.NoError(t, err)
 	require.Equal(t, resource.EstateSearchOptions{MaxDiskBytes: 512 << 20, MaxCacheBytes: 8 << 20}, cfg.Search)
-	require.Equal(t, resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 10 * time.Millisecond}, cfg.Acquisition)
+	require.Equal(t, resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 10 * time.Millisecond, PageWait: resource.DefaultEstateInventoryPageWait}, cfg.Acquisition)
 	policy := cfg.Policy
 	require.NotNil(t, policy)
 	require.Nil(t, policy("kubernetes"), "no built-in type restrictions")
@@ -93,19 +93,19 @@ func TestInventoryTuningClampsOnlySpecifiedValues(t *testing.T) {
 			name:        "low",
 			tuning:      "{disk_budget_mib: 0, hot_cache_mib: 0, workers: 0, page_size: 0, page_pace: 100us}",
 			search:      resource.EstateSearchOptions{MaxDiskBytes: 16 << 20, MaxCacheBytes: 0},
-			acquisition: resource.EstateInventoryOptions{Workers: 1, PageSize: 1, PagePace: time.Millisecond},
+			acquisition: resource.EstateInventoryOptions{Workers: 1, PageSize: 1, PagePace: time.Millisecond, PageWait: resource.DefaultEstateInventoryPageWait},
 		},
 		{
 			name:        "high",
 			tuning:      "{disk_budget_mib: 18446744073709551615, owner_budget_mib: 18446744073709551615, hot_cache_mib: 300, workers: 500, page_size: 900, page_pace: 90s}",
 			search:      resource.EstateSearchOptions{MaxDiskBytes: 4 << 30, MaxOwnerBytes: 4 << 30, MaxCacheBytes: 32 << 20},
-			acquisition: resource.EstateInventoryOptions{Workers: 8, PageSize: 256, PagePace: time.Second},
+			acquisition: resource.EstateInventoryOptions{Workers: 8, PageSize: 256, PagePace: time.Second, PageWait: resource.DefaultEstateInventoryPageWait},
 		},
 		{
 			name:        "partial",
 			tuning:      "{disk_budget_mib: 128, owner_budget_mib: 32, page_pace: 40ms}",
 			search:      resource.EstateSearchOptions{MaxDiskBytes: 128 << 20, MaxOwnerBytes: 32 << 20, MaxCacheBytes: 8 << 20},
-			acquisition: resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 40 * time.Millisecond},
+			acquisition: resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 40 * time.Millisecond, PageWait: resource.DefaultEstateInventoryPageWait},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

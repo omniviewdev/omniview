@@ -103,6 +103,8 @@ type sourceView struct {
 	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
+	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
+	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
 	hidden *viewdata.Hidden
 	// quiet says that the host closes the view for a reader whose panel is hidden (hiddenView): the reader is told nothing, not even that the view closed. The mu guards it.
@@ -1318,6 +1320,9 @@ func (v *sourceView) stop(unsubscribe bool) {
 		}
 	}
 	v.mu.Unlock()
+	if v.loaded != nil {
+		v.loaded()
+	}
 	v.session.coordinator.delivery.Cancel(v)
 }
 
@@ -1509,6 +1514,9 @@ func (v *sourceView) emitLoop() {
 					View: recipient, Revision: revision, Event: event, Bytes: bytes,
 					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: immediate, AwaitImmediate: awaitEnd && err == nil, Done: release,
 				})
+				if immediate && v.loaded != nil {
+					v.loaded()
+				}
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
 					// The catch-up builds the snapshot again from the rows the session holds: the host is asked about the reader first.

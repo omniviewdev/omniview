@@ -35,6 +35,7 @@ type estateInventoryScope struct {
 	shape    inventorySearchShape
 	kindName string
 	key      estateInventoryScopeKey
+	whole    bool // Lists every value of an identity dimension at once. If the provider refuses, the type is planned again by those values.
 }
 
 type estateInventoryScopeKey struct{ typ, representation, query string }
@@ -45,6 +46,7 @@ type estateInventoryPlan struct {
 	invalidJobs        []*estateInventoryJob
 	cursors            map[string]estateInventoryPartitionCursor
 	retiredCursors     []string
+	refused            []string // Types that the host does not let the window list whole.
 	typeTurn           estateInventoryTypeTurn
 	cold               estateInventoryColdCoverage
 	partial, denied    int
@@ -376,6 +378,7 @@ type estateInventoryType struct {
 	binding        resourcev2.QueryScope
 	identity       []resourcev2.Dimension // Indexed by the query scope.
 	partition      int                    // Policy can require discovery even on a finite cap.
+	whole          bool                   // One read lists every value of a dimension the scope leaves open. No rule asks for less, and the provider has not refused it.
 }
 
 func (c *controller) planEstateInventoryType(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, descriptor *resourcev2.ResourceType, rule *EstateInventoryRule, limit int) error {
@@ -397,6 +400,8 @@ func (c *controller) planEstateInventoryType(ctx context.Context, plan *estateIn
 		plan.retireKind(prior)
 		return nil
 	}
+	_, refused := builder.batch.refused[name]
+	typ.whole = rule == nil && !refused
 	clauses, coverage, err := c.estateInventoryClauses(ctx, builder, typ)
 	if err != nil {
 		return err
@@ -455,6 +460,15 @@ func inventoryTypeSelection(descriptor *resourcev2.ResourceType, rule *EstateInv
 		return typ, false
 	}
 	return typ, true
+}
+
+func (typ estateInventoryType) listsWhole(scope resourcev2.QueryScope) bool {
+	for i, constraint := range scope {
+		if typ.whole && constraint.Match == resourcev2.ScopeAny && typ.identity[i].Name != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (typ estateInventoryType) emptyPartition() bool {
@@ -706,7 +720,7 @@ func intersectEstateInventoryValues(ctx context.Context, values, selected []stri
 
 func (c *controller) discoverEstateInventoryAxes(ctx context.Context, builder *estateInventoryPlanBuilder, typ estateInventoryType, clause *estateInventoryClause) error {
 	for i, constraint := range clause.scope {
-		if typ.identity[i].Name == "" {
+		if typ.identity[i].Name == "" || typ.whole && constraint.Match == resourcev2.ScopeAny {
 			continue
 		}
 		axis, err := c.estateInventoryAxisSelection(ctx, builder, typ, i, constraint)
@@ -1097,15 +1111,20 @@ func (c *controller) addEstateInventoryTarget(ctx context.Context, plan *estateI
 		plan.partial++
 		return
 	}
+	whole := typ.listsWhole(scope)
 	if _, admissionErr := c.admit(ctx, "resource.ResolveTarget", target); admissionErr != nil {
-		plan.denied++
+		if whole {
+			plan.refused = append(plan.refused, name)
+		} else {
+			plan.denied++
+		}
 		plan.retireQuery(builder.held[name].scopes, key)
 		return
 	}
 	request := ResolveTargetRequest{Route: catalog.route, Type: name, Representation: typ.representation, Scope: scope}
 	resolved := resolvedReadTarget(request, catalog.catalog, authority, scope, typ.representation)
 	plan.scopes = append(plan.scopes, estateInventoryScope{
-		resolved: resolved, stamp: catalog.stamp, proof: catalog.proof, shape: shape, kindName: kindName, key: key,
+		resolved: resolved, stamp: catalog.stamp, proof: catalog.proof, shape: shape, kindName: kindName, key: key, whole: whole,
 	})
 }
 

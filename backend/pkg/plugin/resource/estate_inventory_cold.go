@@ -23,6 +23,24 @@ type estateInventoryColdCursor struct {
 	walk   estateInventoryPartitionCursor
 }
 
+// The read of a type for its whole scope was refused. Remember that for the connection, and
+// queue the type for the next plan, which lists each value of the scope by itself.
+func (s *EstateInventory) narrowLocked(batch *estateInventoryBatch, kind string) {
+	lane := batch.lane
+	refused := make(map[string]struct{}, len(lane.refused)+1)
+	maps.Copy(refused, lane.refused)
+	refused[kind] = struct{}{}
+	lane.refused = refused
+	if batch.cold.remaining == 0 {
+		batch.cold.remaining = estateInventoryMaxScopes
+	}
+	if batch.cold.partitions == nil {
+		batch.cold.partitions = make(map[string]estateInventoryColdCursor)
+	}
+	var cursor estateInventoryColdCursor
+	batch.cold.partitions[kind] = cursor
+}
+
 func (cold estateInventoryColdCoverage) pending() bool {
 	return cold.remaining > 0 && len(cold.partitions) != 0
 }

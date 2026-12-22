@@ -28,6 +28,7 @@ func TestEstateInventoryColdCursorTracksDiscoveredLayout(t *testing.T) {
 	}
 	estateTestStart(t, ctrl, "route")
 	batch := coldInventoryTestBatch(t, ctrl, invocation.NewScope(invocation.KindWindow), 1)
+	batch.refused = map[string]struct{}{estateTestKind: {}} // Only a type refused as a whole is listed by its values.
 	next := func(want resourcev2.QueryScope) {
 		t.Helper()
 		plan, err := ctrl.planEstateInventory(batch.ctx, batch)
@@ -54,7 +55,7 @@ func TestEstateInventoryColdNarrowScanSurvivesBroadFailure(t *testing.T) {
 	for _, scenario := range []estateInventoryColdBroadFailure{
 		{name: "resolve denied", deniedOp: "resource.ResolveTarget", budget: 2, turns: 1},
 		{name: "enumerate denied", deniedOp: "resource.Enumerate", broadError: "FORBIDDEN", budget: 2, turns: 1},
-		{name: "prior provider failure", broadError: "UNSUPPORTED", budget: 1, turns: 2},
+		{name: "prior provider failure", broadError: "UNSUPPORTED", budget: 1, turns: 3},
 	} {
 		t.Run(scenario.name, func(t *testing.T) { testEstateInventoryColdNarrowScan(t, scenario) })
 	}
@@ -94,6 +95,7 @@ func testEstateInventoryColdNarrowScan(t *testing.T, scenario estateInventoryCol
 	inv := &EstateInventory{ctrl: ctrl, options: normalizedEstateInventoryOptions(nil)}
 	// A one-slot plan leaves the failed broad scope registered before planning the narrow scope.
 	for range scenario.turns {
+		batch.refused = batch.lane.refused
 		plan, err := ctrl.planEstateInventory(batch.ctx, batch)
 		require.NoError(t, err)
 		inv.installPlanLocked(batch, &plan)

@@ -64,6 +64,8 @@ type HostSourceViewRequest struct {
 	projection viewdata.Projection
 	// point says that the object binding is read as a point read: the arm resolved the scope of its one record (objectScope), and its reader is admitted for that record.
 	point bool
+	// loaded says that the first snapshot of the view was given to its window, or that the view closed before. openView sets it.
+	loaded func()
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute               `json:"route"`
@@ -1065,9 +1067,11 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
+	request.loaded = c.pageLoading(ctx, pluginID, request.Target.Route.Connection)
 	var opened viewdata.Opened
 	opened, err = c.openAdmitted(ctx, pluginID, request)
 	if err != nil {
+		request.loaded()
 		// Keep the original gate for the span, not the wire conversion.
 		wireErr := err
 		finishResource(ctx, &wireErr)
@@ -1179,6 +1183,7 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.viewKey = interest.viewKey
 	v.awaitListener = request.binding != nil
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
+	v.loaded = request.loaded
 	if resources, ok := request.binding.(viewdata.ResourcesBinding); ok {
 		v.firstPage = resources.First == viewdata.FirstPage
 	}

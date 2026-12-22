@@ -291,6 +291,9 @@ func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *e
 	}
 	batch.typeTurn = plan.typeTurn
 	batch.cold = plan.cold
+	for _, kind := range plan.refused {
+		s.narrowLocked(batch, kind)
+	}
 	for _, kind := range plan.retiredCursors {
 		delete(batch.partitionCursors, kind)
 	}
@@ -339,9 +342,16 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 }
 
 func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
-	if _, denied := sourceFailureClass(result.err); denied {
+	code := estateInventoryErrorCode(result.err)
+	_, denied := sourceFailureClass(result.err)
+	narrow := job.scope.whole && (denied || code == scopeCodeUnsupported || code == scopeCodeInvalidRequest)
+	if denied || narrow {
 		s.dropBatchScopesLocked(batch, func(scope *inventorySearchScope) bool { return scope.planKey() == job.scope.key })
 		job.state = estateInventoryDenied
+		if narrow {
+			s.narrowLocked(batch, job.scope.key.typ)
+			job.state = estateInventoryIdle
+		}
 		return
 	}
 	if errors.Is(result.err, errInventoryOwnerLimit) {
@@ -353,7 +363,6 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 		// though the provider presented the same revision.
 		s.revokeBatchLocked(batch)
 	}
-	code := estateInventoryErrorCode(result.err)
 	if code == scopeCodeResetRequired && s.resetScopeLocked(batch, job, result.replan, now) {
 		return
 	}
