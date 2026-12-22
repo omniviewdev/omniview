@@ -25,7 +25,7 @@ What a keyboard user sees on a focused scroll region (A14, WCAG 2.4.7). Owner de
 
 - (a) all rings inset: rejected. It changes the mock geometry of every outward ring (sort button +2, SearchField 0, ChipRow more 1, form controls 0).
 - (c) `overflow: clip` + `overflow-clip-margin`: rejected. It applies only to `overflow: clip`, not to scroll containers (the clipping boxes that matter here all scroll), and WebKit support for `overflow-clip-margin` is not established for the WKWebView the native app uses [not verified online in this task].
-- (b) chosen. A ring is `2px` wide at offset at most `2px`, so it needs 4 px. The gutter is `var(--ov-spacing-4)` (no new token: the scale has the step; a named `--ov-focus-gutter` would need a manifest change and `generate`, left for the owner, question 2). Layout parts keep it inside their clip: `ViewFrame` body pads 4 at the top (12 at the sides and bottom, as before); the 12 px rhythm above the content is kept by taking 4 from the header row (12 to 8) and from the page host's frame inset (12 to 8). PageHost `.content` pads 12; DataView's body holds a table whose region owns its own cells. Allowed offsets: `-2px`, `0`, `1px`, `2px` (all within the gutter).
+- (b) chosen. A ring is `2px` wide at offset at most `2px`, so it needs 4 px. The gutter is `var(--ov-spacing-4)` (no new token: the scale has the step; a named `--ov-focus-gutter` would need a manifest change and `generate`, left for the owner, question 2). Layout parts keep it inside their clip: `ViewFrame` body pads 4 at the top (12 at the sides and bottom, as before); under a header the 12 px rhythm above the content is kept by taking 4 from the header row (12 to 8). Under a tab strip, or with no chrome, nothing above gives the 4 up, so the body starts 4 px higher (negative margin), and a scrolled body under a strip is clipped at the chrome's edge (`clip-path`). PageHost `.content` pads 12, a frame's too. DataView's body holds a table whose region owns its own cells; with cards, in every state, it takes the gutter and gives it back as margin. Allowed offsets: `-2px`, `0`, `1px`, `2px` (all within the gutter).
 - No static clipping rule (lead decision, phase 2). A stylelint rule (`ov/overflow-gutter`, with an allow-list) was tried and retired: CSS alone cannot know whether a clipping box holds an outward ring, so it flagged structural roots and boxes with inset rings (32 of the 51 findings of one slice could only be allow-listed), an annotation tax with no defect behind it. The gutter contract stays for the layout parts; clipping defects are found by the runtime probe.
 - The runtime source of truth for defect A is `packages/kit/probes/ring-clip-probe.mjs` (below). Ring geometry against the mock stays pinned by the kit probe (`kit-probe.mjs`) and the strip probe.
 
@@ -92,7 +92,7 @@ NEGATIVE_CONTROL=clip-zero-gutter node packages/kit/probes/ring-clip-probe.mjs; 
 
 - `packages/kit/src/styles/base.css`: `[data-ov-scroll-region]:focus-visible { outline: 0 }`.
 - `ViewFrame` body, `DataTable` region, `DataView` body (when it is the region) and the `PageHost` page carry `data-ov-scroll-region`.
-- `ViewFrame` body pads 4 at the top; its header row and the page host's frame inset pad 8.
+- `ViewFrame` body pads 4 at the top; its header row pads 8. The page host's frame inset stays 12.
 
 ## Decisions (owner, via the lead)
 
@@ -106,3 +106,5 @@ NEGATIVE_CONTROL=clip-zero-gutter node packages/kit/probes/ring-clip-probe.mjs; 
 - 2026-12-21: rules, tests, inventory, primitives, skill section.
 - 2026-12-21: `ov/overflow-gutter` and its allow-list retired (lead); clipping is judged by the ring-clip probe.
 - 2026-12-21: static inventory at 0; all five rules are errors.
+- 2026-12-22: ring-clip probe takes `ONLY=<pages>` and `SHARD=<i>/<n>`; the parts page is registered as three wrappers, `ring-clip-parts-{a,b,c}-probe.mjs`.
+- 2026-12-22: probes after the merged-tree fixes, both engines; load 4 to 13. Fixed: strip-probe layout shift 0.0019 (the DataView body took its gutter margin only once the error state arrived); detail-probe header/row/tabs 4 px high (frame inset 12 to 8, reverted). Left, each also on `origin/main` (A/B on an export of it): strip 12 (commits 2 for 3, scroll memory), detail 113, page 152, shell 142, kit 557 (includes the pinned-column 8 px on WebKit and a load-dependent loader time). `baseline-probe`: no failures. Ring clip: 0 findings on list, home, the six Settings pages, parts/ViewFrame and parts/DataView.

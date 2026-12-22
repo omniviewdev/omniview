@@ -27,9 +27,8 @@
     overflow: hidden;
   }
 
-  /* A frame owns its inline inset (and the scrollbar's lane), so the page is not padded at its sides; the last 4 px above it are the frame body's focus gutter. */
+  /* A frame owns its inline inset (and the scrollbar's lane), so the page is not padded at its sides. */
   .content[data-layout='frame'] {
-    padding-block-start: var(--ov-spacing-8);
     padding-inline: 0;
   }
 
@@ -75,7 +74,6 @@
   }
 
   .layer[data-page-layer='staged'][data-layout='frame'] {
-    padding-block-start: var(--ov-spacing-8);
     padding-inline: 0;
   }
 }

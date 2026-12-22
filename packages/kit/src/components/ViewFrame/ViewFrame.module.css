@@ -54,8 +54,8 @@
   /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
      the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).
-     It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (the header row or the page gives the other 8 of the
-     12 above the content) and 12 at the sides and the bottom, so a control's ring (2 px, offset at most 2 px) is never cut by its clip. */
+     It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (under a header the header row gives the other 8 of
+     the 12 above the content) and 12 at the sides and the bottom, so a control's ring (2 px, offset at most 2 px) is never cut by its clip. */
   .body {
     position: relative;
     flex: 1 1 0;
@@ -67,6 +67,18 @@
     overflow-x: auto;
     overflow-y: scroll;
     overscroll-behavior: contain;
+  }
+
+  /* Under a strip, or with no chrome, nothing above gives up 4 px for the gutter: the body starts 4 px higher instead, and the content stands where the mock puts it. */
+  .chrome[data-ov-tabs] + .body,
+  .body:first-child {
+    margin-block-start: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* Scrolled under a strip, what passes is cut at the chrome's edge, not 4 px up in the strip. */
+  .chrome[data-ov-tabs][data-ov-scrolled] + .body {
+    clip-path: inset(var(--ov-spacing-4) 0 0);
+    scroll-padding-block-start: var(--ov-spacing-4);
   }
 
   /* The first thing in a scrolling body, one pixel high and out of the flow: while it is in view the body is at its start. */

@@ -8,6 +8,8 @@
 //   BASE_URL=<origin>  probe a running dev instance instead of building; its pages are PAGES or, by default, the window's own first page, Plugins, Credentials, the Settings pages and the parts page
 //   PAGES=name=/path,name=/path   the pages to probe, each a path under the origin (default: see PAGES_BUILT and PAGES_LIVE below)
 //   PART=<Part>        the parts page shows that part only (a run of seconds while tuning); without it the parts page is walked one part at a time (focus() costs WebKit 70 ms in the whole page, 2 ms in one part)
+//   ONLY=parts,list,home,settings   of the built run's pages (or PAGES), those named; `settings` names every `settings-*` page. Only what they need is built.
+//   SHARD=<i>/<n>      the parts page walks the i-th of n equal shares of its parts (the units of the nightly run: ring-clip-parts-{a,b,c}-probe.mjs)
 //   DIST=<dir>, FIXTURE_DIST=<dir>, BUILD_CACHE=<dir>   reuse builds (as kit-probe and the shell probes do)
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   REPORT=<file> writes the JSON report
 //   NEGATIVE_CONTROL=<name>   plants one fault on the parts page (Chromium and WebKit at 1440 x 900), runs clean and planted, and prints `detected: ...` and exits 0 when the fault is seen by the
@@ -57,8 +59,8 @@ const settingsPages = (origin) => ['appearance', 'general', 'editor', 'terminal'
 // has a fixture of its own (ui-next/page/probes) that this probe does not build: name it with PAGES on an instance that serves it.
 const PAGES_BUILT = [
   { name: 'parts', origin: 'app', path: '/?screen=parts' },
-  { name: 'list', origin: 'fixtures', path: '/shell/probes/host-fixture.html?session=one' },
-  { name: 'home', origin: 'fixtures', path: '/shell/probes/host-fixture.html?session=none' },
+  { name: 'list', origin: 'fixtures', path: '/shell/probes/host-fixture.html?session=one', ready: '[data-shell-part="page"] tbody tr[data-ov-index]' },
+  { name: 'home', origin: 'fixtures', path: '/shell/probes/host-fixture.html?session=none', ready: '[data-shell-part="home"]' },
   ...settingsPages('settings'),
 ];
 // The pages of a live instance: what it opens first (a plugin's list page, or Home), the host's Plugins and Credentials pages, the Settings window's pages and the parts page.
@@ -74,6 +76,9 @@ const pagesFrom = (spec) => spec.split(',').map((entry) => {
   return { name, origin: 'app', path: entry.slice(name.length + 1) };
 });
 const PART = process.env.PART;
+const ONLY = process.env.ONLY?.split(',');
+const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+if (!(shard >= 1 && shard <= shards)) throw new Error(`SHARD=${process.env.SHARD}: it is <i>/<n> with 1 <= i <= n`);
 
 const failures = [];
 const report = { engines, viewports, pages: [], failures, noVisibleFocus: [], notFocusVisible: [], unreachable: [], modal: [] };
@@ -447,18 +452,23 @@ async function runControl(urls) {
   return code;
 }
 
+const listed = process.env.PAGES ? pagesFrom(process.env.PAGES) : BASE_URL !== undefined ? PAGES_LIVE : PAGES_BUILT;
+const named = (name, entry) => entry.name === name || entry.name.startsWith(`${name}-`);
+const unknown = ONLY?.filter((name) => !listed.some((entry) => named(name, entry)));
+if (unknown?.length) throw new Error(`ONLY names no page: ${unknown.join(', ')}; the pages are ${listed.map((entry) => entry.name).join(', ')}`);
+const wanted = ONLY === undefined || CONTROL !== '' ? listed : listed.filter((entry) => ONLY.some((name) => named(name, entry)));
+
 console.log(`uptime: ${execSync('uptime').toString().trim()}`);
 const servers = [];
 const origins = {};
 if (BASE_URL !== undefined) {
   origins.app = BASE_URL;
-} else {
+} else if (wanted.some((entry) => entry.origin === 'app')) {
   const app = await serve(buildUiNext());
   servers.push(app.server);
   origins.app = app.url.replace(/\/$/, '');
 }
 
-const wanted = process.env.PAGES ? pagesFrom(process.env.PAGES) : BASE_URL !== undefined ? PAGES_LIVE : PAGES_BUILT;
 if (BASE_URL === undefined && CONTROL === '') {
   const fixtureServer = async (key, dist) => {
     const served = await serveFixtures(dist());
@@ -491,7 +501,7 @@ try {
             continue;
           }
 
-          const names = PART ? [PART] : await partNames(context, url);
+          const names = PART ? [PART] : (await partNames(context, url)).filter((_, index) => index % shards === shard - 1);
           for (const part of names) await probePage(context, engine, viewport, `${url}&part=${part}`, name, { part, ready: '[data-example]' });
           const checked = report.pages.filter((run) => run.page === name && run.engine === engine && run.viewport === viewport).reduce((sum, run) => sum + (run.checked ?? 0), 0);
           if (checked === 0) fail(`page: ${engine}@${viewport} ${name}: no focusable element was checked`, {});
