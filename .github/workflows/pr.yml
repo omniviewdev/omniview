@@ -370,9 +370,9 @@ jobs:
       run:
         shell: bash
     env:
-      # Reviewed source snapshot, not timings from another machine. Refresh these pins together.
+      # Reviewed source snapshot, not timings from another machine. Refresh these pins together: the baseline host must accept the catalog the baseline plugin exports.
       BASELINE_HOST_SHA: dc4e25ebbeac890318f5be5a65b2a4daf39cb531
-      BASELINE_KUBERNETES_SHA: b6a7c7462881ce0bee0426650ab3607e78da0d56
+      BASELINE_KUBERNETES_SHA: a728803e7b5ae2ee4f6cf160010db30d84ed6c1e
       BASELINE_SDK_VERSION: v0.46.0
       CGO_ENABLED: "1"
       GOWORK: "off"
