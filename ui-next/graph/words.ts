@@ -14,6 +14,11 @@ export const grouped = (count: number): string => count.toLocaleString('en-US');
 /** A mark of the page: its name, which is its accessible name and the whole of its tip (a tip is a name), and the sentence behind it, which a screen reader reads and nothing draws. */
 export type Mark = { readonly label: string; readonly description: string };
 
+/** The control that opens and closes the details pane. Not the pane's own name: "Details" is also the disclosure of a failed read. */
+export const DETAILS_PANE = 'Details pane';
+/** The same control while the closed pane holds what the person should know of. */
+export const DETAILS_HIDDEN = { selection: 'Details pane: selection', failed: 'Details pane: failed' } as const;
+
 export const LANDMARK = {
   explorer: 'Find and filter',
   canvas: 'Graph of resources',

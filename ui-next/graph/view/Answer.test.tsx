@@ -8,6 +8,7 @@ import type { GraphModel } from '../core/model';
 import { answerRows, CONNECTION, edge, info, neighbourhood, PLUGIN, settle, wireEdge, wireNode, world, type World } from '../testing';
 import { Answer } from './Answer';
 import { useResultLayout } from './Results';
+import { StructureContext } from './useStructure';
 
 const first = wireNode('widgets', 'one');
 const second = wireNode('widgets', 'two');
@@ -21,9 +22,11 @@ function Current({ model }: { readonly model: GraphModel }) {
   const { view, sent, resultId } = state.query;
   const grid = useResultLayout(sent, resultId);
   return view.kind === 'ready' ? (
-    <MenuHost>
-      <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} grid={grid} empty={null} />
-    </MenuHost>
+    <StructureContext.Provider value={{ model, state }}>
+      <MenuHost>
+        <Answer model={model} state={state} answer={view} say={sayOf('utc', undefined, state.now)} grid={grid} empty={null} />
+      </MenuHost>
+    </StructureContext.Provider>
   ) : null;
 }
 

@@ -4,6 +4,7 @@ import type { GraphModel, GraphSnapshot } from '../core/model';
 import { detailsKnownOf, inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, NO_PAGE, relationshipSense, relationshipTitle, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
+import type { DetailsPaneProps } from './GraphPage';
 import { Marks } from './Marks';
 import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
@@ -158,10 +159,10 @@ function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspec
   );
 }
 
-export function Inspector({ model, state, say }: Props) {
+export function Inspector({ model, state, say, pane }: Props & { readonly pane?: DetailsPaneProps }) {
   const { inspector, schema } = state;
   return (
-    <aside className={styles.details} aria-label={LANDMARK.inspector}>
+    <aside {...pane} className={styles.details} aria-label={LANDMARK.inspector}>
       {schema.shown ? (
         <SchemaCards model={model} state={state} say={say} />
       ) : inspector === undefined ? (
