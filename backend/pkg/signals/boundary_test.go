@@ -49,6 +49,7 @@ func hubtestAllowed() []string {
 // controller and the plugins only through the ports the host gives it, so it imports no Wails package and no plugin.
 func desktopAllowed() []string {
 	return []string{
+		sdkPkg + "severity",
 		sdkPkg + "signals",
 		sdkPkg + "resource/v2",
 		backend + "access",
