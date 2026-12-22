@@ -194,25 +194,24 @@ func TestSourcePackedPodFrameAdmission(t *testing.T) {
 		fields := make(map[string]resourcev2.Value, fieldCount)
 		for field := range fieldCount {
 			fields[fmt.Sprintf("f:field-%03d", field)] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-				"f:name":    {Kind: "string", String: "anonymous"},
-				"f:enabled": {Kind: "bool", Bool: true},
-				"f:version": {Kind: "string", String: "revision"},
+				".":         {Kind: "map"},
+				"f:enabled": {Kind: "map"},
 			}}
 		}
 		return resourcev2.Value{Kind: "map", Map: fields}
 	}
-	large, medium := managedFields(1000), managedFields(500)
-	observations := make([]resourcev2.SourceObservation, defaultSourceMaxBatchItems)
-	for i := range observations {
-		observations[i] = podAccountingObservation(i)
-		fields := medium
-		if i < len(observations)/2 {
-			fields = large
-		}
-		metadata := observations[i].Record.Body.Map["metadata"]
-		metadata.Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = fields
-		_, err := resourcev2.SourceObservationWireSize(observations[i])
+	// The SDK fills a frame of several records up to 256 KiB.
+	fields := managedFields(1000)
+	var observations []resourcev2.SourceObservation
+	for size := 0; ; {
+		o := podAccountingObservation(len(observations))
+		o.Record.Body.Map["metadata"].Map["managedFields"].List[0].Map["fieldsV1"].Map["f:spec"] = fields
+		n, err := resourcev2.SourceObservationWireSize(o)
 		require.NoError(t, err)
+		if size += n; size > 256<<10 {
+			break
+		}
+		observations = append(observations, o)
 	}
 	frame := resourcev2.SourceFrame{SessionID: "session", Generation: "generation", Sequence: 1, Snapshot: &resourcev2.SourceSnapshot{Observations: observations}}
 	wire, err := resourcev2.ToProtoSourceFrame(frame)
@@ -235,6 +234,7 @@ func TestSourcePackedPodFrameAdmission(t *testing.T) {
 		}
 	}
 	require.Less(t, frameCost+maxMember, maxSourceTransientBytes*9/10)
+	require.Less(t, 2*frameCost, maxSourceTransientBytes*9/10, "changes hold the frame and the members it becomes")
 	s := accountingStagingSession()
 	_, err = s.applyLocked(decoded)
 	require.NoError(t, err)
