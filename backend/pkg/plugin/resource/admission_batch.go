@@ -63,7 +63,7 @@ func WithReleasableAdmissionBatch(ctx context.Context) (context.Context, func())
 	if admissionBatchFrom(ctx) != nil {
 		return ctx, func() {}
 	}
-	batch := &admissionBatch{}
+	batch := &admissionBatch{mu: sync.Mutex{}, entries: nil}
 	return context.WithValue(ctx, admissionBatchContextKey{}, batch), batch.release
 }
 

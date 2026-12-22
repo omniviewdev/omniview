@@ -92,7 +92,7 @@ type events struct {
 }
 
 // hold keeps every payload of the session from being sent until the returned step is taken.
-func (e *events) hold(session string) (release func()) {
+func (e *events) hold(session string) func() {
 	gate := make(chan struct{})
 	e.mu.Lock()
 	defer e.mu.Unlock()
