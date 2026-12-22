@@ -477,4 +477,45 @@ describe('GraphCanvas: opening a stack with a failing member while the worker ha
     expect(view(container)).toBe(chosen);
     expect(spoken()).not.toContain('unit-13');
   });
+
+  it('drops the move when the keyboard leaves the drawing for a field outside it', async () => {
+    const { container, graph } = open();
+    const field = document.body.appendChild(document.createElement('input'));
+    act(() => {
+      graph.focus();
+    });
+    const chosen = view(container);
+    act(() => {
+      field.focus();
+    });
+    await arrive();
+    expect(view(container)).toBe(chosen);
+    expect(spoken()).not.toContain('unit-13');
+    // The stack did open.
+    expect(drawn(container).length).toBeGreaterThan(2);
+    field.remove();
+  });
+
+  it('still moves to the failing member when a glide that was under way settles first', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    const { container } = render(<GraphCanvas {...failing} animate />);
+    settle();
+    const graph = screen.getByRole('group', { name: LABEL });
+    fireEvent.keyDown(graph, { key: 'n' });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    fireEvent.keyDown(graph, { key: '=', ctrlKey: true });
+    fireEvent.keyDown(graph, { key: 'Enter' });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    await arrive();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(drawn(container)).toContain('unit-13');
+    expect(spoken()).toContain('unit-13');
+    vi.useRealTimers();
+  });
 });

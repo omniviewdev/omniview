@@ -1484,7 +1484,6 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   };
 
   const setView = (next: GraphViewport, done: boolean, moved = true) => {
-    dropReveal();
     stopMotion();
     if (!controlled) {
       rendering.current = next;
@@ -1833,7 +1832,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         const target = placed.byId.get(shaped?.holder.get(failing.member) ?? failing.member);
         if (target !== undefined) {
           reveal(target.box);
-          announce(failing.member);
+          announce(target.id);
         }
       }
     }
@@ -2222,6 +2221,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       setHover(id === undefined ? undefined : { kind: 'node', id });
     },
     viewport: (next: GraphViewport) => {
+      dropReveal();
       setView(next, true);
     },
   };
@@ -2347,6 +2347,10 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         onBlur={(event) => {
           if (event.target === event.currentTarget || event.target.getAttribute('data-ov-part') === 'frame-toggle') {
             focusWithin.current = false;
+            if (event.target === event.currentTarget) {
+              dropReveal();
+            }
+
             if (interacting()) {
               return;
             }
