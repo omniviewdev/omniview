@@ -332,6 +332,8 @@ export type UiState = {
   readonly hiddenKinds: readonly string[];
   readonly hiddenRelationships: readonly string[];
   readonly showRemoved: boolean;
+  /** The person's choice about the details pane, when they have made one. */
+  readonly details: 'open' | 'closed' | undefined;
   readonly axisHidden: boolean;
   readonly zone: ZoneMode;
   readonly preset: RangePresetValue;

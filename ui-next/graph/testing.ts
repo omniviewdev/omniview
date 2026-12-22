@@ -419,13 +419,16 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
+/** The memory of a tab whose person chose Rings on both surfaces: a graph with no facts, which the feed's changes are applied to. A test of the default passes a memory of its own. */
+export const CHOSE_RINGS = { projection: { layout: 'rings' }, queryProjection: { layout: 'rings' } };
+
 /** A model over a fake host, with the route written to a list instead of a tab. */
 export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly explain?: HistoryPort['explain'] } = {}) {
   const host = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn, options.recordMode);
-  const memory = fakeMemory(options.memory);
+  const memory = fakeMemory(options.memory ?? CHOSE_RINGS);
   const shared = options.window ?? createWindowMemory();
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;

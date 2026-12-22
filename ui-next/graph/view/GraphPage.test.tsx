@@ -19,10 +19,11 @@ import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
+import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
-import { STRUCTURE_ROOM } from './useStructure';
+import { TOOLBAR_ROOM } from './Centre';
+import { DETAILS_ROOM } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
@@ -51,7 +52,7 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals'] } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals']; readonly memory?: unknown } = {}) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -72,6 +73,8 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
+  // A tab whose person chose Rings, which most of these tests are about; a test of the default passes a memory of its own.
+  tabs.setPageState(tabId, options.memory ?? CHOSE_RINGS);
   const openSettings = vi.fn();
   const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
   render(
@@ -357,7 +360,7 @@ describe('the Graph page', () => {
   });
 
   it('draws the views and the structure choices as glyphs with the same names where the toolbar has little room, and with words where it has room', async () => {
-    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(STRUCTURE_ROOM - 1);
+    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(TOOLBAR_ROOM - 1);
     await ready(mount());
     const toolbar = () => within(screen.getByRole('group', { name: 'Graph view' }));
     for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
@@ -370,7 +373,7 @@ describe('the Graph page', () => {
     expect(toolbar().getByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
     cleanup();
 
-    room.mockReturnValue(STRUCTURE_ROOM);
+    room.mockReturnValue(TOOLBAR_ROOM);
     await ready(mount());
     for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
       expect(toolbar().getByRole('radio', { name })).toHaveTextContent(name);
@@ -1990,6 +1993,7 @@ describe('the Graph page while its tab moves to another page', () => {
     tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
     const tabId = tabs.getSnapshot().order[0] ?? '';
     tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } });
+    tabs.setPageState(tabId, CHOSE_RINGS);
     render(createElement(Shell, {
       registration: { plugin: { name: 'Omniview' } },
       tabs,
@@ -2115,5 +2119,113 @@ describe('the Graph page while its tab moves to another page', () => {
     });
 
     expect(made.at()).toBe(ELSEWHERE);
+  });
+});
+
+describe('the Graph page: the layout a tab starts in', () => {
+  it('draws Structure for a tab that chose nothing, asking for the facts of its cards in its first read, and keeps Rings for a tab that chose it', async () => {
+    const fresh = mount({ memory: {} });
+    await ready(fresh);
+    expect(screen.getByRole('radio', { name: 'Structure' })).toBeChecked();
+    expect(fresh.history.calls.neighbourhood[0]?.request.attributes).toEqual(HOST_FACTS);
+    cleanup();
+
+    const chosen = mount();
+    await ready(chosen);
+    expect(screen.getByRole('radio', { name: 'Rings' })).toBeChecked();
+    expect(chosen.history.calls.neighbourhood[0]?.request).not.toHaveProperty('attributes');
+  });
+
+  it('draws every resource of a source that answers none of the facts it was asked for, with no failure and no second read', async () => {
+    const made = mount({ memory: {} });
+    await ready(made);
+    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(made.history.calls.neighbourhood).toHaveLength(1);
+  });
+});
+
+describe('the Graph page: the details pane on a narrow page', () => {
+  const pane = () => screen.queryByRole('complementary', { name: 'Details' });
+  const toggle = () => screen.getByRole('button', { name: 'Details pane' });
+  const width = (of: number) => vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(of);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('starts closed, opens and closes by the toggle with the focus following, and Escape returns to the toggle', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    const user = userEvent.setup();
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('complementary', { name: 'Find and filter' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Graph of resources' })).toBeDefined();
+
+    toggle().focus();
+    await act(async () => {
+      await user.keyboard('{Enter}');
+    });
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(pane()).toHaveFocus();
+
+    await act(async () => {
+      await user.keyboard('{Escape}');
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
+
+    await act(async () => {
+      await user.click(toggle());
+    });
+    expect(pane()).not.toBeNull();
+    await act(async () => {
+      await user.click(toggle());
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
+  });
+
+  it('shows what was selected while it was closed, and keeps the choice with the tab', async () => {
+    width(DETAILS_ROOM - 1);
+    const made = mount({ memory: {} });
+    await ready(made);
+    await selectCentre();
+    expect(pane()).toBeNull();
+    await act(async () => {
+      await userEvent.setup().click(toggle());
+    });
+    expect(within(pane()!).getByRole('heading', { name: 'w1' })).toBeDefined();
+    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).toMatchObject({ details: 'open' });
+  });
+
+  it('stands open on a wide page, and gives the focus to the toggle when a narrowing page closes it', async () => {
+    // Only the observer of the page's own width is told: the kit's observers expect entries.
+    let resized: (() => void) | undefined;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe: (element: Element) => void;
+      readonly unobserve = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(notify: () => void) {
+        this.observe = (element) => {
+          if (element.hasAttribute('data-panes')) {
+            resized = notify;
+          }
+        };
+      }
+    });
+    const room = width(DETAILS_ROOM);
+    const made = mount({ memory: {} });
+    await ready(made);
+    pane()!.focus();
+
+    room.mockReturnValue(DETAILS_ROOM - 1);
+    act(() => {
+      resized?.();
+    });
+    expect(pane()).toBeNull();
+    expect(toggle()).toHaveFocus();
   });
 });

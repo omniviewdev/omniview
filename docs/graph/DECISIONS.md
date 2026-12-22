@@ -105,9 +105,13 @@ The extra WebGL2 trial failed fidelity in the guest. Both the X11 framebuffer an
 
 **Status is words and glyphs, never colour alone.** A card says the caller's word, and its role adds the glyph and the plain role word (`Failed to start (Error)`) to the accessible name; a stack or a folded group says the worst role among its members and how many of them have a problem, which are those in `attention` or `error` ("1 of 4 not healthy"; a member that runs, waits, is stopped or only informs is not counted); a fact with no role is drawn as the plain word; a fact that was not read, is stale (`last-seen`), removed, unavailable or only referred to is drawn with no mark and no word, never as healthy or stopped.
 
-## Rings remains the default (F8, Q3)
+## Structure is the default on the Graph page: decided (replaces F8, Q3)
 
-Keep Rings as the default for Graph Explore and Query result graphs. Structure (`flow`) is opt-in. The first-open schema map keeps its existing Rings drawing and reads; it does not offer Structure. Remembering the last choice across sessions belongs to the placements layout store, not F8.
+**Decided by the owner.** Graph Explore and Query result graphs start in Structure (`flow`) at every size; Rings is one click away, and a choice made in a tab is kept by the tab. The first-open schema map keeps its Rings drawing and reads; it does not offer Structure. Remembering the last choice across sessions still belongs to the placements layout store.
+
+**Why.** At the 250-resource cap Rings draws dots with no names, and it draws no status; Structure shows the same read as a few cards and stacks with counts (UX audit, findings 4 and 10).
+
+**What it costs.** Structure asks the host for recorded facts that Rings do not. A graph that carries facts is read again for changes, at most once in `FACTS_GAP_MS`, instead of applying the changes the host tells. For a window that does not hold the whole reach, the host admits every member of a walk that asks for facts before it applies the node budget, and the answer has no settled instant. A source that answers no facts gives cards without chips.
 
 ## The status line counts the connections that loop back (F13)
 
