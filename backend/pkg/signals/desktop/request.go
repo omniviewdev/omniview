@@ -25,6 +25,11 @@ const (
 	memberSignals  = "signals"
 	memberPluginID = "pluginId"
 	memberSession  = "session"
+	memberWhere    = "where"
+	memberValues   = "values"
+	memberInclude  = "include"
+	memberExclude  = "exclude"
+	memberStates   = "states"
 )
 
 const (
@@ -51,6 +56,75 @@ type watchRequest struct {
 	Window     windowRequest    `json:"window"`
 	IntervalMs int64            `json:"intervalMs"`
 }
+
+type openRequest struct {
+	Session string         `json:"session"`
+	Subject subjectRequest `json:"subject"`
+	Signal  string         `json:"signal"`
+	// Selection is nil when the request has none, which asks for the default sources.
+	Selection *selectionRequest `json:"selection"`
+	Since     int64             `json:"since"`
+	Tail      int64             `json:"tail"`
+	Follow    bool              `json:"follow"`
+	Previous  bool              `json:"previous"`
+}
+
+type selectionChange struct {
+	Selection selectionRequest `json:"selection"`
+}
+
+type selectionRequest struct {
+	Rules   []ruleRequest `json:"rules"`
+	Include []string      `json:"include"`
+	Exclude []string      `json:"exclude"`
+	Limit   int           `json:"limit"`
+}
+
+type ruleRequest struct {
+	DefaultsOnly bool            `json:"defaultsOnly"`
+	Text         string          `json:"text"`
+	Where        []filterRequest `json:"where"`
+}
+
+type filterRequest struct {
+	Key    string   `json:"key"`
+	Values []string `json:"values"`
+	Not    bool     `json:"not"`
+}
+
+type sourcesRequest struct {
+	Text   string                `json:"text"`
+	Where  []filterRequest       `json:"where"`
+	States []signals.SourceState `json:"states"`
+	Cursor string                `json:"cursor"`
+	Limit  int                   `json:"limit"`
+}
+
+type facetValuesRequest struct {
+	Key    string `json:"key"`
+	Text   string `json:"text"`
+	Cursor string `json:"cursor"`
+	Limit  int    `json:"limit"`
+}
+
+func (s selectionRequest) selection() signals.Selection {
+	var rules []signals.SourceRule
+	for _, rule := range s.Rules {
+		rules = append(rules, signals.SourceRule{DefaultsOnly: rule.DefaultsOnly, Text: rule.Text, Where: filtersOf(rule.Where)})
+	}
+	return signals.Selection{Rules: rules, Include: s.Include, Exclude: s.Exclude, Limit: s.Limit}
+}
+
+func filtersOf(requested []filterRequest) []signals.DimensionFilter {
+	var filters []signals.DimensionFilter
+	for _, filter := range requested {
+		filters = append(filters, signals.DimensionFilter(filter))
+	}
+	return filters
+}
+
+// maxStates is more than the words that a state of a source has.
+const maxStates = 16
 
 // maxIntervalMs is the longest interval that a watch may ask for, in milliseconds.
 const maxIntervalMs = int64(signals.MaxInterval / time.Millisecond)
@@ -158,6 +232,16 @@ func textBound(member string) int {
 		return signals.MaxIDBytes
 	case memberSession:
 		return sessionIDBytes
+	case "signal":
+		return signals.MaxNameBytes
+	case "text":
+		return signals.MaxSelectionTextBytes
+	case "key":
+		return signals.MaxSourceLabelKeyBytes
+	case memberValues:
+		return signals.MaxSourceLabelValueBytes
+	case memberInclude, memberExclude:
+		return signals.MaxSourceIDBytes
 	}
 	return signals.MaxSubjectEntryBytes
 }
@@ -230,6 +314,16 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		limit = signals.MaxSignals
 	case "scope":
 		limit = signals.MaxSubjectScope
+	case "rules":
+		limit = signals.MaxSelectionRules
+	case memberWhere:
+		limit = signals.MaxRuleFilters
+	case memberValues:
+		limit = signals.MaxFilterValues
+	case memberInclude, memberExclude:
+		limit = signals.MaxSelectionRefs
+	case memberStates:
+		limit = maxStates
 	}
 	for count := 0; s.decoder.More(); count++ {
 		if count == limit {
@@ -260,7 +354,9 @@ func isMember(name string) bool {
 	case "subject", memberSubjects, memberSignals, "window", "maxRows", "cursor", "mode", memberSession, "intervalMs",
 		memberPluginID, "route", "connection", "reference", "part", "kind", "name",
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
-		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order":
+		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
+		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
+		memberInclude, memberExclude, memberStates:
 		return true
 	}
 	return false

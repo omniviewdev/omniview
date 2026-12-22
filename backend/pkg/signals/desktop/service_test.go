@@ -88,6 +88,8 @@ type options struct {
 	policy  hub.Policy
 	sources func(access.Key) []access.Key
 	others  hubtest.Providers
+	// stream has the fixture's provider serve live sessions too.
+	stream *hubtest.StreamFake
 	// windows, retired and emit replace the one window of the fixture, its retirement and what is sent to it.
 	windows desktop.Windows
 	retired func(func(*invocation.Scope))
@@ -97,9 +99,12 @@ type options struct {
 func newFixture(t *testing.T, o options) *fixture {
 	t.Helper()
 	f := &fixture{windows: accesstest.NewWindows(), provider: hubtest.NewFake(), refused: map[string]error{}}
+	providers := hubtest.Providers{hubtest.Alpha: f.provider}
+	if o.stream != nil {
+		f.provider, providers[hubtest.Alpha] = o.stream.Fake, o.stream
+	}
 	f.provider.SetCatalog(fixtureCatalog())
 	f.provider.OnQuery(answerQuery)
-	providers := hubtest.Providers{hubtest.Alpha: f.provider}
 	for plugin, provider := range o.others {
 		providers[plugin] = provider
 	}
@@ -724,7 +729,9 @@ func TestNoBoundMethodReturnsAProvider(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, []string{"Ack", "Catalog", "Close", "ListSessions", "Query", "Read", "ServiceShutdown", "Watch"}, bound)
+	assert.Equal(t, []string{
+		"Ack", "Catalog", "Close", "ListFacetValues", "ListSessions", "ListSources", "Open", "Query", "Read", "ServiceShutdown", "UpdateSelection", "Watch",
+	}, bound)
 }
 
 // golden compares the JSON of answer with its file, which is what a window's codec is written from.

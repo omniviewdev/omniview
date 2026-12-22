@@ -39,15 +39,16 @@ import (
 const decimal = 10
 
 type reportJSON struct {
-	Kind     string       `json:"kind"`
-	Source   *sourceJSON  `json:"source,omitempty"`
-	SourceID string       `json:"sourceId,omitempty"`
-	Summary  *summaryJSON `json:"summary,omitempty"`
-	Retired  *retiredJSON `json:"retired,omitempty"`
-	Cause    string       `json:"cause,omitempty"`
+	Kind     string         `json:"kind"`
+	Source   *SessionSource `json:"source,omitempty"`
+	SourceID string         `json:"sourceId,omitempty"`
+	Summary  *summaryJSON   `json:"summary,omitempty"`
+	Retired  *retiredJSON   `json:"retired,omitempty"`
+	Cause    string         `json:"cause,omitempty"`
 }
 
-type sourceJSON struct {
+// SessionSource is one source of a live session, as a report and a page of sources say it.
+type SessionSource struct {
 	ID             string     `json:"id"`
 	Kind           string     `json:"kind"`
 	Label          string     `json:"label"`
@@ -92,15 +93,8 @@ func reportOf(event *signals.SessionEvent) reportJSON {
 	switch event.Kind {
 	case signals.SessionSource:
 		s := &event.Source
-		labels := make([][]string, 0, len(s.Labels))
-		for _, label := range s.Labels {
-			labels = append(labels, []string{label.Key, label.Value})
-		}
-		out.Source = &sourceJSON{
-			ID: s.ID, Kind: s.Kind, Label: s.Label, Labels: labels, Default: s.Default, State: string(s.State),
-			WaitingReason: string(s.WaitingReason), FailureCode: s.FailureCode, FailureMessage: s.FailureMessage,
-			EndedMessage: s.EndedMessage, Selected: s.Selected, Pinned: s.Pinned,
-		}
+		source := sessionSource(s)
+		out.Source = &source
 	case signals.SessionCaughtUp:
 		out.SourceID = event.SourceID
 	case signals.SessionSummary:
@@ -117,6 +111,19 @@ func reportOf(event *signals.SessionEvent) reportJSON {
 	case signals.SessionReady, signals.SessionEnded:
 	}
 	return out
+}
+
+// sessionSource is a source as a window is told it.
+func sessionSource(s *signals.SourceInfo) SessionSource {
+	labels := make([][]string, 0, len(s.Labels))
+	for _, label := range s.Labels {
+		labels = append(labels, []string{label.Key, label.Value})
+	}
+	return SessionSource{
+		ID: s.ID, Kind: s.Kind, Label: s.Label, Labels: labels, Default: s.Default, State: string(s.State),
+		WaitingReason: string(s.WaitingReason), FailureCode: s.FailureCode, FailureMessage: s.FailureMessage,
+		EndedMessage: s.EndedMessage, Selected: s.Selected, Pinned: s.Pinned,
+	}
 }
 
 // retiredSize is what a retirement costs on the wire, or more.

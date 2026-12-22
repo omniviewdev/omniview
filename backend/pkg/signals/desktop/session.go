@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -29,15 +30,23 @@ type session struct {
 	id    string
 	scope *invocation.Scope
 
-	// Guarded by Service.mu. queue is set before the hub is asked, and interest when the hub answered.
-	queue    *Queue
-	interest *hub.Interest
+	// Guarded by Service.mu. queue is set before the hub is asked, and feed when the hub answered.
+	queue *Queue
+	// feed is what of the hub sends to the queue: the interest of a watch or a live session, which live is as well.
+	feed closer
+	live *hub.Live
+	// watched says that the session is a watch, and end ends the context of a live one.
+	watched bool
+	end     context.CancelFunc
 	// gone says that the session was closed or its window retired: no call reaches it, and what is made for it afterwards is closed at once. Its id and its place stay held
 	// until what it sends has stopped.
 	gone bool
-	// refused says that the queue did not take an answer: the interest is to be closed.
+	// refused says that the queue did not take what it was given: the feed is to be closed.
 	refused bool
 }
+
+// closer is what a session closes of the hub, which returns without waiting for a provider.
+type closer interface{ Close() }
 
 // reserve holds the id and a place of the window for a session that is about to be made. An id is one session's at a time, whichever window holds it, since its topic goes to
 // every window. The call that makes it is part of the work that a shutdown waits for, which it says it has finished with s.work.Done.
@@ -59,7 +68,7 @@ func (s *Service) reserve(id string, scope *invocation.Scope) (*session, error) 
 	if held >= MaxSessions {
 		return nil, sessionError(hub.ClassTooLarge, sentenceTooManySessions)
 	}
-	made := &session{id: id, scope: scope, queue: nil, interest: nil, gone: false, refused: false}
+	made := &session{id: id, scope: scope, queue: nil, feed: nil, live: nil, watched: false, end: nil, gone: false, refused: false}
 	s.sessions[id] = made
 	s.work.Add(1)
 	return made, nil
@@ -75,16 +84,17 @@ func (s *Service) findLocked(id string, scope *invocation.Scope) *session {
 
 // ending is a session that was taken from its window, with what is to be released of it.
 type ending struct {
-	id       string
-	queue    *Queue
-	interest *hub.Interest
+	id    string
+	queue *Queue
+	feed  closer
+	end   context.CancelFunc
 }
 
 // takeLocked takes the session from its window. The caller releases it, under no lock.
 func (s *Service) takeLocked(taken *session) ending {
 	taken.gone = true
 	s.work.Add(1)
-	return ending{id: taken.id, queue: taken.queue, interest: taken.interest}
+	return ending{id: taken.id, queue: taken.queue, feed: taken.feed, end: taken.end}
 }
 
 // release ends what a session holds, and frees its id when nothing more of it is sent: what another session of the id is sent comes after. The queue is closed first, so that the
@@ -94,8 +104,11 @@ func (s *Service) release(taken ending) {
 	if taken.queue != nil {
 		taken.queue.Close()
 	}
-	if taken.interest != nil {
-		taken.interest.Close()
+	if taken.end != nil {
+		taken.end()
+	}
+	if taken.feed != nil {
+		taken.feed.Close()
 	}
 	if taken.queue != nil {
 		taken.queue.Wait()
@@ -120,7 +133,63 @@ func (s *Service) releaseAll(matches func(*session) bool) {
 	}
 }
 
-// abandon releases a session whose watch was not made, unless its window already took it.
+// start makes a session of the id for the window of scope, which ask asks the hub for. A session that is not made is not held, nor is one of a call that the page
+// cancelled: the page does not know of it.
+func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string, ask func(*session) error) error {
+	made, err := s.reserve(id, scope)
+	if err != nil {
+		return err
+	}
+	defer s.work.Done()
+	started := false
+	defer func() {
+		if !started {
+			s.abandon(made)
+		}
+	}()
+	// The window may have been retired since it was admitted, before there was a session for its retirement to find.
+	now, refused := s.scope(ctx)
+	if refused != nil {
+		return refused
+	}
+	if now != scope {
+		return windowError(invocation.ErrWindowUnavailable)
+	}
+	if err = ask(made); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return appError(err)
+	}
+	started = true
+	return nil
+}
+
+// refuse closes the feed of a session whose queue did not take what it was given. A feed that the hub has not returned yet is closed by whoever asked for it.
+func (s *Service) refuse(made *session) {
+	s.mu.Lock()
+	made.refused = true
+	feed := made.feed
+	s.mu.Unlock()
+	if feed != nil {
+		feed.Close()
+	}
+}
+
+// queueOf is the queue of a session, which sends on its topic.
+func (s *Service) queueOf(id string) (*Queue, error) {
+	topic := topicPrefix + id
+	queue, err := NewQueue(QueueConfig{
+		Emit:      func(payload string) { s.config.Emit(topic, payload) },
+		AfterFunc: func(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) },
+	})
+	if err != nil {
+		return nil, classError(hub.ClassFailed)
+	}
+	return queue, nil
+}
+
+// abandon releases a session that was not made, unless its window already took it.
 func (s *Service) abandon(made *session) {
 	s.mu.Lock()
 	if made.gone {

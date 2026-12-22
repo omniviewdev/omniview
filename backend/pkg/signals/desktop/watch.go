@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 )
 
@@ -25,34 +24,7 @@ func (s *Service) Watch(ctx context.Context, request string) error {
 	if !sessionID(in.Session) || in.IntervalMs < 0 || in.IntervalMs > maxIntervalMs {
 		return classError(hub.ClassInvalid)
 	}
-	made, err := s.reserve(in.Session, scope)
-	if err != nil {
-		return err
-	}
-	defer s.work.Done()
-	watching := false
-	defer func() {
-		if !watching {
-			s.abandon(made)
-		}
-	}()
-	// The window may have been retired since it was admitted, before there was a session for its retirement to find.
-	now, refused := s.scope(ctx)
-	if refused != nil {
-		return refused
-	}
-	if now != scope {
-		return windowError(invocation.ErrWindowUnavailable)
-	}
-	if err = s.watch(ctx, made, in); err != nil {
-		return err
-	}
-	// A page that cancelled the call does not know of the session.
-	if err = ctx.Err(); err != nil {
-		return appError(err)
-	}
-	watching = true
-	return nil
+	return s.start(ctx, scope, in.Session, func(made *session) error { return s.watch(ctx, made, in) })
 }
 
 // watch asks the hub for the reserved session.
@@ -66,18 +38,14 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 		return err
 	}
 	query.Current = current
-	topic := topicPrefix + made.id
-	queue, err := NewQueue(QueueConfig{
-		Emit:      func(payload string) { s.config.Emit(topic, payload) },
-		AfterFunc: func(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) },
-	})
+	queue, err := s.queueOf(made.id)
 	if err != nil {
-		return classError(hub.ClassFailed)
+		return err
 	}
 	s.mu.Lock()
 	gone := made.gone
 	if !gone {
-		made.queue = queue
+		made.queue, made.watched = queue, true
 	}
 	s.mu.Unlock()
 	if gone {
@@ -93,7 +61,7 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 	s.mu.Lock()
 	gone, refused := made.gone, made.refused
 	if !gone {
-		made.interest = interest
+		made.feed = interest
 		// Started under the lock, so that a shutdown waits for it.
 		s.work.Go(func() {
 			<-interest.Done()
@@ -114,15 +82,8 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 // sink gives the queue each answer of the watch. An answer that the queue does not take ends the watch: the queue has ended the session for the window, or is closed.
 func (s *Service) sink(made *session, queue *Queue) hub.Sink {
 	return func(_ context.Context, answer hub.Answer) {
-		if queue.Answer(answer.Frames, noDataOf(answer.NoData)) {
-			return
-		}
-		s.mu.Lock()
-		made.refused = true
-		interest := made.interest
-		s.mu.Unlock()
-		if interest != nil {
-			interest.Close()
+		if !queue.Answer(answer.Frames, noDataOf(answer.NoData)) {
+			s.refuse(made)
 		}
 	}
 }
