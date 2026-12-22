@@ -26,6 +26,9 @@ type Config struct {
 	Sources func(access.Key) []access.Key
 	// Preferences chooses the source of a signal that two claim. It is optional: a hub without it takes [NativeFirst].
 	Preferences Preferences
+	// Approver asks a person before an operation on datasource settings that sends a credential or changes where one is sent. It is optional: a hub without it does
+	// none of those.
+	Approver ConfigApprover
 }
 
 // Hub is the one reader of signals. Every call names the principal it is made for, and the hub asks the rules of package access what that principal may read before it
@@ -69,8 +72,11 @@ type Hub struct {
 	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
 	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
 	endShutdown context.CancelFunc
-	// work counts the goroutines that run a job or a poll, which Close waits for.
+	// work counts the goroutines that run a job or a poll, and the operations on settings, which Close waits for.
 	work sync.WaitGroup
+	// approver asks a person, and configuring is the operation on the settings of each plugin that has one running.
+	approver    ConfigApprover
+	configuring map[string]*configOp
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -97,6 +103,7 @@ func New(config Config) (*Hub, error) {
 	h.cursors = newCursors()
 	h.live = make(map[*Live]struct{})
 	h.liveShares = make(map[principalKey]int)
+	h.approver, h.configuring = config.Approver, make(map[string]*configOp)
 	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
 	return h, nil
 }
@@ -165,6 +172,9 @@ func (h *Hub) shut() []*Live {
 	for r := range h.readers {
 		h.retireReaderLocked(r, EndClosed)
 	}
+	for _, op := range h.configuring {
+		op.retire()
+	}
 	clear(h.catalogs)
 	h.cache.clear()
 	h.scheduleLocked()
@@ -213,6 +223,11 @@ func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 	for key := range h.cache.pairs {
 		if matches(key.owner) || matches(key.provider) {
 			h.cache.remove(key)
+		}
+	}
+	for _, op := range h.configuring {
+		if matches(op.key) {
+			op.retire()
 		}
 	}
 	told := h.endMatchingLocked(matches, cause)
