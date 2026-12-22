@@ -277,6 +277,26 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 - **The delete.** A family that declares `omniview/resource.delete.v1` has no entry in the catalog, and the relay still refuses the name. The hub's entry is the only one.
 - **Names.** Two family tools that write one MCP name are both left out of the catalog. `RegisterHub` refuses a second hub entry with the id or the MCP name of one it holds, and keeps the first. A hub entry beats a family tool: a family tool that writes the id or the MCP name of a hub entry is left out, whichever came first.
 
+## The host family types are in `toolcatalog`
+
+This changes host code. A plugin is not rebuilt for it. No SDK change goes with it. The tool catalog (`backend/pkg/toolcatalog`) is a leaf package that `actions` imports, and the family interface and its types live there. No alias is left.
+
+| Before | Now |
+| --- | --- |
+| `actions.HostFamily` | `toolcatalog.HostTools` |
+| `actions.MCPHostTool` | `toolcatalog.HostTool` |
+| `actions.MCPHostHandler` | `toolcatalog.HostHandler` |
+| `actions.MCPHostResult`, with its embedded `MCPReply` field | `toolcatalog.HostResult`, with its embedded `Reply` field |
+| `actions.MCPReply` | `toolcatalog.Reply` |
+| `actions.MCPText` | `toolcatalog.Text` |
+| `actions.MCPErrorReply` | `toolcatalog.ErrorReply` |
+| `actions.MCPJSONReply` | `toolcatalog.JSONReply` |
+| `actions.MCPEligible` | `toolcatalog.Eligible` |
+| `mcprelay.PluginGated` | `toolcatalog.PluginGated` |
+| `mcprelay.SessionEnder` | `toolcatalog.SessionEnder` |
+
+Each graph tool and each development tool now declares `Keywords`, so its descriptor digest differs from the one an earlier build made. The host compares these digests only within one run. No tool name, description, schema or reply changes.
+
 ## Name an action's target one way
 
 This changes host code and the host's UI. A plugin is not rebuilt for it. No SDK change goes with it.

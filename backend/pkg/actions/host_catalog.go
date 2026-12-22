@@ -15,35 +15,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const hostCatalogObserveSpan = "actions.host_catalog.observe"
-
-// HostFamily is a family of tools the host serves itself, beside the plugins'
-// own. A family declares descriptors with host-only handlers that report a
-// native outcome. The relay lists and governs them as it does a plugin's: the
-// policy's switch keyed by ID, the same presets and consent. It names them by
-// the host id rule, not a plugin's: the id of a descriptor is
-// omniview/<area>.<verb>.v<major> and its name in MCP is omniview_<area>_<verb>
-// (ident.HostActionID). A descriptor with an id of any other form is not
-// offered. What differs from a plugin's is trust: a family is host code, so its
-// annotations are the host's word, which the read-only preset and the defaults
-// of consent rely on, and a plugin's tool cannot take one of its names.
-type HostFamily interface {
-	// ID names the family in the policy, as a plugin's ID does. The families of the host are all ident.HostPlugin, the plugin id that every host id is under.
-	ID() string
-	// Name is what a person reads for the family.
-	Name() string
-	// Tools are the family's tools now. They are asked again after the
-	// function given to Subscribe is called.
-	Tools() []MCPHostTool
-	// Subscribe calls changed after Tools changed, and answers the function
-	// that stops it.
-	Subscribe(changed func()) func()
-}
 
 // HostRunner says who runs a host entry.
 type HostRunner int
@@ -131,7 +109,7 @@ type HostCatalog struct {
 
 // hostFamilyState is what the catalog last read of a family: the entries that passed their own checks, and the count that did not.
 type hostFamilyState struct {
-	family   HostFamily
+	family   toolcatalog.HostTools
 	entries  []HostEntry
 	rejected int
 	// isQueued says the family is in the catalog's queue.
@@ -140,7 +118,7 @@ type hostFamilyState struct {
 
 // NewHostCatalog subscribes to each family's changes and reads nothing: the families are read at the first use of the list, so that a family that
 // answers from the host's state is asked when that state is loaded. Close the catalog to stop the subscriptions.
-func NewHostCatalog(families ...HostFamily) *HostCatalog {
+func NewHostCatalog(families ...toolcatalog.HostTools) *HostCatalog {
 	catalog := &HostCatalog{
 		mu: sync.RWMutex{}, observed: false, ready: nil, reading: false, queued: nil, families: make([]*hostFamilyState, 0, len(families)), hub: nil, list: nil,
 		dropped: 0, revision: 0, listeners: nil, nextID: 0, stops: nil, closed: false,
@@ -435,7 +413,7 @@ func hostEntryHeld(entry *HostEntry, held map[string]struct{}) bool {
 }
 
 // observeFamily reads a family's tools and keeps the ones that pass the checks a plugin's descriptor does, sorted by id. It counts the rest.
-func observeFamily(family HostFamily) ([]HostEntry, int) {
+func observeFamily(family toolcatalog.HostTools) ([]HostEntry, int) {
 	tools := family.Tools()
 	entries := make([]HostEntry, 0, len(tools))
 	rejected := 0

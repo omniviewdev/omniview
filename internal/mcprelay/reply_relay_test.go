@@ -10,9 +10,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -196,11 +196,11 @@ func TestPluginToolReplyThroughTheRelayObeysTheSize(t *testing.T) {
 }
 
 // stringReply is the reply that the relay makes of a plugin's action that answers the string text: the encoded value as the text and as the structured content.
-func stringReply(t testing.TB, text string) *actions.MCPReply {
+func stringReply(t testing.TB, text string) *toolcatalog.Reply {
 	t.Helper()
 	encoded, err := json.Marshal(resourcev2.Value{Kind: "string", String: text})
 	require.NoError(t, err)
-	return &actions.MCPReply{Content: []actions.MCPText{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: ""}
+	return &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: string(encoded)}}, StructuredContent: encoded, IsError: false, ErrorCode: ""}
 }
 
 // TestPluginActionErrorThroughTheRelayIsTheHostsSentence: a plugin's action that fails is the host's sentence and nothing of the plugin's text, at most the size as written.

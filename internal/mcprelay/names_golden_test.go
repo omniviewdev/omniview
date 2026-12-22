@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
@@ -22,7 +22,7 @@ func TestToolNamesOfTheFixtureEstateAreStable(t *testing.T) {
 		"gadgets":          {pluginDescriptor("Upper", sdkaction.ScopePlugin)},
 		"widgets-and-more": {pluginDescriptor("tool", sdkaction.ScopePlugin)},
 	}
-	families := []actions.HostFamily{hostFamilyOf("omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v1")}
+	families := []toolcatalog.HostTools{hostFamilyOf("omniview/graph.find.v1", "omniview/dev.plugins.v1", "omniview/graph.action_runs.v1")}
 	var groups []ToolInfo
 	groups = append(groups, resourceGroupTools("kubernetes", "Kubernetes")...)
 	groups = append(groups, resourceGroupTools("acme-widgets.v2", "Acme widgets")...)

@@ -16,11 +16,11 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -29,7 +29,7 @@ import (
 
 // called is the reply of a call that ran on a goroutine of its own.
 type called struct {
-	reply actions.MCPHostResult
+	reply toolcatalog.HostResult
 	err   error
 }
 
@@ -219,7 +219,7 @@ func TestFollowOnlyReturnsForProjectedChanges(t *testing.T) {
 				w.pool.limit = access.CallLimit(invocation.KindAgent)
 				follow := followOf(t, w.window(connectionScope()))
 				args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 30})
-				run := func(hiddenInput bool) (actions.MCPHostResult, time.Duration) {
+				run := func(hiddenInput bool) (toolcatalog.HostResult, time.Duration) {
 					start := w.clock.Now()
 					finished := w.callAsync(agent(), "changes", args)
 					synctest.Wait()
@@ -247,7 +247,7 @@ func TestFollowOnlyReturnsForProjectedChanges(t *testing.T) {
 						return got.reply, w.clock.Now().Sub(start)
 					default:
 						t.Fatal("the original deadline was extended")
-						return actions.MCPHostResult{}, 0
+						return toolcatalog.HostResult{}, 0
 					}
 				}
 				without, quiet := run(false)

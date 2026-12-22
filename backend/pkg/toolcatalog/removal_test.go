@@ -76,7 +76,7 @@ func removalGates() []removalGate {
 			found:   `EventToolsChanged  = "mcp/tools_changed"`, clean: `EventConfigChanged = "mcp/config_changed"`,
 		},
 		{
-			name: "no HostFamily interface in the actions package", phase: "TC2",
+			name: "no HostFamily interface in the actions package", phase: "TC2", on: true,
 			dirs:    []string{"backend/pkg/actions"},
 			pattern: regexp.MustCompile(`\btype HostFamily interface\b`),
 			found:   `type HostFamily interface {`, clean: `type HostRunner int`,

@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -239,36 +240,36 @@ type outputFamily struct {
 func (f *outputFamily) ID() string              { return "omniview" }
 func (f *outputFamily) Name() string            { return "Omniview" }
 func (f *outputFamily) Subscribe(func()) func() { return func() {} }
-func (f *outputFamily) answer(v any) (actions.MCPHostResult, error) {
-	reply, err := actions.MCPJSONReply(v)
-	return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+func (f *outputFamily) answer(v any) (toolcatalog.HostResult, error) {
+	reply, err := toolcatalog.JSONReply(v)
+	return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 }
 
-func (f *outputFamily) Tools() []actions.MCPHostTool {
-	tool := func(id, description string, effect sdkaction.Effect, output *sdkaction.Schema, answer func() (actions.MCPHostResult, error)) actions.MCPHostTool {
-		return actions.MCPHostTool{
+func (f *outputFamily) Tools() []toolcatalog.HostTool {
+	tool := func(id, description string, effect sdkaction.Effect, output *sdkaction.Schema, answer func() (toolcatalog.HostResult, error)) toolcatalog.HostTool {
+		return toolcatalog.HostTool{
 			Descriptor: sdkaction.Descriptor{ID: id, Description: description, Scope: sdkaction.ScopePlugin, Effect: effect, ParamsSchema: closedFixtureSchema(nil), OutputSchema: output},
-			Handler:    func(context.Context, json.RawMessage) (actions.MCPHostResult, error) { return answer() },
+			Handler:    func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) { return answer() },
 		}
 	}
-	confirmed := func(t actions.MCPHostTool) actions.MCPHostTool {
+	confirmed := func(t toolcatalog.HostTool) toolcatalog.HostTool {
 		t.Confirmation = &sdkaction.Confirmation{Title: "Scale", Message: "This changes the fixture.", Label: "Scale"}
 		return t
 	}
-	return []actions.MCPHostTool{
-		tool("omniview/fixture.ping.v1", "answers its schema", sdkaction.EffectRead, pingOutput(), func() (actions.MCPHostResult, error) {
+	return []toolcatalog.HostTool{
+		tool("omniview/fixture.ping.v1", "answers its schema", sdkaction.EffectRead, pingOutput(), func() (toolcatalog.HostResult, error) {
 			return f.answer(map[string]any{"pong": true})
 		}),
-		tool("omniview/fixture.things.v1", "answers a member that the text fills", sdkaction.EffectRead, thingsOutput(), func() (actions.MCPHostResult, error) {
+		tool("omniview/fixture.things.v1", "answers a member that the text fills", sdkaction.EffectRead, thingsOutput(), func() (toolcatalog.HostResult, error) {
 			if text, hostile := f.say.hostile(); hostile {
 				return f.answer(map[string]any{"label": text, "count": 1})
 			}
 			return f.answer(map[string]any{"count": 3, "label": "things"})
 		}),
-		tool("omniview/fixture.vault.v1", "answers what redaction makes invalid", sdkaction.EffectRead, vaultOutput(), func() (actions.MCPHostResult, error) {
+		tool("omniview/fixture.vault.v1", "answers what redaction makes invalid", sdkaction.EffectRead, vaultOutput(), func() (toolcatalog.HostResult, error) {
 			return f.answer(map[string]any{"name": "db", "password": "correct-horse"})
 		}),
-		confirmed(tool("omniview/fixture.scale.v1", "changes something and answers what redaction makes invalid", sdkaction.EffectDestructive, vaultOutput(), func() (actions.MCPHostResult, error) {
+		confirmed(tool("omniview/fixture.scale.v1", "changes something and answers what redaction makes invalid", sdkaction.EffectDestructive, vaultOutput(), func() (toolcatalog.HostResult, error) {
 			f.scaled.Add(1)
 			return f.answer(map[string]any{"name": "db", "password": "correct-horse"})
 		})),
@@ -321,7 +322,7 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	hub.declared["alpha"][1].Effect = sdkaction.EffectWrite
 	connections.actions = hub
 	h := hostHarness(t, graph, nil, func(options *Options) {
-		options.HostTools = []actions.HostFamily{graph, devService.MCPTools(), outputs}
+		options.HostTools = []toolcatalog.HostTools{graph, devService.MCPTools(), outputs}
 		options.Authority = authority
 		options.Connections = connections
 		options.Logs = logs

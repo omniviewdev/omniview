@@ -17,11 +17,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout/agentouttest"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -204,7 +204,7 @@ func replyKinds(fill string) []replyKind {
 			return pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "conn-1", textReply(strings.Repeat(fill, 400<<10)))
 		}},
 		{name: "a plugin tool's text and structured content", kind: kindTool, make: func(ctx context.Context) (*mcp.CallToolResult, error) {
-			return pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "conn-1", &actions.MCPReply{Content: []actions.MCPText{{Text: strings.Repeat(fill, 6<<10)}},
+			return pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "conn-1", &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: strings.Repeat(fill, 6<<10)}},
 				StructuredContent: encodedMember(strings.Repeat(fill, 6<<10))})
 		}},
 	}
@@ -655,7 +655,7 @@ func TestReplyRemovesCredentials(t *testing.T) {
 	require.NoError(t, err)
 	connections, err := connectionsResult(ctx, fixtureName, []connectionListing{{ID: "c", Name: url, Description: token, Labels: map[string]any{"auth": bearer}}})
 	require.NoError(t, err)
-	tool, err := pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "", &actions.MCPReply{Content: []actions.MCPText{{Text: token}}, StructuredContent: json.RawMessage(`{"password":"hunter2","url":"` + url + `","count":3}`)})
+	tool, err := pluginToolResult(ctx, ToolInfo{PluginID: fixtureName}, "", &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: token}}, StructuredContent: json.RawMessage(`{"password":"hunter2","url":"` + url + `","count":3}`)})
 	require.NoError(t, err)
 	for name, result := range map[string]*mcp.CallToolResult{"logs": logs, "events": events, "connections": connections, "a plugin tool": tool} {
 		shown := replyBlock(t, result) + string(structuredOf(t, result))
@@ -702,7 +702,7 @@ func TestRedactJSON(t *testing.T) {
 // TestReplyRedactsEveryShapeInTextAndStructuredContent: the same redaction applies to the text and to the structured content.
 func TestReplyRedactsEveryShapeInTextAndStructuredContent(t *testing.T) {
 	structured := `{"password":"correct horse","secret":["tail-one","tail-two"],"token":{"kind":"string","value":"tail-three"},"ok":"fine"}`
-	result, err := pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: fixtureName}, "", &actions.MCPReply{StructuredContent: json.RawMessage(structured)})
+	result, err := pluginToolResult(sizedContext(agentout.DefaultResponseBytes), ToolInfo{PluginID: fixtureName}, "", &toolcatalog.Reply{StructuredContent: json.RawMessage(structured)})
 	require.NoError(t, err)
 	for _, shown := range []string{string(structuredOf(t, result)), replyBlock(t, result)} {
 		for _, leaked := range []string{"horse", "correct", "tail-one", "tail-two", "tail-three"} {
@@ -727,7 +727,7 @@ func TestPluginToolRepliesAreFittedWhole(t *testing.T) {
 		require.True(t, isRefusal(t, over))
 		require.NotContains(t, replyBlock(t, over), "aaaa", "nothing of the text is shown")
 
-		half, err := pluginToolResult(ctx, tool, "", &actions.MCPReply{Content: []actions.MCPText{{Text: strings.Repeat("a", size/2)}},
+		half, err := pluginToolResult(ctx, tool, "", &toolcatalog.Reply{Content: []toolcatalog.Text{{Text: strings.Repeat("a", size/2)}},
 			StructuredContent: json.RawMessage(`{"k":"` + strings.Repeat("s", size/2) + `"}`)})
 		require.NoError(t, err)
 		require.True(t, isRefusal(t, half), "text and structured content are counted together")

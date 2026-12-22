@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -47,6 +47,16 @@ func requireClosed(t *testing.T, id string, raw []byte) {
 		}
 	}
 	walk("", schema)
+}
+
+// Each tool declares the words a search matches besides its label and description, under the SDK's rules for them.
+func TestEveryToolOfTheFamilyDeclaresKeywords(t *testing.T) {
+	w := newWorld(t, false)
+	for _, tool := range w.family.Tools() {
+		require.NotEmpty(t, tool.Keywords, tool.ID)
+		require.NoError(t, sdkaction.ValidateKeywords(tool.Keywords), tool.ID)
+		require.NoError(t, sdkaction.Validate(tool.Descriptor), tool.ID)
+	}
 }
 
 // The tools an agent is offered, by id and name, with what each says of itself and the schema of what it takes: pinned, as they are what an agent reads before it calls anything.
@@ -320,7 +330,7 @@ func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
 func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	w := newWorld(t, false)
 	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs", "statement"} {
-		with := func(id string) actions.MCPHostResult {
+		with := func(id string) toolcatalog.HostResult {
 			arguments := map[string]any{"connections": connectionsArg(id)}
 			switch verb {
 			case "find":
