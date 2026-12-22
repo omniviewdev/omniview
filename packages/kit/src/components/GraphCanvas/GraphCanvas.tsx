@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
@@ -23,6 +23,7 @@ import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
 import type { FlowOptions, GraphLayout, PlacedEdge, PlacedNode } from './layout';
+import { layoutEngine } from './layoutClient';
 import { graphZoom, type GraphZoom } from './levels';
 import { buildModel, type GraphModel } from './model';
 import { placementFrames, type MotionScene } from './motion';
@@ -656,7 +657,9 @@ function memberLabels(rows: readonly GraphRow[], ids: readonly string[]) {
 type Measures = { readonly size: GraphSize; readonly host: GraphSize };
 const UNMEASURED: Measures = { size: { width: 0, height: 0 }, host: { width: 0, height: 0 } };
 
-function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; readonly label: string; readonly root: RefObject<HTMLDivElement | null> }) {
+type BodyProps = { readonly canvas: ReadyProps; readonly label: string; readonly root: RefObject<HTMLDivElement | null> };
+
+function ReadyBody({ canvas, label, root }: BodyProps) {
   const { edges, kinds, nouns, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, boundaries, steps = 2, legend, animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onCollapse, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const [inspecting, setInspecting] = useState(false);
   const localView = layout === 'flow' && onViewChange === undefined && canvas.view !== 'list';
@@ -903,7 +906,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     direction: direction ?? 'right', boundaries, visibleIds, onCollapse: controlledGroups && !engineOn ? requestGroup : undefined,
   });
   // Chips repaint at most once a frame and four times a second for each card. Only a live picture of a flow has any to pace.
-  const paced = useChipCadence(drawing?.scene, layout === 'flow' && view === 'graph' && time === 'live');
+  const paced = useChipCadence(drawing?.scene, layout === 'flow' && view === 'graph' && time === 'live' && !blank);
   const scene = useDecoratedScene(paced, decoration);
   // Moving the keyboard changes which focus a frame command restores. It must not invalidate
   // the spoken index on every key press, or let a previous observation's labels stay on screen.
@@ -1387,31 +1390,57 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     const next = now.size.width === size.width && now.size.height === size.height && now.host.width === host.width && now.host.height === host.height ? undefined : now;
     if (interacting()) {
       pendingSize.current = next;
+    } else if (next !== undefined && blank) {
+      // Nothing is drawn yet that a new size could leave wrong: the tools and the request for the layout can be rendered in steps.
+      startTransition(() => {
+        setMeasures(next);
+      });
     } else if (next !== undefined) {
       setMeasures(next);
     }
   });
   // A new drawing is fitted as it is rendered, and the footer that arrives in the same commit takes height from the box it was fitted to. Once for each new
   // drawing, before it is painted, fit a view the person has not moved to the box as it now is. Later changes of the footer never move the view.
-  const fitCommitted = useEffectEvent(() => {
+  const fitCommitted = useEffectEvent((fittedTo: GraphSize) => {
     const element = box.current;
     if (element === null || stays || held === undefined || held.moved || content === undefined || interacting()) {
       return;
     }
 
     const now: GraphSize = { width: element.clientWidth, height: element.clientHeight };
-    if (now.width === size.width && now.height === size.height) {
+    if (now.width === fittedTo.width && now.height === fittedTo.height) {
       return;
     }
 
     const outer = root.current ?? element;
     const hostNow: GraphSize = { width: outer.clientWidth, height: outer.clientHeight };
+    const fitted = fitContent(content, now, readable);
     setMeasures({ size: now, host: hostNow });
-    setHeld({ ...held, host: hostNow, viewport: fitContent(content, now, readable) });
+    setHeld({ ...held, host: hostNow, viewport: fitted });
+    // The frame that is being made shows the pose already; the commit that follows it only has the same pose to write.
+    if (camera.current !== null && desired.current === undefined) {
+      camera.current.style.transform = cameraTransform(fitted);
+      paintScale(camera.current, fitted.k);
+      painted.current = fitted;
+    }
   });
+  const frameFits = !engineOn && layoutEngine() !== undefined;
+  const fitSize = useEffectEvent(() => size);
   useLayoutEffect(() => {
-    fitCommitted();
-  }, [held?.key]);
+    const fittedTo = fitSize();
+    if (!frameFits) {
+      fitCommitted(fittedTo);
+      return undefined;
+    }
+
+    // A drawing from the worker is fitted in the frame that shows it, where the browser lays the page out anyway, and not in the commit's own task.
+    const frame = requestAnimationFrame(() => {
+      fitCommitted(fittedTo);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [held?.key, frameFits]);
   // A canvas that waits for its first answer has nothing to fit. The observer's first report, which comes in the same frame as the mount's own layout, measures it
   // without a layout and a render inside the mount.
   const measureMount = useEffectEvent((element: HTMLDivElement) => {
@@ -2570,6 +2599,34 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 }
 
 /**
+ * A flow that waits for its worker has nothing to show yet, and the first run of the canvas's own code is most of its mount. That runs in the task after the one the
+ * host mounts it in, and React stops for input and paint between its steps. Until then the canvas is its ground and the host's banners.
+ */
+function ReadyGate({ canvas, label, root }: BodyProps) {
+  const { layout, view, overlay, overlayAt } = canvas;
+  const [open, setOpen] = useState(() => layout !== 'flow' || view === 'list' || layoutEngine() === undefined);
+  useEffect(() => {
+    startTransition(() => {
+      setOpen(true);
+    });
+  }, []);
+  if (open) {
+    return <ReadyBody canvas={canvas} label={label} root={root} />;
+  }
+
+  const banner = overlay ? <div className={styles.banner} data-ov-at={overlayAt ?? 'top'}>{overlay}</div> : null;
+  return (
+    <>
+      <div className={styles.tools}>
+        {overlayAt === 'bottom' ? null : banner}
+        <div className={styles.toolRow} />
+      </div>
+      <div className={styles.footer}>{overlayAt === 'bottom' ? banner : null}</div>
+    </>
+  );
+}
+
+/**
  * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input and kept where it is while it changes (see `layout` and `fit`), with pan and zoom, a keyboard model, a text alternative
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
@@ -2615,7 +2672,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </Notice>
         </div>
       ) : null}
-      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} root={root} /> : null}
+      {props.state === 'ready' ? <ReadyGate canvas={props} label={label} root={root} /> : null}
       {props.state !== 'ready' && overlay ? (
         <div className={styles.overlay} data-ov-at={overlayAt}>
           {overlay}

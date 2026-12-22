@@ -376,6 +376,10 @@ describe('GraphCanvas: the mount of a flow that waits for its worker', () => {
 });
 
 describe('GraphCanvas: the first draw from a worker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('is fitted to the box that is left once the footer has arrived', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
       const footer = this.getAttribute('aria-roledescription') === 'graph' && this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
@@ -405,6 +409,14 @@ describe('GraphCanvas: the first draw from a worker', () => {
     const stacked = Array.from({ length: 7 }, (_, i) => node(`s${i}`, { kind: 'host', form: undefined }));
     const all = [...props(ids).nodes, ...leaves, ...stacked];
     const edges = [...props(ids).edges, ...[...leaves, ...stacked].map(({ id }) => link('hub', id))];
+    const frames = new Set<() => void>();
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frames.add(frame);
+      return frame;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (frame: () => void) => {
+      frames.delete(frame);
+    });
     const { container } = render(<GraphCanvas {...props(ids)} nodes={all} edges={edges} />);
     const observe = () => {
       act(() => {
@@ -416,12 +428,19 @@ describe('GraphCanvas: the first draw from a worker', () => {
 
     observe();
     settle();
-    observe();
     expect(container.querySelector('[data-ov-part="reductions"]')).not.toBeNull();
-    const first = camera(container)!.style.transform;
+    // The browser runs the callbacks of the frame that shows the drawing before it paints: what they leave on the camera is what is seen first.
+    let shown: string | undefined;
+    act(() => {
+      for (const frame of [...frames]) {
+        frame();
+      }
+
+      shown = camera(container)!.style.transform;
+    });
+    observe();
     fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
-    expect(camera(container)!.style.transform).toBe(first);
-    vi.unstubAllGlobals();
+    expect(shown).toBe(camera(container)!.style.transform);
   });
 });
 
