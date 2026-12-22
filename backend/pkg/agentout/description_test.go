@@ -130,6 +130,29 @@ func TestACredentialThatOneReadingMissesIsNotShown(t *testing.T) {
 	}
 }
 
+// A line break or a control character within a document does not turn its keys off, and a value that a quote opens is
+// hidden to where the quote ends it, on whatever line.
+func TestALineBreakWithinADocumentOrAQuotedValueHidesNothingLess(t *testing.T) {
+	for name, text := range map[string]string{
+		"a control and a next line in a value": "{\"cookie\":\"\x00a\u0085opaque\"}",
+		"a control and a next line elsewhere":  "{\"secretName\":\"opaque\",\"note\":\"a\x00b\u0085c\"}",
+		"a control in a key":                   "{\"to\x00ken\":[\"opaque\"],\"note\":\"a\u0085b\"}",
+		"a quoted value of two lines":          "password: \"first\nopaque\"",
+		"a single-quoted value of two lines":   "password: 'first\nopaque'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, shown := range every(text) {
+				require.NotContains(t, shown, "opaque", "%q", text)
+			}
+		})
+	}
+	// A quote that never closes hides all of the text, not half of the value.
+	for _, text := range []string{"password: \"first\nopaque", "password: 'first\nopaque"} {
+		require.Equal(t, "[REDACTED]", Description(text))
+		require.Equal(t, "[REDACTED]", Inline(text, LabelBytes))
+	}
+}
+
 // The documents within a text are read within bounds: a text with more of them, or more to look through, than is read is
 // not shown. Brackets that hold no string hold no name and no value, and do not count.
 func TestATextWithMoreDocumentsThanAreReadIsNotShown(t *testing.T) {

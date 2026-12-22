@@ -6,6 +6,28 @@ import "regexp"
 // from Secret up to To.
 type Span struct{ From, Secret, To int }
 
+// rule is a pattern of [Redact]: what it writes for a match, and how many bytes of a match follow the credential.
+type rule struct {
+	pattern *regexp.Regexp
+	with    string
+	after   int
+}
+
+// rules are the patterns that Redact applies, in this order, and Spans looks for. A pattern with a group keeps what the
+// group matched, which precedes the credential.
+func rules() [7]rule {
+	const kept = "${1}" + redacted
+	return [...]rule{
+		{pattern: urlUserinfo, with: kept + "@", after: len("@")},
+		{pattern: urlQuery, with: kept, after: 0},
+		{pattern: bearer, with: kept, after: 0},
+		{pattern: keyQuotedDouble, with: kept, after: 0},
+		{pattern: keyQuotedSingle, with: kept, after: 0},
+		{pattern: keyValue, with: kept, after: 0},
+		{pattern: tokenShape, with: redacted, after: 0},
+	}
+}
+
 // Spans returns what the patterns of [Redact] find in text, each pattern over the text as it is given and not as another
 // left it, with the matches of one pattern that begin within one another: "Bearer token: x" holds two credentials, and
 // replacing the first leaves nothing that names the second. A caller replaces the union of what is found.
@@ -16,16 +38,9 @@ func Spans(text string, limit int) ([]Span, int, bool) {
 	if !couldCarryCredential(text) {
 		return nil, 0, true
 	}
-	// The patterns of redactPatterns; after is how many bytes of a match follow the credential.
-	patterns := [...]struct {
-		pattern *regexp.Regexp
-		after   int
-	}{
-		{urlUserinfo, len("@")}, {urlQuery, 0}, {bearer, 0}, {keyQuotedDouble, 0}, {keyQuotedSingle, 0}, {keyValue, 0}, {tokenShape, 0},
-	}
 	var spans []Span
 	rescanned := 0
-	for _, p := range patterns {
+	for _, p := range rules() {
 		for at := 0; at < len(text); {
 			loc := p.pattern.FindStringSubmatchIndex(text[at:])
 			if loc == nil {

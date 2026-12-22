@@ -165,7 +165,7 @@ func TestNoListingShowsASplitCredential(t *testing.T) {
 		info := toolInfo("fixture-plugin", words, sdkaction.Descriptor{
 			ID: "mark", Label: words, Description: words, Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
 			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}}),
-		}, pluginTool)
+		}, toolcatalog.PluginKind)
 		require.Equal(t, StatusOK, info.Status)
 		shown, err := json.Marshal([]any{
 			mcpResource(spec), mcpTool(info), listConnectionsInfo("fixture-plugin", words).Title,

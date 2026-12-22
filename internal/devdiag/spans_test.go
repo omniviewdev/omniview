@@ -31,6 +31,34 @@ func TestSpansFindsMatchesThatBeginWithinOneAnother(t *testing.T) {
 	}
 }
 
+// Each pattern finds a credential that no other does, and Redact removes what Spans finds: the two apply one list.
+func TestEveryPatternOfRedactIsInSpans(t *testing.T) {
+	for name, text := range map[string]string{
+		"userinfo":            "https://user:opaque@example.test",
+		"query":               "https://example.test/a?x=opaque",
+		"bearer":              "Bearer opaque",
+		"double-quoted value": `password: "first opaque"`,
+		"single-quoted value": `password: 'first opaque'`,
+		"key and value":       "password=opaque",
+		"token shape":         "ghp_0123456789abcdefghijopaque",
+	} {
+		t.Run(name, func(t *testing.T) {
+			spans, _, complete := Spans(text, math.MaxInt)
+			require.True(t, complete)
+			at := strings.Index(text, "opaque")
+			require.Condition(t, func() bool {
+				for _, s := range spans {
+					if s.Secret <= at && at+len("opaque") <= s.To {
+						return true
+					}
+				}
+				return false
+			}, "%v", spans)
+			require.NotContains(t, Redact(text), "opaque")
+		})
+	}
+}
+
 // What is looked at again is counted and bounded.
 func TestSpansStopsAtItsLimit(t *testing.T) {
 	_, rescanned, complete := Spans(strings.Repeat("bearer ", 100), 10)

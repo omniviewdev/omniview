@@ -221,14 +221,20 @@ func (r *reading) examine(v view, depth int, hide bool) {
 		return
 	}
 	shown := v.canonical(false)
-	if isValue(shown.text) {
-		r.document(v, shown, depth, hide)
+	// With its lines joined by spaces, at the same offsets: a line break within a string leaves no document, and ends a
+	// value that a quote opened for the patterns, though not for whom the text is given to.
+	joined := view{text: strings.ReplaceAll(shown.text, "\n", " "), at: shown.at, base: shown.base}
+	if isValue(joined.text) {
+		r.document(v, joined, depth, hide)
 		return
 	}
-	// As it is shown; then as it is written, and with a space for what is invisible. A reading line by line finds nothing
-	// that these do not: a match that reaches across a line break, which a shorter one could hide behind, hides nothing and
-	// closes the text, and matches that begin within one another are all found.
+	// As it is shown; then joined, as it is written, and with a space for what is invisible. A reading line by line finds
+	// nothing that these do not: a match that reaches across a line break, which a shorter one could hide behind, hides
+	// nothing and closes the text, and matches that begin within one another are all found.
 	r.match(shown, hide)
+	if joined.text != shown.text {
+		r.match(joined, false)
+	}
 	if v.text != shown.text {
 		r.match(v, false)
 		r.fragments(v, depth)
