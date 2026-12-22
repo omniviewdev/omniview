@@ -674,7 +674,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.action.id` | string | - | pseudonymous | crash reports, bundles, sampled traces | core |  |
 | `omniview.action.outcome` | string | - | technical | yes, at the consented level | core | legacy dialect of a contract key; migrate |
 | `omniview.action.stage` | string | - | technical | yes, at the consented level | core |  |
-| `omniview.app.state` | enum | active, idle, background | technical | yes, at the consented level | core | app state during a CPU sample (plans/06 section 2.1) |
+| `omniview.app.state` | enum | active, idle, background, connecting | technical | yes, at the consented level | core | state that held for most of a CPU sample, or connecting when any of it lay in the two minutes after a connection opened (plans/06 section 2.1) |
 | `omniview.build.commit` | string | - | local | no (local only) | core | build revision retained on local host metrics for performance comparisons |
 | `omniview.build_date` | string | - | public | yes, at the consented level | core |  |
 | `omniview.channel` | enum | feature-ui-next | public | yes, at the consented level | core | release channel of the packaged UI Next desktop on hosted telemetry |
@@ -707,7 +707,7 @@ The log message body of an event stays local; only its name and attributes may b
 | `omniview.outcome` | enum | success, error, canceled, timeout | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.plugin.id` | string | - | technical | yes, at the consented level | core | contract key (plans/00 section 5) |
 | `omniview.probe.workload` | enum | periodic, interactive, inventory | technical | yes, at the consented level | core | Initiator of a connection probe or inventory read, never a connection identifier. |
-| `omniview.process.type` | enum | host, plugin, webview, gpu | technical | yes, at the consented level | core | process a resource sample belongs to (plans/06 section 2.1) |
+| `omniview.process.type` | enum | host, plugin, webview, gpu | technical | yes, at the consented level | core | process a resource sample belongs to (plans/06 section 2.1); macOS samples no webview or gpu, which it does not tell apart without a private API |
 | `omniview.query.category` | enum | resource, plugin, settings, connection, metric, logs, exec, networker, other | technical | yes, at the consented level | core | a closed class of a failed query's key (its first two elements); the key itself is never recorded |
 | `omniview.report.mode` | enum | retro, record | technical | yes, at the consented level | core | how a slowness capture was taken - from the buffers that already existed, or by recording a window (plans/05 section 2.8) |
 | `omniview.report.trace_ids` | string | - | pseudonymous | crash reports, bundles, sampled traces | core | comma-separated ids of the traces with a slow or failed span in the capture window; at most 20 (plans/05 section 2.8) |
