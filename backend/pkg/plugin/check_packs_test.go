@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -209,8 +210,8 @@ func TestCheckPacksRefuseWhatTakesAPluginPastItsChecks(t *testing.T) {
 	engine := newPackEngine(t, pm)
 	dir := pm.pluginsRoot.ResolvePath("rules")
 	writeBundleFile(t, dir, pluginMetaFile, strings.Replace(checksOnlyMeta, "[checks/rules.yaml]", "[checks/a.yaml, checks/b.yaml, checks/c.yaml, checks/d.yaml]", 1))
-	writeBundleFile(t, dir, "checks/a.yaml", checkPackOf("a", maxChecksPerPack))
-	writeBundleFile(t, dir, "checks/b.yaml", checkPackOf("b", maxChecksPerPack-1))
+	writeBundleFile(t, dir, "checks/a.yaml", checkPackOf("a", check.MaxChecksPerPack))
+	writeBundleFile(t, dir, "checks/b.yaml", checkPackOf("b", check.MaxChecksPerPack-1))
 	writeBundleFile(t, dir, "checks/c.yaml", checkPackOf("c", 2))
 	writeBundleFile(t, dir, "checks/d.yaml", checkPackOf("d", 1))
 	_, err := pm.LoadPlugin("rules", nil)
@@ -222,7 +223,7 @@ func TestCheckPacksRefuseWhatTakesAPluginPastItsChecks(t *testing.T) {
 		pack, _, _ := strings.Cut(strings.TrimPrefix(line, "rules/"), "-")
 		loaded[pack]++
 	}
-	require.Equal(t, map[string]int{"a": maxChecksPerPack, "b": maxChecksPerPack - 1, "d": 1}, loaded)
+	require.Equal(t, map[string]int{"a": check.MaxChecksPerPack, "b": check.MaxChecksPerPack - 1, "d": 1}, loaded)
 	require.NoError(t, pm.UnloadPlugin("rules"))
 }
 

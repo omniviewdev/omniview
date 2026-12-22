@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )

@@ -8,7 +8,7 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/interpreter"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 

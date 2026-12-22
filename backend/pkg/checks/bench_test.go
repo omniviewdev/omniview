@@ -7,7 +7,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -78,7 +78,11 @@ func compileRaw(c *compiled, pack []check.Check) error {
 		if issues.Err() != nil {
 			return issues.Err()
 		}
-		if _, err = env.Program(checked, celprofile.ProgramOptions()...); err != nil {
+		options, err := celprofile.ProgramOptions()
+		if err != nil {
+			return err
+		}
+		if _, err = env.Program(checked, options...); err != nil {
 			return err
 		}
 	}

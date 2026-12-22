@@ -7,7 +7,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 

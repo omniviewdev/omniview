@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 

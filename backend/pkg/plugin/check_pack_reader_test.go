@@ -157,15 +157,15 @@ func TestCheckPackReaderPaths(t *testing.T) {
 }
 
 func TestCheckPackReaderLimits(t *testing.T) {
-	atLimit := readerPackYAML + "#" + strings.Repeat("x", maxCheckPackBytes-len(readerPackYAML)-1)
+	atLimit := readerPackYAML + "#" + strings.Repeat("x", check.MaxPackBytes-len(readerPackYAML)-1)
 	_, err := parseCheckPack("policy", readerPackBundle(t, atLimit), readerPackPath)
 	require.NoError(t, err)
 	_, err = parseCheckPack("policy", readerPackBundle(t, atLimit+"x"), readerPackPath)
 	require.ErrorContains(t, err, "bytes")
 
 	for _, value := range []string{
-		strings.Repeat("[", maxCheckPackDepth) + "0" + strings.Repeat("]", maxCheckPackDepth),
-		"[" + strings.Repeat("0,", maxCheckPackChildren) + "0]",
+		strings.Repeat("[", check.MaxPackDepth) + "0" + strings.Repeat("]", check.MaxPackDepth),
+		"[" + strings.Repeat("0,", check.MaxPackChildren) + "0]",
 	} {
 		text := strings.Replace(readerPackYAML, "default: failed", "default: "+value, 1)
 		_, err = parseCheckPack("policy", readerPackBundle(t, text), readerPackPath)
@@ -175,12 +175,12 @@ func TestCheckPackReaderLimits(t *testing.T) {
 	header, item, _ := strings.Cut(readerPackYAML, "checks:\n")
 	var text strings.Builder
 	text.WriteString(header + "checks:\n")
-	for i := range maxChecksPerPack {
+	for i := range check.MaxChecksPerPack {
 		text.WriteString(strings.Replace(item, "widget.failed", fmt.Sprintf("widget.%d", i), 1))
 	}
 	pack, err := parseCheckPack("policy", readerPackBundle(t, text.String()), readerPackPath)
 	require.NoError(t, err)
-	require.Len(t, pack.Checks, maxChecksPerPack)
+	require.Len(t, pack.Checks, check.MaxChecksPerPack)
 	text.WriteString(item)
 	_, err = parseCheckPack("policy", readerPackBundle(t, text.String()), readerPackPath)
 	require.ErrorContains(t, err, "checks")
