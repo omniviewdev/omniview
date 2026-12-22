@@ -4560,6 +4560,16 @@ export type SearchFieldProps = {
 } & DataAttributes;
 
 // @public
+export function SearchShortcutProvider(input: SearchShortcutProviderProps): JSX.Element;
+
+// @public (undocumented)
+export type SearchShortcutProviderProps = {
+    readonly keys: string | undefined;
+    readonly root: RefObject<Element | null>;
+    readonly children: ReactNode;
+};
+
+// @public
 export function searchWords(query: string): string[];
 
 // @public

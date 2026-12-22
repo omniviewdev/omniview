@@ -101,12 +101,15 @@ export type RouteState = {
 
 type Routed = Exclude<RouteName, 'actions'>;
 
+/** The one definition of the page's search key: what `isPageSearchKey` recognises and what a search field's hint draws (`usePageSearchKeys`). */
+export const PAGE_SEARCH_KEY = '/';
+
 /**
  * The page's search key: `/` with no Ctrl, Alt or Meta, outside an input method's composition. Shift is not asked about: German, Spanish, Italian and Nordic layouts type `/` with it (Shift+7). It is a fixed key of the shell, not a row of the scheme: the plugin SDK reserves a fixed list of chords for the host (`isHostChord`) and `/` is not on it, so a scheme row for it is refused.
  * It cannot be rebound and is not listed in Keyboard settings. The `regions` route handles it (`useRegionKeys.ts`), and only where the page on screen has a search field to go to.
  */
 export const isPageSearchKey = (event: KeyEventLike): boolean =>
-  event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing;
+  event.key === PAGE_SEARCH_KEY && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing;
 
 const PANE = ['left', 'right', 'up', 'down', 'next', 'previous'].map((move) => `host.panel.pane.${move}`);
 const JUMPS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `host.tab.jump.${String(n)}`);

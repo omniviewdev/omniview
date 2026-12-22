@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SearchField } from '../components/SearchField';
-import { focusSearch } from './entry';
+import { focusSearch, searchTarget } from './entry';
 
 const field = (label: string, value = '') => <SearchField label={label} value={value} onValueChange={() => undefined} />;
 
@@ -33,5 +33,20 @@ describe('focusSearch', () => {
 
     expect(focusSearch(container)).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'On the page' }));
+  });
+});
+
+describe('searchTarget', () => {
+  it('names the field focusSearch would focus without moving the focus, passing over hidden and overlay fields', () => {
+    const { container } = render(
+      <section>
+        <div hidden>{field('Hidden')}</div>
+        <dialog open>{field('Inside the dialog')}</dialog>
+        {field('On the page')}
+      </section>,
+    );
+
+    expect(searchTarget(container)).toBe(screen.getByRole('searchbox', { name: 'On the page' }));
+    expect(document.activeElement).toBe(document.body);
   });
 });

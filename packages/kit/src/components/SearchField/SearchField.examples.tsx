@@ -1,5 +1,5 @@
-import { createMatcher, SearchField, type MatchMode } from '@omniviewdev/kit';
-import { useState } from 'react';
+import { createMatcher, SearchField, SearchShortcutProvider, type MatchMode } from '@omniviewdev/kit';
+import { useRef, useState } from 'react';
 
 // A field written the way a consumer writes it: the caller owns the draft. A page that searches a long list waits 500 ms after the last
 // change before it filters; the field reports every change at once and leaves that delay to the page.
@@ -27,6 +27,30 @@ export const Invalid = () => <Draft initial="(orders" count="Invalid pattern" in
 export const Pending = () => {
   const [draft, setDraft] = useState('orders');
   return <SearchField label="Search items" value={draft} onValueChange={setDraft} pending />;
+};
+
+/** A surface whose search field a key reaches: in a `SearchShortcutProvider` the field shows the key at its end while it is empty and not focused. The provider binds nothing; the caller handles the key. */
+export const Shortcut = () => {
+  const surface = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={surface}>
+      <SearchShortcutProvider keys="/" root={surface}>
+        <Draft />
+      </SearchShortcutProvider>
+    </div>
+  );
+};
+
+/** A chord with a modifier draws a keycap per key off a Mac and on it, and the field's text stops before them, however wide they are. */
+export const ShortcutChord = () => {
+  const surface = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={surface}>
+      <SearchShortcutProvider keys="Mod+K" root={surface}>
+        <Draft count="" />
+      </SearchShortcutProvider>
+    </div>
+  );
 };
 
 const NAMES = ['Open Keyboard Shortcuts', 'Key Map', 'Keyboard', 'Appearance', 'Telemetry', 'key'];

@@ -1,6 +1,8 @@
+import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { PanelVisibility } from '@omniviewdev/runtime/api';
 import { Activity, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
+import { usePageSearchKeys } from '../chords/useKeymap';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
@@ -194,6 +196,7 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
 }) {
   const staged = layer === 'staged';
   const entry = usePageEntry(layer === 'shown', staged);
+  const searchKeys = usePageSearchKeys();
   const current = useCallback(() => keyNow() === drawnKey, [keyNow, drawnKey]);
   const drawn = useMemo(() => ({ id, location, current }), [id, location, current]);
   // Changing the context when a page becomes held would render the departing page again.
@@ -209,11 +212,14 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
   }, [release]);
   return (
     <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={staged} aria-hidden={staged ? true : undefined}>
-      <DrawnPageContext value={drawn}>
-        <SettleContext value={report}>
-          <StagedPageContext value={staged}>{renderPage({ id, location })}</StagedPageContext>
-        </SettleContext>
-      </DrawnPageContext>
+      {/* `/` reaches only the shown layer (`shownLayer`), so a held or staged page draws no hint. */}
+      <SearchShortcutProvider keys={layer === 'shown' ? searchKeys : undefined} root={entry}>
+        <DrawnPageContext value={drawn}>
+          <SettleContext value={report}>
+            <StagedPageContext value={staged}>{renderPage({ id, location })}</StagedPageContext>
+          </SettleContext>
+        </DrawnPageContext>
+      </SearchShortcutProvider>
     </div>
   );
 }
@@ -294,6 +300,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
 
   const hosted = active !== null && mounted.length > 0;
   const emptyEntry = usePageEntry(!hosted);
+  const searchKeys = usePageSearchKeys();
   return (
     <div
       id={panelId}
@@ -311,7 +318,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
         mounted.map((id) => <PageSlot key={id} id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)
       ) : (
         <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
-          {empty}
+          <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>{empty}</SearchShortcutProvider>
         </div>
       )}
     </div>

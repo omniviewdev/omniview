@@ -32,6 +32,13 @@ More tabs scroll. The mock's default faces (~237 px) fit whole at both sizes; it
 - Palette: `host.page.search` "Search this page" is listed with its shortcut when the page on screen has a field (not listed otherwise, so the palette's rows for pages without one are as before); it runs one task later so the palette's focus restore does not undo it. It is left out of `commands()`, so Keyboard settings never lists it.
 - Left alone: `Home.tsx` type-ahead (`typeIntoField`, a different feature: typing on a connection row), `ExtensionsPage` (file not in the tree under that name). `LogView.tsx:179` and `DataView/applied.tsx:43` still query `input[type="search"]` themselves; they could use `focusSearch`, not done (no behaviour reason).
 
+### Hint
+- The field that `/` focuses shows a `/` keycap at its trailing end while it is empty and not focused, and carries `aria-keyshortcuts`. Pages need no code.
+- Kit: `SearchShortcutProvider` (`keys`, `root`) around a surface; `SearchField` draws the hint when it is the field `focusSearch(root)` would focus (`searchTarget`, `shared/entry.ts`).
+- Shell: `PageHost.tsx` wraps the shown page layer and the empty window's page. The bottom panel and the right region show no hint: there `/` reaches their field only while the focus is inside them.
+- Focus in the bottom panel or the right region: the page's field keeps its hint, although `/` then goes to that region's own field.
+- Seam: `PAGE_SEARCH_KEY` (`keymap.ts`) is read by `isPageSearchKey`, `usePageSearchKeys` (`chords/useKeymap.ts`) and the palette row (`plugins/host/palette.ts`). A rebindable key changes together: that hook (to `useCommandChord(<command>)?.keys`; a command with no chord draws no hint), `isPageSearchKey` and its uses in `chords/router.ts` and `useRegionKeys.ts`, and the palette row.
+
 ## Files
 `shell/TopRow.tsx`, `TopRow.module.css`, `ScopeLane.module.css`, `TopRowButton.tsx` (+css, new), `palette/Search.tsx`, `palette/host.ts`, `settings/Gear.tsx`, `core/keymap/keymap.ts`, `core/keymap/golden.test.ts`, `useRegionKeys.ts`, `tabs/pageFocus.ts`, `plugins/host/palette.ts`, `plugins/host/hostPages.ts`, `plugins/host/homePage.tsx`, `shell/probes/strip-probe.mjs`, `shell/probes/shell-probe.mjs` (138 -> 144, face truncation check), `shell/README.md`, `packages/kit/src/shared/entry.ts`, `shared/index.ts`, `scripts/ci/probe-units/strip.mjs`, `scripts/ci/probe-units.manifest.json`. Deleted: `palette/Search.module.css`, `settings/Gear.module.css`.
 

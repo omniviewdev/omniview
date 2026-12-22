@@ -1,6 +1,6 @@
 // A surface may contain hidden alternatives and independent overlay controls. Only
-// its own controls are candidates. The browser makes the final visibility check.
-export function tryFocus(root: Element, selector: string): boolean {
+// its own controls are candidates.
+function* ownControls(root: Element, selector: string): Generator<HTMLElement> {
   for (const target of root.querySelectorAll<HTMLElement>(selector)) {
     if (target.matches(':disabled') || target.closest('[inert], [hidden], [aria-hidden="true"]')) {
       continue;
@@ -11,6 +11,13 @@ export function tryFocus(root: Element, selector: string): boolean {
       continue;
     }
 
+    yield target;
+  }
+}
+
+// The browser makes the final visibility check.
+export function tryFocus(root: Element, selector: string): boolean {
+  for (const target of ownControls(root, selector)) {
     target.focus({ preventScroll: true });
     if (root.ownerDocument.activeElement === target || target.contains(root.ownerDocument.activeElement)) {
       return true;
@@ -53,6 +60,15 @@ export function requestFocus(root: Element, enter: (surface: Element) => boolean
     attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden', 'aria-selected', 'data-page-entry', 'data-ov-entry-pending', 'data-ov-collection-body'],
   });
   return stop;
+}
+
+/**
+ * The search field of a surface as a shortcut hint names it: the first candidate `focusSearch` tries. A candidate is a `SearchField` input (it carries `data-ov-search`) that is not disabled,
+ * not inert or hidden by attribute, and not inside a nested dialog, menu or popover of the surface. It reads attributes only: no layout, no focus.
+ */
+export function searchTarget(root: Element): HTMLInputElement | null {
+  const first = ownControls(root, 'input[data-ov-search]').next();
+  return first.done === true ? null : first.value as HTMLInputElement;
 }
 
 /**
