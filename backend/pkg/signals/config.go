@@ -82,8 +82,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	// The rules were asked about this plugin's connection alone, so its provider is told of no other plugin's subject.
-	if request.Preview != nil && request.Preview.Subject.PluginID != key.Plugin {
+	if request.Preview != nil && !previewable(request.Preview, key) {
 		return none, NewError(ClassInvalid)
 	}
 	// The connection is taken before its provider is looked for, so that a retirement from here on finds the operation.
@@ -112,6 +111,12 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	return response, nil
+}
+
+// previewable reports whether a preview may be asked about. The rules were asked about this plugin's connection alone, so its provider is told of no other plugin's
+// subject; and a cursor is the provider's own text, which a person cannot be told the meaning of.
+func previewable(request *signals.PreviewRequest, key access.Key) bool {
+	return request.Subject.PluginID == key.Plugin && (request.Window.Rows == nil || request.Window.Rows.Cursor == "")
 }
 
 // retireConfigsLocked ends the operations on the settings of what is retired, the write that retires it aside.

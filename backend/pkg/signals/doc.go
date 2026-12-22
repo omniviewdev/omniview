@@ -53,8 +53,9 @@
 // The host stores no datasource and no secret: the plugin holds the one, and a credential is bound to a slot that the datasource names.
 //
 // A service over [Hub.Configure] tells [ErrBusy], [ErrNotConfirmed] and [UncertainSaveError] with [errors.Is] and [errors.As] before it maps an error by its class. A
-// dialog cleans control and bidirectional characters out of every text of a question, shows a URL's Origin, and shows one question at a time. The audit gateway keeps
-// these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
+// dialog cleans control and bidirectional characters out of every text of a question and shows one question at a time. It shows a setting's Value AND its URLOrigins,
+// and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
+// keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
 // # Lifetime and diagnostics
 //

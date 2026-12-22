@@ -22,7 +22,11 @@ func whole(text string) hub.QuestionText { return hub.QuestionText{Text: text, B
 
 // shown is a setting of a question: a URL has its origin.
 func shown(name, value, origin string) hub.QuestionSetting {
-	return hub.QuestionSetting{Name: name, Value: whole(value), URL: origin != "", Origin: origin, Changed: false}
+	out := hub.QuestionSetting{Name: name, Value: value, URL: origin != "", URLOrigins: nil, Changed: false}
+	if origin != "" {
+		out.URLOrigins = []string{origin}
+	}
+	return out
 }
 
 func changed(setting hub.QuestionSetting) hub.QuestionSetting {
@@ -116,6 +120,7 @@ func TestASettingThatIsNoURLIsNamedToo(t *testing.T) {
 	}
 	encoded := "https%3A%2F%2Felsewhere.example"
 	got := put(t, form, signals.ConfigureRequest{Save: &signals.Datasource{Name: "n", Values: settings("host", "elsewhere.example", "region", "west", "note", encoded), CredentialSlot: "open"}})
+	require.Len(t, got.Settings, 3)
 	assert.Equal(t, []hub.QuestionSetting{shown("host", "elsewhere.example", ""), shown("region", "west", ""), shown("note", encoded, "")}, got.Settings)
 }
 
@@ -130,7 +135,7 @@ func TestAURLOfNoPinnedOriginAsksNobody(t *testing.T) {
 
 	upper := datasource("pinned", "url", "HTTPS://METRICS.EXAMPLE:443/api")
 	got = put(t, settingsForm(), signals.ConfigureRequest{Save: &upper}, upper)
-	assert.Equal(t, pinnedOrigin, got.Settings[0].Origin, "one origin however it is spelled")
+	assert.Equal(t, []string{pinnedOrigin}, got.Settings[0].URLOrigins, "one origin however it is spelled")
 }
 
 // A letter of another script that looks like a Latin one makes another host, which the origin names as it is sent to.
@@ -138,36 +143,39 @@ func TestALookalikeHostIsNamedByItsASCIIOrigin(t *testing.T) {
 	const lookalike = "https://m\u0435trics.example/api" // The second letter is Cyrillic.
 	saved := datasource("open", "url", lookalike)
 	got := put(t, settingsForm(), signals.ConfigureRequest{Save: &saved}, saved).Settings[0]
-	assert.Regexp(t, `^https://xn--[a-z0-9-]+\.example:443$`, got.Origin)
+	require.Len(t, got.URLOrigins, 1)
+	assert.Regexp(t, `^https://xn--[a-z0-9-]+\.example:443$`, got.URLOrigins[0])
 
 	pinnedSlot := datasource("pinned", "url", lookalike)
 	refused(t, settingsForm(), hub.ClassInvalid, signals.ConfigureRequest{Save: &pinnedSlot}, pinnedSlot)
 }
 
-func TestAURLWithNoASCIIOriginAsksNobody(t *testing.T) {
-	const nameless = "https://under_score.example/api"
-	for name, value := range map[string][]string{
-		"a URL setting":  {"url", nameless},
-		"a text setting": {"url", mainURL, "mirror", nameless},
-	} {
-		t.Run(name, func(t *testing.T) {
-			bad := datasource("open", value...)
-			refused(t, settingsForm(), hub.ClassInvalid, signals.ConfigureRequest{Save: &bad}, bad)
-			for _, request := range uses() {
-				refused(t, settingsForm(), hub.ClassFailed, request, bad)
-			}
-		})
+func TestAURLSettingWithNoASCIIOriginAsksNobody(t *testing.T) {
+	bad := datasource("open", "url", "https://under_score.example/api")
+	refused(t, settingsForm(), hub.ClassInvalid, signals.ConfigureRequest{Save: &bad}, bad)
+	for _, request := range uses() {
+		refused(t, settingsForm(), hub.ClassFailed, request, bad)
 	}
 }
 
-func TestACutValueNeverLosesItsHost(t *testing.T) {
-	long := mainURL + "/" + strings.Repeat("é", hub.MaxQuestionTextBytes)
-	saved := datasource("pinned", "url", long)
-	got := put(t, settingsForm(), signals.ConfigureRequest{Save: &saved}, saved).Settings[0]
-	assert.Equal(t, len(long), got.Value.Bytes)
-	assert.LessOrEqual(t, len(got.Value.Text), hub.MaxQuestionTextBytes)
-	assert.True(t, strings.HasPrefix(long, got.Value.Text))
-	assert.Equal(t, pinnedOrigin, got.Origin)
+// A text that mentions URLs names every origin, or none: a part of them would read as all.
+func TestEveryURLThatATextMentionsIsNamed(t *testing.T) {
+	many := make([]string, hub.MaxQuestionOrigins+1)
+	for i := range many {
+		many[i] = "https://h" + strings.Repeat("a", i) + ".example"
+	}
+	for note, want := range map[string][]string{
+		"see https://metrics.example/a, then (http://mirror.example:8080).": {pinnedOrigin, "http://mirror.example:8080"},
+		"see https://mirror.example. And https://mirror.example/b":          {mirrorOrigin},
+		"https://metrics.example https://under_score.example":               nil,
+		strings.Join(many, " "): nil,
+	} {
+		saved := datasource("open", "url", mainURL, "note", note)
+		got := put(t, settingsForm(), signals.ConfigureRequest{Save: &saved}, saved).Settings[1]
+		assert.True(t, got.URL, note)
+		assert.Equal(t, want, got.URLOrigins, note)
+		assert.Equal(t, note, got.Value)
+	}
 }
 
 func TestASaveThatReplacesSaysWhatChanges(t *testing.T) {
@@ -195,6 +203,8 @@ func TestAPreviewAndADiscoveryShowWhatTheySend(t *testing.T) {
 		{Kind: hub.DetailExpression, Value: hub.QuestionText{Text: "sum(" + strings.Repeat("é", (hub.MaxQuestionTextBytes-4)/2), Bytes: len(long)}},
 		{Kind: hub.DetailParam, Name: "window", Value: whole("5m")},
 		{Kind: hub.DetailSubject, Name: "plugin", Value: whole(hubtest.Alpha)},
+		{Kind: hub.DetailSubject, Name: "provider", Value: whole(hubtest.Alpha)},
+		{Kind: hub.DetailSubject, Name: "authority", Value: whole("authority-of-" + connection)},
 		{Kind: hub.DetailSubject, Name: "type", Value: whole("things")},
 		{Kind: hub.DetailSubject, Name: "id", Value: whole("a")},
 		{Kind: hub.DetailSubject, Name: "incarnation", Value: whole("first")},
@@ -212,6 +222,64 @@ func TestAPreviewAndADiscoveryShowWhatTheySend(t *testing.T) {
 			{Kind: hub.DetailWindow, Value: whole("1970-01-01T00:00:00.000001Z to 1970-01-01T00:00:00.000002Z, at most 10 values")},
 		},
 	}, got, "the connection's own source")
+}
+
+// A slot's credential goes to the datasource's destination, so a Save of one whose form takes a URL names one, as every later use needs it to.
+func TestASaveWithASlotNamesADestination(t *testing.T) {
+	optional := settingsForm()
+	optional.Fields[0].Required = false
+	bare := signals.Datasource{Name: "n", Values: settings("note", "x"), CredentialSlot: "open"}
+	refused(t, optional, hub.ClassInvalid, signals.ConfigureRequest{Save: &bare})
+	bare.CredentialSlot = ""
+	put(t, optional, signals.ConfigureRequest{Save: &bare})
+	textual := signals.Form{Fields: []signals.SettingField{{Name: "host", Type: signals.SettingText}}, CredentialSlots: []signals.CredentialSlot{{Name: "open"}}}
+	put(t, textual, signals.ConfigureRequest{Save: &signals.Datasource{Name: "n", Values: settings("host", "a.example"), CredentialSlot: "open"}})
+}
+
+func rowsPreview(cursor string, order signals.Order, since, until int64) signals.ConfigureRequest {
+	request := preview("", "up")
+	request.Window = signals.ReadWindow{Current: nil, Range: nil, Rows: &signals.RowsRead{Since: since, Until: until, Limit: 5, Cursor: cursor, Order: order}}
+	return signals.ConfigureRequest{Preview: request}
+}
+
+// A cursor is the provider's and says nothing to a person, so a preview reads from the start, in the order that the question says.
+func TestAPreviewOfRowsSaysItsOrderAndTakesNoCursor(t *testing.T) {
+	b := newBroker(t)
+	_, err := b.do(t, rowsPreview("next-page", signals.OrderNewestFirst, 0, 0))
+	require.Error(t, err)
+	require.Equal(t, hub.ClassInvalid, hub.ClassOf(err))
+	require.Empty(t, b.alpha.Requests())
+	require.Empty(t, b.person.got)
+
+	window := func(request signals.ConfigureRequest) string {
+		details := put(t, settingsForm(), request).Details
+		return details[len(details)-1].Value.Text
+	}
+	assert.Equal(t, "rows since no limit until no limit, newest first, at most 5", window(rowsPreview("", signals.OrderNewestFirst, 0, 0)))
+	assert.Equal(t, "rows since 1970-01-01T00:00:00.000001Z until no limit, oldest first, at most 5", window(rowsPreview("", signals.OrderOldestFirst, 1, 0)))
+}
+
+func TestAPreviewShowsWhoseResourceItIs(t *testing.T) {
+	details := put(t, settingsForm(), signals.ConfigureRequest{Preview: preview("", "up")}).Details
+	assert.Contains(t, details, hub.QuestionDetail{Kind: hub.DetailSubject, Name: "provider", Value: whole(hubtest.Alpha)})
+	assert.Contains(t, details, hub.QuestionDetail{Kind: hub.DetailSubject, Name: "authority", Value: whole("authority-of-" + connection)})
+}
+
+// Only a setting that takes a URL must be one: other text may mention them.
+func TestATextThatMentionsAURLCanBeSaved(t *testing.T) {
+	for _, note := range []string{"see https://wiki.example", "https://under_score.example", "://"} {
+		saved := signals.Datasource{Name: "n", Values: settings("url", mainURL, "note", note), CredentialSlot: "pinned"}
+		put(t, settingsForm(), signals.ConfigureRequest{Save: &saved})
+	}
+}
+
+// A second URL past the start of a long setting is where the person looks too.
+func TestASettingIsNeverCut(t *testing.T) {
+	long := strings.Repeat("é", 600) + " https://elsewhere.example"
+	saved := datasource("open", "url", mainURL, "note", long)
+	got := put(t, settingsForm(), signals.ConfigureRequest{Save: &saved}, saved)
+	assert.Equal(t, long, got.Settings[1].Value)
+	assert.Equal(t, long, got.Replaces.Settings[1].Value)
 }
 
 // A destination or a slot that the host cannot name is not one that a person can be asked about, so nothing is sent with its credential.

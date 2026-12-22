@@ -291,7 +291,7 @@ func TestTheSnapshotAskedIsTheSnapshotSent(t *testing.T) {
 		input := newSource()
 		b.person.during = func(_ context.Context, question hub.ConfigQuestion) {
 			input.Name, input.CredentialSlot, input.Values[0].Value = "other", "open", "https://elsewhere.example"
-			question.Settings[0].Value.Text = "https://elsewhere.example"
+			question.Settings[0].Value = "https://elsewhere.example"
 			question.Origins[0] = "https://elsewhere.example"
 		}
 		saved, err := b.do(t, signals.ConfigureRequest{Save: input})

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -24,8 +25,11 @@ const (
 	ConfigPreview  ConfigOperation = "preview"
 )
 
-// MaxQuestionTextBytes is the most of one text of a request or a setting that a question holds.
+// MaxQuestionTextBytes is the most of one text of a request that a question holds.
 const MaxQuestionTextBytes = 512
+
+// MaxQuestionOrigins is the most origins that a question names for one setting.
+const MaxQuestionOrigins = 16
 
 // QuestionText is a text that may be cut: Bytes is the length of the whole.
 type QuestionText struct {
@@ -35,13 +39,15 @@ type QuestionText struct {
 
 // QuestionSetting is a setting of a datasource that has a value.
 type QuestionSetting struct {
-	Name  string
-	Value QuestionText
-	// URL says that the value is a destination: the setting takes a URL, or the value reads as one.
+	Name string
+	// Value is the whole value, which the SDK bounds: what is not shown could name another destination.
+	Value string
+	// URL says that the value is or holds a destination: the setting takes a URL, or the value mentions one.
 	URL bool
-	// Origin is where a URL sends, in canonical ASCII (scheme://host:port), and whole whatever Value was cut to. A name of another script is never here. It is empty for what
-	// is no URL, and for a URL of a datasource that is only removed or replaced and that has none.
-	Origin string
+	// URLOrigins are where the URLs of the value send, in canonical ASCII (scheme://host:port): a name of another script is never here. A setting that takes a URL has
+	// its one. Another text has the origin of every URL it mentions, or none when one of them has no origin or there are more than [MaxQuestionOrigins]. It is empty also
+	// for a URL of a datasource that is only removed or replaced and that has no origin.
+	URLOrigins []string
 	// Changed says, of a Save that replaces a datasource, that the value is not the same on the other side, or has none there.
 	Changed bool
 }
@@ -158,6 +164,9 @@ func (h *Hub) question(target configTarget, request signals.ConfigureRequest, fr
 		}
 	case form.Check(*sending) != nil:
 		return question, NewError(ClassInvalid)
+	// Every later use of a saved datasource with a slot needs a URL where the form takes one, so none is saved without.
+	case request.Save != nil && sending.CredentialSlot != "" && lacksURL(form, sending):
+		return question, NewError(ClassInvalid)
 	case request.Test == nil:
 		question.DatasourceID = sending.ID
 	}
@@ -239,7 +248,8 @@ func previewDetails(request *signals.PreviewRequest) []QuestionDetail {
 	subject := &request.Subject.Subject
 	out = append(out, detail(DetailSubject, "plugin", request.Subject.PluginID))
 	if ref := subject.Reference; ref != nil {
-		out = append(out, detail(DetailSubject, "type", ref.Address.Type))
+		out = append(out, detail(DetailSubject, "provider", ref.Address.Provider), detail(DetailSubject, "authority", ref.Address.Authority),
+			detail(DetailSubject, "type", ref.Address.Type))
 		for _, scope := range ref.Address.Scope {
 			out = append(out, detail(DetailSubject, scope.Dimension, scope.Value))
 		}
@@ -263,9 +273,21 @@ func windowText(window signals.ReadWindow) string {
 	case window.Range != nil:
 		return instant(window.Range.From) + " to " + instant(window.Range.To) + ", step " + (time.Duration(window.Range.Step) * time.Microsecond).String()
 	case window.Rows != nil:
-		return "rows from " + instant(window.Rows.Since) + " to " + instant(window.Rows.Until) + ", at most " + strconv.Itoa(window.Rows.Limit)
+		order := "newest first"
+		if window.Rows.Order == signals.OrderOldestFirst {
+			order = "oldest first"
+		}
+		return "rows since " + rowsEnd(window.Rows.Since) + " until " + rowsEnd(window.Rows.Until) + ", " + order + ", at most " + strconv.Itoa(window.Rows.Limit)
 	}
 	return ""
+}
+
+// rowsEnd is one end of a span of rows, which is zero for none.
+func rowsEnd(micros int64) string {
+	if micros == 0 {
+		return "no limit"
+	}
+	return instant(micros)
 }
 
 // storedDestination is the saved datasource whose destination an operation uses. A credential goes with a test, a discovery and a preview, so one that the form does not
@@ -320,17 +342,28 @@ func nameDestination(form *signals.Form, datasource *signals.Datasource) (destin
 			continue
 		}
 		takesURL := slices.ContainsFunc(form.Fields, func(f signals.SettingField) bool { return f.Name == value.Name && f.Type == signals.SettingURL })
-		setting := QuestionSetting{Name: value.Name, Value: questionText(value.Value), URL: takesURL || strings.Contains(value.Value, "://"), Origin: "", Changed: false}
-		if setting.URL {
-			origin, named := originOf(value.Value)
-			setting.Origin = origin
-			if !named || (takesURL && len(out.origins) != 0 && !slices.Contains(pins, origin)) {
-				ok = false
-			}
+		setting := nameSetting(value, takesURL)
+		// A setting that takes a URL is where the datasource sends: it has an origin, and one that the slot is pinned to if it is pinned.
+		if takesURL && (len(setting.URLOrigins) == 0 || (len(out.origins) != 0 && !slices.Contains(pins, setting.URLOrigins[0]))) {
+			ok = false
 		}
 		out.settings = append(out.settings, setting)
 	}
 	return out, ok
+}
+
+// nameSetting is what a question says of one value.
+func nameSetting(value signals.SettingValue, takesURL bool) QuestionSetting {
+	setting := QuestionSetting{Name: value.Name, Value: value.Value, URL: takesURL || strings.Contains(value.Value, "://"), URLOrigins: nil, Changed: false}
+	switch {
+	case takesURL:
+		if origin, named := originOf(value.Value); named {
+			setting.URLOrigins = []string{origin}
+		}
+	case setting.URL:
+		setting.URLOrigins = mentionedOrigins(value.Value)
+	}
+	return setting
 }
 
 // originOf is the canonical ASCII origin of a URL, and false for a text that has none.
@@ -344,6 +377,45 @@ func originOf(text string) (string, bool) {
 		return "", false
 	}
 	return claim.Value, true
+}
+
+// mentionedOrigins are the origins of the URLs that a text mentions, each once. It answers none when it cannot name every one of them.
+func mentionedOrigins(text string) []string {
+	var out []string
+	for rest := text; ; {
+		before, after, found := strings.Cut(rest, "://")
+		if !found {
+			return out
+		}
+		scheme := len(before)
+		for scheme > 0 && isSchemeByte(before[scheme-1]) {
+			scheme--
+		}
+		end := strings.IndexFunc(after, endsAuthority)
+		if end < 0 {
+			end = len(after)
+		}
+		// A sentence may end after a URL.
+		origin, named := originOf(before[scheme:] + "://" + strings.TrimRight(after[:end], ".:!?"))
+		if !named {
+			return nil
+		}
+		if !slices.Contains(out, origin) {
+			if len(out) == MaxQuestionOrigins {
+				return nil
+			}
+			out = append(out, origin)
+		}
+		rest = after[end:]
+	}
+}
+
+func isSchemeByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'
+}
+
+func endsAuthority(r rune) bool {
+	return unicode.IsSpace(r) || strings.ContainsRune("/?#\\\"'`<>(){},;|", r)
 }
 
 func settingValues(datasource *signals.Datasource) map[string]string {
