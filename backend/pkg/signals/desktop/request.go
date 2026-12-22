@@ -177,7 +177,7 @@ func decode(encoded string, out any) error {
 	// Before anything is decoded into a value, so that no list or text over its bound is ever allocated as one.
 	scan := scanner{decoder: json.NewDecoder(strings.NewReader(encoded)), encoded: encoded}
 	scan.decoder.UseNumber()
-	if err := scan.value("", 0, nil); err != nil {
+	if err := scan.value("", "", 0, nil); err != nil {
 		return err
 	}
 	err := transportjson.Decode(encoded, out)
@@ -222,9 +222,26 @@ func (s scanner) fits(limit int) bool {
 	return len(rest)-1 <= limit*maxEscape
 }
 
-// textBound is the most bytes of a string value of the member. The texts of a subject are bounded together as well, and
+// fieldBounds are the SDK's bounds of the texts of the datasource requests, by the member that holds the text's object (none for the request itself) and the text's
+// member.
+var fieldBounds = map[[2]string]int{
+	{"", "connection"}: signals.MaxIDBytes, {"", "id"}: signals.MaxDatasourceIDBytes, {"", "datasource"}: signals.MaxDatasourceIDBytes,
+	{"", "metric"}: signals.MaxMetricNameBytes, {"", "label"}: signals.MaxLabelKeyBytes,
+	{"datasource", "id"}: signals.MaxDatasourceIDBytes, {"datasource", "name"}: signals.MaxDisplayBytes, {"datasource", "credentialSlot"}: signals.MaxNameBytes,
+	{"settings", "name"}: signals.MaxSettingNameBytes, {"settings", "value"}: signals.MaxSettingValueBytes,
+	{"matchers", "key"}: signals.MaxLabelKeyBytes, {"matchers", "value"}: signals.MaxLabelValueBytes,
+	{"recipe", "id"}: signals.MaxNameBytes, {"recipe", "evaluator"}: signals.MaxIDBytes, {"recipe", "expression"}: signals.MaxRecipeExpressionBytes,
+	{"params", "name"}: signals.MaxNameBytes, {"params", "value"}: signals.MaxLabelValueBytes,
+}
+
+// textBound is the most bytes of a string value of the member of the object that the member holder holds. The texts of a subject are bounded together as well, and
 // no other string of a request may be longer than that.
-func textBound(member string) int {
+func textBound(holder, member string, subject bool) int {
+	if !subject {
+		if limit, ok := fieldBounds[[2]string{holder, member}]; ok {
+			return limit
+		}
+	}
 	switch member {
 	case memberSignals:
 		return signals.MaxNameBytes
@@ -252,8 +269,8 @@ type subjectText struct{ bytes int }
 
 // value reads the value of the member name, or an element of its list, which is inside the subject when subject is not
 // nil.
-func (s scanner) value(name string, depth int, subject *subjectText) error {
-	limit := textBound(name)
+func (s scanner) value(holder, name string, depth int, subject *subjectText) error {
+	limit := textBound(holder, name, subject != nil)
 	if !s.fits(limit) {
 		return classError(hub.ClassTooLarge)
 	}
@@ -277,14 +294,14 @@ func (s scanner) value(name string, depth int, subject *subjectText) error {
 			return classError(hub.ClassInvalid)
 		}
 		if token == '{' {
-			return s.object(depth, subject)
+			return s.object(name, depth, subject)
 		}
 		return s.list(name, depth, subject)
 	}
 	return nil
 }
 
-func (s scanner) object(depth int, subject *subjectText) error {
+func (s scanner) object(holder string, depth int, subject *subjectText) error {
 	for s.decoder.More() {
 		if !s.fits(maxMemberBytes) {
 			return classError(hub.ClassInvalid)
@@ -298,7 +315,7 @@ func (s scanner) object(depth int, subject *subjectText) error {
 		if inside == nil && name == "subject" {
 			inside = new(subjectText)
 		}
-		if err = s.value(name, depth+1, inside); err != nil {
+		if err = s.value(holder, name, depth+1, inside); err != nil {
 			return err
 		}
 	}
@@ -339,7 +356,7 @@ func (s scanner) list(name string, depth int, subject *subjectText) error {
 		if inside == nil && name == memberSubjects {
 			inside = new(subjectText)
 		}
-		if err := s.value(name, depth+1, inside); err != nil {
+		if err := s.value(name, name, depth+1, inside); err != nil {
 			return err
 		}
 	}

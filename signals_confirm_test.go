@@ -69,15 +69,16 @@ func text(t *testing.T, q hubsignals.ConfigQuestion) string {
 	title, message, fits := configQuestionText(q)
 	require.True(t, fits)
 	require.NotEmpty(t, title)
-	return strings.ReplaceAll(title+"\n"+message, "\n"+continuation, "")
+	joined := strings.ReplaceAll(title+"\n"+message, isolateEnd+"\n"+continuation+isolate, "")
+	return strings.NewReplacer("\n"+continuation, "", isolate, "", isolateEnd, "", string(hardSpace), " ").Replace(joined)
 }
 
 func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got := text(t, saveQuestion())
 	for _, line := range []string{
 		"Save a new datasource?", `Plugin: "atlas"`, `Connection: "c1"`, `New datasource: "main"`,
-		`url = "https://metrics.example/api"`, "sends to https://metrics.example:443", `tenant = "blue"`,
-		`Credential slot: "token"`, "Sent only to: https://metrics.example",
+		`"url" = "https://metrics.example/api"`, `It sends to https://metrics.example:443 (setting "url")`, `"tenant" = "blue"`,
+		`Credential slot: "token"`, "The plugin says it sends it only to: https://metrics.example",
 	} {
 		assert.Contains(t, got, line)
 	}
@@ -86,16 +87,16 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 	got = text(t, replaceQuestion())
 	for _, line := range []string{
 		"Replace a datasource?", `Datasource: "renamed"`, `It replaces "main". The name changes.`,
-		`url (changed) = "https://metrics.example/api"`, `was "https://old.example/api"`, "sent to https://old.example:443",
-		`Removed: gone = "was here"`, `Credential slot: "token" (was "old-token")`,
+		`"url" (changed) = "https://metrics.example/api"`, `was "https://old.example/api"`, `Until now it sent to https://old.example:443 (setting "url")`,
+		`Removed: "gone" = "was here"`, `Credential slot: "token" (was "old-token")`,
 	} {
 		assert.Contains(t, got, line)
 	}
 
 	got = text(t, previewQuestion())
 	for _, line := range []string{
-		"Run a query preview?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter window: "5m"`,
-		`Subject plugin: "atlas"`, `Subject authority: "a-1"`, `Subject type: "box"`, `Subject id: "one"`, "Window: ", "newest first",
+		"Run a query preview?", `Recipe: "cpu"`, `Evaluator: "atlas"`, `Expression: "sum(rate(x[5m]))" (cut: 4000 bytes in all)`, `Parameter "window": "5m"`,
+		`Subject "plugin": "atlas"`, `Subject "authority": "a-1"`, `Subject "type": "box"`, `Subject "id": "one"`, "Window: ", "newest first",
 	} {
 		assert.Contains(t, got, line)
 	}
@@ -109,13 +110,15 @@ func TestTheDialogTextNamesWhatIsAsked(t *testing.T) {
 
 	unsaved := saveQuestion()
 	unsaved.Operation, unsaved.DatasourceID, unsaved.CredentialSlot, unsaved.Origins = hubsignals.ConfigTest, "", "", nil
-	assert.Contains(t, text(t, unsaved), `Settings that are not saved: "main". No credential is sent.`)
+	got = text(t, unsaved)
+	assert.Contains(t, got, `Settings that are not saved: "main"`)
+	assert.Contains(t, got, "No credential is sent.")
 
 	own := hubsignals.ConfigQuestion{Operation: hubsignals.ConfigDiscover, Plugin: "atlas", Connection: "c1", Details: []hubsignals.QuestionDetail{
 		detailOf(hubsignals.DetailMetric, "", "up"), detailOf(hubsignals.DetailLabel, "", "job"), detailOf(hubsignals.DetailMatcher, "zone", "a"),
 	}}
 	got = text(t, own)
-	for _, line := range []string{"the connection's own source", `Metric: "up"`, `Label: "job"`, `Matching zone: "a"`} {
+	for _, line := range []string{"the connection's own source", `Metric: "up"`, `Label: "job"`, `Matching "zone": "a"`} {
 		assert.Contains(t, got, line)
 	}
 
@@ -133,7 +136,7 @@ func TestASettingThatCanDeceiveIsMarked(t *testing.T) {
 	got := text(t, q)
 	assert.Contains(t, got, "WARNING: not all of this is plain ASCII, and no address could be read from it.")
 	assert.Equal(t, 1, strings.Count(got, "WARNING"), "a value with an address is told by the address")
-	assert.Contains(t, got, "mentions an address that cannot be named")
+	assert.Contains(t, got, `It sends to an address that cannot be named (setting "note")`)
 }
 
 func TestTheDialogTextCleansAndBoundsPluginText(t *testing.T) {
@@ -150,9 +153,11 @@ func TestTheDialogTextCleansAndBoundsPluginText(t *testing.T) {
 	title, message, fits := configQuestionText(q)
 	require.True(t, fits)
 	for _, r := range title + message {
-		require.True(t, r == '\n' || (unicode.IsGraphic(r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)), "%U is shown as it is", r)
+		host := r == '\n' || string(r) == isolate || string(r) == isolateEnd // The host's own marks.
+		require.True(t, host || (unicode.IsGraphic(r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)), "%U is shown as it is", r)
 	}
-	got := strings.ReplaceAll(message, "\n"+continuation, "")
+	got := strings.ReplaceAll(message, isolateEnd+"\n"+continuation+isolate, "")
+	got = strings.NewReplacer("\n"+continuation, "", isolate, "", isolateEnd, "", string(hardSpace), " ").Replace(got)
 	// Each text of the question is shown cleaned: the plugin, connection, name, the old name, two slots, the pin, a setting's name, value and origin, the old value
 	// and origin, and the names and values of two details.
 	assert.GreaterOrEqual(t, strings.Count(got, `\u{202E}`), 16)
@@ -186,7 +191,7 @@ func signalsOver(t *testing.T, stub *questionStub) (hubsignals.ConfigApprover, *
 
 func decide(ctx context.Context, approver hubsignals.ConfigApprover, q hubsignals.ConfigQuestion) <-chan bool {
 	answered := make(chan bool, 1)
-	go func() { answered <- approver.ApproveConfig(ctx, q) }()
+	go func() { answered <- approver.ApproveConfig(ctx, q) == nil }()
 	return answered
 }
 
@@ -312,8 +317,8 @@ func TestAQuestionThatDoesNotFitIsNotPut(t *testing.T) {
 }
 
 func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {
-	assert.True(t, configApproverFor(autoApprover{}).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
+	assert.NoError(t, configApproverFor(autoApprover{}).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
 	noWindow := newDialogApprover(func() error { return errNoQuestionDialog }, newQuestionStub().show)
-	assert.False(t, configApproverFor(noWindow).ApproveConfig(t.Context(), saveQuestion()))
+	assert.ErrorIs(t, configApproverFor(noWindow).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed)
 	assert.Nil(t, configApproverFor(nil), "a hub with no approver does nothing that asks")
 }

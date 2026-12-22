@@ -223,9 +223,10 @@
 //
 // Settings and ListDatasources are answered at once. Each other call puts one question to the person, in a dialog that the host draws and no page can press, and sends
 // only what the person allowed. It is refused with "The change was not confirmed." when the person says no and also when the host did not ask: a dialog was standing,
-// the same question was refused within the last minute, the question is too long to show whole, the build has no native window, or nobody answered in two minutes. A
-// window learns no more than that. A connection has one of these calls at a time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the
-// plugin did not say is UNAVAILABLE with its id in the sentence: List says whether it is there.
+// the same question was refused within the last minute or two of the plugin's were, the build has no native window, or nobody answered in two minutes. A
+// window learns no more than that, except that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a
+// time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says
+// whether it is there.
 //
 // # A session and its queue
 //

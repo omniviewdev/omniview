@@ -109,6 +109,8 @@ var (
 	ErrBusy = errors.New("signals: another operation on the settings of this connection is running")
 	// ErrNotConfirmed is an operation that no person said yes to.
 	ErrNotConfirmed = errors.New("signals: a person did not confirm the operation")
+	// ErrQuestionTooLong is an operation that nobody was asked about, because the question could not be shown whole.
+	ErrQuestionTooLong = errors.New("signals: the question of the operation is too long to show")
 )
 
 // UncertainSaveError is a Save of a new datasource that was sent and whose outcome is not known: the plugin may hold it under DatasourceID, which List says. It unwraps to
@@ -331,12 +333,16 @@ func nameDestination(form *signals.Form, datasource *signals.Datasource) (destin
 	ok := true
 	var pins []string
 	if slot := slotOf(form, datasource.CredentialSlot); slot != nil {
-		out.origins = slices.Clone(slot.Origins)
+		// A person is told the pins in their canonical form. One that is no origin would tell them nothing true, so nothing is asked.
 		for _, pin := range slot.Origins {
-			if claim, err := credential.Origin(pin); err == nil {
-				pins = append(pins, claim.Value)
+			claim, err := credential.Origin(pin)
+			if err != nil {
+				ok = false
+				continue
 			}
+			pins = append(pins, claim.Value)
 		}
+		out.origins = pins
 	}
 	for _, value := range datasource.Values {
 		if value.Value == "" {

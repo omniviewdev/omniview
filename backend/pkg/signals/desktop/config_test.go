@@ -28,16 +28,23 @@ const (
 // person answers every question, after running what the test does while it stands.
 type person struct {
 	yes    bool
+	cannot error
 	during func()
 	asked  []hub.ConfigQuestion
 }
 
-func (p *person) ApproveConfig(_ context.Context, q hub.ConfigQuestion) bool {
+func (p *person) ApproveConfig(_ context.Context, q hub.ConfigQuestion) error {
 	p.asked = append(p.asked, q)
 	if p.during != nil {
 		p.during()
 	}
-	return p.yes
+	switch {
+	case p.cannot != nil:
+		return p.cannot
+	case p.yes:
+		return nil
+	}
+	return hub.ErrNotConfirmed
 }
 
 type datasources struct {
@@ -203,6 +210,12 @@ func TestADatasourceRefusalIsTheHostsSentence(t *testing.T) {
 	assert.Equal(t, "FORBIDDEN", code)
 	assert.Equal(t, "The change was not confirmed.", detail)
 
+	d.person.cannot = hub.ErrQuestionTooLong
+	code, detail = problem(t, save())
+	assert.Equal(t, "RESOURCE_LIMIT", code)
+	assert.Equal(t, "This change is too long to show whole in a question, so it was not made. Make the datasource's settings shorter, or delete it.", detail)
+	d.person.cannot = nil
+
 	d.person.yes = true
 	var busy error
 	d.person.during = func() {
@@ -223,6 +236,47 @@ func TestADatasourceRefusalIsTheHostsSentence(t *testing.T) {
 	code, detail = problem(t, save())
 	assert.Equal(t, "UNAVAILABLE", code)
 	assert.Regexp(t, `^The plugin did not say whether datasource [0-9a-f-]{36} was saved\. Look in the list before you save it again\.$`, detail)
+}
+
+func TestADatasourceTextIsHeldToTheBoundOfItsField(t *testing.T) {
+	d := newDatasources(t)
+	ctx, _ := d.windows.window(t)
+	long := func(limit int) string { return `"` + strings.Repeat("a", limit+1) + `"` }
+	save := func(datasource string) error {
+		_, err := d.service.SaveDatasource(ctx, `{`+onConnection+`,"datasource":`+datasource+`}`)
+		return err
+	}
+	discover := func(member string) error {
+		_, err := d.service.DiscoverLabels(ctx, `{`+onConnection+`,`+member+`}`)
+		return err
+	}
+	preview := func(member string) error {
+		_, err := d.service.PreviewRecipe(ctx, `{`+onConnection+`,`+member+`}`)
+		return err
+	}
+	for name, err := range map[string]error{
+		"datasource id":   save(`{"id":` + long(signals.MaxDatasourceIDBytes) + `}`),
+		"datasource name": save(`{"name":` + long(signals.MaxDisplayBytes) + `}`),
+		"slot":            save(`{"credentialSlot":` + long(signals.MaxNameBytes) + `}`),
+		"setting name":    save(`{"settings":[{"name":` + long(signals.MaxSettingNameBytes) + `}]}`),
+		"setting value":   save(`{"settings":[{"value":` + long(signals.MaxSettingValueBytes) + `}]}`),
+		"datasource":      discover(`"datasource":` + long(signals.MaxDatasourceIDBytes)),
+		"metric":          discover(`"metric":` + long(signals.MaxMetricNameBytes)),
+		"label":           discover(`"label":` + long(signals.MaxLabelKeyBytes)),
+		"matcher key":     discover(`"matchers":[{"key":` + long(signals.MaxLabelKeyBytes) + `}]`),
+		"matcher value":   discover(`"matchers":[{"value":` + long(signals.MaxLabelValueBytes) + `}]`),
+		"recipe id":       preview(`"recipe":{"id":` + long(signals.MaxNameBytes) + `}`),
+		"evaluator":       preview(`"recipe":{"evaluator":` + long(signals.MaxIDBytes) + `}`),
+		"expression":      preview(`"recipe":{"expression":` + long(signals.MaxRecipeExpressionBytes) + `}`),
+		"param name":      preview(`"recipe":{"params":[{"name":` + long(signals.MaxNameBytes) + `}]}`),
+		"param value":     preview(`"recipe":{"params":[{"value":` + long(signals.MaxLabelValueBytes) + `}]}`),
+	} {
+		require.Error(t, err, name)
+		code, _ := problem(t, err)
+		assert.Equal(t, "RESOURCE_LIMIT", code, name)
+	}
+	assert.Empty(t, d.fake.Requests())
+	assert.Empty(t, d.admit)
 }
 
 func TestADatasourceRequestIsHeldToItsBounds(t *testing.T) {

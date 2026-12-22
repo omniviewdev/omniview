@@ -14,6 +14,7 @@ import (
 const (
 	sentenceNotConfirmed = "The change was not confirmed."
 	sentenceBusy         = "Another operation on this connection's datasource settings is running."
+	sentenceTooLong      = "This change is too long to show whole in a question, so it was not made. Make the datasource's settings shorter, or delete it."
 )
 
 // SettingsAnswer is the form of a connection's datasources.
@@ -354,6 +355,8 @@ func datasourceError(err error) error {
 		return sessionError(hub.ClassUnavailable, "The plugin did not say whether datasource "+unsure.DatasourceID+" was saved. Look in the list before you save it again.")
 	case errors.Is(err, hub.ErrBusy):
 		return sessionError(hub.ClassUnavailable, sentenceBusy)
+	case errors.Is(err, hub.ErrQuestionTooLong):
+		return sessionError(hub.ClassTooLarge, sentenceTooLong)
 	case errors.Is(err, hub.ErrNotConfirmed):
 		return sessionError(hub.ClassDenied, sentenceNotConfirmed)
 	}
