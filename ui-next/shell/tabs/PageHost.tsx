@@ -7,7 +7,7 @@ import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
-import { useActiveId, useLocation, useMountedIds } from './hooks';
+import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
 import { usePageEntry } from './pageFocus';
 import styles from './PageHost.module.css';
 import { SettleContext, StagedPageContext } from './settle';
@@ -56,10 +56,16 @@ type Slot = {
 type Position = { readonly top: number; readonly left: number };
 
 /** A scroller inside a page, known by what it is and not by which element it is: a page that draws it anew (a collection that reads its data again) is still the page's scroller. */
-type Remembered = Position & { readonly tag: string; readonly role: string; readonly label: string; readonly view: string; readonly ordinal: number };
+type Remembered = Position & { readonly place: string; readonly tag: string; readonly role: string; readonly label: string; readonly view: string; readonly ordinal: number };
 
 /** How long after a page comes back its scrollers are looked for again (a collection may take its time to draw its rows). */
 const RESTORE_WINDOW_MS = 10_000;
+
+/** Most scrollers a tab keeps, over the pages of its history; the one scrolled longest ago goes first. */
+const MAX_REMEMBERED = 64;
+
+/** The element of the page the tab is at (`Layer`): never the one of the page it left, which the slot may still hold. */
+const AT = '[data-page-layer]:not([data-page-layer="held"])';
 
 /** What a scroller shows, when it is one element for several views (a view frame's tabs): `data-ov-view`. Each view keeps its own offset, so what one view left is never put back into another. */
 const viewOf = (element: Element): string => element.getAttribute('data-ov-view') ?? '';
@@ -67,7 +73,7 @@ const viewOf = (element: Element): string => element.getAttribute('data-ov-view'
 const scrollersLike = (root: Element, tag: string, role: string, label: string, view: string): Element[] =>
   [...root.querySelectorAll(tag)].filter((element) => (element.getAttribute('role') ?? '') === role && (element.getAttribute('aria-label') ?? '') === label && viewOf(element) === view);
 
-function remember(root: Element, element: Element, memory: Map<string, Remembered>): void {
+function remember(root: Element, element: Element, memory: Map<string, Remembered>, place: string): void {
   // A scroller with nothing to scroll holds no offset: shown again before its content is there, it reports the start, which is not where the person left it.
   if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth) {
     return;
@@ -77,22 +83,29 @@ function remember(root: Element, element: Element, memory: Map<string, Remembere
   const label = element.getAttribute('aria-label') ?? '';
   const view = viewOf(element);
   const ordinal = scrollersLike(root, element.tagName, role, label, view).indexOf(element);
-  memory.set(JSON.stringify([element.tagName, role, label, view, ordinal]), { tag: element.tagName, role, label, view, ordinal, top: element.scrollTop, left: element.scrollLeft });
+  const name = JSON.stringify([place, element.tagName, role, label, view, ordinal]);
+  memory.delete(name);
+  memory.set(name, { place, tag: element.tagName, role, label, view, ordinal, top: element.scrollTop, left: element.scrollLeft });
+  if (memory.size > MAX_REMEMBERED) {
+    memory.delete(memory.keys().next().value!);
+  }
 }
 
 /** What was last written into a scroller by a restore: a scroller still at that offset is one nobody has moved, so a restore that was clamped may write again once it can reach farther. */
 const written = new WeakMap<Element, Position>();
 
-/** The scrollers a restore is looking for, in the page. */
-const restorable = (root: Element, memory: ReadonlyMap<string, Remembered>): Array<readonly [Remembered, Element]> =>
-  [...memory.values()].flatMap((saved) => {
+/** The scrollers a restore is looking for, in the page the tab is at. */
+function restorable(slot: Element, memory: ReadonlyMap<string, Remembered>, place: string): Array<readonly [Remembered, Element]> {
+  const root = slot.querySelector(`:scope > ${AT}`);
+  return root === null ? [] : [...memory.values()].filter((saved) => saved.place === place).flatMap((saved) => {
     const element = scrollersLike(root, saved.tag, saved.role, saved.label, saved.view)[saved.ordinal];
     return element === undefined ? [] : [[saved, element] as const];
   });
+}
 
 /** Puts back what was left, in each scroller that is at its start, or where a restore left it short because the content could not reach that far yet: one the user has scrolled since is left alone. */
-function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
-  for (const [saved, element] of restorable(root, memory)) {
+function restore(slot: Element, memory: ReadonlyMap<string, Remembered>, place: string): void {
+  for (const [saved, element] of restorable(slot, memory, place)) {
     const last = written.get(element);
     const untouched = (element.scrollTop === 0 && element.scrollLeft === 0) || (element.scrollTop === last?.top && element.scrollLeft === last.left);
     if (untouched && (saved.top > element.scrollTop || saved.left > element.scrollLeft)) {
@@ -109,7 +122,7 @@ function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
  * for a while after the page is shown, as the scrollers appear AND as their content grows to the height the offset needs (a revealed page draws its content at idle priority, so the
  * scroller can be too short to hold the offset when the page is shown: its content is watched for size).
  */
-function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<string, Remembered>, visible: boolean): void {
+function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<string, Remembered>, place: string, visible: boolean): void {
   useEffect(() => {
     const element = root.current;
     if (!visible || element === null || memory.size === 0) {
@@ -117,20 +130,20 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
     }
 
     const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-      restore(element, memory);
+      restore(element, memory, place);
     });
     const watch = () => {
-      for (const [, scroller] of restorable(element, memory)) {
+      for (const [, scroller] of restorable(element, memory, place)) {
         for (const child of scroller.children) {
           sized?.observe(child);
         }
       }
     };
 
-    restore(element, memory);
+    restore(element, memory, place);
     watch();
     const observer = new MutationObserver(() => {
-      restore(element, memory);
+      restore(element, memory, place);
       watch();
     });
     observer.observe(element, { childList: true, subtree: true });
@@ -143,7 +156,7 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
       observer.disconnect();
       sized?.disconnect();
     };
-  }, [visible, root, memory]);
+  }, [visible, root, memory, place]);
 }
 
 /** Only the visible slot owns the shared document offset. Its location subscription also covers Back and Forward within the tab. */
@@ -243,8 +256,11 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   const shown = held === null ? layout : boxOf(held.layout);
   // The offset of the region is the offset of the page on screen: the old page does not jump while it is held.
   const root = useDocumentScroll(store, id, held?.location ?? location, visible, shown);
+  // What the scrollers of each page of the tab's history were left at. The place in the history is part of it: two pages can draw scrollers that look alike (two lists), and what one was at is never put into the other, nor into the same page opened anew.
   const [memory] = useState(() => new Map<string, Remembered>());
-  useScrollRestore(root, memory, visible && ordinary);
+  const step = useTabsSelector(store, (state) => state.tabs[id]?.history.index);
+  const place = `${String(step)}|${key ?? ''}`;
+  useScrollRestore(root, memory, place, visible && ordinary);
   // Activity keeps hidden DOM and state. A mounted peer must actually unmount when its tab is no longer in front.
   if (location === undefined || key === undefined || (location.route.kind === 'extension-view' && !visible)) {
     return null;
@@ -265,7 +281,10 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
           data-holding={held === null ? undefined : ''}
           onScrollCapture={(event) => {
             if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
-              remember(event.currentTarget, event.target, memory);
+              const layer = event.target.closest(AT);
+              if (layer !== null) {
+                remember(layer, event.target, memory, place);
+              }
             }
           }}
         >

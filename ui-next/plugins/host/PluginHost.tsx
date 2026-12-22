@@ -1147,6 +1147,9 @@ function listSettled<TRow>(source: ListSource<TRow>, filtering: boolean): boolea
   return received !== 'none' || access === 'denied' || (access === 'unavailable' && source.state.kind !== 'loading');
 }
 
+/** Whether the rows of a source that is ready are its current ones, and not the first part of a snapshot that is still read or the last rows of a source that opens again. A source that gives no evidence of its rows vouches for them by being ready. */
+const isVouched = <TRow,>(source: ListSource<TRow>): boolean => !isFilterListSource(source) || (source.filtering.access === 'readable' && source.filtering.received === 'snapshot');
+
 /** Whether a detail or overview page draws more than its loading body (`deriveDetailModel`): the object, or what became of it. A source that says ready and has no view yet is still on its way. */
 function detailSettled({ state, view }: DetailSource): boolean {
   return state.kind === 'ready' ? view !== undefined : state.kind !== 'loading';
@@ -1305,12 +1308,14 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     };
   }, [commands, bulk, deletion, noting, selectionScope, proven]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
-  const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
+  // Only rows that the source vouches for say what the page offers: a page that offers nothing on a first part of its rows, or on a stale reply, has not stopped offering it.
+  const vouched = ready && isVouched(source);
+  const selectionHint = useMemo(() => vouched ? undefined : recallOffered(listKey), [vouched, listKey]);
   useLayoutEffect(() => {
-    if (listKey !== undefined && state.kind === 'ready' && !refreshing) {
+    if (listKey !== undefined && vouched) {
       rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
     }
-  }, [listKey, state.kind, refreshing, selectionOptions]);
+  }, [listKey, vouched, selectionOptions]);
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>

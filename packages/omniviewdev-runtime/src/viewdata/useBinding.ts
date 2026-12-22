@@ -44,13 +44,19 @@ export interface BindingResult<Data> {
    */
   readonly generation: number;
   /**
+   * Names the snapshot that `data` is of while the host vouches for it: the same through the changes that follow the snapshot, and another at the next one, also when that one repeats the same data. Absent while nothing vouches for
+   * `data`: before the first snapshot, for an early first page, and from a reset, a resynchronisation, a lapse of access or a source that no longer follows until the next snapshot. Readers of a view see the same name. A binding that
+   * reads no records has none.
+   */
+  readonly publication?: string | undefined;
+  /**
    * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request and rejects when it could not; a view that went away
    * meanwhile is no failure. A binding that is not open reads nothing.
    */
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState; readonly answers: number };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState; readonly answers: number; readonly publication?: string | undefined };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
@@ -72,6 +78,7 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
   data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
   answers: snapshot.answers,
+  publication: snapshot.readableGeneration,
 });
 
 /**
@@ -155,7 +162,7 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
           if (!current()) return;
           const next = shownOf(client.getSnapshot(), source);
           // Avoid dispatching even an equal state: React may render once before bailing out.
-          if (last && last.data === next.data && last.state === next.state && last.answers === next.answers) return;
+          if (last && last.data === next.data && last.state === next.state && last.answers === next.answers && last.publication === next.publication) return;
           publish(last = next);
         };
         unsubscribe = client.subscribe(update);
@@ -193,6 +200,7 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state ?? (registry ? loadingState : idleState),
     generation: answered,
+    publication: shown?.publication,
     refresh,
   } as BindingResult<BindingData<B>>;
 }

@@ -10,7 +10,8 @@ import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
 import type { DetailPageV1, FilterListPageV1, ListFilterSource, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { pluginSource } from './homeTesting';
+import type { ConnectionsApi } from './connections/api';
+import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
@@ -79,6 +80,23 @@ function mount(initial: PluginEntry, panel?: PanelStore) {
   } };
 }
 
+/** The page in a connection, as a plugin that lists what it reads through one has it. */
+function mountConnected(initial: PluginEntry) {
+  const connections: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
+    start: async () => ({ status: 'CONNECTED' }),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
+  render(
+    <MenuHost>
+      <PluginHost plugins={pluginSource([initial])} inventory="ready" link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }} connections={connections}
+        onRetry={vi.fn()} onRetryInventory={vi.fn()} terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+    </MenuHost>,
+  );
+}
+
 async function chooseNode(user: UserEvent, name: string) {
   await user.click(screen.getByRole('button', { name: 'Add filter' }));
   const panel = screen.getByRole('dialog', { name: 'Filter fields' });
@@ -132,6 +150,106 @@ afterAll(() => {
   }
 });
 afterEach(cleanup);
+
+// The two halves of what a list shows for its rows: the evidence a plugin gives of them, with the actions it offers on them (none, unless the host vouches for the rows), and the selection column that the host draws for those actions.
+describe('the selection column of a filter list while its rows are not current', () => {
+  type Filtering = ListFilterSource<Widget>['filtering'];
+  const CURRENT: Filtering = READABLE_FILTERING;
+  const FIRST_PAGE: Filtering = { ...READABLE_FILTERING, received: 'page', enumeration: 'partial' };
+  const STALE: Filtering = { ...READABLE_FILTERING, access: 'stale' };
+  const NONE: Filtering = { ...READABLE_FILTERING, received: 'none', enumeration: 'unknown' };
+  const onSelect = vi.fn();
+
+  function listed(generation: string, initial: Filtering, offers: 'current' | 'always' = 'current') {
+    const { useFiltering, publish } = liveFiltering(initial);
+    const page: FilterListPageV1<Widget> = {
+      ...filtered().page,
+      usePage(context) {
+        const filtering = useFiltering();
+        const view = base.usePage(context);
+        const current = filtering.access === 'readable' && filtering.received === 'snapshot';
+        return {
+          ...view,
+          source: { ...view.source, filtering, rows: filtering.received === 'none' ? [] : view.source.rows, state: filtering.received === 'none' ? { kind: 'loading' } as const : view.source.state },
+          selectionActions: current || offers === 'always' ? [{ id: 'inspect', label: 'Inspect selected', onSelect }] : undefined,
+        };
+      },
+    };
+    mountConnected(entry(page, generation));
+    return (next: Filtering) => {
+      act(() => {
+        publish(next);
+      });
+    };
+  }
+
+  const heads = async () => (await screen.findAllByRole('columnheader')).map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);
+  const boxes = () => screen.getAllByRole('checkbox', { name: /^Select / });
+  const rowBoxes = () => screen.queryAllByRole('checkbox', { name: /^Select (?!all)/ });
+
+  it.each([
+    ['the first page of a snapshot that is still read', FIRST_PAGE],
+    ['a stale reply', STALE],
+    ['no rows', NONE],
+  ])('stays, and does nothing, for %s', async (_, next) => {
+    const publish = listed(`stays ${JSON.stringify(next)}`, CURRENT);
+    const settled = await heads();
+    expect(settled[0]).toBe('select');
+    const count = boxes().length;
+    publish(next);
+    expect(await heads()).toEqual(settled);
+    for (const box of rowBoxes()) {
+      fireEvent.click(box);
+      expect(box).not.toBeChecked();
+    }
+
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    publish(CURRENT);
+    expect(await heads()).toEqual(settled);
+    expect(boxes()).toHaveLength(count);
+  });
+
+  it('is there from the first page of a list that opens again, whatever a first page or a stale reply offered before', async () => {
+    const publish = listed('again', CURRENT);
+    const settled = await heads();
+    publish(STALE);
+    publish(FIRST_PAGE);
+    cleanup();
+    const later = listed('again', FIRST_PAGE);
+    expect(await heads()).toEqual(settled);
+    const count = boxes().length;
+    later(CURRENT);
+    expect(await heads()).toEqual(settled);
+    expect(boxes()).toHaveLength(count);
+  });
+
+  it('is there from the first rows of a list that was never seen, when the page offers from them, and does nothing until they are current', async () => {
+    const publish = listed('first', FIRST_PAGE, 'always');
+    const settled = await heads();
+    expect(settled[0]).toBe('select');
+    for (const box of rowBoxes()) {
+      fireEvent.click(box);
+      expect(box).not.toBeChecked();
+    }
+
+    publish(CURRENT);
+    expect(await heads()).toEqual(settled);
+    const [box] = rowBoxes();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+  });
+
+  it('goes when the page offers nothing on current rows', async () => {
+    const publish = listed('goes', CURRENT);
+    expect((await heads())[0]).toBe('select');
+    publish({ ...CURRENT, contextKey: 'west' });
+    expect((await heads())[0]).toBe('select');
+    cleanup();
+    mountConnected(entry(filtered().page, 'goes'));
+    await screen.findByRole('link', { name: 'alpha' });
+    expect((await heads())[0]).not.toBe('select');
+  });
+});
 
 describe('a filter list under contributionV1', () => {
   it('preserves its resource link and saved condition through detail and Back', async () => {

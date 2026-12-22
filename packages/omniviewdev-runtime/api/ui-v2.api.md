@@ -370,6 +370,7 @@ export interface BindingResult<Data> {
     // (undocumented)
     readonly data: Data;
     readonly generation: number;
+    readonly publication?: string | undefined;
     readonly refresh: () => Promise<void>;
     readonly state: DataState;
 }

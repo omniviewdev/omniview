@@ -490,6 +490,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
       staleReply={access === 'stale'}
+      firstPage={received === 'page'}
       scope={scope}
       appliedText={plan?.text ?? ''}
       appliedFilter={appliedFilter}
@@ -561,9 +562,11 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
     /** The reply the page draws is stale, with rows kept or none (an empty state, a skeleton, a failure): Refresh is how the person asks again, and only their own refresh under way holds it, whatever the source reports (`refreshing`, loading). */
     readonly staleReply?: boolean;
+    /** The rows are the first of a snapshot that is still read: they are listed, and none can be selected yet. */
+    readonly firstPage?: boolean;
   };
 
-function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, columnLayout, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, firstPage = false, verifyFilter, actionRows, withMenus, columnLayout, ...collection }: ListLayoutProps<TRow>) {
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
   const { layout, onLayoutChange } = useColumnLayout(columnLayout);
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
@@ -640,7 +643,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
       definition={definition}
       actionRows={actionRows}
       scope={scope}
-      ready={visibleRows !== undefined}
+      ready={visibleRows !== undefined && !firstPage}
       settled={settled}
       verifyFilter={verifyFilter}
       commands={{
@@ -729,8 +732,9 @@ function ListCollection<TRow>({
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
   )?.limit?.reason ?? selected.captureReason;
   const identityText = drawn ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
-  // The header's checkbox stays with the column, for rows that are on screen: held rows have no selection to read it from, and it reads as nothing selected.
-  const allState = heldReason === undefined ? selected.all : rows.length === 0 ? undefined : false;
+  // The header's checkbox stays with the column, for rows that are on screen: rows that may not be acted on have no selection to read it from, and it reads as nothing selected.
+  const noneOf = rows.length === 0 ? undefined : false;
+  const allState = heldReason === undefined && drawn ? selected.all : noneOf;
   const hinted = !drawn && selectionHint !== undefined && selectionHint.length !== 0 && state.kind !== 'error';
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
@@ -752,12 +756,12 @@ function ListCollection<TRow>({
     },
     disabledReason: heldReason ?? (ready ? undefined : 'Wait for the list to finish loading.'),
   } : hinted ? {
-    // While the rows load, the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
+    // While the rows load, are read again or may be out of date, the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when current rows arrive.
     selected: NO_SELECTED,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? definition.nouns.one}`,
     onToggle: () => undefined,
-    all: undefined,
-    disabledReason: 'Wait for the list to finish loading.',
+    all: allState === undefined ? undefined : { state: allState, label: 'Select all loaded rows', onToggle: () => undefined },
+    disabledReason: heldReason ?? 'Wait for the list to finish loading.',
   } : undefined;
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
