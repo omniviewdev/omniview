@@ -89,6 +89,12 @@ describe('a list the person changed', () => {
   ])('keeps the typed kinds of what was not changed: %s', (_case, rows, parts) => {
     expect(written(`parts:\n${rows}`)).toEqual({ kind: 'list', value: parts });
   });
+
+  it('keeps an element that did not move before it matches the others, so two that read alike keep their own kinds', () => {
+    const alike: Value = { kind: 'map', value: { pair: { kind: 'list', value: [{ kind: 'int64', value: '1' }, { kind: 'uint64', value: '1' }] } } };
+    const { document } = rebase(alike, alike, typed(alike, 'pair: [2, 1]\n'), new Map());
+    expect(document).toEqual({ kind: 'map', value: { pair: { kind: 'list', value: [{ kind: 'int64', value: '2' }, { kind: 'uint64', value: '1' }] } } });
+  });
 });
 
 describe('a rebase onto the latest record', () => {

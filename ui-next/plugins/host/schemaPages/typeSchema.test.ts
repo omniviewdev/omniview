@@ -134,6 +134,38 @@ describe('a change of what the server owns', () => {
     expect(change({ ...base, items })).toBe(pointer);
   });
 
+  // A list in each element of a list: what the server owns of a slot is what it owns of its ports.
+  const nested = {
+    $ref: '#/definitions/n1',
+    definitions: {
+      n1: { type: 'object', properties: { slots: { type: 'array', items: ref(2) } } },
+      n2: { type: 'object', properties: { name: ref(4), ports: { type: 'array', items: ref(3) } } },
+      n3: { type: 'object', properties: { n: ref(5), serial: { type: 'string', readOnly: true } } },
+      n4: { type: 'string' }, n5: { type: 'integer' },
+    },
+  };
+  const port = (n: number) => ({ n: BigInt(n), serial: `s${String(n)}` });
+  const slots = [{ name: 'a', ports: [port(1), port(2)] }, { name: 'b', ports: [port(3), port(4)] }] as const;
+  const [first, second] = slots;
+  const changed = (next: readonly unknown[]) => readOnlyChange(value({ slots }), value({ slots: next }), [], nested);
+
+  it.each<[string, readonly unknown[]]>([
+    ['the first element of a list in an element', [{ name: 'a', ports: [port(2)] }, second]],
+    ['the last element of a list in an element', [first, { name: 'b', ports: [port(3)] }]],
+    ['every element of a list in an element', [{ name: 'a', ports: [] }, second]],
+    ['an element, and an element of a list in the one that stays', [{ name: 'b', ports: [port(4)] }]],
+    ['an element of a list in each of two elements that swap places', [{ name: 'b', ports: [port(3)] }, { name: 'a', ports: [port(2)] }]],
+  ])('is not found when the person takes away %s', (_case, next) => {
+    expect(changed(next)).toBeUndefined();
+  });
+
+  it.each<[string, readonly unknown[], string]>([
+    ['written where an element of a nested list was also taken away', [{ name: 'a', ports: [{ n: 2n, serial: 'mine' }] }, second], '/slots/0/ports/0/serial'],
+    ['moved from one element into another', [{ name: 'a', ports: [port(1), port(3)] }, { name: 'b', ports: [port(4)] }], '/slots/0'],
+  ])('is found when a server value is %s', (_case, next, pointer) => {
+    expect(changed(next)).toContain(pointer);
+  });
+
   it('holds the paths of the type where there is no schema', () => {
     expect(readOnlyChange(stored, value({ ...base, status: { phase: 'Off' } }), [['status']], undefined)).toBe('/status');
   });

@@ -7,7 +7,7 @@ import { changedPointers, DRAFT_TEXT_LIMIT, editRefusal, editsOf, parseYaml, reb
 import styles from './edit.module.css';
 import { Review } from './review';
 import { useVouchedSchema } from './schema';
-import { formModelOf, formValueOf, readOnlyChange, type FormModelRead } from './typeSchema';
+import { formModelOf, formValueOf, maskWriteOnly, readOnlyChange, type FormModelRead, type Masked } from './typeSchema';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
 // object with only the places the person changed put onto it. Review asks the host what the write would change; Continue runs the host's apply, which asks the person in its own window. Nothing here writes by another path, and no sentence here holds
@@ -87,15 +87,19 @@ function Conflicts({ conflicts, waiting, onKeep }: { readonly conflicts: readonl
 export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onClose, onSaved }: EditSheetProps) {
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
-  // The schema is taken once: the form and the checks of one draft are those of one schema.
-  const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead }>();
+  // The schema is taken once: the form, the text and the checks of one draft are those of one schema. The text is made only then, when what is write-only is known.
+  const [captured, setCaptured] = useState<{ readonly document: unknown; readonly form: FormModelRead; readonly masked: Masked; readonly text: string }>();
   if (captured === undefined && !schema.pending) {
-    setCaptured({ document: schema.document, form: schema.document === undefined ? undefined : formModelOf(schema.document, readOnly, base.record.body) });
+    const form = schema.document === undefined ? undefined : formModelOf(schema.document, readOnly, base.record.body);
+    const masked = maskWriteOnly(form === 'incomplete' ? undefined : schema.document, base.record.body);
+    setCaptured({ document: schema.document, form, masked, text: yamlTextOf(masked.body) });
   }
 
-  const [baseText] = useState(() => yamlTextOf(base.record.body));
+  const baseText = captured?.text;
   const [formBase] = useState(() => formValueOf(base.record.body));
-  const [text, setText] = useState(baseText);
+  // What the person typed over the text, once they did.
+  const [typed, setTyped] = useState<string>();
+  const text = typed ?? baseText ?? '';
   const [formDraft, setFormDraft] = useState<unknown>(formBase);
   // A form holds what was typed into it: a discarded draft begins a new one.
   const [drafts, setDrafts] = useState(0);
@@ -126,7 +130,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
     () => formBase !== undefined && formDraft !== formBase && editsOf(jsonToValue(formBase), jsonToValue(formDraft)).length > 0,
     [formBase, formDraft],
   );
-  const edited = mode === 'yaml' ? text !== baseText : formEdited;
+  const edited = mode === 'yaml' ? typed !== undefined && typed !== baseText : formEdited;
   const rebased = useMemo(
     () => (reviewed === undefined || latest === undefined ? undefined : rebase(base.record.body, latest.record.body, reviewed, kept)),
     [base, latest, reviewed, kept],
@@ -178,13 +182,17 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
       return editsOf(jsonToValue(formBase), jsonToValue(submitted));
     }
 
-    const typed = parseYaml(text);
-    const began = parseYaml(baseText);
-    if ('refusal' in typed) {
-      return typed.refusal;
+    const written = parseYaml(text);
+    const began = parseYaml(baseText ?? '');
+    if ('refusal' in written) {
+      return written.refusal;
     }
 
-    return 'refusal' in began ? began.refusal : editsOf(began.value, typed.value);
+    if ('refusal' in began || captured === undefined) {
+      return 'refusal' in began ? began.refusal : [];
+    }
+
+    return captured.masked.restore(editsOf(began.value, written.value));
   };
 
   const review = async (submitted?: SchemaFormObject): Promise<void> => {
@@ -306,7 +314,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   };
 
   const since = problem?.since === undefined || latest === undefined ? undefined : changedPointers(problem.since, latest.record.body, NAMED);
-  const tooLong = baseText.length > DRAFT_TEXT_LIMIT;
+  const tooLong = baseText !== undefined && baseText.length > DRAFT_TEXT_LIMIT;
   // The sheet says why in a notice; the command says only that it cannot be used.
   const unanswered = lost !== undefined ? 'The draft cannot be sent now.' : conflicts.length > 0 ? 'Answer what changed underneath first.' : undefined;
   const cancel = { label: 'Cancel', onSelect: close };
@@ -431,7 +439,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                   <div>
                     <Button size="compact" onClick={() => {
                       changed();
-                      setText(baseText);
+                      setTyped(undefined);
                       setFormDraft(formBase);
                       setDrafts(drafts + 1);
                       setKept(new Map());
@@ -440,15 +448,18 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
                 ) : null}
                 {formNote === undefined ? null : <Text as="p" tone="muted">{formNote}</Text>}
                 {mode === 'yaml' ? (
-                  <>
-                    <Text as="p" tone="muted">Comments in the YAML are not saved.</Text>
-                    <div className={styles.editor}>
-                      <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" schema={captured?.document as EditorSchema | undefined} onChange={(next) => {
-                        setText(next);
-                        changed();
-                      }} />
-                    </div>
-                  </>
+                  captured === undefined ? <LoadingRegion label="Loading the object" /> : (
+                    <>
+                      <Text as="p" tone="muted">Comments in the YAML are not saved.</Text>
+                      {captured.masked.hidden === 0 ? null : <Text as="p" tone="muted">A write-only value shows as a placeholder. Leave it to keep the value, or type a new one.</Text>}
+                      <div className={styles.editor}>
+                        <CodeEditor uri={uri} language="yaml" value={text} accessibleLabel="Object as YAML" schema={captured.document as EditorSchema | undefined} onChange={(next) => {
+                          setTyped(next);
+                          changed();
+                        }} />
+                      </div>
+                    </>
+                  )
                 ) : form === undefined ? <LoadingRegion label="Loading the form" /> : (
                   <SchemaForm
                     key={drafts}

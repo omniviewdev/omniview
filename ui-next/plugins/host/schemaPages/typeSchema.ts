@@ -1,7 +1,7 @@
 import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { at, member, pointerOf, readingOf, same } from './editDraft';
+import { at, member, pointerOf, readingOf, same, type Edit } from './editDraft';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -19,6 +19,9 @@ const FORM_TYPES: Readonly<Record<string, true>> = { string: true, integer: true
 const NAME_MAX = 256;
 const FORMAT_MAX = 64;
 const CHOICES = 256;
+/** What stands in the text to edit for a write-only value the record holds, numbered so that each stands for one value wherever its line goes. */
+const PLACEHOLDER = /^<kept write-only value \d+>$/;
+const MISPLACED = 'A placeholder of a write-only value stands where it cannot mean that value. Put it back, or type a value.';
 
 /** A node of the schema, and whether it is one of the ways of a union. */
 type Node = { readonly node: unknown; readonly branch: boolean };
@@ -303,6 +306,116 @@ export function formValueOf(body: Value): SchemaFormObject | undefined {
   }
 }
 
+/** The places of a schema, each read once for the nodes that name it: every element of a list asks of the same ones. */
+function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
+  const places = new WeakMap<readonly Node[], Place>();
+  return (nodes) => {
+    let place = places.get(nodes);
+    if (place === undefined) {
+      place = placeOf(definitions, nodes);
+      places.set(nodes, place);
+    }
+
+    return place;
+  };
+}
+
+const below = (place: Place | undefined, name: string): readonly Node[] => place?.properties.get(name) ?? place?.additional ?? [];
+
+export type Masked = {
+  /** The record with a placeholder for each write-only value it holds: what the text to edit is made of. */
+  readonly body: Value;
+  /** How many values have a placeholder. */
+  readonly hidden: number;
+  /**
+   * The edits of that text with each placeholder the value it stands for, or why one cannot be. A member whose whole value is a placeholder, in a write-only place, is no edit: it stays as it is. Within a list, which is sent whole, a placeholder
+   * means its own value, once, in a write-only place of the same name. No placeholder is ever in an edit that is answered.
+   */
+  readonly restore: (edits: readonly Edit[]) => readonly Edit[] | string;
+};
+
+/** A record with no stored write-only value in it, for the text a person edits. Where the schema is not known, or not read whole, the record as it is. */
+export function maskWriteOnly(document: unknown, stored: Value): Masked {
+  const asStored: Masked = { body: stored, hidden: 0, restore: (edits) => edits };
+  if (document === undefined) {
+    return asStored;
+  }
+
+  const read = reader(own(document, 'definitions'));
+  const root: readonly Node[] = [{ node: document, branch: false }];
+  const held = new Map<string, { readonly value: Value; readonly shape: string }>();
+  let partial = false;
+  // The shape of a place is its names, with no element of a list told from another: a value moves with its element.
+  const mask = (nodes: readonly Node[], value: Value, shape: string, depth: number): Value => {
+    if (nodes.length === 0 || depth > VALUE_DEPTH) {
+      return value;
+    }
+
+    const place = read(nodes);
+    partial ||= place.partial;
+    if (place.writeOnly && depth > 0) {
+      const token = `<kept write-only value ${String(held.size + 1)}>`;
+      held.set(token, { value, shape });
+      return { kind: 'string', value: token };
+    }
+
+    if (value.kind === 'map') {
+      return { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, mask(below(place, name), item, `${shape}/${JSON.stringify(name)}`, depth + 1)])) };
+    }
+
+    return value.kind === 'list' ? { kind: 'list', value: value.value.map((item) => mask(place.items, item, `${shape}*`, depth + 1)) } : value;
+  };
+
+  const body = mask(root, stored, '', 0);
+  if (partial) {
+    return asStored;
+  }
+
+  const restore = (edits: readonly Edit[]): readonly Edit[] | string => {
+    const used = new Set<string>();
+    let misplaced = false;
+    const put = (nodes: readonly Node[], value: Value, shape: string, depth: number): Value => {
+      const place = nodes.length === 0 || depth > VALUE_DEPTH ? undefined : read(nodes);
+      if (value.kind === 'string' && PLACEHOLDER.test(value.value)) {
+        const secret = held.get(value.value);
+        if (place?.writeOnly !== true || secret?.shape !== shape || used.has(value.value)) {
+          misplaced = true;
+          return value;
+        }
+
+        used.add(value.value);
+        return secret.value;
+      }
+
+      if (value.kind === 'map') {
+        return { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, put(below(place, name), item, `${shape}/${JSON.stringify(name)}`, depth + 1)])) };
+      }
+
+      return value.kind === 'list' ? { kind: 'list', value: value.value.map((item) => put(place?.items ?? [], item, `${shape}*`, depth + 1)) } : value;
+    };
+
+    const restored: Edit[] = [];
+    for (const { path, value } of edits) {
+      let nodes = root;
+      let shape = '';
+      for (const name of path) {
+        nodes = below(nodes.length === 0 ? undefined : read(nodes), name);
+        shape = `${shape}/${JSON.stringify(name)}`;
+      }
+
+      if (value === undefined) {
+        restored.push({ path, value });
+      } else if (value.kind !== 'string' || !PLACEHOLDER.test(value.value) || nodes.length === 0 || !read(nodes).writeOnly) {
+        restored.push({ path, value: put(nodes, value, shape, path.length) });
+      }
+    }
+
+    return misplaced ? MISPLACED : restored;
+  };
+
+  return { body, hidden: held.size, restore };
+}
+
 /**
  * The pointer of the first place where `next` changes what the server owns of `latest`: a path the type names (`paths`), or a field the schema marks read-only. The walk follows only what differs. The elements of a list are told apart by what
  * the server owns of them, not by where they stand: an element may be taken away, put in or moved, but a value the server owns is neither written, copied nor taken from an element that stays.
@@ -317,18 +430,7 @@ export function readOnlyChange(latest: Value, next: Value, paths: readonly Field
     return undefined;
   }
 
-  const definitions = own(document, 'definitions');
-  // Every element of a list asks of the same nodes.
-  const places = new WeakMap<readonly Node[], Place>();
-  const read = (nodes: readonly Node[]): Place => {
-    let place = places.get(nodes);
-    if (place === undefined) {
-      place = placeOf(definitions, nodes);
-      places.set(nodes, place);
-    }
-
-    return place;
-  };
+  const read = reader(own(document, 'definitions'));
 
   /** What the server owns of a value, as text, or nothing; with `rest`, what is left of the value without it. */
   const part = (nodes: readonly Node[], value: Value, rest: boolean, depth: number): string | undefined => {
@@ -396,31 +498,53 @@ export function readOnlyChange(latest: Value, next: Value, paths: readonly Field
       return undefined;
     }
 
-    const unpaired = new Map<string, Value[]>();
+    // The stored elements that own something and that no element of the edit is yet taken for.
+    const unpaired = new Set<Value>();
+    const alike = new Map<string, Value[]>();
     for (const item of before) {
       const owned = part(items, item, false, path.length);
       if (owned !== undefined) {
-        const alike = unpaired.get(owned);
-        if (alike === undefined) {
-          unpaired.set(owned, [item]);
+        unpaired.add(item);
+        const owning = alike.get(owned);
+        if (owning === undefined) {
+          alike.set(owned, [item]);
         } else {
-          alike.push(item);
+          owning.push(item);
         }
       }
     }
 
     const bare: number[] = [];
+    const changed: number[] = [];
     for (const [index, item] of after.entries()) {
       const owned = part(items, item, false, path.length);
       if (owned === undefined) {
         bare.push(index);
-      } else if (unpaired.get(owned)?.shift() === undefined) {
-        return walk(items, before[index], item, [...path, index]) ?? pointerOf([...path, index]);
+        continue;
+      }
+
+      const held = alike.get(owned)?.shift();
+      if (held === undefined) {
+        changed.push(index);
+      } else {
+        unpaired.delete(held);
       }
     }
 
+    // What an element owns changes too when the person takes something out of it, such as an element of a list in it: it is then the stored one that the walk finds nothing of the server's written in.
+    for (const index of changed) {
+      const item = after[index];
+      const clean = (stored: Value | undefined): boolean => stored !== undefined && unpaired.has(stored) && walk(items, stored, item, [...path, index]) === undefined;
+      const held = clean(before[index]) ? before[index] : [...unpaired].find(clean);
+      if (held === undefined) {
+        return walk(items, before[index], item, [...path, index]) ?? pointerOf([...path, index]);
+      }
+
+      unpaired.delete(held);
+    }
+
     // A stored element with a server's value that no element holds now was taken away, unless one that holds none is the same element without it.
-    const gone = new Map([...unpaired.values()].flat().map((item) => [part(items, item, true, path.length), item]));
+    const gone = new Map([...unpaired].map((item) => [part(items, item, true, path.length), item]));
     for (const index of bare) {
       const stripped = gone.get(part(items, after[index], true, path.length));
       if (stripped !== undefined) {

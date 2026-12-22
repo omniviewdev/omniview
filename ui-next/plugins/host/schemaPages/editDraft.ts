@@ -138,20 +138,30 @@ export function readingOf(value: Value): string {
   }
 }
 
-/** The elements of a typed list with the kinds of the record: an element that reads as a stored one is that one, wherever it moved to. */
+/**
+ * The elements of a typed list with the kinds of the record: an element that reads as a stored one is that one. One that stands where it did is taken for itself first, so that two that read alike keep their own kinds; then each that moved is
+ * found among the rest.
+ */
 function keepElements(old: readonly Value[], next: readonly Value[]): Value[] {
-  const stored = new Map<string, Value[]>();
-  for (const item of old) {
-    const reading = readingOf(item);
-    const alike = stored.get(reading);
-    if (alike === undefined) {
-      stored.set(reading, [item]);
-    } else {
-      alike.push(item);
+  const readings = next.map(readingOf);
+  const stayed = readings.map((reading, index) => {
+    const item = old[index];
+    return item !== undefined && readingOf(item) === reading ? item : undefined;
+  });
+  const moved = new Map<string, Value[]>();
+  for (const [index, item] of old.entries()) {
+    if (stayed[index] === undefined) {
+      const reading = readingOf(item);
+      const alike = moved.get(reading);
+      if (alike === undefined) {
+        moved.set(reading, [item]);
+      } else {
+        alike.push(item);
+      }
     }
   }
 
-  return next.map((item, index) => stored.get(readingOf(item))?.shift() ?? keepKind(old[index], item));
+  return next.map((item, index) => stayed[index] ?? moved.get(readings[index])?.shift() ?? keepKind(old[index], item));
 }
 
 /** A typed value with the kind the record held at its place, where the text cannot say it: what was not changed is the stored value itself. */
