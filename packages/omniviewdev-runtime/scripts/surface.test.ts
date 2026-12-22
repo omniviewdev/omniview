@@ -226,6 +226,27 @@ describe('every reachable shape', () => {
     ]);
   });
 
+  it('lists the named keys of a mapped type written inside a member, and the template of one with open keys', () => {
+    const mapped = report(`
+      export type Inline = { head: { readonly [K in 'name' | 'added']: string } };
+      export type Deep = { head: { readonly [K in 'one']?: { x: string } } };
+      export type Open = { head: { readonly [K in string]: { y: string } } };
+      export type Generic<N extends string> = { head: { readonly [K in N]: { z: string } } };
+    `);
+    expect(runtimeSurface(mapped).items.map(({ key }) => key).filter((key) => key.startsWith('member:'))).toStrictEqual([
+      'member:Deep.head',
+      'member:Deep.head.one',
+      'member:Deep.head.one.x',
+      'member:Generic.head',
+      'member:Generic.head.z',
+      'member:Inline.head',
+      'member:Inline.head.added',
+      'member:Inline.head.name',
+      'member:Open.head',
+      'member:Open.head.y',
+    ]);
+  });
+
   it.each([
     ['member:Hidden.kept.deep', 'deep: string', 'other?: never'],
     ['member:use.().rows.id', 'id: string', ''],

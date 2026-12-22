@@ -107,10 +107,15 @@ describe('the host contract index', () => {
   });
 
   it.each([
-    'PaletteResourceAddressV1', 'LogOpenOptionsV1', 'LogSourceQueryV1', 'LogSourceSelectionV1', 'LogSourceRuleV1', 'LogSourceFilterV1',
+    'PaletteResourceAddressV1', 'LogOpenOptionsV1', 'LogSourceQueryV1', 'LogSourceFilterV1',
   ])('lets %s, which only the host builds, gain a required member', (name) => {
     const opening = new RegExp(`^export type ${name} = [^\\r\\n]*\\{\\r?\\n`, 'm');
     expect(() => generate(replaced(pages, opening, '$&    readonly added: string;\n'))).not.toThrow();
+  });
+
+  it.each(['LogSourceSelectionV1', 'LogSourceRuleV1'])('refuses a new required member of %s, which a plugin builds too', (name) => {
+    const opening = new RegExp(`^export type ${name} = [^\\r\\n]*\\{\\r?\\n`, 'm');
+    expect(() => generate(replaced(pages, opening, '$&    readonly added: string;\n'))).toThrow(`member:${name}.added`);
   });
 
   it('lets a scope selection, which only the host builds, gain a required member in a branch', () => {

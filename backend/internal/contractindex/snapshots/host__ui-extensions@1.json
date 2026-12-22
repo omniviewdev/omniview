@@ -7,7 +7,7 @@
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:7e43af438f3b948c1e0a0fe7f10fabc4603e3b60ccbbf7ee0e745f297f1a8e0a",
+  "digest": "sha256:656c542921d33d44344ac7145fe73b02cf8e6be26e552dbdde9817151547d0d6",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -2186,11 +2186,15 @@
       "since": 0
     },
     {
+      "key": "member:Placements.item.placement",
+      "since": 0
+    },
+    {
       "key": "member:Placements.menu",
       "since": 0
     },
     {
-      "key": "member:Placements.placement",
+      "key": "member:Placements.menu.placement",
       "since": 0
     },
     {
@@ -2198,7 +2202,15 @@
       "since": 0
     },
     {
+      "key": "member:Placements.section.placement",
+      "since": 0
+    },
+    {
       "key": "member:Placements.view",
+      "since": 0
+    },
+    {
+      "key": "member:Placements.view.placement",
       "since": 0
     },
     {

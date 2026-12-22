@@ -87,7 +87,7 @@ export const surfaces: readonly Surface[] = [
     // The values the host makes and hands to a plugin. A type that plugins also make is not one of them.
     hostSupplied: [
       'ColumnLayoutSnapshotV1', 'ColumnLayoutsHostV1', 'ConnectionSettingV1', 'ConnectionSettingsResetV1',
-      'LogOpenOptionsV1', 'LogSourceFilterV1', 'LogSourceQueryV1', 'LogSourceRuleV1', 'LogSourceSelectionV1',
+      'LogOpenOptionsV1', 'LogSourceFilterV1', 'LogSourceQueryV1',
       'PaletteResourceAddressV1', 'ScopeSelectionV1',
       'ConnectionSettingsResultV1', 'ConnectionSettingsV1', 'ConnectionOpenResultV1', 'ConnectionV1', 'ConnectionVerbResultV1',
       'ConnectionsHostV1', 'ConnectionsViewV1', 'ContextV1', 'CustomPageContextV1', 'LogSessionV1', 'PaletteChipV1',

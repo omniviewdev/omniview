@@ -198,6 +198,11 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
    * that only the type it computes says what is there. A container of the library, such as an array, is not one.
    */
   function projected(node: ts.Node): ts.Type | undefined {
+    if (ts.isMappedTypeNode(node)) {
+      // Named keys are members of the result. Open keys (`string`, a type parameter) leave only what the template writes.
+      const mapped = checker.getTypeFromTypeNode(node);
+      return checker.getPropertiesOfType(mapped).length > 0 && checker.getIndexInfosOfType(mapped).length === 0 ? mapped : undefined;
+    }
     const name = ts.isTypeReferenceNode(node) ? node.typeName : ts.isExpressionWithTypeArguments(node) ? node.expression : undefined;
     if (name) {
       const found = checker.getSymbolAtLocation(name);
@@ -345,6 +350,12 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     if (projection) {
       project(path, projection);
       references(node);
+      return;
+    }
+    // The keys of a mapped type that is read by its own keys are not members of what is read.
+    if (ts.isIndexedAccessTypeNode(node) && ts.isMappedTypeNode(node.objectType) && node.objectType.type) {
+      references(node);
+      walk(node.objectType.type, path);
       return;
     }
     // An intersection drops nothing, and the members of an imported operand are only in its computed type.
