@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -81,8 +82,10 @@ type listMetricReader struct {
 	metrics []sdkmetric.MetricDescriptor
 }
 
+// GetProvidersForResource registers every metric with two handlers: a metric is one however often it is registered.
 func (r *listMetricReader) GetProvidersForResource(resourceType string) []hostmetric.MetricProviderSummary {
-	return []hostmetric.MetricProviderSummary{{PluginID: "fixture", Handlers: []sdkmetric.Handler{{Resource: resourceType, Metrics: r.metrics}}}}
+	handler := sdkmetric.Handler{Resource: resourceType, Metrics: r.metrics}
+	return []hostmetric.MetricProviderSummary{{PluginID: "fixture", Handlers: []sdkmetric.Handler{handler, handler}}}
 }
 
 func metricTool(t *testing.T, displayName string, metrics []sdkmetric.MetricDescriptor) ToolInfo {
@@ -99,7 +102,8 @@ func currentMetric(id, name string) sdkmetric.MetricDescriptor {
 }
 
 // A metric's name is shown cleaned, on one line. Its id is what a caller sends back, so one that would be shown as
-// something else is not offered at all, and the list is bounded.
+// something else is not offered at all, and the list is bounded. The description says how many were left out, and a call
+// for one of them is told that the tool does not list it.
 func TestMetricIDsAndNamesAreCleanedAndBounded(t *testing.T) {
 	metrics := []sdkmetric.MetricDescriptor{
 		currentMetric("cpu", "CPU\u202e\nusage"),
@@ -120,6 +124,33 @@ func TestMetricIDsAndNamesAreCleanedAndBounded(t *testing.T) {
 	require.NotContains(t, info.Description, "Hidden")
 	require.NotContains(t, info.Description, "Lines")
 	require.NotContains(t, info.Description, "Long")
+	require.True(t, strings.HasSuffix(info.Description, ". 173 more metrics are not listed. 3 metrics have ids this tool cannot offer."),
+		info.Description[len(info.Description)-128:])
+
+	const refusal = "A requested metric is not listed by this tool."
+	for _, id := range []string{"m299", "hid\u200bden"} {
+		arguments, err := json.Marshal(map[string]any{"operation": "metrics", "resource_type": "opaque/items", "arguments": map[string]any{
+			"metricIDs": []string{"cpu", id}, "shape": "current", "reference": map[string]any{},
+		}})
+		require.NoError(t, err)
+		op, err := resourceGroupSelectedOperation("telemetry", arguments)
+		require.NoError(t, err)
+		_, _, err = resolveResourceGroupTool(op, "fixture", "route-a", arguments, []ToolInfo{info})
+		require.ErrorContains(t, err, refusal)
+		require.NotContains(t, err.Error(), id)
+		_, err = dispatchMetrics(t.Context(), info.Resource, resourceArguments{MetricIDs: []string{id}, Reference: &resourcev2.ResourceReference{}})
+		require.ErrorContains(t, err, refusal)
+	}
+}
+
+// One metric left out of each kind is said of one.
+func TestAMetricLeftOutIsSaidInTheSingular(t *testing.T) {
+	metrics := []sdkmetric.MetricDescriptor{currentMetric("hid\u200bden", "Hidden")}
+	for i := range 129 {
+		metrics = append(metrics, currentMetric(fmt.Sprintf("m%03d", i), "M"))
+	}
+	description := metricTool(t, "Items", metrics).Description
+	require.True(t, strings.HasSuffix(description, ". 1 more metric is not listed. 1 metric has an id this tool cannot offer."), description)
 }
 
 // Text with nothing to clean reaches an agent byte for byte, so no listing changes for a plugin that writes plainly.

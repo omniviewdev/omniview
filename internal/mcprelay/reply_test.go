@@ -457,7 +457,7 @@ func TestReplyRedactsBeforeItMeasures(t *testing.T) {
 
 // askCatalog is a call of the catalog operation for a resource type and an action, from the start of its list.
 func askCatalog(resourceType, action string) catalogRequest {
-	return catalogRequest{resourceType: resourceType, action: action, after: ""}
+	return catalogRequest{resourceType: resourceType, action: action, after: "", notOffered: notOffered{}}
 }
 
 // catalogAnswer is what a catalog reply says.
@@ -501,7 +501,7 @@ func TestReplyCatalogAnswersByTypeAndPages(t *testing.T) {
 	after := ""
 	for page := 0; ; page++ {
 		require.Less(t, page, 1000, "the pages end")
-		result, err = catalogResult(ctx, fixtureName, "conn-1", catalogRequest{resourceType: "type-7", action: "", after: after}, descriptors)
+		result, err = catalogResult(ctx, fixtureName, "conn-1", catalogRequest{resourceType: "type-7", action: "", after: after, notOffered: notOffered{}}, descriptors)
 		require.NoError(t, err)
 		require.LessOrEqual(t, wireSize(t, result), agentout.MinPersonBytes)
 		answer = catalogAnswerOf(t, result)
@@ -533,7 +533,7 @@ func TestReplyCatalogAnswersByTypeAndPages(t *testing.T) {
 	}{
 		"an action that is not there":  {askCatalog("type-7", "no-such-action"), unknownAction},
 		"a type that is not there":     {askCatalog("no-such-type", ""), unknownType},
-		"a position that is not there": {catalogRequest{resourceType: "type-7", action: "", after: "no:such:key"}, unknownPosition},
+		"a position that is not there": {catalogRequest{resourceType: "type-7", action: "", after: "no:such:key", notOffered: notOffered{}}, unknownPosition},
 	} {
 		result, err = catalogResult(ctx, fixtureName, "conn-1", want.ask, descriptors)
 		require.NoError(t, err, name)

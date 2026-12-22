@@ -166,7 +166,18 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 - The description of each node of an action's or a query's input schema: at most 2 KiB.
 - The action label and the resource type name in a title: on one line, at most 256 bytes each.
 - The type, the connection id and the query language in the sentence of a resource operation, and a resource type name and a metric name in the `metrics` description: on one line, at most 256 bytes each (512 for the type).
-- A metric id is what a caller sends back, so a metric whose id would be shown as something else (a hidden or control character, a line break, more than 256 bytes) is not offered. A `metrics` entry offers at most 128 metrics.
+- A `metrics` entry offers at most 128 metrics, and its description says how many more there are (`3 more metrics are not listed.`). A call that names a metric the entry does not list is refused with `A requested metric is not listed by this tool.`
+- A description is cleaned before it is redacted, so a character that hides inside a key (`to<U+200B>ken`) does not hide the value. A JSON document too long to read whole is not shown.
 - `Native numeric minimum: …` and `Native numeric maximum: …` in a parameter's description are on a line of their own after the plugin's words. Before, a space separated them.
 
-The names of properties, enumerated values, resource types and actions are what a caller sends back, and are as the plugin declared them.
+**An identifier that cannot be shown as it is, is not offered.** A caller sends identifiers back, so none is rewritten. One that cleaning would change (a control or format character, a line break or a tab, text that has the shape of a credential, such as `secret:…`, or a length over its bound) is left out with what needs it:
+
+| Identifier | Left out | Counted in |
+| --- | --- | --- |
+| A resource type, its provider or authority, a dimension name (512 bytes), a representation id (256) | the resource type | `catalog`'s `notOffered.resourceTypes` |
+| A resource action's id (256), a property name or enumerated value of its input (512) | the action | `notOffered.actions` |
+| A query language (256), a property name or enumerated value of its input | that query language | `notOffered.queryLanguages` |
+| A property name or enumerated value of a connection or plugin action's input | the tool; the AI Tools settings page lists it as `invalid-schema` | the settings page |
+| A metric id (256) | the metric | the `metrics` description (`2 metrics have ids this tool cannot offer.`) |
+
+The plugin still loads. A clean identifier, its tool name and every digest and approval are unchanged.

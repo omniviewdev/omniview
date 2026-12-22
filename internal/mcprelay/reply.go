@@ -538,6 +538,8 @@ type catalogDoc struct {
 	Next  string            `json:"next,omitempty"`
 	Tools []json.RawMessage `json:"tools"`
 	Cut   *cutNotice        `json:"cut,omitempty"`
+	// NotOffered counts what the catalog leaves out because it cannot be shown as it is.
+	NotOffered *notOffered `json:"notOffered,omitempty"`
 }
 
 // compactDescriptor is a tool of the catalog without its description and input schema.
@@ -558,6 +560,8 @@ type catalogRequest struct {
 	action string
 	// after, when it is set, is the tool after which a compact list goes on.
 	after string
+	// notOffered is what the catalog that the tools are of left out.
+	notOffered notOffered
 }
 
 // The sentences that the catalog answers for what it does not have. They are fixed.
@@ -580,15 +584,20 @@ const typesShare = 8
 func catalogResult(ctx context.Context, pluginID, connection string, want catalogRequest, descriptors []resourceGroupDescriptor) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, pluginID, kindCatalog, connection)
 	frame.declarations = true
+	var left *notOffered
+	var nothing notOffered
+	if want.notOffered != nothing {
+		left = &want.notOffered
+	}
 	switch {
 	case want.action != "":
 		list := onlyAction(descriptors, want.resourceType, want.action)
 		if len(list) == 0 {
 			return errorResult(unknownAction), nil
 		}
-		return fitCatalog(frame, shapeOf(list, askRaiseSize, fullDescriptor))
+		return fitCatalog(frame, shapeOf(list, left, askRaiseSize, fullDescriptor))
 	case want.resourceType == "":
-		shape := shapeOf(descriptors, askResourceType, fullDescriptor)
+		shape := shapeOf(descriptors, left, askResourceType, fullDescriptor)
 		shape.types, shape.typesOmitted = capTypes(catalogTypes(descriptors), frame.size)
 		return fitCatalog(frame, shape)
 	}
@@ -597,7 +606,7 @@ func catalogResult(ctx context.Context, pluginID, connection string, want catalo
 		return errorResult(unknownType), nil
 	}
 	if want.after == "" {
-		answer, err := fitPlan(frame, shapeOf(list, askRaiseSize, fullDescriptor).plan())
+		answer, err := fitPlan(frame, shapeOf(list, left, askRaiseSize, fullDescriptor).plan())
 		if err != nil || answer.whole {
 			return answer.result, err
 		}
@@ -606,14 +615,14 @@ func catalogResult(ctx context.Context, pluginID, connection string, want catalo
 	if !found {
 		return errorResult(unknownPosition), nil
 	}
-	shape := shapeOf(rest, askOneAction, compactOf)
+	shape := shapeOf(rest, left, askOneAction, compactOf)
 	shape.compact = askOneAction
 	return fitCatalog(frame, shape)
 }
 
 // shapeOf is the shape of an answer that lists these tools, each written as show says, with no list of types.
-func shapeOf(list []resourceGroupDescriptor, ask string, show func(*resourceGroupDescriptor) any) catalogShape {
-	return catalogShape{types: nil, typesOmitted: 0, compact: "", ask: ask, list: list, show: show}
+func shapeOf(list []resourceGroupDescriptor, left *notOffered, ask string, show func(*resourceGroupDescriptor) any) catalogShape {
+	return catalogShape{types: nil, typesOmitted: 0, compact: "", ask: ask, list: list, show: show, notOffered: left}
 }
 
 func fitCatalog(frame replyFrame, shape catalogShape) (*mcp.CallToolResult, error) {
@@ -630,6 +639,8 @@ type catalogShape struct {
 	ask     string
 	list    []resourceGroupDescriptor
 	show    func(*resourceGroupDescriptor) any
+	// notOffered, when it is set, is said by every answer.
+	notOffered *notOffered
 }
 
 func fullDescriptor(descriptor *resourceGroupDescriptor) any { return descriptor }
@@ -648,7 +659,7 @@ func descriptorKey(descriptor resourceGroupDescriptor) string {
 func (s catalogShape) plan() cutPlan[json.RawMessage] {
 	plan := listPlan(s.list, false, s.ask, func(descriptor *resourceGroupDescriptor) any { return declaration{value: s.show(descriptor)} },
 		func(kept []json.RawMessage, cut *cutNotice) any {
-			out := catalogDoc{Types: nil, Compact: s.compact, Next: "", Tools: kept, Cut: cut}
+			out := catalogDoc{Types: nil, Compact: s.compact, Next: "", Tools: kept, Cut: cut, NotOffered: s.notOffered}
 			if cut == nil {
 				return out
 			}

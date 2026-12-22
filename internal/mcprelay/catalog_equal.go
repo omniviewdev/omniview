@@ -87,6 +87,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		reflect.DeepEqual(a.QuerySchema, b.QuerySchema) &&
 		reflect.DeepEqual(a.ActionDescriptor, b.ActionDescriptor) &&
 		reflect.DeepEqual(a.MetricDescriptors, b.MetricDescriptors) &&
+		a.metricsLeftOut == b.metricsLeftOut &&
 		reflect.DeepEqual(a.Types, b.Types)
 }
 

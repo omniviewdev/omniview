@@ -177,6 +177,32 @@ func MCPCleanSchema(node any) {
 	}
 }
 
+// MCPShowableSchema says whether every name and value that a caller sends back, as the input that a schema declares, can
+// be shown as it is (see [agentout.ShownAsIs]). One that has a name or a value that cannot is not offered: nothing of it is
+// rewritten.
+func MCPShowableSchema(schema *sdkaction.Schema) bool {
+	return schema == nil || showableObject(schema.Properties, schema.Required)
+}
+
+func showableIdentifier(id string) bool { return agentout.ShownAsIs(id, agentout.IdentifierBytes) }
+
+func unshowableIdentifier(id string) bool { return !showableIdentifier(id) }
+
+func showableObject(properties map[string]sdkaction.SchemaProperty, required []string) bool {
+	for name := range properties {
+		property := properties[name]
+		if !showableIdentifier(name) || !showableProperty(&property) {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(required, unshowableIdentifier)
+}
+
+func showableProperty(property *sdkaction.SchemaProperty) bool {
+	return !slices.ContainsFunc(property.Enum, unshowableIdentifier) && showableObject(property.Properties, property.Required) &&
+		(property.Items == nil || showableProperty(property.Items))
+}
+
 // MCPTaggedValueSchema describes a canonical Value with no declared constraint.
 func MCPTaggedValueSchema() map[string]any {
 	result := mcpClosedObjectMap(map[string]any{

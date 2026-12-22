@@ -52,7 +52,7 @@ func BenchmarkReply(b *testing.B) {
 		make func(ctx context.Context) (*mcp.CallToolResult, error)
 	}{
 		{"catalog of 500 tools", func(ctx context.Context) (*mcp.CallToolResult, error) {
-			return catalogResult(ctx, fixtureName, "conn-1", catalogRequest{resourceType: "type-3", action: "", after: ""}, descriptors)
+			return catalogResult(ctx, fixtureName, "conn-1", catalogRequest{resourceType: "type-3", action: "", after: "", notOffered: notOffered{}}, descriptors)
 		}},
 		{"list of 200 records", func(ctx context.Context) (*mcp.CallToolResult, error) { return resourceReply(ctx, tool, records) }},
 		{"read of 5000 log lines", func(ctx context.Context) (*mcp.CallToolResult, error) {

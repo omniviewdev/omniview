@@ -166,6 +166,12 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolKind
 		info.Status = StatusInvalidSchema
 		return info
 	}
+	// A caller sends the names and values of the input back: an action that has one that cannot be shown as it is has no
+	// tool. A host's are its own.
+	if kind == pluginTool && !actions.MCPShowableSchema(d.ParamsSchema) {
+		info.Status = StatusInvalidSchema
+		return info
+	}
 	digest, err := sdkaction.DescriptorDigest(d)
 	if err != nil {
 		info.Status = StatusInvalidSchema

@@ -37,10 +37,11 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 		end, text := readString(doc, i)
 		if start, isKey := valueStart(doc, end); isKey {
 			// A key is read as it will be shown, for the test of a credential key only: its bytes are kept, since two keys can
-			// become one when they are cleaned, and the envelope cleans what is displayed.
+			// become one when they are cleaned, and the envelope cleans what is displayed. An invisible character in a key does
+			// not hide its value.
 			shown := clean(text)
 			lastKey, lastValue = shown, start
-			if !declarations && i >= spanEnd && SecretKey(shown) && start < len(doc) {
+			if !declarations && i >= spanEnd && SecretKey(strings.Map(dropFormat, shown)) && start < len(doc) {
 				spanEnd = valueEnd(doc, start)
 			}
 			i = end
@@ -64,18 +65,22 @@ func redactDocument(doc []byte, declarations, nested bool) []byte {
 // strings is valid there), and each string of it is redacted in turn. It is written back as JSON, with no pattern run over its text, which
 // would change its structure.
 func redactString(text string, nested bool) string {
-	if nested {
-		if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
-			return string(redactDocument([]byte(text), false, false))
-		}
+	if nested && isDocument(text) {
+		return string(redactDocument([]byte(text), false, false))
 	}
 	return RedactShown(text)
+}
+
+// isDocument says whether text is a JSON object or array.
+func isDocument(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed))
 }
 
 // RedactText redacts the text of a block of a tool: as JSON, with its indentation kept, when it is a document (the SDK writes
 // the value of a tool as indented JSON beside its structured content), and as a log otherwise.
 func RedactText(text string) string {
-	if trimmed := strings.TrimSpace(text); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)) {
+	if isDocument(text) {
 		return string(RedactJSON([]byte(text)))
 	}
 	return RedactShown(text)

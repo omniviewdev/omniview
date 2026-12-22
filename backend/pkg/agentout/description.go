@@ -11,10 +11,10 @@ import (
 const cleanReach = 4
 
 // Clean is text that a plugin wrote, as it stands in a list that an agent reads: a description, or a name or a title in a
-// line of the host's. It is bounded before it is read, its credentials are removed, what hides or moves other text is left
-// out (the control characters, as [Canonical] says, and every format character, so the invisible ones too), the tags of
-// the envelope are defused as [Plain] says, and it is cut to limit bytes. Text with nothing to clean comes back byte for
-// byte.
+// line of the host's. It is bounded before it is read, what hides or moves other text is left out (the control characters,
+// as [Canonical] says, and every format character, so the invisible ones too), its credentials are removed, the tags of the
+// envelope are defused as [Plain] says, and it is cut to limit bytes. Text with nothing to clean comes back byte for byte.
+// A document that is longer than what is read of it is not shown: cut short, its keys could not hide their values.
 //
 // The text is cleaned on its own. A caller that adds a sentence of the host adds it afterwards, on a line of its own: a
 // pattern that reads the end of the plugin's text as the start of a credential then has nothing of the host's to take, here
@@ -23,10 +23,13 @@ func Clean(text string, limit int) string {
 	if text == "" {
 		return ""
 	}
-	text = cutBytes(text, cleanReach*limit)
-	// Redacted as it was given, then again without the format characters, which can split a credential.
-	text = strings.Map(dropFormat, Canonical(RedactText(text)))
-	return cutBytes(Plain(Redact(text)), limit)
+	if reach := cleanReach * limit; len(text) > reach {
+		if opensDocument(text) {
+			return ""
+		}
+		text = cutBytes(text, reach)
+	}
+	return cutBytes(Plain(redactNormalised(text)), limit)
 }
 
 // Inline is [Clean] for text that stands inside a line that the host writes, a title or a name in a sentence: what would
@@ -35,10 +38,35 @@ func Inline(text string, limit int) string {
 	return strings.Map(oneLine, Clean(text, limit))
 }
 
+// ShownAsIs says whether an identifier, which a caller sends back to name a thing, can be shown as it is, on one line of
+// at most limit bytes. One that cannot is not offered: shown otherwise it would name nothing, or name two things alike.
+func ShownAsIs(id string, limit int) bool { return Inline(id, limit) == id }
+
 // Description is [Clean] for the description of a tool, an action, a resource, a prompt or an argument: with no space at
 // either end, and at most [DescriptionBytes].
 func Description(text string) string {
 	return strings.TrimSpace(Clean(strings.TrimSpace(text), DescriptionBytes))
+}
+
+// redactNormalised is text without what hides or moves other text, and then without its credentials, read as the document
+// that it is once that is left out: a character that hides in a key does not hide its value.
+func redactNormalised(text string) string {
+	normal := normalise(text)
+	// The text is redacted as it was given too, which finds a credential that a control character delimits. Not when it
+	// would be read as flat text and is a document once normalised: a flat pattern can break the document, and its keys.
+	if isDocument(text) || !isDocument(normal) {
+		normal = normalise(RedactText(text))
+	}
+	return RedactText(normal)
+}
+
+// normalise is text without its control and format characters.
+func normalise(text string) string { return strings.Map(dropFormat, Canonical(text)) }
+
+// opensDocument says whether text begins as a JSON object or array does.
+func opensDocument(text string) bool {
+	text = strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
+	return text != "" && (text[0] == '{' || text[0] == '[')
 }
 
 // dropFormat leaves the format characters of Unicode out.

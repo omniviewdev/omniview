@@ -253,6 +253,18 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 	if selected == nil {
 		return ToolInfo{}, nil, errors.New("resource operation is not advertised for this connection and type")
 	}
+	// Said before the schema, which would only say that the arguments do not match it.
+	if selected.Resource.Operation == opMetricQuery {
+		var requested struct {
+			MetricIDs []string `json:"metricIDs"`
+		}
+		// Arguments that do not decode as this are for the schema to refuse.
+		if json.Unmarshal(request.Arguments, &requested) == nil {
+			if unlisted := selected.Resource.listsMetrics(requested.MetricIDs); unlisted != nil {
+				return ToolInfo{}, nil, unlisted
+			}
+		}
+	}
 	args[connectionIDArg] = connectionID
 	schemaJSON, err := json.Marshal(selected.InputSchema)
 	if err != nil {
@@ -353,6 +365,8 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 		return nil, err
 	}
 	var selection resourceActionSelection
+	var left notOffered
+	selection.notOffered = &left
 	switch op.operation {
 	case "resource.Catalog":
 		selection.all = true
@@ -368,7 +382,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	finalizeCatalog(catalog)
 	if op.operation == "resource.Catalog" {
 		action, after := catalogArguments(request.Arguments)
-		return catalogResult(ctx, t.PluginID, connection.ID, catalogRequest{resourceType: request.ResourceType, action: action, after: after},
+		return catalogResult(ctx, t.PluginID, connection.ID, catalogRequest{resourceType: request.ResourceType, action: action, after: after, notOffered: left},
 			resourceGroupCatalogDescriptors(t.PluginID, catalog))
 	}
 	tool, args, err := resolveResourceGroupTool(op, t.PluginID, connection.ID, argsJSON, catalog)

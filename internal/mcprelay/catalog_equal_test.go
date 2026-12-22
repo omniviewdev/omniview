@@ -147,6 +147,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
 		"Facts":             func(b *ResourceBinding) { b.Facts = derived.NewEngine(derived.Options{}) },
 		"MetricDescriptors": func(b *ResourceBinding) { b.MetricDescriptors = []sdkmetric.MetricDescriptor{{ID: "cpu"}} },
+		"metricsLeftOut":    func(b *ResourceBinding) { b.metricsLeftOut.overBound++ },
 		"Types":             func(b *ResourceBinding) { b.Types = map[string]RouteType{"pods": {}} },
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ResourceBinding{}), bindings)

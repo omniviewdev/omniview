@@ -335,7 +335,8 @@ func (*splitMetricReader) GetProvidersForResource(resourceType string) []hostmet
 }
 
 func TestMetricHandlersMergeWithoutDuplicateIDs(t *testing.T) {
-	metrics := metricHandler(&splitMetricReader{}, "fixture", "opaque/items")
+	metrics, leftOut := metricHandler(&splitMetricReader{}, "fixture", "opaque/items")
+	require.Zero(t, leftOut)
 	require.Len(t, metrics, 2)
 	require.Equal(t, "cpu", metrics[0].ID)
 	require.Equal(t, "memory", metrics[1].ID)
