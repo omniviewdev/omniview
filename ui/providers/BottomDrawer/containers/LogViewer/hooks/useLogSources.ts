@@ -295,10 +295,10 @@ export function useLogSources({ sessionId, events, entries, version, declaredDim
     [sessionId],
   );
 
-  // A viewer that left sends nothing more: the next one reads the session and syncs its own selection.
+  // A viewer that left a session, or left the screen, sends it nothing more: whoever opens the session next reads it and syncs its own selection.
   useEffect(() => () => {
     clearTimeout(debounceRef.current ?? undefined);
-  }, []);
+  }, [sessionId]);
 
   // Sync when selectedSourceIds changes
   const prevSelectedRef = useRef<Set<string>>(selectedSourceIds);

@@ -249,6 +249,37 @@ describe('the debounced sync of the selected sources, once the session has ended
     expect(client.update.calls).toEqual([]);
   });
 
+  it('drops a sync still due when the session changes, and sends the next session only its own selection', async () => {
+    const hook = mount({ events: [], sessionId: 'session-1' }, surfaces);
+    await settle();
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    act(() => {
+      hook.result.current.toggleValue('pod', 'web-1');
+    });
+
+    // The next session's sources are not known yet, so nothing replaces the sync that is due.
+    const next = Promise.withResolvers<unknown>();
+    client.GetSession.mockReturnValue(next.promise);
+    hook.rerender({ events: [], sessionId: 'session-2' });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(client.update.calls).toEqual([['session-1', { params: { enabled_sources: '' } }]]);
+
+    await act(async () => {
+      next.resolve({ active_sources: [{ id: 'api-0/app', labels: { pod: 'api-0' } }], options: { params: { filter_labels: 'pod' } } });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(client.update.calls).toEqual([
+      ['session-1', { params: { enabled_sources: '' } }],
+      ['session-2', { params: { enabled_sources: '' } }],
+    ]);
+  });
+
   it('shows the same when the rejection arrives after the viewer left', async () => {
     const late = Promise.withResolvers<never>();
     client.update.result = { pending: late.promise };
