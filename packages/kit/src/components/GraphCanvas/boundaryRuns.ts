@@ -1,6 +1,7 @@
 import { CELL, crowded, emptyGrid, put, STRIDE, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect } from './engine';
-import { BOLD_CHAR_WIDTH, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
+import { BOLD_CHAR_WIDTH, flowDockBoxes, flowPillBox, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
+import { LABEL_ROW } from './flowFrames';
 import type { LaneBand } from './laneBands';
 import type { GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
@@ -23,8 +24,10 @@ type Options = {
   readonly direction?: GraphFlowDirection | undefined;
   /** Absent selects the first three drawable boundaries by id. An empty set hides them all. */
   readonly visibleIds?: ReadonlySet<string> | undefined;
-  /** The lane headers drawn with the flow. A tag never sits on one. */
+  /** The lane headers drawn with the flow. A tag never sits on one, nor on the header strip of a frame of the layout. */
   readonly bands?: readonly LaneBand[] | undefined;
+  /** The leaves docked on each card: their row hangs below it. */
+  readonly docked?: ReadonlyMap<string, readonly string[]> | undefined;
 };
 
 // Three nested margins keep coincident outlines visible inside the placer's 16-unit clearance.
@@ -35,6 +38,8 @@ const TAG_HEIGHT = 14;
 const TAG_INSET = 6;
 // The tag's own room round its text.
 const TAG_PAD = 3;
+// A tag that only meets a card, or the strip of a frame's name, still reads as part of it.
+const CLEAR = 2;
 
 /** The list uses all public originals. The toolbar and tags use only drawn ones, but a folded
  * stub still rules out displaying a name or key derived from the whole set. Never copy a raw
@@ -170,10 +175,39 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
   return parts;
 }
 
+/** What a tag keeps off: above all the cards, the lane headers and the strips of the frames' names; then the counts and docked rows of the cards. */
+type Obstacles = { readonly hard: Grid; readonly soft: Grid };
+
+function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstacles {
+  const hard = emptyGrid();
+  const soft = emptyGrid();
+  for (const { id, box, hidden } of layout.nodes) {
+    put(hard, box, id);
+    const leaves = docked?.get(id)?.length ?? 0;
+    for (const dock of flowDockBoxes(box, leaves)) {
+      put(soft, dock, id);
+    }
+
+    if (hidden > 0) {
+      put(soft, flowPillBox(box, hidden, leaves > 0), id);
+    }
+  }
+
+  for (const { heading } of bands) {
+    put(hard, heading, '');
+  }
+
+  for (const { box } of layout.groups ?? []) {
+    put(hard, { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y0 + LABEL_ROW }, '');
+  }
+
+  return { hard, soft };
+}
+
 /** Try both ends of both horizontal borders. Keep the part count even when the name has
- * to shorten. In a crowded corner prefer sharing room with a tag to covering a node, and
- * never sit on a lane header, which is nothing to share. */
-function tag(part: Part, name: string, parts: number, cards: Grid, tags: Grid, headings: readonly GraphRect[]) {
+ * to shorten. In a crowded corner prefer sharing room with a tag to covering a count or a
+ * docked row, and that to covering a card or a header. */
+function tag(part: Part, name: string, parts: number, { hard, soft }: Obstacles, tags: Grid) {
   const { box, margin } = part;
   const room = Math.floor((box.x1 - box.x0 - 2 * (TAG_INSET + TAG_PAD)) / BOLD_CHAR_WIDTH) - lengthOf(WORDS.boundaryTag('', parts));
   const label = WORDS.boundaryTag(truncateMiddle(name, Math.max(6, room)), parts);
@@ -182,11 +216,13 @@ function tag(part: Part, name: string, parts: number, cards: Grid, tags: Grid, h
   const end = Math.max(start, box.x1 - TAG_INSET - width);
   let best: GraphRect | undefined;
   let least = Infinity;
-  for (const y0 of [box.y0 + margin - TAG_HEIGHT, box.y1 - margin]) {
+  for (const y0 of [box.y0 + margin - TAG_HEIGHT - CLEAR, box.y1 - margin + CLEAR]) {
     for (const x0 of [start, end]) {
       const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
-      const covered = crowded(cards, candidate.x0, candidate.y0, candidate.x1, candidate.y1) || headings.some((heading) => overlaps(heading, candidate));
-      const cost = (covered ? tags.boxes.length + 1 : 0) + neighbours(tags, candidate, 2);
+      const on = (grid: Grid) => crowded(grid, candidate.x0, candidate.y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
+      // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
+      const rank = tags.boxes.length + 2;
+      const cost = (on(hard) ? rank * rank : on(soft) ? rank : 0) + neighbours(tags, candidate, 2);
       if (cost < least) {
         least = cost;
         best = candidate;
@@ -205,8 +241,6 @@ function tag(part: Part, name: string, parts: number, cards: Grid, tags: Grid, h
   return { label, tag: best!, labelAt: { x: (best!.x0 + best!.x1) / 2, y: best!.y1 - 4 } };
 }
 
-const NO_HEADINGS: readonly GraphRect[] = [];
-
 /** Build a safe menu independently of the visible set. Only selected choices allocate
  * outlines, and all of them are tested against the final placed footprints. */
 export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
@@ -216,10 +250,10 @@ export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoun
 
   const choices = boundaryChoices(boundaries, options.model ?? layout, layout);
   const down = options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
-  const headings = options.bands === undefined ? NO_HEADINGS : options.bands.map(({ heading }) => heading);
   const runs: BoundaryRun[] = [];
   const tags = emptyGrid();
   let cards: Grid | undefined;
+  let blocked: Obstacles | undefined;
   let shown = 0;
   for (const choice of choices) {
     if (options.visibleIds !== undefined && !options.visibleIds.has(choice.id)) {
@@ -233,9 +267,10 @@ export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoun
       }
     }
 
+    blocked ??= obstacles(layout, options);
     const parts = split(layout, cards, choice.memberIds, down, MARGINS[shown]!);
     for (const [i, part] of parts.entries()) {
-      runs.push({ ...choice, memberIds: part.memberIds, box: part.box, part: i + 1, parts: parts.length, ...tag(part, choice.label, parts.length, cards, tags, headings) });
+      runs.push({ ...choice, memberIds: part.memberIds, box: part.box, part: i + 1, parts: parts.length, ...tag(part, choice.label, parts.length, blocked, tags) });
     }
 
     shown += 1;

@@ -439,13 +439,16 @@ export function buildScene(
     }
 
     const status = paint?.edges.get(edge.id);
+    const spine = layout.flow === undefined ? undefined : route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id);
+    const role = edge.role ?? 'reference';
     edges.push({
       id: edge.id,
       ...(status === undefined ? undefined : { status }),
       from: edge.from,
       to: edge.to,
       // Spine connections route as elbows, except self-loops, which the ranker marks reversed.
-      ...(layout.flow === undefined ? undefined : { spine: route.path.kind === 'elbow' || layout.flow.reversed.has(edge.id) }),
+      ...(spine === undefined ? undefined : { spine }),
+      ...(spine === false && (role === 'reference' || role === 'placement') ? { quiet: true } : undefined),
       path: route.path,
       arrow: showsArrow(edge) ? route.arrow : undefined,
       label,

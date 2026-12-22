@@ -8,7 +8,7 @@ import { runJob, sameJob, type EngineJob, type JobResult, type LayoutJob, type S
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
 import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
-import { isOverloaded, orderedGroups, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { isOverloaded, openedIds, orderedGroups, shapeOpened, type OpenedInput, type OpenedShape, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
 import { useNodeIcons } from './useNodeIcons';
@@ -16,8 +16,8 @@ import { WORDS } from './words';
 
 /** Keep the fold decisions separate from the current paint of their originals. */
 type Projection = {
-  readonly input: ShapeInput;
-  readonly shaped: ShapedGraph;
+  readonly input: OpenedInput;
+  readonly shaped: OpenedShape;
   readonly originals: ReadonlyMap<string, CanvasNode> | undefined;
 };
 
@@ -187,12 +187,16 @@ function foldIntent(before: ShapeInput | undefined, after: ShapeInput | undefine
     }
   }
 
+  if ((after.expanded?.size ?? 0) < (before.expanded?.size ?? 0)) {
+    return 'collapse';
+  }
+
   return sameExpansion(before.expanded, after.expanded) && sameExpansion(before.expandedGroups, after.expandedGroups) ? 'live' : 'expand';
 }
 
 /** Selection and verdicts only change membership when a hidden original needs to come out. In
  * particular, a visible node recovering is not an instruction to close a card under the pointer. */
-function keepsFolds(previous: Projection, model: GraphModel, input: ShapeInput): boolean {
+function keepsFolds(previous: Projection, model: GraphModel, input: OpenedInput): boolean {
   const { input: old, shaped } = previous;
   const folded = shaped.holder.size > 0 || shaped.overflow.length > 0;
   if (folded && (input.selectedId !== old.selectedId || input.selectedEdgeId !== old.selectedEdgeId)) {
@@ -211,7 +215,7 @@ function keepsFolds(previous: Projection, model: GraphModel, input: ShapeInput):
 
   // A compacted frame's title is a breadcrumb made from several original groups.
   const groups = old.groups ?? NO_GROUPS;
-  return old.centreId === input.centreId && sameExpansion(old.expanded, input.expanded) && sameExpansion(old.expandedGroups, input.expandedGroups)
+  return old.centreId === input.centreId && sameExpansion(old.expanded, input.expanded) && old.openings === input.openings && sameExpansion(old.expandedGroups, input.expandedGroups)
     && sameInput(groups, input.groups ?? NO_GROUPS, groups.length > shaped.groups.length ? sameTitle : sameFrame)
     && sameInput(old.nodes, input.nodes, (a, b) => a.kind === b.kind && a.groupId === b.groupId && a.form === b.form && a.tier === b.tier
       && (!folded || (b.activity !== 'error' && b.activity !== 'attention') || model.byId.has(b.id)))
@@ -220,7 +224,7 @@ function keepsFolds(previous: Projection, model: GraphModel, input: ShapeInput):
 
 /** Rebind the existing ownership index to the current observation, without another fold, sort or
  * bundle pass. A stack and a summary are the only nodes that don't have an original of their own. */
-function repaintProjection(previous: Projection, input: ShapeInput): Projection {
+function repaintProjection(previous: Projection, input: OpenedInput): Projection {
   const { shaped, input: old } = previous;
   const titles = sameInput(old.groups ?? NO_GROUPS, input.groups ?? NO_GROUPS, sameTitle) ? undefined : byId(input.groups ?? NO_GROUPS);
   const groups = titles === undefined ? shaped.groups : replace(shaped.groups, (group) => {
@@ -282,17 +286,17 @@ function repaintProjection(previous: Projection, input: ShapeInput): Projection 
 }
 
 /** The projection of `input`, or, with a worker, the shaping it needs: a repaint of the folds the drawing has is made here. */
-function project(previous: Drawing | undefined, input: ShapeInput, inWorker: boolean): Projection | ShapeJob {
+function project(previous: Drawing | undefined, input: OpenedInput, inWorker: boolean): Projection | ShapeJob {
   const before = previous?.projection;
   if (before !== undefined && previous !== undefined && keepsFolds(before, previous.graph.model, input)) {
     const { nodes, edges, groups } = before.input;
     return nodes === input.nodes && edges === input.edges && groups === input.groups ? before : repaintProjection(before, input);
   }
 
-  return inWorker ? { op: 'shape', input } : projected(input, shapeGraph(input), before);
+  return inWorker ? { op: 'shape', input } : projected(input, shapeOpened(input), before);
 }
 
-function projected(input: ShapeInput, shaped: ShapedGraph, before: Projection | undefined): Projection {
+function projected(input: OpenedInput, shaped: OpenedShape, before: Projection | undefined): Projection {
   const originals = shaped.members.size === 0 || isOverloaded(input, shaped) ? undefined : before?.input.nodes === input.nodes && before.originals !== undefined ? before.originals : byId(input.nodes);
   return { input, originals, shaped };
 }
@@ -559,9 +563,10 @@ function useAnswer<J extends EngineJob>(channel: LayoutChannel | undefined, job:
 /** The rendered observation owns the seed. No ref is mutated by a speculative render, and a camera
  * change doesn't invalidate it. The provisional unmeasured flow is never a seed for the first draw.
  * `input` is what `shaped` was made from: the caller's newest nodes, lines and frames may lack an id that `shaped` and the drawing still name. */
-export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: ReadonlySet<string> | undefined, laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
+export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, openings: OpenedInput['openings'], laid: Drawing | undefined, expandedGroups: ReadonlySet<string> | undefined) {
   const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, lanes, spine, steps = 2, fit, ringLabels } = canvas;
   const rings = layout === 'rings';
+  const expanded = useMemo(() => openings === undefined ? undefined : openedIds(openings), [openings]);
   const rawLimit = isOverloaded(canvas);
   const measured = size.width > 0 && size.height > 0;
   const prior = laid?.flow;
@@ -573,8 +578,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const [shaping] = useState(() => layoutEngine()?.open());
   const [live] = useState(() => layoutEngine()?.open());
   const [commands] = useState(() => layoutEngine()?.open());
-  const projectedOrJob = useMemo(() => rawLimit || rings ? undefined : project(reset ? undefined : laid, { nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups }, shaping !== undefined),
-    [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, expandedGroups, shaping]);
+  const projectedOrJob = useMemo(() => rawLimit || rings ? undefined : project(reset ? undefined : laid, { nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups }, shaping !== undefined),
+    [rawLimit, rings, reset, laid, nodes, edges, groups, centreId, selectedId, selectedEdgeId, expanded, openings, expandedGroups, shaping]);
   const shapeJob = projectedOrJob !== undefined && 'op' in projectedOrJob ? projectedOrJob : undefined;
   // While the next shaping is in flight, the newest answer stands in, with the input it was made from.
   const { matched: shapedMatch, latest: shapedLatest } = useAnswer(shaping, shapeJob);

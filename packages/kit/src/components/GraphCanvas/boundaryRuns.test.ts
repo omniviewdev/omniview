@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boundaryChoices, boundaryRuns, type BoundaryRun } from './boundaryRuns';
 import type { GraphRect } from './engine';
+import { LABEL_ROW } from './flowFrames';
 import { overlaps } from './geometry';
 import { laneBands } from './laneBands';
 import { layoutGraph, type GraphLayout } from './layout';
@@ -230,4 +231,46 @@ describe('a join in the corners beside a narrower member', () => {
       expect(overlaps(box, corner)).toBe(false);
     }
   });
+});
+
+it.each(['right', 'down'] as const)('keeps every tag off the header strip of a frame, flowing %s', (direction) => {
+  const groups: GraphGroup[] = [{ id: 'frame', label: 'Billing' }];
+  const { layout, model } = draw([node('a', { groupId: 'frame' }), node('b', { groupId: 'frame' })], direction, [], groups);
+  const { runs } = boundaryRuns(layout, [boundary('team', ['a', 'b'])], { model, direction });
+  expect(runs.length).toBeGreaterThan(0);
+  const [{ box } = { box: undefined }] = layout.groups!;
+  for (const { tag } of runs) {
+    // Clear of it, not merely touching.
+    expect(overlaps(tag, { ...box!, y1: box!.y0 + LABEL_ROW + 1 })).toBe(false);
+  }
+
+  expectOnlyMembers(layout, runs);
+});
+
+it.each(['right', 'down'] as const)('keeps every tag a gap from each card, flowing %s', (direction) => {
+  const groups: GraphGroup[] = [{ id: 'frame', label: 'Billing' }];
+  const { layout, model } = draw([node('a', { groupId: 'frame' }), node('b', { groupId: 'frame' })], direction, [], groups);
+  const { runs } = boundaryRuns(layout, [boundary('long', ['a'], 'A long name that reaches the far side'), boundary('team', ['b'])], { model, direction });
+  expect(runs).toHaveLength(2);
+  for (const { tag, id } of runs) {
+    for (const { box } of layout.nodes) {
+      expect(overlaps(tag, { x0: box.x0, y0: box.y0 - 1, x1: box.x1, y1: box.y1 + 1 }), `tag of ${id} on or against a card`).toBe(false);
+    }
+  }
+});
+
+it('sits on a docked row before it sits on a header, when both edges are taken', () => {
+  const { layout, model } = draw([node('a', { groupId: 'frame' })], 'right', [], [{ id: 'frame', label: 'Billing' }]);
+  const card = layout.byId.get('a')!.box;
+  const docked = new Map([['a', ['one', 'two', 'three', 'four']]]);
+  const [run] = boundaryRuns(layout, [boundary('team', ['a'], 'A name as wide as the card is, and wider')], { model, docked }).runs;
+  expect(run!.tag.y0).toBeGreaterThanOrEqual(card.y1);
+});
+
+it('takes a free edge before one with a docked row on it', () => {
+  const { layout, model } = draw([node('a'), node('b')], 'right');
+  const [above, below] = [...layout.nodes].sort((one, other) => one.box.y0 - other.box.y0);
+  const docked = new Map([[above!.id, ['one', 'two', 'three', 'four']]]);
+  const [run] = boundaryRuns(layout, [boundary('team', [below!.id])], { model, docked }).runs;
+  expect(run!.tag.y0).toBeGreaterThanOrEqual(below!.box.y1);
 });
