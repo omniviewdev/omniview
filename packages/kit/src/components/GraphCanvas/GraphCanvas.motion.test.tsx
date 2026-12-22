@@ -528,7 +528,15 @@ describe('GraphCanvas motion', () => {
     const nodes = [anchor, ...Array.from({ length: count }, (_, index) => node(`task-${String(index)}`))];
     const input = ready(nodes, [], { viewport: { x: 400, y: 250, k: 0.08 } });
     const { rerender } = render(<GraphCanvas {...input} animate />);
-    expect(drawing().querySelectorAll('[data-ov-form="card"]')).toHaveLength(count + 1);
+    // A first drawing has nothing to animate from: its cards mount in slices, with motion as without.
+    const cards = () => drawing().querySelectorAll('[data-ov-form="card"]').length;
+    expect(cards()).toBeLessThan(count + 1);
+    while (cards() < count + 1) {
+      const before = cards();
+      await advance(50);
+      expect(cards()).toBeGreaterThan(before);
+    }
+
     rerender(<GraphCanvas {...input} animate nodes={[anchor]} />);
     expect(drawing().querySelectorAll('[data-ov-id][data-ov-form="card"]')).toHaveLength(1);
 

@@ -56,7 +56,7 @@ function include(total: Total, node: CanvasNode): void {
 }
 
 /** Charge the original id once, never its stack, dock or summary as well. Process each parent link once, inside out, even in a deep chain. */
-function totalsOf(model: GraphModel, groups: readonly GraphGroup[]): Map<string, Frame> {
+function totalsOf(model: Pick<GraphModel, 'nodes'>, groups: readonly GraphGroup[]): Map<string, Frame> {
   const frames = new Map<string, Frame>();
   for (const group of groups) {
     frames.set(group.id, { group, children: 0, count: 0, activity: undefined, restricted: false });
@@ -101,7 +101,7 @@ function totalsOf(model: GraphModel, groups: readonly GraphGroup[]): Map<string,
 }
 
 /** Use the original (unshaped) model and groups. The layout supplies geometry and the already folded, fitted names only. A list above the drawing limit has no layout. */
-export function frameLabels(layout: GraphLayout | undefined, model: GraphModel, groups: readonly GraphGroup[], lanes: readonly GraphLane[] = [], shaped?: Pick<ShapedGraph, 'groupForSummary' | 'members' | 'holder'>): FrameLabels {
+export function frameLabels(layout: GraphLayout | undefined, model: Pick<GraphModel, 'nodes' | 'byId'>, groups: readonly GraphGroup[], lanes: readonly GraphLane[] = [], shaped?: Pick<ShapedGraph, 'groupForSummary' | 'members' | 'holder'>): FrameLabels {
   const drawn: FrameLabel[] = [];
   const names = new Map<string, string>();
   const summaryPaths = new Map<string, string>();

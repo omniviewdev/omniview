@@ -1,5 +1,5 @@
 import type { GraphLayout } from './layout';
-import { rebind, runJob, type EngineJob, type FromWorker, type JobResult, type ToWorker, type WireJob, type WireLayout } from './layoutJob';
+import { restoreLayout, restoreShaped, runJob, wireShape, type EngineJob, type FromWorker, type JobResult, type ShapeJob, type ToWorker, type WireJob, type WireLayout } from './layoutJob';
 import type { ShapedGraph } from './shape';
 
 /** What the client needs of a `Worker`; a test passes a fake. */
@@ -32,6 +32,8 @@ type Channel = LayoutChannel & { sent: Entry | undefined; waiting: Entry | undef
  */
 export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
   const tokens = new WeakMap<GraphLayout, number>();
+  // The layout the worker holds with these ranks. A layout relabelled on the page keeps them, and crosses as what the relabelling changed.
+  const bases = new WeakMap<NonNullable<GraphLayout['flow']>, number>();
   const sent = new Map<number, Entry>();
   let next = 1;
   let worker: LayoutWorker | undefined;
@@ -48,7 +50,14 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
 
   const hold = (layout: GraphLayout, token: number) => {
     tokens.set(layout, token);
-    registry.register(layout, token);
+    if (layout.flow === undefined || bases.has(layout.flow)) {
+      registry.register(layout, token);
+      return;
+    }
+
+    // Until the page lets go of the last layout with these ranks, one of them may still be sent as a change of this one.
+    bases.set(layout.flow, token);
+    registry.register(layout.flow, token);
   };
 
   const wire = (layout: GraphLayout): WireLayout => {
@@ -57,15 +66,18 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
       return { token: known };
     }
 
+    const base = layout.flow === undefined ? undefined : bases.get(layout.flow);
     const token = next++;
     hold(layout, token);
-    return { token, layout };
+    // Every layout with ranks has its frames and their names.
+    return base === undefined ? { token, layout } : { token, base, relabelled: { nodes: layout.nodes, groups: layout.groups!, groupPaths: layout.groupPaths! } };
   };
 
-  const settle = (entry: Entry, outcome: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error }) => {
+  /** The channel's turn is over: with an answer, or with none for a request that was cancelled. */
+  const settle = (entry: Entry, outcome?: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error }) => {
     const { channel } = entry;
     channel.sent = undefined;
-    if (!entry.cancelled) {
+    if (outcome !== undefined && !entry.cancelled) {
       if ('result' in outcome) {
         entry.done(outcome.result);
       } else {
@@ -113,13 +125,16 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
             settle(entry, { error });
           } else if (data.type === 'shaped') {
             const { job } = entry;
-            settle(entry, { result: entry.cancelled || job.op !== 'shape' ? data.shaped : rebind(data.shaped, data.origins, job.input) });
+            // A request for a shape is what a shape answers.
+            settle(entry, { result: restoreShaped(data.shaped, (job as ShapeJob).input) });
           } else if (entry.cancelled) {
             post({ type: 'drop', tokens: [data.id] });
-            settle(entry, { result: data.layout });
+            settle(entry);
           } else {
-            hold(data.layout, data.id);
-            settle(entry, { result: data.layout });
+            const { job } = entry;
+            const layout = restoreLayout(data.layout, job.op === 'tidy' ? job.previous : job.op === 'layout' ? job.seed : undefined);
+            hold(layout, data.id);
+            settle(entry, { result: layout });
           }
         };
 
@@ -137,7 +152,7 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
   function send(entry: Entry): void {
     entry.channel.sent = entry;
     if (entry.cancelled) {
-      settle(entry, { error: new Error('cancelled') });
+      settle(entry);
       return;
     }
 
@@ -155,7 +170,7 @@ export function createLayoutEngine(spawn: () => LayoutWorker): LayoutEngine {
 
     const id = next++;
     const { job } = entry;
-    const message: WireJob = job.op === 'shape' ? job : job.op === 'tidy'
+    const message: WireJob = job.op === 'shape' ? wireShape(job) : job.op === 'tidy'
       ? { op: 'tidy', model: job.model, flow: job.flow, previous: wire(job.previous) }
       : { op: 'layout', model: job.model, steps: job.steps, flow: job.flow, seed: job.seed === undefined ? undefined : wire(job.seed) };
     sent.set(id, entry);

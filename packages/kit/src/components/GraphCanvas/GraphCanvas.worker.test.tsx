@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GraphEngineFrame } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import type { LayoutAnswer } from './layoutClient';
 import { runJob, type EngineJob } from './layoutJob';
+import { FIRST_SLICE } from './mountQueue';
 import * as scenes from './scene';
 import type { CanvasEdge, CanvasNode, GraphCanvasProps } from './types';
 
@@ -129,6 +131,35 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(drawn(container)).toEqual(['a', 'b', 'hub']);
   });
 
+  it('makes the scene of a drawing with docked cards once too', () => {
+    const built = vi.spyOn(scenes, 'buildScene');
+    const leaves = ['d1', 'd2'];
+    const input = props(['hub', 'a', ...leaves]);
+    const nodes = input.nodes.map((item) => leaves.includes(item.id) ? { ...item, form: 'pill' as const } : item);
+    const { container } = render(<GraphCanvas {...input} nodes={nodes} edges={input.edges.map((edge) => ({ ...edge, role: leaves.includes(edge.to) ? 'reference' as const : 'flow' as const }))} />);
+    built.mockClear();
+    settle();
+    expect(camera(container)!.querySelectorAll('[data-ov-docked="hub"]')).toHaveLength(2);
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives an update the cards and lines that did not change as they were, so that only the others are drawn again', () => {
+    const frames: GraphEngineFrame[] = [];
+    const engine = { name: 'probe', mount: () => ({ render: (frame: GraphEngineFrame) => frames.push(frame), destroy: () => undefined }) };
+    const { rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} engine={engine} />);
+    settle();
+    const before = frames.at(-1)!.scene;
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} engine={engine} />);
+    settle();
+    const after = frames.at(-1)!.scene;
+    expect(after.nodes).toHaveLength(4);
+    for (const old of before.nodes) {
+      expect(after.nodes.find(({ id }) => id === old.id)).toBe(old);
+    }
+
+    expect(before.edges.some((old) => after.edges.includes(old))).toBe(true);
+  });
+
   it('repaints a status without a request', () => {
     const input = props(['hub', 'a']);
     const { container, rerender } = render(<GraphCanvas {...input} />);
@@ -174,6 +205,65 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(boxOf(container, 'e')).not.toBe(holed);
   });
 
+  it('keeps a closed frame on screen while a drawing without one of its members is on its way', () => {
+    const groups = (label: string) => [{ id: 'frame', label, collapsed: true }];
+    const inFrame = (ids: readonly string[]) => ['hub', ...ids].map((id) => node(id, id === 'hub' ? {} : { groupId: 'frame' }));
+    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} nodes={inFrame(['a', 'b', 'c'])} groups={groups('Closed')} onCollapse={vi.fn()} />);
+    settle();
+    const summary = () => camera(container)!.querySelector('[data-ov-form="summary"]')?.getAttribute('aria-label');
+    const before = summary();
+    expect(before).toContain('3 members');
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b'])} nodes={inFrame(['a', 'b'])} groups={groups('Closed')} onCollapse={vi.fn()} />);
+    expect(summary()).toBe(before);
+    settle();
+    expect(summary()).toContain('2 members');
+  });
+
+  const removals = [
+    ['a plain card', [{ id: 'frame', label: 'Frame', collapsed: false }]],
+    ['a member of a closed frame', [{ id: 'frame', label: 'Frame', collapsed: true }]],
+  ] as const;
+  /** `hub` and `a` joined by two lines that are drawn as one, and a frame of `x`, `y` and `z`. */
+  const joined = (members: readonly string[], groups: ReadyCanvas['groups'], over: Partial<ReadyCanvas>) => {
+    const base = props(['hub', 'a', ...members], { onCollapse: vi.fn(), onSelectEdge: vi.fn(), groups, ...over });
+    return { ...base, nodes: base.nodes.map((item) => members.includes(item.id) ? { ...item, groupId: 'frame' } : item), edges: [...base.edges, { ...link('hub', 'a'), id: 'hub>a/2' }] };
+  };
+
+  it.each(removals)('lists what the drawing was made from until the answer for a graph without %s arrives', (_, groups) => {
+    const listed = () => Array.from(document.querySelectorAll<HTMLElement>('tbody tr[data-ov-id]'), (row) => row.dataset.ovId).sort();
+    const over = { onViewChange: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...joined(['x', 'y', 'z'], groups, over)} />);
+    settle();
+    rerender(<GraphCanvas {...joined(['x', 'y', 'z'], groups, over)} view="list" />);
+    settle();
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y', 'z']);
+    rerender(<GraphCanvas {...joined(['x', 'y'], groups, over)} view="list" />);
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y', 'z']);
+    settle();
+    expect(listed()).toEqual(['a', 'hub', 'x', 'y']);
+  });
+
+  it.each(removals)('keeps the chooser of a merged line open while a graph without %s is on its way', (_, groups) => {
+    const { rerender } = render(<GraphCanvas {...joined(['x', 'y', 'z'], groups, {})} />);
+    settle();
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    const words = () => screen.queryAllByRole('button', { name: /^[12]\. / }).map((button) => button.textContent);
+    for (let step = 0; step < 6 && words().length === 0; step += 1) {
+      fireEvent.keyDown(graph, { key: 'c' });
+      fireEvent.keyDown(graph, { key: 'Enter' });
+    }
+
+    const before = words();
+    expect(before).toHaveLength(2);
+    rerender(<GraphCanvas {...joined(['x', 'y'], groups, {})} />);
+    expect(words()).toEqual(before);
+    settle();
+    expect(words()).toEqual(before);
+  });
+
   it('tidies through a request and draws its answer', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd']);
     const reduced = { nodes: input.nodes.filter(({ id }) => id !== 'b'), edges: input.edges.filter(({ to }) => to !== 'b') };
@@ -190,5 +280,97 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     const settled = requests.length;
     rerender(<GraphCanvas {...input} {...reduced} />);
     expect(requests).toHaveLength(settled);
+  });
+});
+
+describe('GraphCanvas: the mount of a flow that waits for its worker', () => {
+  let width = 800;
+  let read = 0;
+  const reports = new Set<() => void>();
+  /** The first report of the size, which a browser makes after it laid the page out. */
+  const report = () => {
+    act(() => {
+      for (const notify of reports) {
+        notify();
+      }
+    });
+  };
+
+  beforeEach(() => {
+    width = 800;
+    read = 0;
+    reports.clear();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => {
+      read += 1;
+      return width;
+    });
+    vi.stubGlobal('ResizeObserver', function ResizeObserver(notify: () => void) {
+      reports.add(notify);
+      return {
+        observe: () => undefined,
+        disconnect: () => {
+          reports.delete(notify);
+        },
+      };
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for the shape with the mount, reads no size in it, and lays out from the observer\'s first report', () => {
+    const { container } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} />);
+    expect(read).toBe(0);
+    expect(ops()).toEqual(['shape']);
+    answer(last());
+    expect(ops()).toEqual(['shape']);
+    report();
+    expect(ops()).toEqual(['shape', 'layout']);
+    settle();
+    expect(drawn(container)).toEqual(['a', 'b', 'hub']);
+    expect(ops()).toEqual(['shape', 'layout']);
+  });
+
+  it.each([[800, true], [380, false]])('mounts its tools once, in the form that fits %s pixels', (pixels, wide) => {
+    width = pixels;
+    render(<GraphCanvas {...props(['hub', 'a'])} />);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    report();
+    expect(screen.queryByRole('button', { name: 'Zoom in' }) !== null).toBe(wide);
+    const toolbar = screen.getByRole('toolbar');
+    settle();
+    expect(screen.getByRole('toolbar')).toBe(toolbar);
+    expect(screen.queryByRole('button', { name: 'Zoom in' }) !== null).toBe(wide);
+  });
+
+  it('shows the tools of a list at once: a list has no size to wait for', () => {
+    const input = props(['hub', 'a'], { onViewChange: vi.fn() });
+    const { rerender } = render(<GraphCanvas {...input} view="list" />);
+    expect(screen.getByRole('radio', { name: 'Graph' })).not.toBeNull();
+    rerender(<GraphCanvas {...input} view="graph" />);
+    report();
+    expect(screen.getByRole('radio', { name: 'List' })).not.toBeNull();
+  });
+
+  it('keeps the keyboard on the canvas that had it before its first drawing', () => {
+    render(<GraphCanvas {...props(['hub', 'a'])} />);
+    const graph = screen.getByRole('group', { name: LABEL });
+    act(() => {
+      graph.focus();
+    });
+    report();
+    settle();
+    expect(document.activeElement).toBe(graph);
+    fireEvent.keyDown(graph, { key: 'ArrowRight' });
+    expect(graph.querySelector<HTMLElement>('[data-ov-focused="true"]')?.dataset.ovId).toBe('a');
+  });
+
+  it('mounts a first drawing in slices when it animates too: there is nothing to animate from', () => {
+    const many = ['hub', ...Array.from({ length: 80 }, (_, i) => `n${String(i)}`)];
+    const { container } = render(<GraphCanvas {...props(many)} nodes={many.map((id) => node(id, { fold: { stackAt: 50 }, kind: `kind-${id}` }))} animate />);
+    report();
+    settle();
+    expect(drawn(container)).toHaveLength(FIRST_SLICE);
   });
 });
