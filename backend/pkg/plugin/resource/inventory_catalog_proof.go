@@ -171,6 +171,10 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 		s.present(v.Bool())
 	case reflect.Float64:
 		s.word(math.Float64bits(v.Float()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		s.word(uint64(v.Int())) //nolint:gosec // The bits of the value, not a quantity: a negative number hashes as its two's complement.
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		s.word(v.Uint())
 	case reflect.Pointer:
 		return !s.present(!v.IsNil()) || s.visit(v.Elem(), depth+1)
 	case reflect.Slice:

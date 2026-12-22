@@ -68,12 +68,7 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 	plugintypes.CloneThemeDeclarations(&meta)
 	meta.Maintainers = slices.Clone(meta.Maintainers)
 	meta.Tags = slices.Clone(meta.Tags)
-	meta.Dependencies = slices.Clone(meta.Dependencies)
 	meta.Capabilities = slices.Clone(meta.Capabilities)
-	meta.Components.Resource = slices.Clone(meta.Components.Resource)
-	for index := range meta.Components.Resource {
-		meta.Components.Resource[index].Resources = slices.Clone(meta.Components.Resource[index].Resources)
-	}
 	if meta.Author != nil {
 		author := *meta.Author
 		meta.Author = &author
@@ -142,6 +137,44 @@ func checkPluginID(id string) error {
 	}
 	if err := ident.CheckPluginID(id); err != nil {
 		return pluginIDError{cause: err}
+	}
+	return nil
+}
+
+// manifestIDRefusal is the host's refusal of a manifest whose id the SDK's loader refused (config.ErrInvalidPluginID): the
+// same refusal checkPluginID makes, so the reserved id keeps the product's sentence and any other id the rule's sentence,
+// without the loader's "plugin.yaml: id: " prefix. It reports false for any other error.
+func manifestIDRefusal(err error) (pluginIDError, bool) {
+	if errors.Is(err, config.ErrReservedPluginID) {
+		return pluginIDError{cause: reservedPluginIDError{}}, true
+	}
+	if rule := idRuleError(err); rule != nil {
+		return pluginIDError{cause: rule}, true
+	}
+	return pluginIDError{}, false
+}
+
+// idRuleError finds, in the chain of err, the error of the loader that joins config.ErrInvalidPluginID with the id rule's own
+// error, and answers the rule's error, whose text is the rule's sentence. It answers nil when there is none.
+func idRuleError(err error) error {
+	sentinels := []error{config.ErrInvalidPluginID, config.ErrReservedPluginID}
+	switch wrapped := err.(type) { //nolint:errorlint // The chain is walked by hand to find the error that holds the sentinel.
+	case interface{ Unwrap() []error }:
+		causes := wrapped.Unwrap()
+		if slices.Contains(causes, config.ErrInvalidPluginID) {
+			for _, cause := range causes {
+				if !slices.Contains(sentinels, cause) {
+					return cause
+				}
+			}
+		}
+		for _, cause := range causes {
+			if rule := idRuleError(cause); rule != nil {
+				return rule
+			}
+		}
+	case interface{ Unwrap() error }:
+		return idRuleError(wrapped.Unwrap())
 	}
 	return nil
 }

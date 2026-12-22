@@ -5,7 +5,7 @@ import type { Installed, InventoryEntry } from './types';
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, dependency: 80, dependencies: 12, capability: 24, capabilities: 12 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -83,7 +83,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     repository: pluginWebAddress(metadata.repository),
     website: pluginWebAddress(metadata.website),
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
-    dependencies: wordsOf(metadata.dependencies, BOUNDS.dependency, BOUNDS.dependencies),
+    requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),

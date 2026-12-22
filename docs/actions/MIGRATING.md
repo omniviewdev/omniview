@@ -10,12 +10,11 @@ GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.57.0
 | --- | --- |
 | Go Plugin SDK | `v0.57.0` |
 | Resource wire | `5` |
-| Tools wire | `3` (`omniview.sdk.tools.v3`) |
 | gRPC metadata | `omniview-protocol-version: 2` |
 | SDK handshake | `1` |
 | Curated UI runtime | `@omniviewdev/runtime/ui/v2` |
 
-The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource or tools compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch, affected receipts, and action previews are negotiated extensions, not changes to the handshake.
+The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch, affected receipts, and action previews are negotiated extensions, not changes to the handshake.
 
 ## The host catalog phase at a glance
 
@@ -34,6 +33,7 @@ Each row is one rename or removal that the host catalog phase made, and where to
 | `Presentation.Agent` set to `true` offers a connection or plugin action to agents. `ActionRequest.DelegationToken` lets a `ConnectionOwner` action run on a borrowed connection. | [Offer connection and plugin actions to agents](#offer-connection-and-plugin-actions-to-agents) | Opt in with `new(true)` to be offered. |
 | A plugin's id follows `ident.CheckPluginID` (no underscore, not `omniview`), so `<plugin id>_<action id>` names one tool. An action id needs no `.vN` form. | [The plugin id rule](../plugins/MIGRATING.md#plugin-ids-follow-one-rule) and [the author guide](AUTHORING.md#choose-the-actions-id) | Have an id that passes the rule. |
 | `RelationshipProvider.ResolveRelationships` and its types are removed from the SDK. | [Delete `ResolveRelationships`](#delete-resolverelationships) | Delete the method. |
+| The host's tools controller (`backend/pkg/plugin/tools`) and the SDK's tools lane (`pkg/v1/tools`, the `tools` capability) are deleted. `plugin.NewManager` takes the `*invocation.Boundary` that connection sharing admits a delegated call with, in place of the tools controller. | [A plugin's custom tool is not offered to agents](#a-plugins-custom-tool-is-not-offered-to-agents) | Drop `tools` from `capabilities` and move each tool to a connection or plugin action. |
 | An extension menu item takes its target from a linked read's handle. | Not built. It waits for plugin pages to receive handles. | Nothing yet. |
 
 ## Adopt action previews
@@ -129,45 +129,13 @@ Finish the receipt sequence with the next sequence number, `Final: true`, and an
 
 The host, not the plugin, records resource history. Keep raw inputs, results, and secrets out of receipts and action presentation. On hosts with history, extend the existing **History** tab with optional `ctx.history.actionRuns` and pass the exact resource reference, including its incarnation. Respect missing history, unavailable or excluded connections, and opaque page cursors. Do not populate a replacement list from Activity or issue another mutation to repair a local history failure.
 
-## Move agent-only tools to the shared schema
+## Schemas of actions
 
-The relay no longer offers a custom tool to agents ([A plugin's custom tool is not offered to agents](#a-plugins-custom-tool-is-not-offered-to-agents)): move agent-only work to a connection or plugin action. A tool that is still registered through `pkg/v1/tools` has the shape below until the tools lane is deleted. Replace the tool's `Name`, `Title`, `InputSchema`, and `Annotations` with `ID`, `Label`, `ParamsSchema`, and an explicit effect.
-
-```go
-// Before
-readOnly, destructive := true, false
-status := tools.Tool{
-    Descriptor: tools.Descriptor{
-        Name: "status", Title: "Read status", Scope: tools.ScopePlugin,
-        InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`),
-        Annotations: tools.Annotations{ReadOnly: &readOnly, Destructive: &destructive},
-    },
-    Handler: readStatus,
-}
-
-// After
-closed := false
-status := tools.Tool{
-    Descriptor: action.Descriptor{
-        ID: "status", Label: "Read status", Scope: action.ScopePlugin,
-        Effect: action.EffectRead, OpenWorld: true,
-        ParamsSchema: (action.Schema{AdditionalProperties: &closed}).Ptr(),
-    },
-    Handler: readStatus,
-}
-```
-
-Migrate `Idempotent` and `OpenWorld` separately from `Effect`: neither is inferred from it. Omitted `Idempotent` still means false, but omitted `OpenWorld` used to mean true for tools and now means false. The example sets `OpenWorld: true` to preserve the old hint.
-
-`ListTools` returns `[]action.Descriptor`. If you implement a tool caller, `CallInput.Name` still holds the tool ID. Pass `CallInput.ExpectedDescriptorDigest` from `action.DescriptorDigest` of the listed descriptor. Keep connection ownership and delegation for connection-scoped tools.
-
-Custom tool execution uses the earlier of the caller's deadline and the admitted descriptor's `DeadlineSeconds` (600 seconds when unset). The descriptor deadline starts at execution admission, after confirmation. Handlers must observe the execution context. Go hosts can use `(*tools.PluginClient).CallToolWithDispatch` to distinguish local rejections from errors after the tool RPC begins. A true dispatch result does not prove the remote handler ran. If dispatch may have happened and there is no definitive reply, preserve the uncertainty and do not retry automatically. `Provider.CallTool` and the wire contract are unchanged.
-
-Action, tool, and native-query schemas use the same bounded Draft 2020-12 subset. Use an explicit object root in JSON; `action.Schema` emits it for you. Preserve nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive numeric bounds, and a single `items` schema for arrays. Use `action.Number` with a decimal string, not a `float64` bound. Validation rejects references, formats, defaults, and duplicate keys. It does not coerce values.
+Action and native-query schemas use the same bounded Draft 2020-12 subset. Use an explicit object root in JSON; `action.Schema` emits it for you. Preserve nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive numeric bounds, and a single `items` schema for arrays. Use `action.Number` with a decimal string, not a `float64` bound. Validation rejects references, formats, defaults, and duplicate keys. It does not coerce values.
 
 A declaration with `uniqueItems` fails admission. If a required constraint is outside the subset, enforce it explicitly in the native handler before accepting input or publishing output. Otherwise do not register the declaration. Never silently drop a constraint.
 
-A nil schema is undeclared. Use a closed object with no properties for a no-argument tool; it accepts only `{}`.
+A nil schema is undeclared. Use a closed object with no properties for a no-argument action; it accepts only `{}`.
 
 ## Presentation and the UI version
 
@@ -415,7 +383,7 @@ The MCP relay no longer serves a tool that a plugin registered through `pkg/v1/t
 | A reply with an error code was the relay's sentence for `CONFLICT`, `TIMEOUT` or `UNSUPPORTED`, and the plugin's text after it. | `delegatedToolFailure` and the error branch of `pluginToolResult` are gone: the hub's action returns no error reply, and its failure is the relay's closed sentence of the error's code (`safeToolFailure`). |
 | The reply of a plugin's tool was checked against the output schema it declared. | Only a host family's tool declares one. An action's tool advertises none, and `outputValidator` is not kept for it. |
 
-- **What a plugin that still registers custom tools sees.** It loads as before until the tools controller is deleted, and its tools are not listed or run: a call by their name is the answer to a name that never existed. The host then refuses the capability `tools` at load, with the sentence for an unknown capability.
+- **What a plugin that still registers custom tools sees.** The tools lane is deleted from the SDK (`pkg/v1/tools`, `capability.Tools`) and from the host (its tools controller). A manifest that lists `tools` is refused at install (an incompatible manifest) and at load, with the loader's sentence `unknown capability "tools"`; a process that announces `tools` fails its start with the sentence for a capability that is not on the host's list, which names none.
 - **What to do.** Move agent-only work to a connection or plugin action and set `Presentation.Agent` to `new(true)` (see [Offer connection and plugin actions to agents](#offer-connection-and-plugin-actions-to-agents)).
 - **Kept.** `safeToolFailure`, which the hub's action uses, and `relayToolResult`, which now makes only the reply of a host family's tool. The consent request no longer reads a tool generation: only a tool of the lane had one.
 

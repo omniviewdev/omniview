@@ -695,7 +695,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
 	var themeEntries themeArchiveEntries
-	themeEntries.strict = themepack.IsThemeBundle(*metadata)
+	themeEntries.strict = metadata.IsThemeBundle()
 	themeEntries.visuals = themeEntries.strict && slices.Contains(metadata.Capabilities, "visuals")
 	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)

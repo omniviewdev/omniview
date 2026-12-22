@@ -39,9 +39,9 @@ const removalTestFile = "backend/pkg/toolcatalog/removal_test.go"
 func removalGates() []removalGate {
 	return []removalGate{
 		{
-			name: "no pkg/v1/tools import and no CapabilityTools", phase: "TC1",
-			pattern: regexp.MustCompile(`pkg/v1/tools\b|\bCapabilityTools\b`),
-			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"`,
+			name: "no pkg/v1/tools import, no tools capability and no tools controller", phase: "TC1", on: true,
+			pattern: regexp.MustCompile(`pkg/v1/tools\b|\bCapabilityTools\b|\bcapability\.Tools\b|backend/pkg/plugin/tools"`),
+			found:   `sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"`, clean: `"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"`,
 		},
 		{
 			name: "no BuildCatalog", phase: "TC1", on: true,

@@ -104,3 +104,20 @@ func TestFlagFailuresExposeOnlyRegisteredIdentity(t *testing.T) {
 		}
 	}
 }
+
+// The theme author commands are the SDK's `ov theme`. The contributor tool has no theme command, in a development build
+// and in a release build: `theme` is an unknown command, with the usage exit status and error object.
+func TestThemeIsAnUnknownCommand(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"theme", "lint", "missing.theme.json", "--json"}, &out, &diagnostics); code != 2 {
+		t.Fatalf("theme must be an unknown command: exit %d (%s)", code, &diagnostics)
+	}
+	var failure struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &failure); err != nil || failure.Error.Code != "usage" {
+		t.Fatalf("an unknown command answers the usage error object: %s (%v)", &out, err)
+	}
+}

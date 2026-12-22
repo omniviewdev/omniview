@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
@@ -33,7 +34,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -209,7 +209,7 @@ func NewManager(
 	logsController pluginlogs.Controller,
 	logsV2Controller plugintypes.Controller,
 	metricController pluginmetric.Controller,
-	toolsController tools.Controller,
+	boundary *invocation.Boundary,
 	managers map[string]plugintypes.PluginManager,
 	settingsProvider pkgsettings.Provider,
 	registryClient *registry.Client,
@@ -237,7 +237,6 @@ func NewManager(
 			capability.Log:       logsController,
 			capability.LogV2:     logsV2Controller,
 			capability.Metric:    metricController,
-			capability.Tools:     toolsController,
 		},
 		connfullControllers: map[capability.Capability]plugintypes.LifecycleController{ //nolint:exhaustive // Resource is the one capability whose controller owns connections.
 			capability.Resource: resourceController,
@@ -274,7 +273,7 @@ func NewManager(
 	if logger != nil {
 		lifecycle.SetLogger(logger.Named("lifecycle"))
 	}
-	pm.configureConnectionSharing(resourceController, toolsController)
+	pm.configureConnectionSharing(resourceController, boundary)
 	pm.configureCredentialSources(resourceController)
 	return pm
 }

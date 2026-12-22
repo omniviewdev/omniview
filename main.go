@@ -50,7 +50,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -946,7 +945,6 @@ func main() {
 	resourceController.SetConnectionChangeHook(metricController.BeginConnectionChange)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
-	toolsController := tools.NewController(log, resourceBoundary)
 
 	dataController := data.NewController(log, stateDir, func(change data.Changed) {
 		app.Event.Emit(data.ChangedEvent, change)
@@ -1004,7 +1002,7 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
-		toolsController,
+		resourceBoundary,
 		nil,
 		settingsProvider,
 		pluginRegistryClient,

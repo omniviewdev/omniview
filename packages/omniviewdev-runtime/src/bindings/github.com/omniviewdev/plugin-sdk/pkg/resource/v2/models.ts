@@ -955,6 +955,61 @@ export enum Feature {
      * host keeps reading the collection that holds the record.
      */
     FeaturePointReads = "pointReads",
+
+    /**
+     * FeatureSearchMetadata is announced by a host that reads the words a search matches on a
+     * resource type: ResourceType.ShortNames, Categories and Keywords. A plugin sends them only on
+     * calls that announce it, so a host that predates them never receives a field its strict
+     * admission would refuse. A host built on an SDK that has them announces it with every call. A
+     * plugin built on an SDK that does not ignores the announcement and declares none. The keywords
+     * of an action descriptor (action.Descriptor.Keywords) are not under it: a descriptor member
+     * travels as it always has, so a plugin that declares them needs a host built on this SDK.
+     */
+    FeatureSearchMetadata = "searchMetadata",
+
+    /**
+     * FeatureTypePresentation is announced by a host that reads type presentation:
+     * ResourceType.Presentation, the column hints, status roles, conditions and
+     * read-only paths of a type, as data. A plugin sends the block only on calls that
+     * announce it, so a host that predates it never receives a field its strict
+     * admission would refuse. A host built on an SDK that has it announces it with
+     * every call, and a plugin built on one that does not ignores the announcement
+     * and declares no block, so the host serves no schema list or detail of its types
+     * from data. It is not FeaturePresentation, which serves the column definitions
+     * of the earlier interface.
+     */
+    FeatureTypePresentation = "typePresentation",
+
+    /**
+     * FeatureMutationDryRun is stated by a plugin whose SDK reads MutationRequest.DryRun
+     * and Capability.DryRun, and refuses a dry run, before its provider is called, for a
+     * capability that does not declare it. A host that reads capabilities with the flag
+     * announces it with every call, and a plugin states it, and sends the flag in its
+     * catalog, only to a host that announced it, so a host that predates it, which refuses
+     * a trait it does not know and does not start the plugin, is never told. A host sends
+     * DryRun only to a plugin that states it and only for a create or update capability
+     * that declares DryRun: a plugin on an SDK from before the field ignores an unknown
+     * dry_run on the wire and performs the write, so the host never sends one to it. A
+     * catalog that declares Capability.DryRun needs the plugin to state the trait, or the
+     * catalog is refused.
+     */
+    FeatureMutationDryRun = "mutationDryRun",
+
+    /**
+     * FeatureMutationPatch is stated by a plugin whose SDK reads MutationRequest.Patch
+     * and Capability.Patch, delivers a patch to PatchMutator and never to Mutate, and
+     * refuses a patch, before its provider is called, for a capability that does not
+     * declare it. A host that reads capabilities with the flag announces it with every
+     * call, and a plugin states it, and sends the flag in its catalog, only to a host
+     * that announced it, so a host that predates it is never told. A host sends Patch
+     * only to a plugin that states it and only for an update capability that declares
+     * Patch: a plugin on an SDK from before the field refuses an unknown patch field
+     * on the wire, or reads an update with no input as a write of nothing, so the host
+     * never sends one to it. A catalog that declares Capability.Patch needs the plugin
+     * to state the trait, or the catalog is refused. A host that cannot send a patch
+     * offers whole-object edits only.
+     */
+    FeatureMutationPatch = "mutationPatch",
 };
 
 /**
@@ -1795,12 +1850,24 @@ export class ResourceNavigationIntent {
  * restores it. Title, Suggestions, and Err never cross. The host still owns
  * redaction, canonical AppError provenance, and recovery policy; provider text
  * and classification never grant permission.
+ * 
+ * Fields names what is wrong with the input of a failed action or mutation, one
+ * public sentence per place. A key is a JSON Pointer (RFC 6901) into the action's
+ * params or the mutation's body, 1 to 256 bytes; a value is a public sentence of 1 to
+ * 200 bytes of valid UTF-8; at most 32 entries (see plugin.MaxErrorFields,
+ * plugin.MaxErrorFieldKeyBytes and plugin.MaxErrorFieldValueBytes). It crosses the
+ * resource transport beside Message, in the same status, only when a Message is
+ * carried (not for PROVIDER_ERROR); a map that breaks a bound, or holds a control
+ * character, is dropped whole, never cut. The public-safe rule of Message holds for
+ * each value: no credentials, private configuration or raw native diagnostics.
+ * Error does not serialize it.
  */
 export class ResourceOperationError {
     "code": string;
     "title": string;
     "message": string;
     "suggestions"?: string[];
+    "fields"?: { [_ in string]?: string };
 
     /** Creates a new ResourceOperationError instance. */
     constructor($$source: Partial<ResourceOperationError> = {}) {
@@ -1822,9 +1889,13 @@ export class ResourceOperationError {
      */
     static createFrom($$source: any = {}): ResourceOperationError {
         const $$createField3_0 = $$createType36;
+        const $$createField4_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField4_0($$parsedSource["fields"]);
         }
         return new ResourceOperationError($$parsedSource as Partial<ResourceOperationError>);
     }

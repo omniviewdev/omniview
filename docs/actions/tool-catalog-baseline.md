@@ -98,7 +98,7 @@ GOMAXPROCS=2 ./mcprelay.test -test.short -test.run='^$' -test.benchtime=1x -test
 
 | Gate | Scope | Turned on by |
 | --- | --- | --- |
-| an import of `pkg/v1/tools`, or `CapabilityTools` | host tree | TC1 |
+| an import of `pkg/v1/tools` or of the host's tools controller, `CapabilityTools`, or `capability.Tools` | host tree | TC1 |
 | `BuildCatalog` | host tree | TC1 |
 | a `HostFamily` interface | `backend/pkg/actions` | TC2 |
 | `_resource_discover` or `_list_connections` | `internal/mcprelay` | TC5 |

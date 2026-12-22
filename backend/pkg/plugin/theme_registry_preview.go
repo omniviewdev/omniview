@@ -118,7 +118,7 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 	if err != nil {
 		return nil, err
 	}
-	if meta.ID != pluginID || meta.Version != version || !themepack.IsThemeBundle(*meta) {
+	if meta.ID != pluginID || meta.Version != version || !meta.IsThemeBundle() {
 		return nil, errors.New("expected the selected data-only theme release")
 	}
 	if err = meta.Validate(); err != nil {

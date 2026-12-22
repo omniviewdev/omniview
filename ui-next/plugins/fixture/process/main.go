@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	goplugin "github.com/hashicorp/go-plugin"
+
 	"github.com/omniviewdev/omniview/ui-next/plugins/fixture/activityscript"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 )
@@ -17,8 +19,12 @@ import (
 const pluginID = "fixture-a-ok"
 
 // startModeFile is the file the check writes in the plugin's own directory (next to bin/) to say how the next start of this process goes, and removes to let it start. "exit" ends the process at once, before it says it is
-// ready, which the host sees as a plugin that did not start; "hang" keeps it alive and silent, which the host sees as a plugin that did not answer within its start timeout. No file, or another word, is the plugin as it always was.
+// ready, which the host sees as a plugin that did not start; "hang" keeps it alive and silent, which the host sees as a plugin that did not answer within its start timeout; "protocol-2" serves plugin protocol 2 alone,
+// which the host refuses by the number the handshake negotiated (S4). No file, or another word, is the plugin as it always was.
 const startModeFile = "start-mode"
+
+// otherProtocol is the plugin protocol the process serves when it is told "protocol-2": one the host does not run. The host refuses it before it dials the process, so the protocol serves no plugin.
+const otherProtocol = 2
 
 // hangFor is how long a process that was told to hang stays: far longer than the loader's start timeout (15 s) and bounded, so that a process the host forgot to kill ends by itself.
 const hangFor = 2 * time.Minute
@@ -30,6 +36,13 @@ func main() {
 	case "hang":
 		time.Sleep(hangFor)
 		os.Exit(1)
+	case "protocol-2":
+		goplugin.Serve(&goplugin.ServeConfig{
+			HandshakeConfig:  sdk.HandshakeConfig(pluginID),
+			VersionedPlugins: map[int]goplugin.PluginSet{otherProtocol: {}},
+			GRPCServer:       goplugin.DefaultGRPCServer,
+		})
+		return
 	}
 
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: pluginID, Settings: nil, Debug: false})

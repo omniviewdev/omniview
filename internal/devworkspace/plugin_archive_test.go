@@ -290,7 +290,7 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	f := newReuseFixture(t)
 	g := f.g
 	source := filepath.Join(g.workspace.Root, "plugin")
-	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\n" +
+	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\n" +
 		"roles:\n  - {id: outage, refines: status-error, default: {dark: '#EBAABB'}}\naccent: {colors: {primary: '#123456'}}\n"
 	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui]\n")
 	fixtureGit(t, source, "add", "plugin.yaml")

@@ -154,7 +154,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.releaseChannel === b.releaseChannel &&
     a.phase === b.phase &&
     sameWords(a.tags, b.tags) &&
-    sameWords(a.dependencies, b.dependencies) &&
+    sameWords(a.requires, b.requires) &&
     sameWords(a.capabilities, b.capabilities) &&
     sameWords(a.undeclaredCapabilities, b.undeclaredCapabilities)
   );
@@ -651,5 +651,5 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, undeclaredCapabilities: [], iconUrl: '', hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], requires: [], capabilities: [], declarationsKnown: false, undeclaredCapabilities: [], iconUrl: '', hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
 }

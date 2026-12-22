@@ -15,7 +15,6 @@ import (
 	hostnetworker "github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
-	hosttools "github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -85,8 +84,7 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 	exec := hostexec.NewController(log, settingsProvider, resources)
 	networker := hostnetworker.NewController(log, settingsProvider, resources)
 	logs := hostlogs.NewController(log, settingsProvider, resources)
-	tools := hosttools.NewController(log, boundary)
-	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, tools, nil, settingsProvider, nil, nil, catalog)
+	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, boundary, nil, settingsProvider, nil, nil, catalog)
 	defer manager.Shutdown()
 	activities, err := hostactivity.NewService(roots.RootDir(), nil)
 	require.NoError(t, err)

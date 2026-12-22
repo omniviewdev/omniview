@@ -11,16 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // A capability controller's lifecycle call can fail on the plugin's own answer: the resource
@@ -240,21 +235,6 @@ func TestARollbackThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T
 	}
 }
 
-// The tools controller's previous advertisement is retired before anything else starts.
-func TestARetiredToolsControllerThatFailsOnAProvidersErrorCarriesTheGatedSentence(t *testing.T) {
-	for name, tc := range providerFailures() {
-		t.Run(name, func(t *testing.T) {
-			pm, id := loaded(t, capability.Exec, &lifecycleFailureController{})
-			pm.connlessControllers[capability.Tools] = &lifecycleFailureController{stop: tc.err}
-
-			_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
-
-			require.Error(t, err)
-			requireGated(t, pm.whatTheyKeep(id, err), failureClass, tc.message)
-		})
-	}
-}
-
 // The CLI of a development build reads the first AppError in the chain of the error that stopping
 // a plugin returns, and maps its type to an exit code. That error is the host's own failure to
 // stop the plugin, whatever class the provider answered its Close with: a provider's TIMEOUT is
@@ -272,43 +252,6 @@ func TestStopDevPluginReportsAControllersFailureAsTheHostsOwn(t *testing.T) {
 	require.Equal(t, apperror.TypePluginLoadFailed, app.Type, "the first error of the chain is the host's")
 	refused := apperror.ForResource(resourcev2.NewError("TIMEOUT", ""), "").Detail
 	requireGated(t, pm.whatTheyKeep(id, err), "TIMEOUT", refused)
-}
-
-// undeclaredOwnerTools is a plugin whose tool names a connection owner that the plugin did not
-// declare in requires.connections.
-type undeclaredOwnerTools struct{}
-
-func (undeclaredOwnerTools) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
-	return []sdkaction.Descriptor{{
-		ID: "status", Label: "Status", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
-		ConnectionOwner: "kubernetes", ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
-	}}, nil
-}
-
-func (undeclaredOwnerTools) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {
-	return sdktools.TextResult("ok"), nil
-}
-
-// The tools controller refuses such a plugin with the host's own reason. A plugin author who forgot
-// requires.connections reads that reason where the load failed, and not "Internal error".
-func TestAToolsControllerThatRefusesAnUndeclaredConnectionOwnerKeepsItsReason(t *testing.T) {
-	pm := newTestManager(t)
-	id := "needs-grant"
-	installPluginFixture(t, pm, id, []string{"tools"}, true)
-	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"tools": undeclaredOwnerTools{}}})
-	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-	pm.connlessControllers[capability.Tools] = tools.NewController(logging.NewNop(), nil)
-
-	_, err := pm.LoadPlugin(id, &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
-
-	require.Error(t, err)
-	kept := pm.whatTheyKeep(id, err)
-	require.NotEmpty(t, kept)
-	for what, text := range kept {
-		require.Contains(t, text, "Cross-plugin connection access is not permitted", what)
-		require.Contains(t, text, "does not declare in requires.connections", what)
-		require.NotContains(t, text, "Internal error", "%s flattens the host's own reason: %s", what, text)
-	}
 }
 
 // hostMade is an error that the host made itself or took from the system, with what a reader of the

@@ -19,7 +19,9 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	activitypb "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
@@ -35,7 +37,7 @@ import (
 // make real callback RPCs; they never synthesize reporter results or host state.
 const activityBrokerChildEnv = "OMNIVIEW_ACTIVITY_BROKER_TEST_CHILD"
 
-var activityBrokerHandshake = (&config.PluginMeta{ID: "activity-broker-test"}).GenerateHandshakeConfig()
+var activityBrokerHandshake = sdk.HandshakeConfig("activity-broker-test")
 
 type activityBrokerControl interface {
 	Call(context.Context, *structpb.Struct) (*structpb.Struct, error)
@@ -188,7 +190,7 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 					case "late-failure":
 						return nil, status.Error(codes.Internal, "negotiation failed")
 					case "wrong-version":
-						return &activitypb.BindResponse{Version: sdkactivity.Version + 1}, nil
+						return &activitypb.BindResponse{Version: contract.ActivityWire + 1}, nil
 					}
 				}
 				return response, err

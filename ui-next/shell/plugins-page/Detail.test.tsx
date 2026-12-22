@@ -480,12 +480,15 @@ describe('the details card', () => {
 
   it('keeps the installed date, channel and requirements together, with the repository link in the header', async () => {
     await open([inventoryEntry('alpha', {
-      releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: { repository: 'example.test/repo', website: 'https://example.test', dependencies: ['other >= 1.0.0'] },
+      releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: {
+        repository: 'example.test/repo', website: 'https://example.test',
+        requires: { connections: [{ plugin: 'gadgets', operations: ['get'], resource_types: ['widgets/*'] }, { plugin: 'gadgets', operations: ['list'], resource_types: ['parts/*'] }] },
+      },
     })]);
 
     expect(rowLabels()).toEqual(['Version', 'Signature', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
     expect(part('card')).toHaveTextContent('Nov 2, 2026');
-    expect(part('card')).toHaveTextContent('other >= 1.0.0');
+    expect(part('card')).toHaveTextContent('Requiresgadgets');
     expect(screen.getByRole('link', { name: 'Repository' })).toHaveAttribute('href', 'https://example.test/repo');
   });
 });

@@ -96,7 +96,6 @@ function recordOf(plugin: WorldPlugin): InventoryEntry {
       repository: '',
       website: '',
       tags: [],
-      dependencies: [],
       // These plugins have pages. Without a declared UI the loader skips them,
       // so the simulated post-load failure never reaches the header probe.
       capabilities: ['resource', 'log', 'ui'],

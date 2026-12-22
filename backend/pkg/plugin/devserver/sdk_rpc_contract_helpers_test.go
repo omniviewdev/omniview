@@ -299,7 +299,7 @@ func (f *sdkRPCContract) profile(t *testing.T, name string) *sdkRPCProfile {
 	sums, err := os.ReadFile(filepath.Join(f.repository, "go.sum"))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(p.source, "go.sum"), sums, 0600))
-	require.NoError(t, os.WriteFile(filepath.Join(p.source, "plugin.yaml"), []byte("id: sdk-rpc-contract\nname: SDK RPC contract\nversion: 0.1.0\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities: [settings]\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(p.source, "plugin.yaml"), []byte("id: sdk-rpc-contract\nname: SDK RPC contract\nversion: 0.1.0\ncapabilities: [settings]\n"), 0600))
 	consumerRevision := f.snapshot(t, p.source)
 	sdkID := "plugin-sdk"
 	manifest := devcontract.WorkspaceManifest{
@@ -592,7 +592,7 @@ func (p *sdkRPCProfile) launchPlugin() error {
 	command := exec.CommandContext(p.fixture.ctx, binary)
 	command.Env = environment
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig: metadata.GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
 		VersionedPlugins: map[int]goplugin.PluginSet{1: {
 			"settings": &sdksettings.SettingsPlugin{}, "lifecycle": &lifecycle.Plugin{},
 		}},

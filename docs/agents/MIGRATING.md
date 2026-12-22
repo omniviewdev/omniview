@@ -125,3 +125,13 @@ The relay no longer lists or runs a tool that a plugin registered through `pkg/v
 | A call by the name of a custom tool | Asked of the person, then run by the tools controller | The answer to a name that never existed. Nothing is asked and nothing runs. |
 | The reply of a failed action | The relay's sentence for the tool's error code (`CONFLICT`, `TIMEOUT`, `UNSUPPORTED`) and the plugin's text after it | The closed sentence of the error's code that the relay already gave for an action of the hub (`toolFailed` for the codes it has no sentence for). The plugin's text is not shown. |
 | The answer of an action | Checked in the hub, and again by the relay after redaction against the output schema of the descriptor, when it declared one | Checked in the hub, as for a window's run: the hub runs `ValidateResolvedActionOutput` on the result, so the declared schema still applies there. Not checked again by the relay after redaction: an action's tool advertises no output schema, and the reply is never turned into `OUTPUT_CHANGED`. |
+
+The tools lane is now deleted from the SDK (`pkg/v1/tools`, the `tools` capability) and from the host (its tools controller). A plugin whose manifest lists `tools` is refused at install and at load with `unknown capability "tools"`, and a process that announces `tools` fails its start.
+
+## `omniview-dev theme` is gone (AC6)
+
+`omniview-dev theme` is gone; use `ov theme`, the theme group of the SDK's `ov` command, with the same arguments, output and exit statuses. `omniview-dev theme …` is now an unknown command (exit status 2 and the usage error object). There is no alias.
+
+## The host knows the agent capability and ignores agent content (AC6)
+
+The host knows the capability `agent` and the manifest key `agent:` of SDK v0.59.0. A plugin that ships only agent guidance installs and loads as data, starts no process, and nothing of it is active: nothing in the host reads agent content yet, so the relay offers no prompt, resource, tool or instruction text from it. A process that reports `agent` or `signals` starts with its other capabilities; the host serves nothing for either, so neither is listed among the plugin's active capabilities.

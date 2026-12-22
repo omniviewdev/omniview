@@ -413,6 +413,32 @@ func TestAnActionThatDidNotOptInAnswersAnAgentAsOneThatDoesNotExist(t *testing.T
 	require.Contains(t, quietA, "unknown tool")
 }
 
+// A tool of the deleted tools lane that named a connection owner its manifest did not require was refused when the plugin loaded.
+// The rule holds for connection actions without that check: an opted-in action that names an owner the plugin may not borrow
+// from (no manifest grant: the host's BorrowedConnections refuses the pair) is neither listed nor run, and an agent gets the
+// answer of an action that does not exist.
+func TestAnActionOnAnOwnerThePluginDoesNotRequireAnswersAsOneThatDoesNotExist(t *testing.T) {
+	run := func(declared map[string][]sdkaction.Descriptor) (string, string) {
+		h, hub := newHubHarness(t, declared)
+		enableTools(t, h, "gadgets_peek")
+		session := h.connect(t, nil)
+		listed, err := session.ListTools(t.Context(), nil)
+		require.NoError(t, err)
+		encoded, err := json.Marshal(listed)
+		require.NoError(t, err)
+		answer := callWhole(t, session, "gadgets_peek", map[string]any{"connection_id": "c1"})
+		require.Empty(t, hub.received())
+		return string(encoded), answer
+	}
+	absentList, absentAnswer := run(map[string][]sdkaction.Descriptor{"gadgets": nil})
+	unrequiredList, unrequiredAnswer := run(map[string][]sdkaction.Descriptor{
+		"gadgets": {actionDescriptor("peek", sdkaction.ScopeConnection, sdkaction.EffectRead, new(true), "sprockets")},
+	})
+	require.Equal(t, absentList, unrequiredList)
+	require.Equal(t, absentAnswer, unrequiredAnswer)
+	require.Contains(t, absentAnswer, "unknown tool")
+}
+
 func TestACallOfAnOptedInActionReachesTheHubWithItsPinAndRoute(t *testing.T) {
 	h, hub := newHubHarness(t, hubDeclared())
 	enableTools(t, h, "widgets_inspect", "widgets_tidy", "gadgets_borrow")

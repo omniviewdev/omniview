@@ -145,7 +145,7 @@ func (e *pubEnv) workspace() Workspace {
 	pubWrite(t, filepath.Join(plugin, "go.mod"), pubGoMod("example.com/plugin", "", e.sdk, e.uuid))
 	pubWrite(t, filepath.Join(plugin, "go.sum"), pubSums(e.sdk, e.uuid))
 	pubWrite(t, filepath.Join(plugin, "pkg", "main.go"), pubProfileMain)
-	pubWrite(t, filepath.Join(plugin, "plugin.yaml"), "id: plugin\nname: Plugin\nversion: 0.1.0\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities:\n  - resource\n")
+	pubWrite(t, filepath.Join(plugin, "plugin.yaml"), "id: plugin\nname: Plugin\nversion: 0.1.0\ncapabilities:\n  - resource\n")
 	registerCompositionFixture(t, &w)
 	// The default profile of the workspace under the test's private HOME, which
 	// is where the host's artifact evidence is recorded and read.

@@ -6,8 +6,6 @@ description: Safe local workspace probe with a persisted counter setting and int
 license: Apache-2.0
 author:
   name: Omniview
-schema_version: 1
-sdk_protocol_version: 1
 capabilities:
   - ui
   - settings
