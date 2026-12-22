@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 20,
+      "revision": 21,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:572cb0597e5d3ad80b1718ec7db0475c864aeaf7832b60627f934d18f33004b9",
+      "digest": "sha256:875df4ee747cce7b390ca7e08c34ee5800d2ab71a3ff9bbb6bbd624e74f74d08",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1069,6 +1069,10 @@
           "since": 0
         },
         {
+          "key": "export:StatusCondition",
+          "since": 21
+        },
+        {
           "key": "export:TableMetricObservation",
           "since": 0
         },
@@ -1163,6 +1167,14 @@
         {
           "key": "export:VisualTone",
           "since": 0
+        },
+        {
+          "key": "export:WriteOnlyStep",
+          "since": 21
+        },
+        {
+          "key": "export:WriteOnlyValues",
+          "since": 21
         },
         {
           "key": "export:addressKey",
