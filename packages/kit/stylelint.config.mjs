@@ -35,17 +35,14 @@ const refuse = (entries) => [
 const spacingProperties = (kind) =>
   `/^(?:${kind}(?:-(?:block|inline)(?:-(?:start|end))?|-(?:top|right|bottom|left))?)$/`;
 
-// The layout and focus-ring rules (stylelint/layout.mjs). Warnings while the inventory (docs/ui-next/status/ux-layout-inventory.json) is burned down;
-// phase 2 makes them errors at zero violations.
-const BURN_DOWN = [true, { severity: 'warning' }];
-
 export default {
   // A var() of a custom property that is declared nowhere is an error; the generated stylesheet is the reference.
   referenceFiles: ['src/generated/tokens.css'],
   plugins: ['./stylelint/layout.mjs'],
   rules: {
-    'ov/scroll-region-no-ring': BURN_DOWN,
-    'ov/focus-ring': BURN_DOWN,
+    // The layout and focus-ring rules (stylelint/layout.mjs).
+    'ov/scroll-region-no-ring': true,
+    'ov/focus-ring': true,
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
@@ -81,7 +78,7 @@ export default {
     {
       // A host page places its content with layout parts: no negative margin, no subtracted size, no literal padding.
       files: ['../../ui-next/**/*.css'],
-      rules: { 'ov/page-layout': BURN_DOWN },
+      rules: { 'ov/page-layout': true },
     },
     {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).

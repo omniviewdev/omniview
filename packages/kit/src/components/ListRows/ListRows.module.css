@@ -109,6 +109,13 @@
     white-space: nowrap;
   }
 
+  /* The text and its title clip, and a title may be a link: both keep the focus gutter inside their clip and take it back, so nothing moves. */
+  .text,
+  .title {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
+  }
+
   .detail {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

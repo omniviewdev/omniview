@@ -94,7 +94,7 @@ export const ColumnLayout = () => {
   const widths = layout.widths ?? {};
   const wide = widths.group !== undefined;
   return (
-    <>
+    <Stack gap={8}>
       <Stack direction="row" gap={8} align="center">
         <Button variant="secondary" pressed={!hidden.includes('created')} onClick={() => {
           toggle('created');
@@ -107,7 +107,7 @@ export const ColumnLayout = () => {
         }}>Wide group column</Button>
       </Stack>
       <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} onLayoutChange={setLayout} sort={sort} onSortChange={setSort} maxHeight={320} />
-    </>
+    </Stack>
   );
 };
 

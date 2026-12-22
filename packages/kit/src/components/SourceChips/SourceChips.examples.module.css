@@ -56,4 +56,9 @@
   .said {
     display: block;
   }
+
+  /* The log view is 1280 px wide: it takes the row, so that its controls are not cut by a scroller of one column. */
+  [data-example='SourceChips/InLogView'] {
+    grid-column: 1 / -1;
+  }
 }

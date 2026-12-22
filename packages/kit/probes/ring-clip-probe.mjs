@@ -18,8 +18,9 @@
 // The assertions (each failure's text starts with its name):
 //   ring-clip           the ring box lies inside the padding box of every ancestor that clips on that axis (overflow other than visible, or contain: paint|strict|content), within 0.5 px
 //   ring-covered        no positioned element that is not the control, its ancestor or its descendant is the topmost element at the midpoint of any of the ring's four edges
-//   scroll-region-ring  an element with data-ov-scroll-region draws no outline when it has the keyboard's focus
-//   ring-size           no ring is larger than 60% of the viewport in both dimensions (a ring around a whole region)
+//   scroll-region-ring  an element with data-ov-scroll-region draws no outline for the keyboard's focus: its outline with the focus is the one it has without (a frame it always draws is no ring)
+//   ring-size           no ring is larger than 60% of the viewport in both dimensions (a ring around a whole region). Exempt: a control marked data-ov-full-ring, a surface the keyboard operates as a
+//                       whole (the graph canvas), whose ring is its only sign of the focus.
 // Reported, not failed: `noVisibleFocus` (focusable, focused with the keyboard, and draws no outline, without data-ov-scroll-region), `notFocusVisible` (focus() did not match :focus-visible),
 // `unreachable` (after scrolling it to the centre, the ring is wholly outside a clipping ancestor), and the runs where a modal dialog was walked instead of the page.
 // Every element is scrolled to the centre of its scrollers first: only a ring no scroll can show whole is cut. A cover is decided by the pixel, not by the DOM: where another element is topmost at an
@@ -124,6 +125,13 @@ function walkPage({ scope }) {
   candidates.forEach((el, index) => {
     if (!el.isConnected) return;
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const region = el.hasAttribute('data-ov-scroll-region');
+    const outlineOf = (style) => `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor} offset ${style.outlineOffset}`;
+    let resting;
+    if (region) {
+      if (document.activeElement === el) el.blur();
+      resting = outlineOf(getComputedStyle(el));
+    }
     el.focus({ preventScroll: true });
     if (document.activeElement !== el) return;
     out.checked += 1;
@@ -134,17 +142,19 @@ function walkPage({ scope }) {
 
     const style = getComputedStyle(el);
     const width = style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth) || 0;
-    const region = el.hasAttribute('data-ov-scroll-region');
     if (width === 0) {
       if (!region) out.noVisibleFocus.push(where(el));
       return;
     }
 
-    if (region) out.regionRing.push({ ...where(el), outline: `${style.outlineWidth} ${style.outlineStyle} offset ${style.outlineOffset}` });
+    if (region) {
+      if (outlineOf(style) === resting) return;
+      out.regionRing.push({ ...where(el), outline: `${style.outlineWidth} ${style.outlineStyle} offset ${style.outlineOffset}` });
+    }
     const grow = width + (parseFloat(style.outlineOffset) || 0);
     const box = el.getBoundingClientRect();
     const ring = { left: box.left - grow, top: box.top - grow, right: box.right + grow, bottom: box.bottom + grow };
-    if (ring.right - ring.left > 0.6 * vw && ring.bottom - ring.top > 0.6 * vh) out.size.push({ ...where(el), ring: [r(ring.right - ring.left), r(ring.bottom - ring.top)], viewport: [vw, vh] });
+    if (!el.hasAttribute('data-ov-full-ring') && ring.right - ring.left > 0.6 * vw && ring.bottom - ring.top > 0.6 * vh) out.size.push({ ...where(el), ring: [r(ring.right - ring.left), r(ring.bottom - ring.top)], viewport: [vw, vh] });
 
     const clipBoxes = [];
     for (let node = el.parentElement; node && node !== document.documentElement; node = node.parentElement) {

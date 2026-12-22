@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -36,9 +36,10 @@ test('layout rules report Tab stops on non-controls and on regions outside the s
   const dir = mkdtempSync('ui-next/layout-lint-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'View.tsx'), CASES);
-  const hits = lint(dir, 'scripts/ui-audit/layout.oxlintrc.json');
+  const hits = lint(dir, '.oxlintrc.json');
   assert.deepEqual(lines(hits, 'focusable-host'), [2, 3, 17, 19]);
   assert.deepEqual(lines(hits, 'region-tab-stop'), [4, 5, 6]);
+  assert.deepEqual([...new Set(hits.map((d) => d.severity))], ['error']);
 });
 
 test('each case is caught by the rule named for it and by no other', (t) => {
@@ -46,9 +47,12 @@ test('each case is caught by the rule named for it and by no other', (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'View.tsx'), CASES);
   for (const [off, kept, expected] of [['focusable-host', 'region-tab-stop', [4, 5, 6]], ['region-tab-stop', 'focusable-host', [2, 3, 17, 19]]]) {
-    const config = JSON.parse(readFileSync('scripts/ui-audit/layout.oxlintrc.json', 'utf8'));
-    config.jsPlugins = [join(process.cwd(), 'scripts/ui-audit/layout.mjs')];
-    config.rules[`layout/${off}`] = 'off';
+    const config = {
+      plugins: [],
+      categories: { correctness: 'off' },
+      jsPlugins: [join(process.cwd(), 'scripts/ui-audit/layout.mjs')],
+      rules: { [`layout/${kept}`]: 'error', [`layout/${off}`]: 'off' },
+    };
     const file = join(dir, 'config.json');
     writeFileSync(file, JSON.stringify(config));
     const hits = lint(join(dir, 'View.tsx'), file);

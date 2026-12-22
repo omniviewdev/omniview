@@ -30,15 +30,17 @@
       "rules": {
         "webkit/stable-table-key": "error",
         "webkit/explicit-wheel-passivity": "error",
-        "layout/focusable-host": "off",
-        "layout/region-tab-stop": "off"
+        "layout/focusable-host": "error",
+        "layout/region-tab-stop": "error"
       }
     },
     {
       "files": ["**/*.test.*", "**/*.spec.*", "**/*.stories.*", "**/*.examples.*", "**/__tests__/**", "**/probes/**"],
       "rules": {
         "webkit/stable-table-key": "off",
-        "webkit/explicit-wheel-passivity": "off"
+        "webkit/explicit-wheel-passivity": "off",
+        "layout/focusable-host": "off",
+        "layout/region-tab-stop": "off"
       }
     },
     {

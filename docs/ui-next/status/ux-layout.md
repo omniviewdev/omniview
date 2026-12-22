@@ -1,10 +1,10 @@
-# UX findings 2026-12: focus rings and layout (phase 1 of 2)
+# UX findings 2026-12: focus rings and layout
 
-Host checkout and the Kubernetes plugin checkout of this task's workspace (the plugin is read only in this phase).
+Host checkout and the Kubernetes plugin checkout of this task's workspace.
 
 ## Goal
 
-Control rings are never clipped; no ring is drawn around a whole region (page tabpanel, view body, table). Lint rules first, a deterministic repo inventory, then the shared primitives fixed. Page-by-page clean-up is phase 2.
+Control rings are never clipped; no ring is drawn around a whole region (page tabpanel, view body, table). Static lint rules gate the sources; the ring-clip probe judges clipping and covers at run time.
 
 ## Root cause
 
@@ -31,7 +31,7 @@ What a keyboard user sees on a focused scroll region (A14, WCAG 2.4.7). Owner de
 
 ### Page layout primitives
 
-No new part in phase 1. `Stack` already has `gap` and `pad` (closed spacing scale), `ViewFrame` owns the inline inset, the scroll region and the gutter, `DataView` owns its footer inset (now `padding-block-end` inside its box instead of `height: calc(100% - 12px)`), PageHost owns the page inset by layout (`document`/`frame`/`pane`). The phase-2 inventory has 14 `ov/page-layout` findings; the patterns they need are a row list that bleeds its hover to the content edge (Home `.rows` -12 px) and density paddings (row-pad). Proposal for phase 2, smallest: a `bleed` prop on `Stack` (`bleed={12}`: the part writes the negative inline margin and the padding that puts text back on the edge, inside the part only). Owner question 3.
+`Stack` has `gap`, `pad` and `bleed` (rows whose own padding carries the content edge), `ViewFrame` owns the inline inset, the scroll region and the gutter, `DataView` owns its footer inset, PageHost owns the page inset by layout (`document`/`frame`/`pane`).
 
 ## Rules
 
@@ -43,30 +43,34 @@ No new part in phase 1. `Stack` already has `gap` and `pad` (closed spacing scal
 | `layout/focusable-host` | oxlint (`scripts/ui-audit/layout.mjs`) | TS/TSX | a literal non-negative `tabIndex` (any branch) on a lowercase host that is not natively interactive, without a widget role, without `data-ov-scroll-region` |
 | `layout/region-tab-stop` | oxlint | TS/TSX | `role="region"|"tabpanel"` (any branch) + non-negative `tabIndex` without `data-ov-scroll-region` |
 
-Severity. stylelint: `warning` in `stylelint.config.mjs` (`lint:css` does not fail on warnings). oxlint: registered in `.oxlintrc.json` with both rules `off` (the root `lint:native` runs `--max-warnings 2`); they run on through `scripts/ui-audit/layout.oxlintrc.json` (test, spec, stories, examples, probes off). **Phase 2** flips both oxlint rules to `error` in `.oxlintrc.json` at zero violations, deletes `scripts/ui-audit/layout.oxlintrc.json` (and its use in `layout.test.mjs`, pointing the test at the root config), and makes the three stylelint rules errors (drop `BURN_DOWN`).
+All five rules are errors.
 
-Tests (negative controls, rule 28): `scripts/ui-audit/layout.test.mjs` (each fixture line is reported by the rule named for it; with that rule off it is not, and the other rule's lines still are) and `scripts/ui-audit/stylelint-layout.test.mjs` (each case reported by its rule, and only by it; with the rule off the case passes; an accept set for every allowed form). Both run under `pnpm test:ui-policy` (`node --test scripts/ui-audit/*.test.mjs`). Run here: 2 + 15 pass.
+- stylelint: `packages/kit/stylelint.config.mjs`, run by `pnpm lint:css` (part of `pnpm lint`).
+- oxlint: `.oxlintrc.json`, on for `ui-next/**` and `packages/kit/src/**`, run by `pnpm lint:native` (part of `pnpm lint`). Off in tests, specs, stories, `*.examples.*`, `__tests__` and probes, as the `webkit/*` rules are: an example's stage is not product UI. The stylelint rules do read example stylesheets; the probe walks the rendered examples.
+
+No static rule judges clipping: the ring-clip probe does.
+
+Rule tests (`pnpm test:ui-policy`): `scripts/ui-audit/layout.test.mjs` and `scripts/ui-audit/stylelint-layout.test.mjs`. Each rule has a negative control: with the rule off, its cases pass.
+
+```sh
+node_modules/.bin/oxlint --max-warnings 2 ui-next packages
+(cd packages/kit && node_modules/.bin/stylelint --config stylelint.config.mjs "src/**/*.css" "../../ui-next/**/*.css")
+node --test scripts/ui-audit/*.test.mjs
+```
 
 ## Inventory
 
-`docs/ui-next/status/ux-layout-inventory.json`: `findings[]` of `{ rule, file, line, target, message, slice }`; `file` is relative to the workspace root (`omniview/…` host, `kubernetes/…` plugin); `slice` is the phase-2 group. No triage field: a finding is fixed in phase 2 or its block goes on `GUTTER_ALLOW` with a reason. Total 60, after the retired gutter rule's findings were removed.
+`docs/ui-next/status/ux-layout-inventory.json`: 0 findings for the five rules (host and Kubernetes plugin).
 
-```sh
-node_modules/.bin/oxlint -c scripts/ui-audit/layout.oxlintrc.json ui-next packages/kit/src ../kubernetes/ui/src
-(cd packages/kit && node_modules/.bin/stylelint --config stylelint.config.mjs "src/**/*.css" "../../ui-next/**/*.css")
-# plugin CSS: the same plugin with the three layout rules only (its own config governs the rest)
-```
+## Kubernetes plugin (proposal, not implemented)
 
-| directory | ov/scroll-region-no-ring | ov/page-layout | ov/focus-ring | layout/focusable-host | layout/region-tab-stop | total |
-|---|---|---|---|---|---|---|
-| kubernetes/ui | 0 | 4 | 4 | 0 | 0 | 8 |
-| packages/kit/src | 8 | 0 | 5 | 9 | 2 | 24 |
-| ui-next/consent | 2 | 0 | 0 | 4 | 0 | 6 |
-| ui-next/graph | 0 | 0 | 0 | 1 | 0 | 1 |
-| ui-next/page | 0 | 0 | 1 | 0 | 0 | 1 |
-| ui-next/plugins | 1 | 1 | 0 | 1 | 1 | 4 |
-| ui-next/shell | 1 | 9 | 2 | 3 | 1 | 16 |
-| **total** | 12 | 14 | 12 | 18 | 4 | 60 |
+The plugin (`kubernetes/ui`) is not gated. Its `lint` runs oxlint and `lint-compat` only: no stylelint dependency. The kit package does not export the stylelint plugin or the oxlint plugin, and the vendored kit tarball does not ship them. A path into the host checkout would not resolve in the plugin's own CI. So adoption is not a config-only change. To adopt:
+
+1. The kit ships `stylelint/layout.mjs` and `scripts/ui-audit/layout.mjs` in its package and exports both (`@omniviewdev/kit/stylelint`, `@omniviewdev/kit/oxlint`).
+2. The plugin re-vendors the kit, adds `stylelint` and a config with `ov/scroll-region-no-ring` and `ov/focus-ring` (all CSS) and `ov/page-layout`, and adds `lint:css` to `lint`.
+3. The plugin's `.oxlintrc.json` adds the JS plugin and both `layout/*` rules as errors, off in tests and examples.
+
+Checked once by hand: the five rules report nothing on `kubernetes/ui/src` today.
 
 ## Ring-clip probe (runtime source of truth for defect A)
 
@@ -74,7 +78,7 @@ node_modules/.bin/oxlint -c scripts/ui-audit/layout.oxlintrc.json ui-next packag
 
 Every focusable element is scrolled to the centre, focused after a key press (keyboard modality), and its ring is taken from `outline-width` + `outline-offset`. Assertions: `ring-clip` (ring inside the padding box of every ancestor that clips on that axis, 0.5 px tolerance), `ring-covered` (where another element is topmost at the middle of a ring edge, the pixel there must change when the ring is repainted in another colour; tooltips are hidden while it is read), `scroll-region-ring`, `ring-size` (> 60% of the viewport in both dimensions). Elements with no visible ring, and rings wholly outside a clip, are reported and not failed. An open modal is walked instead of the page, and the run says the page behind it was not walked. A reloaded page is walked again. `REPORT=<file>` writes every instance and one row per (part, example, element path, clipping ancestor or cover, side).
 
-Last full run, against a dev instance while the phase-2 slices were in progress: 14207 focused elements, 191 distinct findings (137 `ring-clip`, 52 `ring-covered`, 2 `ring-size`), all on the parts page and all in both engines; `ux-ring-clip-inventory.json` has the rows with their slice (G1 144, G2 47).
+`ux-ring-clip-inventory.json` is the snapshot the clean-up started from. The unit runs locally and nightly.
 
 Controls (rule 28), on the parts page with a planted stage, walking only the stage: `clip-zero-gutter` (button in `overflow: hidden; padding: 0`) trips `ring-clip`; `covered-ring` (positioned sibling over the ring's top edge) trips `ring-covered`; `scroll-region-ring` (an inset ring on a planted scroll region) trips `scroll-region-ring`; `huge-ring` (an inset ring at 80% of the viewport) trips `ring-size`. `ASSERTION_OFF=says` must turn each to NOT DETECTED. Each is detected in both engines, and not with `ASSERTION_OFF=says`.
 
@@ -84,107 +88,21 @@ BASE_URL=http://127.0.0.1:9245 REPORT=/tmp/ring-clip.json node packages/kit/prob
 NEGATIVE_CONTROL=clip-zero-gutter node packages/kit/probes/ring-clip-probe.mjs; NEGATIVE_CONTROL=clip-zero-gutter ASSERTION_OFF=says node packages/kit/probes/ring-clip-probe.mjs
 ```
 
-## Primitive fixes (this phase)
+## Primitives
 
-- `packages/kit/src/styles/base.css`: the contract rule `[data-ov-scroll-region]:focus-visible { outline: 0 }`.
-- `ViewFrame.tsx`: body carries `data-ov-scroll-region`. `ViewFrame.module.css`: `.body:focus-visible` ring deleted; body `padding-block: 4 12` (focus gutter at the top); header row `padding-block-end` 12 to 8.
-- `DataTable.tsx`: region carries `data-ov-scroll-region`. `DataTable.module.css`: `.region:focus-visible` deleted. No element, listener, `contain` or row change (T-13, MNR-T15 and the virtualised rows untouched).
-- `DataView.tsx`: the body, when it is the region, carries `data-ov-scroll-region`. `DataView.module.css`: ring deleted; `[data-ov-footless]` is `padding-block-end: 12` inside the box instead of `height: calc(100% - 12px)` (same geometry: the root is `box-sizing: border-box; height: 100%`).
-- `PageHost.tsx`: the page region carries `data-ov-scroll-region`. `PageHost.module.css`: `.page:focus-visible` deleted; frame layout `.content` and the staged frame layer pad 8 at the top (the frame body adds the last 4).
-- `Shell.module.css`: the quiet-arrival rule `.island [role='tabpanel'][data-shell-arrival-focus]:focus-visible` deleted: no ring exists for it to quiet.
-- Home search: fixed by the ViewFrame gutter (4 px above the field inside the body's clip; 12 at the sides). By reading: the field's ring (2 px at offset 0) now lies in the body's padding box on every side.
-- After these, by reading: no ring on the page tabpanel, the ViewFrame body, the DataTable region or the DataView body. F6 cycling (`useRegionKeys.ts`) and arrival (`pageFocus.ts`, `focusEntry`) are unchanged: they focus elements, the attribute only removes the outline.
-
-Obsolete code left for its owner (outside this task's files): `ui-next/shell/palette/focus.ts` `ARRIVAL_FOCUS` / `quietArrival` exists only to silence the tabpanel ring and is now dead behaviour; delete it with its tests in phase 2.
-
-## Files changed
-
-`packages/kit/stylelint/layout.mjs` (new), `packages/kit/stylelint.config.mjs`, `scripts/ui-audit/layout.mjs` (new), `scripts/ui-audit/layout.oxlintrc.json` (new, phase-1 only), `scripts/ui-audit/layout.test.mjs` (new), `scripts/ui-audit/stylelint-layout.test.mjs` (new), `.oxlintrc.json`, `packages/kit/src/styles/base.css`, `packages/kit/src/components/ViewFrame/ViewFrame.{tsx,module.css,test.tsx}`, `packages/kit/src/components/DataTable/DataTable.{tsx,module.css,test.tsx}`, `packages/kit/src/components/DataView/DataView.{tsx,module.css,test.tsx}`, `ui-next/shell/tabs/PageHost.{tsx,module.css,test.tsx}`, `ui-next/shell/Shell.module.css`, `.agents/skills/omniview-ui-implementation/SKILL.md`, `docs/ui-next/AGENTS.md`, this file, the inventory JSON.
-
-Tests added: the two rule suites above; contract assertions (red before the fix) in `ViewFrame.test.tsx`, `DataTable.test.tsx`, `DataView.test.tsx`, `PageHost.test.tsx` (the region carries `data-ov-scroll-region`).
-
-## Verify (orchestrator)
-
-- `node --test scripts/ui-audit/*.test.mjs`; `pnpm lint` (oxlint rules are off in the root config; stylelint layout rules are warnings); kit `verify`; root `pnpm test`; both tsc projects.
-- Generators: none required (no `src/index.ts` or token change). `api:update` only if the API report includes base.css (it should not).
-- Probes with `FONT_DELAY_MS=40`: kit, shell, strip, detail. Expected geometry: unchanged for a ViewFrame with a header in the page host's frame layout (8 + 4 = 12). Changed by +4 px (content lower): a ViewFrame with `tabs` (the header keeps 2 px, the body adds 4), and a ViewFrame outside the page host's frame layout with no chrome. If the detail probe pins the tab panel's top, either accept +4 (mock reference moves) or take 4 from the strip's bottom air: owner question 4.
-- Screenshots (both engines): Home with the search field focused by keyboard (ring whole on four sides); a list page with the table region focused (no ring around the table; the selected row in the active colour); a ViewFrame page body focused by Tab (no ring); F6 into the island (no ring); a palette arrival onto an open tab (no ring, Tab order kept).
-
-## Phase-2 slices (disjoint)
-
-Fix patterns: `scroll-region-no-ring` / `region-tab-stop` add `data-ov-scroll-region` and delete the ring; `focusable-host` give a scroll box the contract, a row its widget role, and a tooltip span a kit tip-target part (G1 builds it; G2 to G4 adopt it after); `page-layout` move the inset into a part; `focus-ring` the token and an allowed offset. Each slice runs the ring-clip probe on its pages before and after.
-
-### G1 (8 findings)
-
-- `packages/kit/src/components/Badge/Badge.tsx` (1)
-- `packages/kit/src/components/ChoiceCards/ChoiceCards.module.css` (1)
-- `packages/kit/src/components/CodeEditor/EditorStatus.tsx` (1)
-- `packages/kit/src/components/CodeEditor/Presentation.module.css` (1)
-- `packages/kit/src/components/GraphCanvas/GraphCanvas.tsx` (1)
-- `packages/kit/src/components/InspectorPanel/InspectorPanel.module.css` (1)
-- `packages/kit/src/components/InspectorPanel/InspectorPanel.tsx` (1)
-- `packages/kit/src/components/LogView/LogView.module.css` (1)
-
-### G2 (16 findings)
-
-- `packages/kit/src/components/Markdown/Markdown.module.css` (1)
-- `packages/kit/src/components/Markdown/MarkdownContent.tsx` (2)
-- `packages/kit/src/components/Matrix/Matrix.module.css` (2)
-- `packages/kit/src/components/Matrix/Matrix.tsx` (2)
-- `packages/kit/src/components/PagedPicker/PagedPicker.module.css` (2)
-- `packages/kit/src/components/SensitiveValue/SensitiveValue.module.css` (1)
-- `packages/kit/src/components/StaleIndicator/StaleIndicator.tsx` (1)
-- `packages/kit/src/components/StatusSummary/StatusSummary.tsx` (1)
-- `packages/kit/src/components/Tabs/Tabs.tsx` (1)
-- `packages/kit/src/components/TimelineList/TimelineList.module.css` (3)
-
-### G3 (16 findings)
-
-- `ui-next/shell/credentials-page/Revocations.tsx` (1)
-- `ui-next/shell/notices/Centre.module.css` (1)
-- `ui-next/shell/notices/Toasts.module.css` (2)
-- `ui-next/shell/panel/Header.module.css` (1)
-- `ui-next/shell/panel/operations/Operations.module.css` (1)
-- `ui-next/shell/panel/ports/PortsBody.module.css` (2)
-- `ui-next/shell/panel/terminal/find/FindBar.module.css` (1)
-- `ui-next/shell/report/view/PreviewSheet.tsx` (1)
-- `ui-next/shell/settings/themes/CustomizeThemes.tsx` (1)
-- `ui-next/shell/settings/view/GraphHistoryConnections.tsx` (1)
-- `ui-next/shell/settings/view/SettingRow.module.css` (1)
-- `ui-next/shell/tabs/TabStrip.module.css` (3)
-
-### G4 (20 findings)
-
-- `kubernetes/ui/src/certs/certs.module.css` (3)
-- `kubernetes/ui/src/kinds/detail/editor/WorkloadEditor.module.css` (1)
-- `kubernetes/ui/src/landing/landing.module.css` (1)
-- `kubernetes/ui/src/podspec/tab/sections/sections.module.css` (2)
-- `kubernetes/ui/src/podspec/tab/tab.module.css` (1)
-- `ui-next/consent/ActionConfirm.module.css` (2)
-- `ui-next/consent/ActionConfirm.tsx` (4)
-- `ui-next/graph/view/ActionRuns.tsx` (1)
-- `ui-next/page/FilterListToolbar.module.css` (1)
-- `ui-next/plugins/host/Home.module.css` (1)
-- `ui-next/plugins/host/SlotOverlay.module.css` (1)
-- `ui-next/plugins/host/SlotOverlay.tsx` (2)
+- `packages/kit/src/styles/base.css`: `[data-ov-scroll-region]:focus-visible { outline: 0 }`.
+- `ViewFrame` body, `DataTable` region, `DataView` body (when it is the region) and the `PageHost` page carry `data-ov-scroll-region`.
+- `ViewFrame` body pads 4 at the top; its header row and the page host's frame inset pad 8.
 
 ## Decisions (owner, via the lead)
 
 1. An empty scroll region with no selection keeps no focus cue.
 2. No gutter token alias: the gutter is `var(--ov-spacing-4)`.
-3. `Stack` `bleed` only if phase 2 needs it.
+3. `Stack` `bleed` only if a page needs it.
 4. The 4 px ViewFrame shift (with tabs) is judged visually by the lead.
-
-## Backend catalog
-
-None.
-
-## Dev tools
-
-Inventory generator: a throwaway Node script (stylelint Node API with the shipped config for kit and ui-next, the layout rules only for plugin CSS; oxlint JSON with `layout.oxlintrc.json`), adding `slice` per finding. Not committed; the commands above reproduce the findings. The ring-clip probe (above).
 
 ## Log
 
-- 2026-12-21: rules, tests, inventory (246), primitives fixed, skill section.
-- 2026-12-21: gutter rule made decidable (padding or allow-list, no comments), inventory 187, ring-clip probe and its four controls registered; rule tests 21 pass. Next: the lead runs the probe; phase 2 by slice.
-- 2026-12-21: `ov/overflow-gutter` and its allow-list retired (lead); inventory 60; clipping is judged by the ring-clip probe.
+- 2026-12-21: rules, tests, inventory, primitives, skill section.
+- 2026-12-21: `ov/overflow-gutter` and its allow-list retired (lead); clipping is judged by the ring-clip probe.
+- 2026-12-21: static inventory at 0; all five rules are errors.

@@ -2249,6 +2249,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         aria-roledescription="graph"
         aria-label={label}
         tabIndex={0}
+        // The canvas is one keyboard-operated control however large it is: its ring is its only sign of the focus.
+        data-ov-full-ring=""
         data-ov-over={!edgesSelectable && hover?.kind === 'edge' ? undefined : hover?.kind}
         data-ov-compact={compact ? 'true' : undefined}
         data-ov-layout={layout}

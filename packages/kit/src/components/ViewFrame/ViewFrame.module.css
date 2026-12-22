@@ -79,12 +79,13 @@
     pointer-events: none;
   }
 
-  /* A body that owns no scrolling: its child fills it and decides what scrolls inside it. */
+  /* A body whose child fills it and decides what scrolls inside it. The child does not clip: a ring at its edge is drawn into the body's padding, and what a child
+     with no scroller of its own holds past its end is scrolled by the body. */
   .body[data-ov-fill] {
     padding-inline-end: var(--ov-spacing-20);
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: auto;
   }
 
   .body[data-ov-fill] > * {
@@ -92,7 +93,6 @@
     flex: 1 1 auto;
     flex-direction: column;
     min-block-size: 0;
-    overflow: auto;
   }
 
   .body[data-ov-fill] > * > * {

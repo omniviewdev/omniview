@@ -7,4 +7,8 @@
     height: 229px;
     overflow: hidden;
   }
+
+  [data-example^='LogViewParity/'] {
+    grid-column: 1 / -1;
+  }
 }

@@ -12,6 +12,8 @@
     height: 100%;
     max-height: var(--_max-height, none);
     overflow: auto;
+    /* The sticky header and pinned cells raise themselves inside the table only, so that a control beside it can raise its own ring over the whole of it. */
+    isolation: isolate;
     scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -211,9 +213,23 @@
     color: var(--ov-fg);
   }
 
+  /* The header is at the top edge of the region, which clips: the ring is inside the button. The button gives its ring 4 px beside the word and takes them back, so the word does not move. */
   .sort:focus-visible {
+    max-width: calc(100% + var(--ov-spacing-8));
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+    padding-inline: var(--ov-spacing-4);
     outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
+  }
+
+  /* A command in a cell is as tall as its row: its ring is inside it, or the next row, the header or the region's edge takes part of it. */
+  .cell button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* A control that takes the focus is scrolled clear of the sticky header. */
+  .cell :is(a, button, input, select, textarea, [tabindex]) {
+    scroll-margin-block-start: var(--ov-table-header-height);
   }
 
   .cell {

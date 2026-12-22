@@ -639,6 +639,11 @@
     gap: var(--ov-spacing-8);
   }
 
+  /* The strip is at the foot of the view, 2 px under its buttons: their ring is inside them. */
+  .actions > button:focus-visible {
+    outline-offset: -2px;
+  }
+
   /* The probe the view reads the row height from: the height a row has at this density and text size, never a guess (the table does the same). */
   .probe {
     position: absolute;
