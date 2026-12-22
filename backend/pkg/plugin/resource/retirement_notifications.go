@@ -15,9 +15,10 @@ type catalogRetirements struct {
 	mu          sync.Mutex
 	closed      bool
 	subscribers map[*catalogSubscriber]struct{}
-	// delivering counts the goroutines that deliver. It grows under mu and only while the subscriber is in subscribers,
-	// so close, which empties that first, can wait for it.
-	delivering sync.WaitGroup
+	// delivering counts the goroutines that deliver. It grows only while a subscriber is in subscribers, so once close
+	// has emptied that it only falls, and the delivery that takes it to none closes joined, which close made.
+	delivering int
+	joined     chan struct{}
 }
 
 // catalogSubscriber is guarded by the mutex of its catalogRetirements.
@@ -80,7 +81,8 @@ func (c *controller) queueCatalogRetirement(pluginID, connection string) {
 		}
 		if !subscriber.running {
 			subscriber.running = true
-			r.delivering.Go(func() { c.deliverCatalogRetirements(subscriber) })
+			r.delivering++
+			go c.deliverCatalogRetirements(subscriber)
 		}
 	}
 }
@@ -91,6 +93,10 @@ func (c *controller) deliverCatalogRetirements(subscriber *catalogSubscriber) {
 		r.mu.Lock()
 		if len(subscriber.pending) == 0 {
 			subscriber.running = false
+			r.delivering--
+			if r.delivering == 0 && r.joined != nil {
+				close(r.joined)
+			}
 			r.mu.Unlock()
 			return
 		}
@@ -120,12 +126,14 @@ func (r *catalogRetirements) close(ctx context.Context) {
 		subscriber.pending = nil
 	}
 	r.subscribers = nil
+	if r.joined == nil {
+		r.joined = make(chan struct{})
+		if r.delivering == 0 {
+			close(r.joined)
+		}
+	}
+	joined := r.joined
 	r.mu.Unlock()
-	joined := make(chan struct{})
-	go func() {
-		defer close(joined)
-		r.delivering.Wait()
-	}()
 	select {
 	case <-joined:
 	case <-ctx.Done():

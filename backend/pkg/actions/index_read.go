@@ -71,8 +71,8 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	// The provider is asked under the revision the caller read, and its answer is refused when the route moved meanwhile.
 	var header resourcev2.Catalog
 	header.Provider, header.Revision = catalog.Provider, catalog.Revision
-	list, _, err := fetchActionDescriptors(source.Context, source, provider, route, typ,
-		Catalog{Resource: header, Authorities: nil, Stamp: stamp, Digest: [32]byte{}})
+	listed := Catalog{Resource: header, Authorities: nil, Stamp: stamp, Digest: [32]byte{}}
+	list, _, err := fetchActionDescriptors(source.Context, source, provider, route, typ, listed)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +84,10 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	}
 	if current.Revision != catalog.Revision {
 		return nil, errRegistryChanged
+	}
+	// That read takes its time too: the stamp the listing began under must still hold when the list is answered.
+	if err = verifyActionCatalog(source.Context, source, route, listed); err != nil {
+		return nil, err
 	}
 	// As a retained discovery: nothing here proves that an action that borrows a connection could run.
 	return withoutBorrowing(cloneDescriptors(list)), nil

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -225,6 +226,25 @@ func TestClosingTheRetirementsDropsTheBacklogAndJoinsTheDelivery(t *testing.T) {
 	})
 }
 
+// A subscriber that never returns is left its own goroutine and no other: nothing that shutdown made to wait for it stays.
+func TestClosingLeavesNoGoroutineOfItsOwn(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	held := make(chan struct{})
+	ctrl.OnCatalogRetired(func(string, string) { close(held); <-release })
+	ctrl.queueCatalogRetirement("p1", "")
+	<-held
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	ctrl.catalogRetired.close(ended)
+
+	stacks := make([]byte, 1<<20)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	require.NotContains(t, string(stacks), "(*catalogRetirements).close")
+}
+
 func TestAShutDownControllerTellsNoRetirement(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	var told atomic.Int32
@@ -266,6 +286,43 @@ func TestAStopTellsItsRetirementWhenItsFenceIsReleased(t *testing.T) {
 	release()
 	require.Equal(t, authorityConnection{"p1", "conn-1"}, <-told)
 	require.NoError(t, <-reads)
+}
+
+// A profile retired while the catalog is read after the listing moves the route's epoch and not the revision: the list was
+// read from the source that retired, and is not answered.
+func TestAnIndexReadIsRefusedWhenTheRouteRetiredDuringItsLastCatalogRead(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	catalog := bindingTestCatalog(t, bindingTestEpoch(t), "unchanged", "backing")
+	var hold atomic.Bool
+	reading, release := make(chan struct{}), make(chan struct{})
+	registerMockPlugin(ctrl, "p1", newActionAuthorityProvider(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if hold.Load() {
+			reading <- struct{}{}
+			<-release
+		}
+		return catalog, nil
+	}))
+	ctx := testInvocationContext()
+	route := bindingTestRequest().Route
+	read, err := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: route})
+	require.NoError(t, err)
+
+	hold.Store(true)
+	var list []sdkaction.Descriptor
+	answered := make(chan error, 1)
+	go func() {
+		var readErr error
+		list, readErr = ctrl.IndexActions(ctx, "p1", route, "objects", read)
+		answered <- readErr
+	}()
+	<-reading
+	require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
+	close(release)
+
+	var refused *apperror.AppError
+	require.ErrorAs(t, <-answered, &refused)
+	require.Equal(t, scopeCodeResetRequired, refused.Code)
+	require.Empty(t, list)
 }
 
 // A connection with no binding keeps no state that a catalog change would move, so the listing is held to the revision
