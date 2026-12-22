@@ -359,14 +359,14 @@ func TestDeclinedApplyWritesNothingAndRecordsTheDecline(t *testing.T) {
 	require.Equal(t, string(sdkaction.OutcomeDenied), records[0].Task.State)
 }
 
-// The preview of an apply is the host's own diff, marked unchecked. It asks no one, records nothing and writes nothing.
+// The preview of an apply to a plugin with no dry run is the host's own diff, marked unchecked. It asks no one, records nothing and writes nothing.
 func TestApplyPreviewIsTheLocalDiffAndWritesNothing(t *testing.T) {
 	f := newApplyFixture(t)
 	input := f.request(t, "r1", nil)
 	preview, err := f.preview(t, input)
 	require.NoError(t, err)
 	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, preview.Changes)
-	require.Equal(t, []string{actions.ApplyUncheckedWarning}, preview.Warnings)
+	require.Equal(t, []string{actions.ApplyNoPreviewWarning, actions.ApplyUncheckedWarning}, preview.Warnings)
 	require.Empty(t, preview.Blockers)
 	require.Empty(t, f.mutations)
 	require.Empty(t, f.asked)

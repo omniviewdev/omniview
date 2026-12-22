@@ -2,6 +2,10 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## Apply uses a plugin's dry run and field patch
+
+Nothing was removed. For a plugin that declares neither, `omniview/resource.apply.v1` sends the same whole-object update as before, and its preview now says "This plugin cannot preview a write." before "The server has not checked this change.". For a plugin that declares a patch, the host sends the fields that differ with what was read at each, never the whole object; the input of the action does not change. For one that declares a dry run, the preview is what the server would store, and a refused dry run ends a run before the question. See [the apply entry](../actions/README.md).
+
 ## A page can apply an edit to the record it shows
 
 A plugin's page could not run an action of the host. It can now run one: `runAction` with `omniview/resource.apply.v1` on one resource, with the input `{"object": …, "expectedRevision": …}`. Use it for an editor page that saves a whole edited object. Nothing else changes for a page.

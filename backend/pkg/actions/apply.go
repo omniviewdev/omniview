@@ -33,8 +33,13 @@ import (
 const ApplyActionID = "omniview/resource.apply.v1"
 
 // ApplyUncheckedWarning is what an apply's change list says when the host computed it itself, from the stored object and the edited copy:
-// the plugin's server has not checked the change.
-const ApplyUncheckedWarning = "The server has not checked this change."
+// the plugin's server has not checked the change. ApplyNoPreviewWarning goes before it for a plugin that answers no dry run of the write, and
+// ApplyStoresOtherWarning is what a dry run that does not answer the edited object is said to do.
+const (
+	ApplyUncheckedWarning   = "The server has not checked this change."
+	ApplyNoPreviewWarning   = "This plugin cannot preview a write."
+	ApplyStoresOtherWarning = "The server's dry run stores something other than these changes."
+)
 
 // applyOperation names an apply's span and its refusals before admission.
 const applyOperation = "resource.Apply"
@@ -59,9 +64,12 @@ const (
 	surrogateBoundary = 0xFFFF
 	// applyNotShown is what a host whose consent window cannot draw a change list answers an apply with.
 	applyNotShown = "This confirmation window cannot show what an apply changes."
+	// applyReplaces and applyPatches are what the question says of the write it asks about.
+	applyReplaces = "This replaces the resource with the edited copy."
+	applyPatches  = "This changes only the listed fields of the resource."
 )
 
-// ApplyHubEntry is the host's apply as the catalog lists it: a write of one whole edited object, fenced by the revision it was read at. The window runs it
+// ApplyHubEntry is the host's apply as the catalog lists it: a write of one edited object, fenced by the revision it was read at. The window runs it
 // through the apply lane of Service.Run and previews it through Service.Preview. It is asked every time. The relay's resource lane offers an update to an
 // agent by its own rule, so the entry opts out of the agent list; a plugin page cannot run it.
 func ApplyHubEntry() HubEntry {
@@ -100,7 +108,7 @@ type ApplyRequest struct {
 
 // ApplyPlan is assembled by the resource controller, not decoded from a window. Stored is the body of the whole stored record at the expected revision:
 // the controller refuses a projection of it and a record with another revision. Recheck runs after consent and before dispatch; Dispatch sends the exact
-// update. Release drops the captured provider generation.
+// update or patch. Release drops the captured provider generation.
 type ApplyPlan struct {
 	Context     context.Context
 	Lifetime    context.Context
@@ -112,9 +120,16 @@ type ApplyPlan struct {
 	Sensitive   bool
 	// Privacy is the scope of the body's root: what may be shown of each member beneath it. Nil hides nothing.
 	Privacy ApplyScope
+	// ReadOnly are the places the type says the server owns.
+	ReadOnly []resourcev2.FieldPath
+	// Patches says that the plugin takes a field patch for this update, Previews that it answers a dry run of the whole-object update, and
+	// PreviewsPatches a dry run of the patch. Each is true only for a plugin that states the trait and declares it for this object.
+	Patches, Previews, PreviewsPatches bool
+	// DryRun asks the plugin what a write would store; it writes nothing and is not recorded. It is set only when a preview flag is.
+	DryRun func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	// Recheck runs after the person's answer and is the last fence before dispatch: it reads the catalog again and checks the caller, the catalog
-	// revision and the connection's epoch after that read.
-	Recheck  func(context.Context) error
+	// revision and the connection's epoch after that read, for the request that is sent.
+	Recheck  func(context.Context, resourcev2.MutationRequest) error
 	Dispatch func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	Release  func()
 }
@@ -134,13 +149,14 @@ type applyObjectSummary struct {
 	Bytes  int    `json:"bytes"`
 }
 
-// applyConsentArguments is what the question carries of the request. The object may hold secrets: the question shows its digest and size, and the change
-// list says what differs.
+// applyConsentArguments is what the question carries of the request. The object or the patch may hold secrets: the question shows its digest and size, and
+// the change list says what differs.
 type applyConsentArguments struct {
 	Route            resourcev2.AccessRoute       `json:"route"`
 	Reference        resourcev2.ResourceReference `json:"reference"`
 	ExpectedRevision string                       `json:"expectedRevision"`
-	Object           applyObjectSummary           `json:"object"`
+	Object           *applyObjectSummary          `json:"object,omitempty"`
+	Patch            *applyObjectSummary          `json:"patch,omitempty"`
 }
 
 func invalidApply(message string) error {
@@ -220,9 +236,9 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 	return problem
 }
 
-// RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, asks the person with the change list, and
-// sends one update fenced by the revision the object was read at. The run is recorded as an activity operation and an ActionRun. A stale revision is
-// refused by prepare before anyone is asked; nothing is written without the person's yes.
+// RunNativeApply runs the host's apply for an admitted window: it reads the stored object through prepare, dry-runs the write where the plugin declares it,
+// asks the person with the change list, and sends one update or patch fenced by the revision the object was read at. The run is recorded as an
+// activity operation and an ActionRun. A stale revision is refused by prepare before anyone is asked; nothing is written without the person's yes.
 func (h *Hub) RunNativeApply(ctx context.Context, pluginID string, input ApplyRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (sdkactivity.Record, error) {
 	run := func(ctx context.Context) (sdkactivity.Record, error) {
 		return h.runNativeApply(ctx, pluginID, input, prepare)
@@ -262,7 +278,16 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 		return record, err
 	}
 	defer plan.Release()
-	diff := diffApply(plan.Stored, request.Input, plan.Privacy)
+	write := applyWriteOf(plan, request)
+	var checked, other bool
+	if write.previews {
+		// A write the server refuses in its dry run is not asked about.
+		if _, other, err = dryRunApply(plan, write.sent, request.Input); err != nil {
+			return record, err
+		}
+		checked = true
+	}
+	diff := write.diff(plan)
 	preview, err := applyPreview(diff, plan.Sensitive)
 	if err != nil {
 		return record, err
@@ -274,9 +299,9 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	defer consent.pending.end()
 	// The question lists what the preview lists. What the diff or the preview's bound left out is counted.
 	omitted := diff.omitted + diff.unshown + len(diff.changes) - len(preview.Changes)
-	err = h.askApply(consent.pending, plan, request, preview.Changes, omitted)
+	err = h.askApply(consent.pending, plan, write.sent, preview.Changes, omitted, checked, other)
 	if err == nil {
-		err = plan.Recheck(consent.pending.ctx)
+		err = plan.Recheck(consent.pending.ctx, write.sent)
 	}
 	if err == nil && h.runs.Blocked(pluginID) {
 		err = unavailableAction()
@@ -290,7 +315,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	}
 	sent = true
 	markDispatched(consent.recording)
-	_, err = plan.Dispatch(plan.Context, request)
+	_, err = plan.Dispatch(plan.Context, write.sent)
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
 		// A failed reply does not say whether the plugin wrote: the outcome is unknown.
@@ -379,33 +404,42 @@ func applyPageOf(ctx context.Context, target invocation.Target) string {
 	return target.Provider
 }
 
-// askApply puts the question to the person. It always carries the change list, host-built and bounded, marked as not checked by the server.
-func (h *Hub) askApply(pending *pendingConsent, plan ApplyPlan, request resourcev2.MutationRequest, changes []sdkaction.Change, omitted int) error {
+// askApply puts the question to the person. It always carries the changes that are sent, host-built and bounded. checked says that the server accepted a
+// dry run of them, and other that what it would store is not the edited object.
+func (h *Hub) askApply(pending *pendingConsent, plan ApplyPlan, sent resourcev2.MutationRequest, changes []sdkaction.Change, omitted int, checked, other bool) error {
 	caller, _ := invocation.FromContext(plan.Context)
 	target := caller.Target()
-	encoded, err := request.Input.MarshalJSON()
+	arguments := applyConsentArguments{
+		Route: sent.Route, Reference: sent.Reference, ExpectedRevision: *sent.ExpectedRevision, Object: nil, Patch: nil,
+	}
+	message, body, summary := applyReplaces, any(sent.Input), &arguments.Object
+	if sent.Patch != nil {
+		message, body, summary = applyPatches, sent.Patch, &arguments.Patch
+	}
+	if other {
+		message += " " + ApplyStoresOtherWarning
+	}
+	encoded, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
 	digest := sha256.Sum256(encoded)
-	arguments, err := json.Marshal(applyConsentArguments{
-		Route: request.Route, Reference: request.Reference, ExpectedRevision: *request.ExpectedRevision,
-		Object: applyObjectSummary{SHA256: hex.EncodeToString(digest[:]), Bytes: len(encoded)},
-	})
+	*summary = &applyObjectSummary{SHA256: hex.EncodeToString(digest[:]), Bytes: len(encoded)}
+	argumentsJSON, err := json.Marshal(arguments)
 	if err != nil {
 		return invalidApply("The apply cannot be confirmed.")
 	}
-	text := sdkaction.Confirmation{Title: "Apply changes", Message: "This replaces the resource with the edited copy.", Label: applyLabel}
+	text := sdkaction.Confirmation{Title: "Apply changes", Message: message, Label: applyLabel}
 	page := applyPageOf(plan.Context, target)
 	if page != "" {
 		text.Title = fmt.Sprintf(applyPageQuestion, page)
 	}
-	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(arguments), plan.Revision, sdkaction.EffectWrite, text, request.Reference.Incarnation)
-	confirmation.Subject = applySubject(target, plan.DisplayName, request.Reference.Address)
+	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(argumentsJSON), plan.Revision, sdkaction.EffectWrite, text, sent.Reference.Incarnation)
+	confirmation.Subject = applySubject(target, plan.DisplayName, sent.Reference.Address)
 	confirmation.PageOf = page
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
-		Changes: nil, OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: true,
+		Changes: nil, OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: !checked,
 	}
 	reason.Changes, reason.OmittedChanges = applyConsentChanges(changes)
 	reason.OmittedChanges += omitted
@@ -415,8 +449,9 @@ func (h *Hub) askApply(pending *pendingConsent, plan ApplyPlan, request resource
 	return err
 }
 
-// PreviewNativeApply answers what an apply would change, for an admitted window, without asking, recording or writing: the host's own diff of the stored
-// object and the edited copy, marked as not checked by the server. It reads the stored object as the run does, so a stale revision is refused here too.
+// PreviewNativeApply answers what an apply would change, for an admitted window, without asking, recording or writing. For a plugin that answers a dry run
+// of the write it is what that one dry run would store; otherwise it is the host's own list of what the write sends, marked as not checked by the server.
+// It reads the stored object as the run does, so a stale revision is refused here too.
 func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input resourcev2.ActionRequest, prepare func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error)) (_ sdkaction.Preview, retErr error) {
 	ctx, span := h.startPreview(ctx)
 	defer func() {
@@ -446,7 +481,24 @@ func (h *Hub) PreviewNativeApply(ctx context.Context, pluginID string, input res
 		return sdkaction.Preview{}, err
 	}
 	defer plan.Release()
-	return applyPreview(diffApply(plan.Stored, request.Input, plan.Privacy), plan.Sensitive)
+	write := applyWriteOf(plan, request)
+	// A build that refuses the apply sends the plugin nothing for it.
+	if write.previews && h.changeListConsent {
+		would, other, dryErr := dryRunApply(plan, write.sent, request.Input)
+		if dryErr != nil {
+			return sdkaction.Preview{}, dryErr
+		}
+		var warnings []string
+		if other {
+			warnings = []string{ApplyStoresOtherWarning}
+		}
+		return applyPreview(diffApply(plan.Stored, would, plan.Privacy), plan.Sensitive, warnings...)
+	}
+	warnings := []string{ApplyUncheckedWarning}
+	if !write.previews {
+		warnings = []string{ApplyNoPreviewWarning, ApplyUncheckedWarning}
+	}
+	return applyPreview(write.diff(plan), plan.Sensitive, warnings...)
 }
 
 const (
@@ -454,17 +506,17 @@ const (
 	applyUnshownSuffix = " changes are at paths that cannot be shown."
 )
 
-// applyPreview is the change list as a preview: the host's warning first, then the count of what it does not list, bounded and redacted as a plugin's
+// applyPreview is the change list as a preview: the host's warnings first, then the count of what it does not list, bounded and redacted as a plugin's
 // preview is. A full list of long values can pass the byte budget: whole changes are dropped from the end and counted, with the count's own warning
 // inside the budget.
-func applyPreview(diff applyDiff, sensitive bool) (sdkaction.Preview, error) {
+func applyPreview(diff applyDiff, sensitive bool, lead ...string) (sdkaction.Preview, error) {
 	changes := diff.changes
 	if changes == nil {
 		changes = []sdkaction.Change{}
 	}
 	omitted := diff.omitted
 	for {
-		warnings := []string{ApplyUncheckedWarning}
+		warnings := append([]string{}, lead...)
 		if omitted > 0 {
 			warnings = append(warnings, strconv.Itoa(omitted)+applyOmittedSuffix)
 		}
@@ -537,7 +589,8 @@ func (d *applyDiff) walk(path string, scope ApplyScope, before, after resourcev2
 	}
 }
 
-func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[string]resourcev2.Value) {
+// memberKeys are the members of either map, in order.
+func memberKeys(before, after map[string]resourcev2.Value) []string {
 	keys := slices.Collect(maps.Keys(before))
 	for key := range after {
 		if _, stored := before[key]; !stored {
@@ -545,7 +598,11 @@ func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[str
 		}
 	}
 	slices.Sort(keys)
-	for _, key := range keys {
+	return keys
+}
+
+func (d *applyDiff) walkMap(path string, scope ApplyScope, before, after map[string]resourcev2.Value) {
+	for _, key := range memberKeys(before, after) {
 		b, stored := before[key]
 		a, kept := after[key]
 		if stored && kept && sameValue(b, a) {

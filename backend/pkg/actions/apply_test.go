@@ -340,7 +340,7 @@ func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	)
 	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, root.changes)
 	require.Equal(t, 1, root.unshown)
-	preview, err := applyPreview(root, false)
+	preview, err := applyPreview(root, false, ApplyUncheckedWarning)
 	require.NoError(t, err)
 	require.Equal(t, []string{ApplyUncheckedWarning, "1 changes are at paths that cannot be shown."}, preview.Warnings)
 
@@ -365,7 +365,7 @@ func TestApplyPreviewKeepsItsCountWithinTheByteBudget(t *testing.T) {
 		for i := range sdkaction.MaxPreviewChanges {
 			diff.changes = append(diff.changes, sdkaction.Change{Path: fmt.Sprintf("/f%02d", i), Op: sdkaction.ChangeReplace, Before: value, After: value})
 		}
-		preview, err := applyPreview(diff, false)
+		preview, err := applyPreview(diff, false, ApplyUncheckedWarning)
 		require.NoError(t, err, size)
 		require.NoError(t, resourcev2.ValidateActionPreview(preview), size)
 		require.Equal(t, []string{ApplyUncheckedWarning, fmt.Sprintf("%d more changes are not listed.", sdkaction.MaxPreviewChanges+7-len(preview.Changes))}, preview.Warnings, size)
@@ -385,7 +385,7 @@ func TestApplyDiffCountsWhatItDoesNotList(t *testing.T) {
 	require.Equal(t, 5, diff.omitted)
 	require.Equal(t, "/field-000", diff.changes[0].Path)
 
-	preview, err := applyPreview(diff, false)
+	preview, err := applyPreview(diff, false, ApplyUncheckedWarning)
 	require.NoError(t, err)
 	require.NoError(t, resourcev2.ValidateActionPreview(preview))
 	require.Equal(t, []string{ApplyUncheckedWarning, "5 more changes are not listed."}, preview.Warnings)
