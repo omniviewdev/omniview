@@ -66,3 +66,29 @@ TANGENTIAL: reserve `/` for the host in the plugin SDK (`plugin-sdk@v0.58.0/pkg/
    - `clamp(280px, 26%, 420px)`: 5 / 6 tabs; faces whole at both sizes.
    8 tabs at 1280 leave 104 px for scope, less than two faces' minimum (136 px text, 168 px pickers).
 3. `/` is fixed: it cannot be rebound. The Search this page row appears in the palette only when the page has a search field. Should the SDK reserve `/` (Backend catalog)?
+
+## Probes (2026-12-21)
+
+`FONT_DELAY_MS=40`, WebKit and Chromium, clean environment. `rail-probe` passes (load average 14.7 before, 17.1 after). `shell-probe` and `strip-probe` are red only on faults that `main` has (next section). `probe-shards check` passes.
+
+Controls of `strip-probe`: `lane-content` detected (load 16.5), not detected with `ASSERTION_OFF=tabs-lane-invariant` (15.9); `slot-width` (21.2) and `slot-undeclared` (20.3) detected. `shell-probe`: `inspector-overlay` (24 to 28) and `inspector-unfocused` detected.
+
+Faults of this change that the probes found, both fixed:
+- The Home button's `data-shell-part="home"` was the name of the empty window's home. The buttons are now `homeButton` and `pluginsButton`.
+- The sidebar title took the header's free width. It is now as wide as its words.
+
+A first run of the three probes timed out waiting for `[data-shell-part="window"]`. The cause is not known: later builds of the same commit rendered and no run reproduced it.
+
+## Probe failures that main already has
+
+`strip-probe`: 12 failures (load 24.5 before, 27.6 after). Each is in the nightly run 50780317077 of `main` (e70a0a877), shard 13, which has these and one `ResizeObserver loop` error.
+- `counts`, 8: a tab switch and a second tab switch are 2 commits, wanted 3.
+- `keep-alive`, 4: the list's scroll offset was 4000 and is 1755 (1440 x 900) or 1855 (1280 x 800). The probe reads it before a search that shortens the list.
+
+`shell-probe`: 142 failures (load 26.2 before, 24.5 after), the same lines as on a build of the base sources (`6bef87fe7`: 142).
+- `parity`, 108: sidebar, sidebar header and tree x, island and page x and w are 5 px off (the 45 px rail track, #1013); `dot1` and `dot3` are not drawn.
+- `theme`, 28: the muted text of obsidian, carbon and both solarized themes is not the mock's colour.
+- `variants`, 2: the island at 960 x 640 is 656 px, wanted 661.
+- `inspector.narrow`, 4: at 1,024 px the page is 355 px, wanted 360 or more.
+
+Proposal, not applied: `/tmp/ux-shell-probe-main-fixes.patch`. It updates these references, and changes the product in one place (`INSPECTOR_MIN_WINDOW` 1024 to 1029, with its tests and documents). With it, both probes had no failures.

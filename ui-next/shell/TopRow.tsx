@@ -64,7 +64,7 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
           {commands === undefined
             ? null
             : commands.items.map(({ id, title, icon }) => (
-              <TopRowButton key={id} part={id.replace(/^host\./, '')} label={title} icon={icon} command={id} onPress={() => {
+              <TopRowButton key={id} part={`${id.replace(/^host\./, '')}Button`} label={title} icon={icon} command={id} onPress={() => {
                 commands.run(id); 
               }} />
             ))}

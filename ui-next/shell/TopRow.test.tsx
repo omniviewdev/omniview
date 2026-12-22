@@ -109,7 +109,7 @@ describe('the top row', () => {
 
     const actions = within(row).getByRole('group', { name: 'Window actions' });
     const buttons = within(actions).getAllByRole('button');
-    expect(buttons.map((button) => button.getAttribute('data-shell-part'))).toEqual(['home', 'plugins', 'search', 'settings']);
+    expect(buttons.map((button) => button.getAttribute('data-shell-part'))).toEqual(['homeButton', 'pluginsButton', 'search', 'settings']);
     expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Home', 'Plugins', 'Search', 'Settings']);
     expect(buttons.map((button) => button.getAttribute('data-ov-tip')?.split('\n')[0])).toEqual(['Home', 'Plugins', 'Search', 'Settings']);
     expect(buttons[0]?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'house');

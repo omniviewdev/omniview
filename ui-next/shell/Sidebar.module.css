@@ -36,9 +36,11 @@
     overflow: hidden;
   }
 
+  /* The title is as wide as its words; what is left of the header goes before the toggle. */
   .title {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-inline-size: 0;
+    margin-inline-end: auto;
   }
 
   /* The collapsed column: the toggle in the header's 41 px, then the items, 40 px each, scrolling when there are more than fit. */
