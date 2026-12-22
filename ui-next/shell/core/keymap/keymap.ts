@@ -37,7 +37,7 @@ import { DEFAULT_ROWS } from './defaults';
 // character and the modifiers, and by nothing else, so a held key and the routes that ask about one press cost one lookup. The router asks first whether the key is bound at all (`binds`): a key that no binding
 // is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other, with one rule: a text entry (the router's `WIDGET`: a field, a terminal, an editor, the palette's input) takes every key but a host chord, so a chord with no modifier runs its command only where nothing is typed, and is a character where something is.
 //
-// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `panel/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
+// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `shell/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
 // `panel/terminal/gutter/useCommandGutter.tsx`, `terminal/links/useTerminalLinks.tsx` and `terminal/links/fileProvider.ts` (the terminal); `ui-next/consent/ActionConfirm.tsx` (the consent window,
 // its own app); in the kit, `CodeEditor/presentation.ts` and `runtime.ts`, `DataTable/resize.ts` (two), `HoverCard/controller.ts`, `Matrix/MarkDetails.tsx`, `Menu/controller.ts`,
 // `Sortable/sortable.ts` (two) and `TooltipHost/controller.ts`.
@@ -101,6 +101,13 @@ export type RouteState = {
 
 type Routed = Exclude<RouteName, 'actions'>;
 
+/**
+ * The page's search key: an unmodified `/`. It is a fixed key of the shell, not a row of the scheme: the plugin SDK reserves a fixed list of chords for the host (`isHostChord`) and `/` is not on it, so a scheme row for it is refused.
+ * It cannot be rebound and is not listed in Keyboard settings. The `regions` route handles it (`useRegionKeys.ts`), and only where the page on screen has a search field to go to.
+ */
+export const isPageSearchKey = (event: KeyEventLike): boolean =>
+  event.key === '/' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+
 const PANE = ['left', 'right', 'up', 'down', 'next', 'previous'].map((move) => `host.panel.pane.${move}`);
 const JUMPS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `host.tab.jump.${String(n)}`);
 
@@ -131,7 +138,7 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
   settings: tableOf(['host.settings.open'], () => GLOBAL),
   palette: tableOf(['host.search'], ({ open }) => (open === true ? PALETTE : GLOBAL)),
   slots: tableOf(['host.extensions.slots'], () => GLOBAL),
-  panel: tableOf(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', ...PANE], ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL)),
+  panel: tableOf(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', 'host.sidebar.toggle', ...PANE], ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL)),
   regions: tableOf(['host.region.next', 'host.region.previous', 'host.region.escape'], () => GLOBAL),
   tabs: tableOf(['host.tab.close', 'host.tab.reopen', 'host.tab.next', 'host.tab.previous', 'host.tab.last', ...JUMPS], () => TABS),
   'settings-window': tableOf(['host.settings.close'], () => SETTINGS),

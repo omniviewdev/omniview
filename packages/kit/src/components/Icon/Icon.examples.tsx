@@ -40,7 +40,7 @@ const ALL: readonly IconName[] = [
   'folder-tree', 'gauge', 'git-branch', 'git-compare', 'globe', 'grid-2x2', 'grip-vertical', 'hard-drive', 'hard-drive-download', 'heading', 'heart-pulse', 'history', 'hourglass', 'house', 'inbox',
   'info', 'key-round', 'layers', 'layout-dashboard', 'layout-grid', 'layout-list', 'layout-template', 'lightbulb', 'link', 'list', 'list-checks', 'list-filter', 'list-ordered', 'loader',
   'loader-circle', 'lock', 'log-in', 'map-pin', 'map-pinned', 'memory-stick', 'message-square', 'minus', 'mouse-pointer-click', 'network', 'octagon-x', 'package', 'paintbrush', 'panel-bottom',
-  'panel-right-open', 'paste', 'pause', 'pencil', 'pin', 'play', 'plug', 'plus', 'power', 'power-off', 'puzzle', 'radar', 'refresh', 'regex', 'repeat', 'replace', 'rocket', 'rotate-ccw', 'rotate-cw',
+  'panel-left', 'panel-right-open', 'paste', 'pause', 'pencil', 'pin', 'play', 'plug', 'plus', 'power', 'power-off', 'puzzle', 'radar', 'refresh', 'regex', 'repeat', 'replace', 'rocket', 'rotate-ccw', 'rotate-cw',
   'route', 'ruler', 'scale', 'scaling', 'scroll-text', 'search', 'search-x', 'select-all', 'server', 'server-cog', 'settings', 'settings-2', 'share-2', 'shield', 'shield-alert', 'shield-check',
   'shield-half', 'shield-off', 'ship', 'sliders-horizontal', 'split', 'square', 'square-stack', 'square-terminal', 'star', 'star-filled', 'status-error', 'status-info', 'status-success',
   'status-warning', 'table', 'tag', 'tags', 'target', 'trash', 'triangle-alert', 'umbrella', 'undo', 'unplug', 'user', 'users', 'waypoints', 'webhook', 'whole-word', 'workflow', 'wrap-text',

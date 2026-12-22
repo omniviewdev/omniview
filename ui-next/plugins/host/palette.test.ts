@@ -1602,7 +1602,7 @@ describe('the host\'s sources', () => {
     w.open(at('delta', HOME_PAGE));
 
     // Each kind lists whole what its source offers, so the model reads every candidate.
-    for (const [kind, section, count] of [['goto', 'goto', 7], ['tabs', 'tabs', 3], ['commands', 'commands', 12]] as const) {
+    for (const [kind, section, count] of [['goto', 'goto', 7], ['tabs', 'tabs', 3], ['commands', 'commands', 14]] as const) {
       w.store.open({ kind });
       expect(rowsOf(w, section)).toHaveLength(count);
       expect(w.store.getSnapshot().sources).toEqual([]);
@@ -1648,6 +1648,8 @@ describe('the commands', () => {
     expect(rows.filter((row) => row.context !== 'Tabs')).toEqual([
       { title: 'Toggle maximized panel', context: 'Panel', icon: 'external-link', shortcut: '⌘⇧J', command: 'host.panel.maximize', kind: 'command', state: 'available' },
       { title: 'Toggle panel', context: 'Panel', icon: 'panel-bottom', shortcut: '⌘J', command: 'host.panel.toggle', kind: 'command', state: 'available' },
+      { title: 'Toggle sidebar', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.toggle', kind: 'command', state: 'available' },
+      { title: 'Reset sidebar width', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.resetWidth', kind: 'command', state: 'available' },
       { title: 'Close window', context: 'Window', icon: 'close', shortcut: '⌘⇧W', command: 'host.window.close', kind: 'command', state: 'available' },
     ]);
     expect(rows.filter((row) => row.context === 'Tabs').map((row) => [row.title, row.icon, row.shortcut, row.command])).toEqual([
@@ -1697,7 +1699,7 @@ describe('the commands', () => {
     panel.open(at('acme', 'widgets'));
     panel.open(at('beta', 'items'));
     panel.store.open({ kind: 'commands' });
-    expect(titlesOf(panel, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel']);
+    expect(titlesOf(panel, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
 
     const window = build({ platform: 'mac', onCloseWindow: vi.fn() });
     window.open(at('acme', 'widgets'));
@@ -1742,7 +1744,7 @@ describe('the commands', () => {
     w.open(at('acme', 'widgets'));
     w.store.open({ kind: 'commands', scope: seedChips({ plugin: 'acme', pluginName: 'Acme', scope: { id: 'north', label: 'north' } }) });
 
-    expect(titlesOf(w, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel']);
+    expect(titlesOf(w, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
   });
 
   it('finds a command by the words of its title', () => {
@@ -1751,7 +1753,7 @@ describe('the commands', () => {
     w.store.open();
 
     w.store.setQuery('toggle');
-    expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel']);
+    expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel', 'Toggle sidebar']);
     w.store.setQuery('panel');
     expect(titlesOf(w, 'commands').sort()).toEqual(['Toggle maximized panel', 'Toggle panel']);
   });
@@ -1762,7 +1764,7 @@ describe('the commands', () => {
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
 
-    expect(rowsOf(w, 'commands')).toHaveLength(TWO_TABS.length + 3);
+    expect(rowsOf(w, 'commands')).toHaveLength(TWO_TABS.length + 5);
     for (const row of rowsOf(w, 'commands')) {
       expect(isIconName(row.tile?.icon ?? '')).toBe(true);
     }
@@ -1772,13 +1774,13 @@ describe('the commands', () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.open(at('acme', 'widgets'));
     without.store.open({ kind: 'commands' });
-    expect(titlesOf(without, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel']);
+    expect(titlesOf(without, 'commands')).toEqual([...ONE_TAB, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width']);
 
     const w = build({ platform: 'mac', panel: createPanelStore(), terminalScreenReader: { toggle: () => true, say: vi.fn() } });
     w.open(at('acme', 'widgets'));
     w.open(at('beta', 'items'));
     w.store.open({ kind: 'commands' });
-    expect(titlesOf(w, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Terminal: Toggle Screen Reader Mode']);
+    expect(titlesOf(w, 'commands')).toEqual([...TWO_TABS, 'Toggle maximized panel', 'Toggle panel', 'Toggle sidebar', 'Reset sidebar width', 'Terminal: Toggle Screen Reader Mode']);
     expect(SCREEN_READER_COMMAND).toBe('Terminal: Toggle Screen Reader Mode');
     const row = rowTitled(w, SCREEN_READER_COMMAND);
     expect({ context: row.context.text, icon: row.tile?.icon, shortcut: row.shortcut, kind: row.kind, state: row.availability.state, command: row.action.type === 'run' ? row.action.command.id : row.action.type }).toEqual({

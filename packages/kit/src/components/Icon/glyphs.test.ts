@@ -73,11 +73,13 @@ const RESOURCE_PAGE_LUCIDE_GLYPHS = [
   'shield-alert', 'shield-half', 'shield-off', 'square', 'square-stack', 'tag', 'tags', 'users', 'webhook', 'workflow', 'zap',
 ];
 const RESOURCE_PAGE_INT_UI_GLYPHS = ['circle-help', 'file-text', 'list', 'user'];
+// The sidebar's toggle in its header and at the top of its collapsed column (status/ux-sidebar.md). Lucide, 24 artboard, one ink stroke of 2.
+const SIDEBAR_GLYPHS = ['panel-left'];
 
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {
     expect([...names].sort()).toEqual(
-      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS, ...VOCABULARY_GLYPHS, ...CREDENTIAL_GLYPHS, ...RESOURCE_PAGE_LUCIDE_GLYPHS, ...RESOURCE_PAGE_INT_UI_GLYPHS].sort(),
+      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS, ...VOCABULARY_GLYPHS, ...CREDENTIAL_GLYPHS, ...RESOURCE_PAGE_LUCIDE_GLYPHS, ...RESOURCE_PAGE_INT_UI_GLYPHS, ...SIDEBAR_GLYPHS].sort(),
     );
   });
 

@@ -1,5 +1,5 @@
 import { RATIO_EPSILON } from './ratios';
-import { HOST, PANEL_VERSION, type Noop, type PaneGroup, type PanelState, type Refused, type RefusedReason, type Session, type SessionId, type Shown, type Tool, type ToolId } from './types';
+import { HOST, PANEL_VERSION, type Noop, type PaneGroup, type PanelState, type Refused, type RefusedReason, type Session, type SessionId, type Shown, type SidebarLayout, type Tool, type ToolId } from './types';
 
 // The state's shape and the helpers every operation uses. An operation is a function from a state to a new state and a result: it returns the same state object when it changed
 // nothing, so the store has nobody to notify (docs/ui-next/optimisations.md HLT-39, HSH-24), and everything it makes is frozen.
@@ -32,12 +32,16 @@ export function own<T>(dictionary: Readonly<Record<string, T>>, key: string): T 
  */
 export const identifier = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
+/** The sidebar nobody has resized or collapsed. */
+export const DEFAULT_SIDEBAR: SidebarLayout = Object.freeze({ width: null, collapsed: false });
+
 export function emptyPanel(): PanelState {
   return Object.freeze({
     version: PANEL_VERSION,
     open: false,
     maximized: false,
     height: null,
+    sidebar: DEFAULT_SIDEBAR,
     tool: null,
     active: Object.freeze({}),
     tools: Object.freeze({}),

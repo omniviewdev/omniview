@@ -97,12 +97,13 @@ function expected(chord: string, window: GoldenWindow): GoldenAnswer {
 type KeySpec = { readonly name: string; readonly code: string; readonly key: string };
 
 const KEYS: readonly KeySpec[] = [
-  ...['W', 'T', 'J', 'K', 'E', 'R', 'H', 'A', 'Q', 'Z'].map((letter): KeySpec => ({ name: letter, code: `Key${letter}`, key: letter.toLowerCase() })),
+  ...['W', 'T', 'J', 'K', 'E', 'R', 'H', 'A', 'Q', 'Z', 'B'].map((letter): KeySpec => ({ name: letter, code: `Key${letter}`, key: letter.toLowerCase() })),
   ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit): KeySpec => ({ name: digit, code: `Digit${digit}`, key: digit })),
   ...['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 'F6', 'F2', 'Enter'].map((name): KeySpec => ({ name, code: name, key: name })),
   { name: ']', code: 'BracketRight', key: ']' },
   { name: '[', code: 'BracketLeft', key: '[' },
   { name: ',', code: 'Comma', key: ',' },
+  { name: '/', code: 'Slash', key: '/' },
   { name: '`', code: 'Backquote', key: '`' },
   { name: 'Space', code: 'Space', key: ' ' },
 ];

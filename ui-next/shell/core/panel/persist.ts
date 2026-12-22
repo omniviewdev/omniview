@@ -4,9 +4,10 @@ import { migrate, type MigrateResult, type Migration } from '../tabs/persist';
 import { normaliseRoute } from '../tabs/route';
 import { normaliseSubject } from '../tabs/subject';
 import { limitsOf, MIN_HEIGHT } from './height';
-import { emptyPanel, identifier, own, patch, settle } from './state';
+import { SIDEBAR_MIN } from './sidebar';
+import { DEFAULT_SIDEBAR, emptyPanel, identifier, own, patch, settle } from './state';
 import { RATIO_EPSILON, equalRatios } from './ratios';
-import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type TabContext, type ToolId, type VisualSubject } from './types';
+import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type SidebarLayout, type TabContext, type ToolId, type VisualSubject } from './types';
 
 // The saved panel (ch16 S103, S116, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than discarded: a
 // damaged session is dropped alone and the rest is kept. It saves what the user chose (open, height, the tool, the session of each tool) and each session's identity; never what a session
@@ -54,7 +55,33 @@ export function serialise(state: PanelState): PersistedPanel {
     chosen.set(tool, one.sessions[one.active]);
   }
 
-  return { version: PANEL_VERSION, open: state.open, height: state.height, tool: state.tool, active: Object.fromEntries(chosen), sessions, ...(layout === undefined ? {} : { layout }) };
+  const { sidebar } = state;
+  return {
+    version: PANEL_VERSION, open: state.open, height: state.height, tool: state.tool, active: Object.fromEntries(chosen), sessions,
+    ...(layout === undefined ? {} : { layout }),
+    ...(sidebar === DEFAULT_SIDEBAR ? {} : { sidebar: { width: sidebar.width, collapsed: sidebar.collapsed } }),
+  };
+}
+
+/** The saved sidebar read back: a width at the minimum at least (the sidebar fits it to its window, `fitSidebar`), and whether it was collapsed. Anything else is the default, and said so. */
+function readSidebar(saved: unknown, problems: string[]): SidebarLayout {
+  if (saved === undefined) {
+    return DEFAULT_SIDEBAR;
+  }
+
+  if (!isPlainObject(saved)) {
+    problems.push('the sidebar is not an object');
+    return DEFAULT_SIDEBAR;
+  }
+
+  const { width, collapsed } = saved;
+  const sized = typeof width === 'number' && Number.isFinite(width) && width > 0;
+  if (width !== null && !sized) {
+    problems.push('the sidebar width is not a size');
+  }
+
+  const kept = sized ? Math.max(SIDEBAR_MIN, Math.round(width)) : null;
+  return kept === null && collapsed !== true ? DEFAULT_SIDEBAR : Object.freeze({ width: kept, collapsed: collapsed === true });
 }
 
 /**
@@ -156,6 +183,7 @@ export function restorePanel(raw: unknown, options: RestoreOptions): RestoreResu
     patch(emptyPanel(), {
       open: saved.open === true,
       height,
+      sidebar: readSidebar(saved.sidebar, problems),
       tool,
       active: Object.freeze(Object.fromEntries(active)),
       sessions: Object.freeze(Object.fromEntries(sessions)),

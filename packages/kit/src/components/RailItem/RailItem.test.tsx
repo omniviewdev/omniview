@@ -99,6 +99,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Rail: { group: 'Tools', items: [{ name: 'Layers', tip: 'Layers' }, { name: 'Boxes', tip: 'Boxes' }, { name: 'Servers', tip: 'Servers' }], current: 'Layers' },
   WithCount: { group: 'Pages', items: [{ name: 'Credentials, 3 need your action', tip: 'Credentials, 3 need your action' }, { name: 'Credentials, 12 need your action', tip: 'Credentials, 12 need your action' }], current: 'Credentials, 12 need your action' },
   WithProblem: { group: 'Tools', items: [{ name: 'Servers, did not load', tip: 'Servers, did not load\nThe interface could not be read.' }] },
+  CollapsedNavigation: { group: 'Navigation', items: [{ name: 'Overview', tip: 'Overview' }, { name: 'Workloads', tip: 'Workloads' }], current: 'Workloads' },
 };
 
 describe('RailItem examples: the a11y matrix', () => {

@@ -6,6 +6,7 @@ import { useMaybePalette } from './palette/context';
 import { Search } from './palette/Search';
 import { useMaybeSettings } from './settings/context';
 import { Gear } from './settings/Gear';
+import { TopRowButton } from './TopRowButton';
 import { NavButtons } from './tabs/NavButtons';
 import { TabStrip } from './tabs/TabStrip';
 import styles from './TopRow.module.css';
@@ -21,11 +22,12 @@ type TopRowProps = {
 
 /**
  * The window's top row: OS controls, Back and Forward, the tab strip and its drag lane, the active page's optional scope, the items the host adds and window actions.
- * Scope stays outside the tablist so each picker keeps its own Tab stop. Only contributed faces consume space.
+ * Scope stays outside the tablist so each picker keeps its own Tab stop. It sits in a track of its own, the same size on every page (`.scope`): a page with no faces leaves the track empty, so the tabs keep their width and place from page to page.
  */
 export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps) {
   const palette = useMaybePalette();
   const settings = useMaybeSettings();
+  const commands = palette?.windowCommands;
   const row = useRef<HTMLElement>(null);
   const lane = useRef<HTMLDivElement>(null);
   // The native window draws the real window controls in the safe area, and the 84 px stay theirs. A browser has no window controls, and a fullscreen window hides them:
@@ -51,12 +53,21 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
         <TabStrip prefix={prefix} panelId={panelId} onNewTab={onNewTab} />
         <div ref={lane} className={styles.dragLane} data-shell-part="dragLane" />
       </div>
-      {scope}
+      <div className={styles.scope} data-shell-part="scopeTrack">
+        {scope}
+      </div>
       {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={lane} region={row} />}
       {palette === null && settings === null ? (
         <div className={styles.actions} data-shell-part="actions" aria-hidden="true" />
       ) : (
         <div className={styles.actions} data-shell-part="actions" role="group" aria-label="Window actions">
+          {commands === undefined
+            ? null
+            : commands.items.map(({ id, title, icon }) => (
+              <TopRowButton key={id} part={id.replace(/^host\./, '')} label={title} icon={icon} command={id} onPress={() => {
+                commands.run(id); 
+              }} />
+            ))}
           {palette === null ? null : <Search />}
           {settings === null ? null : <Gear />}
         </div>

@@ -122,6 +122,12 @@ export type PaneGroup = {
   readonly seq: number;
 };
 
+/**
+ * What the user chose for the sidebar: the width (`null`: the default; what is drawn is this one within the window's limits, `resolveWidth`, and a width that no longer fits the window is brought within
+ * it and kept so, `fitSidebar`), and whether it is collapsed to its column of icons. Collapsing keeps the width, so that expanding brings it back.
+ */
+export type SidebarLayout = { readonly width: number | null; readonly collapsed: boolean };
+
 export type PanelState = {
   readonly version: typeof PANEL_VERSION;
   /** The panel is shown (the status bar's toggle is pressed). A hidden panel is 0 px, never an empty strip (A2). */
@@ -132,6 +138,11 @@ export type PanelState = {
    * (`resolveHeight`, the twin of the stylesheet's `clamp()`), and a size that no longer fits the window is brought within it and kept so (`fitHeight`: the mock re-clamps on load and on resize).
    */
   readonly height: number | null;
+  /**
+   * The window's sidebar, sized with the panel and saved with it (status/ux-sidebar.md): one width for the window, whatever plugin's sidebar is on screen. The model is the window's layout of its
+   * two resizable regions; the sidebar is not part of the panel otherwise.
+   */
+  readonly sidebar: SidebarLayout;
   /** The tool the user chose. The tool on screen is this one while it is visible, else the first visible tool: a tool that went away leaves the choice standing for when it returns. */
   readonly tool: ToolId | null;
   /** Per tool, the session the user chose; the session on screen is this one while it is visible, else the first visible session of the tool. */
@@ -302,4 +313,6 @@ export type PersistedPanel = {
   readonly sessions: readonly PersistedSession[];
   /** Only a panel that has a tool with more than one pane writes it: every other panel saves exactly what it saved before panes. */
   readonly layout?: PersistedLayout | undefined;
+  /** Only a window whose sidebar is not the default (a width chosen, or collapsed) writes it. */
+  readonly sidebar?: SidebarLayout | undefined;
 };

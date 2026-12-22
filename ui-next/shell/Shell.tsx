@@ -164,7 +164,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
         <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} chrome={chrome?.topBar} />
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
-          {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} /> : null}
+          {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} platform={platform} /> : null}
           <PageIsland registration={registration} tabs={tabs} renderPage={renderPage} pageKey={pageKey} empty={empty} prefix={prefix} panelId={panelId} />
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>

@@ -1609,7 +1609,7 @@ it('gives a custom page its own items as they are when nothing is eligible, and 
   await user.keyboard('{Escape}');
   openCard('Card a');
   expect(drawn()).toEqual(['Pin to board', 'Always item', 'Gated item']);
-  expect(screen.getAllByRole('separator')).toHaveLength(1);
+  expect(within(screen.getByRole('menu')).getAllByRole('separator')).toHaveLength(1);
   await user.keyboard('{Escape}');
   act(() => {
     authority.retireSource('peer');

@@ -116,6 +116,16 @@ type PanelProps = {
   readonly parentPlaced?: boolean;
 };
 
+/** How far the first item's top is below the panel's top: a panel beside a row or a trigger is moved up by it, so that the item lines up with what opened it. */
+function leadOf(popup: HTMLDivElement, mode: MenuView['mode']): number {
+  const win = popup.ownerDocument.defaultView;
+  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
+  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
+    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
+  const offset = first?.offsetTop ?? 0;
+  return border + (offset > 0 ? offset : mode === 'context' ? 6 : 8);
+}
+
 function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElement): MenuPosition {
   const position = level.position;
   if (position.kind === 'point') {
@@ -123,21 +133,20 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
   }
 
   if (position.kind === 'trigger') {
+    if (mode === 'flyout') {
+      const rect = position.element.getBoundingClientRect();
+      return { kind: 'beside', panel: rect, rowTop: rect.top, lead: leadOf(popup, mode), side: undefined };
+    }
+
     return { kind: 'trigger', rect: position.element.getBoundingClientRect(), align: mode === 'dropdown' ? 'end' : 'start' };
   }
 
   const side = position.panel.getAttribute('data-ov-side');
-  const win = popup.ownerDocument.defaultView;
-  const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
-  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
-    popup.querySelector<HTMLElement>('[data-ov-menu-item]');
-  const offset = first?.offsetTop ?? 0;
-  const lead = border + (offset > 0 ? offset : mode === 'dropdown' ? 8 : 6);
   return {
     kind: 'branch',
     panel: position.panel.getBoundingClientRect(),
     rowTop: position.row.getBoundingClientRect().top,
-    lead,
+    lead: leadOf(popup, mode),
     side: side === 'left' || side === 'right' ? side : undefined,
   };
 }
@@ -193,7 +202,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     const viewport = popup.ownerDocument.documentElement;
     const position = positionOf(level, mode, popup);
     if (level.depth === 0) {
-      controller.anchor(level, position.kind === 'trigger' ? position.rect : undefined);
+      controller.anchor(level, position.kind === 'trigger' ? position.rect : position.kind === 'beside' ? position.panel : undefined);
     }
 
     const size = popup.getBoundingClientRect();

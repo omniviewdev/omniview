@@ -56,7 +56,8 @@ import type { HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
-import { allHostPages, openHostPage } from './hostPages';
+import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -537,6 +538,21 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
+  // The key `/` runs this on the page on screen, and the palette lists it where that page has a search field to go to. From the palette it runs one task later, when the palette has given the focus back, as Settings does.
+  if (hasPageSearch()) {
+    commands.push({
+      id: 'host.page.search',
+      title: 'Search this page',
+      context: 'Window',
+      icon: 'search',
+      shortcut: '/',
+      run: () => {
+        setTimeout(focusPageSearch, 0);
+        return true;
+      },
+    });
+  }
+
   if (panel !== undefined) {
     commands.push({
       id: 'host.panel.maximize',
@@ -555,6 +571,26 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       icon: 'panel-bottom',
       run: () => {
         togglePanel(panel);
+        return true;
+      },
+    });
+    commands.push({
+      id: 'host.sidebar.toggle',
+      title: 'Toggle sidebar',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.toggleSidebar();
+        return true;
+      },
+    });
+    commands.push({
+      id: 'host.sidebar.resetWidth',
+      title: 'Reset sidebar width',
+      context: 'Sidebar',
+      icon: 'panel-left',
+      run: () => {
+        panel.resetSidebar();
         return true;
       },
     });
@@ -724,8 +760,8 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab and the command opens a new one every
-  // time, as the design lab's does (`openHostPage`, `plain: 'new'`, shell-regions.js).
+  // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab, shown where it is open (`reuse`, which the
+  // top row's Home button relies on) and opened in a new tab when none is (`openHostPage`).
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
@@ -1286,8 +1322,24 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
+  // The top row's Home and Plugins buttons run these two commands through `run`, as the palette's rows do: one path. A page the window does not offer has no button.
+  const windowCommands = [HOME_PAGE_ID, 'plugins'].flatMap((id) => {
+    const page = allHostPages().find((candidate) => candidate.id === id && candidate.unavailable?.() === undefined);
+    return page === undefined ? [] : [{ id: `host.${id}`, title: page.title, icon: page.icon }];
+  });
   return {
     store, announcer, opening, attach, run,
+    windowCommands: {
+      items: windowCommands,
+      // A button opens its page's own tab: it never navigates the tab on screen, which would destroy the page the person just opened with the other button.
+      run: (id) => {
+        const page = allHostPages().find((candidate) => `host.${candidate.id}` === id && candidate.unavailable?.() === undefined);
+        const opened = page === undefined ? undefined : openHostPage(tabs, page, 'command', 'new');
+        if (opened?.status === 'refused') {
+          announcer.announce(opened.message);
+        }
+      },
+    },
     commands: () => commandsOf(deps, changeTheme, bars).map(({ id, title }) => ({ id, title })),
     seat: (next) => {
       bars = next;
