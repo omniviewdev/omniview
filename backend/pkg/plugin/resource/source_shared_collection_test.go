@@ -13,10 +13,10 @@ import (
 )
 
 // recorded is a list that the host records and one page reads: they are one session, whose first upstream is given.
-func recorded(t *testing.T, rig *audienceRig, page context.Context) (viewdata.Opened, scriptedSourceOpen) {
+func recorded(ctx context.Context, t *testing.T, rig *audienceRig) (viewdata.Opened, scriptedSourceOpen) {
 	t.Helper()
 	require.NoError(t, rig.ctrl.sources.attachReadInterest(rig.ingest(t)))
-	view := openReader(page, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+	view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
 	synctest.Wait()
 	opens, _ := rig.provider.drain()
 	require.Len(t, opens, 1)
@@ -32,7 +32,7 @@ func TestAPageThatRefreshesLeavesTheStreamTheHostRecords(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
 		_, ctx := rig.window(t)
-		view, upstream := recorded(t, rig, ctx)
+		view, upstream := recorded(ctx, t, rig)
 		told := len(rig.events.EventsWithKey(view.ViewID))
 		time.Sleep(sourceRunRefreshInterval)
 		require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, view.ViewID))
@@ -60,7 +60,7 @@ func TestAReaderThatJoinsASessionThatFailedHasItsSourceReadAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
 		_, ctx := rig.window(t)
-		view, upstream := recorded(t, rig, ctx)
+		view, upstream := recorded(ctx, t, rig)
 		sourceSend(upstream.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "UNAVAILABLE", Message: "gone"}})
 		synctest.Wait()
 		opens, _ := rig.provider.drain()
@@ -85,7 +85,7 @@ func TestACatalogRevisionLeavesTheStreamTheHostRecordsAndTheSearchOfItsPage(t *t
 		rig := newAudienceRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		window, ctx := rig.window(t)
 		search := NewObservedResourceSearch(rig.ctrl, window)
-		_, upstream := recorded(t, rig, ctx)
+		_, upstream := recorded(ctx, t, rig)
 		require.Len(t, searchObserved(t, search, "r1", ObservedResourceScope{}).Hits, 1)
 
 		catalog = searchRecoveryCatalog(t, epoch, "renamed")
@@ -134,4 +134,101 @@ func TestAListReadOnceForAPageAnswersNoListingOfTheHost(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A window that opens a page of a list the host has recorded for a while finds its rows by name, although the catalog has had another revision since the stream opened.
+func TestAPageThatOpensAfterACatalogRevisionIsSearched(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		epoch := bindingTestEpoch(t)
+		catalog := searchRecoveryCatalog(t, epoch, "before")
+		rig := newAudienceRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
+		window, ctx := rig.window(t)
+		search := NewObservedResourceSearch(rig.ctrl, window)
+		require.NoError(t, rig.ctrl.sources.attachReadInterest(rig.ingest(t)))
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+
+		catalog = searchRecoveryCatalog(t, epoch, "added-type")
+		_, _, err := rig.ctrl.ObserveCatalog(ctx, "p1", rig.target.Target.Route)
+		require.NoError(t, err)
+		openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		upserted(opens[0], observationsOf(opens[0].request.Target, "r2")[0])
+		synctest.Wait()
+		more, _ := rig.provider.drain()
+		require.Empty(t, more)
+		require.Len(t, searchObserved(t, search, "r1", ObservedResourceScope{}).Hits, 1)
+		require.Len(t, searchObserved(t, search, "r2", ObservedResourceScope{}).Hits, 1)
+	})
+}
+
+// A type that is read in another way now is recorded that way at once: the page that still reads it as it was keeps its own stream, and does not hold the host back.
+func TestAReaderOfAChangedContractOpensASessionOfItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		epoch := bindingTestEpoch(t)
+		catalog := searchRecoveryCatalog(t, epoch, "before")
+		rig := newAudienceRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+
+		catalog = searchRecoveryCatalog(t, epoch, "gapless")
+		updates := &catalog.Types[0].Capabilities[len(catalog.Types[0].Capabilities)-1]
+		require.Equal(t, resourcev2.OperationSourceUpdates, updates.Operation)
+		updates.Guarantee = resourcev2.ContinuityGapFree
+		_, _, err := rig.ctrl.ObserveCatalog(ctx, "p1", rig.target.Target.Route)
+		require.NoError(t, err)
+		synctest.Wait()
+		rig.provider.drain()
+		rig.ingest(t)
+		_, other := rig.window(t)
+		openReader(other, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Len(t, opens, 1, "the readers of the new contract share one session")
+		require.Equal(t, 2, rig.sessions())
+		require.Equal(t, []string{"r1"}, rig.rows(t, view))
+	})
+}
+
+// An open that waits for a session to be bound again ends with its caller, and leaves the recovery to the readers of the session.
+func TestAnOpenThatWaitsForARecoveryEndsWithItsCaller(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	view := sourceTestOpen(t, ctrl, target)
+	first := sourceNextOpen(t, provider)
+	sourceSend(first.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	session := retryTestSession(ctrl, view.ViewID)
+	session.mu.Lock() // Holds the recovery.
+	ctrl.pluginsMu.Lock()
+	err := ctrl.invalidateSourceRoutesLocked("p1", []string{target.Target.Route.Connection}, false)
+	ctrl.pluginsMu.Unlock()
+	require.NoError(t, err)
+
+	ctx, leave := context.WithCancel(testInvocationContext())
+	done := make(chan error, 1)
+	go func() {
+		_, openErr := ctrl.ViewArm().Open(ctx, resourcesBindingOf(target), viewdata.Reader{})
+		done <- openErr
+	}()
+	select {
+	case openErr := <-done:
+		t.Errorf("the open did not wait for the recovery: %v", openErr)
+	case <-time.After(50 * time.Millisecond):
+	}
+	leave()
+	select {
+	case openErr := <-done:
+		require.Error(t, openErr)
+	case <-time.After(5 * time.Second):
+		t.Error("the open outlived its caller")
+	}
+	session.mu.Unlock()
+	sourceNextOpen(t, provider) // The session is bound again for its own reader.
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }

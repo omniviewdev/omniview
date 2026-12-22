@@ -578,8 +578,18 @@ retry:
 		if !recovered {
 			// The session of this collection is still of the binding before this one. This reader needs it bound again now, and may be the first to ask since a recovery failed.
 			recovered = true
-			sc.recoverBindingSession(old, generation, binding.Epoch.Epoch)
-			goto retry
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				sc.recoverBindingSession(old, generation, binding.Epoch.Epoch)
+			}()
+			select {
+			case <-done:
+				goto retry
+			case <-interest.ctx.Done():
+				// The recovery is the session's, and goes on for its readers.
+				err = interest.ctx.Err()
+			}
 		}
 		cancel()
 		return err
@@ -655,8 +665,12 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		s.mu.Unlock()
 		return false, nil
 	}
-	if s.lingering != nil && (s.closed || s.status.State == sourceStateFailed) {
-		// A session that failed while lingering has nothing a reader can use.
+	previous, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	request := s.sourceOpenRequest(binding, "", "")
+	request.Target = interest.target
+	changed := !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request)
+	if s.lingering != nil && (s.closed || s.status.State == sourceStateFailed || changed) {
+		// A session that failed while lingering, or reads the type as it was, has nothing a reader can use.
 		sc.removeSessionLocked(s)
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -668,17 +682,19 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
 		return false, sourceRecoveryError(s.ctx, binding.Epoch.Epoch)
 	}
-	previous, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	request := s.sourceOpenRequest(binding, "", "")
-	request.Target = interest.target
-	if !ok || !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request) {
-		return false, resourcev2.NewError("RESET_REQUIRED", "Selected source operational contract changed.")
+	if changed {
+		// The type is read in another way now. The session stays with the readers it has, and leaves its key to the one that this reader opens.
+		delete(sc.sessions, key)
+		s.key = key + "#" + uuid.NewString()
+		sc.sessions[s.key] = s
+		return false, nil
 	}
 	if interest.closed || interest.ctx.Err() != nil {
 		return false, resourcev2.NewError("CANCELLED", "Source interest cancelled.")
 	}
 	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, s.pluginGeneration)
+	s.adoptSearchCatalogLocked(binding)
 	return true, nil
 }
 
