@@ -403,6 +403,12 @@ const (
 	mutStatementStopsAtComment
 	mutFindNoIncarnation
 	mutFindLiveIncarnation
+	mutLinkedChargesEndedLinks
+	mutLinkedFreeExcludedLinks
+	mutLinkedKindsBeforeCap
+	mutStatementReusesPlans
+	mutStatementReadsBeforeRefusing
+	mutStatementWriteBehindProfile
 	mutEdgeAttributesInStatement
 	mutEdgeAttributesNotCounted
 	mutRedactKeepsEdgeAttributes

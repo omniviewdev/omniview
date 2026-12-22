@@ -208,6 +208,7 @@ func (r *Reference) queueNextLocked(ctx context.Context, walk *countedWalk, next
 	return nil
 }
 
+// A link that keys made is a step only while it holds: the history keeps no closed intervals of links.
 func (r *Reference) countStepLocked(walk *countedWalk, taken step, depth int) bool {
 	if !admits(walk.spec.allow, taken.far) {
 		return false

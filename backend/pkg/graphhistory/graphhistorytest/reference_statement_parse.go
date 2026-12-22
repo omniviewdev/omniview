@@ -77,6 +77,7 @@ const (
 	wordMerge  = "MERGE"
 	wordDelete = "DELETE"
 	wordRemove = "REMOVE"
+	wordDetach = "DETACH"
 )
 
 // lexer cuts the text of a statement into tokens.
@@ -141,7 +142,7 @@ func (l *lexer) next() (token, bool) {
 		l.offset += 2
 		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
-	if strings.IndexByte("()[]{}:,.-*;", c) >= 0 {
+	if strings.IndexByte("()[]{}:,.-+*;", c) >= 0 {
 		l.offset++
 		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
@@ -280,39 +281,49 @@ func placeOf(text string, offset int) (int, int) {
 const (
 	wordProcedure = "CALL"
 	wordExplain   = "EXPLAIN"
+	wordProfile   = "PROFILE"
 )
+
+// isWord reports whether a token is a word of the language, in any case.
+func isWord(t token, word string) bool {
+	return t.kind == tokenName && !t.quoted && strings.EqualFold(t.text, word)
+}
 
 // callIn finds where a statement calls a procedure: the word CALL that begins its body, after EXPLAIN and AS OF when it has them.
 func callIn(text string) (span, bool) {
 	scan := lexer{text: text, offset: 0, stopsAtComment: false}
 	next, ok := scan.next()
-	word := func(want string) bool {
-		return ok && next.kind == tokenName && !next.quoted && strings.EqualFold(next.text, want)
-	}
-	if word(wordExplain) {
+	if ok && isWord(next, wordExplain) {
 		next, ok = scan.next()
 	}
-	if word("AS") {
-		// AS OF and its instant stand before the body: the word OF, the instant, and then the body.
-		_, _ = scan.next()
-		_, _ = scan.next()
-		next, ok = scan.next()
+	if ok && isWord(next, "AS") {
+		// The instant of AS OF is an expression of its own, a text, a parameter or now(), moved by a duration or not: the body begins at the
+		// first CALL or MATCH after it.
+		for ok && next.kind != tokenEnd && !isWord(next, wordProcedure) && !isWord(next, "MATCH") {
+			next, ok = scan.next()
+		}
 	}
-	return next.at, word(wordProcedure)
+	return next.at, ok && isWord(next, wordProcedure)
 }
 
-// writes reports whether a word that changes the graph stands in the text of a statement, outside quotes, backticks and comments.
-func writes(text string) bool {
+// writeIn finds the first word that changes the graph in the text of a statement, outside quotes, backticks and comments.
+func writeIn(text string) (span, bool) {
 	scan := lexer{text: text, offset: 0, stopsAtComment: false}
 	for {
 		next, ok := scan.next()
 		if !ok || next.kind == tokenEnd {
-			return false
+			return span{start: 0, end: 0}, false
 		}
 		if next.kind == tokenName && !next.quoted && isWriteWord(next.text) {
-			return true
+			return next.at, true
 		}
 	}
+}
+
+// writes reports whether a word that changes the graph stands in the text of a statement.
+func writes(text string) bool {
+	_, found := writeIn(text)
+	return found
 }
 
 // flaws are the ways in which a reference that is broken reads a statement.
@@ -321,8 +332,9 @@ type flaws struct {
 	// says that a reference broken to tell a call by its letters refuses every text that holds them.
 	noProcedures, refusesTheWord bool
 	// writeNotTold says that a write word that stands after the start of a statement is refused as a fault of its shape, foreachNotAWrite that
-	// FOREACH is no write word, ignoresRest that what follows a semicolon is not read, and stopsAtComment that nothing is read from a comment on.
-	writeNotTold, foreachNotAWrite, ignoresRest, stopsAtComment bool
+	// FOREACH is no write word, ignoresRest that what follows a semicolon is not read, stopsAtComment that nothing is read from a comment on, and
+	// stopsAtProfile that a write behind PROFILE is not told.
+	writeNotTold, foreachNotAWrite, ignoresRest, stopsAtComment, stopsAtProfile bool
 	// anyProperty says that a node of a pattern may name any property: a reference that is broken to ignore the properties that it does not read sets it.
 	anyProperty bool
 	// readsEnvironment says that env is a word of the language, as a property of a node of a pattern and of what a statement returns: a reference that is broken to
@@ -444,6 +456,10 @@ func parseStatement(text string, broken flaws) (statementText, error) {
 		if p.writeAt() {
 			return parsed, refusal(text, codeWriteClause, messageWrite, p.token.at)
 		}
+		// PROFILE is no word that this history reads, and a write behind it is told as a write.
+		if at, found := writeIn(text); found && p.keyword(wordProfile) && !broken.stopsAtProfile {
+			return parsed, refusal(text, codeWriteClause, messageWrite, at)
+		}
 		return parsed, refusal(text, codeUnsupportedClause, "the statement is not one that this history reads", p.token.at)
 	}
 	p.advance()
@@ -484,7 +500,7 @@ func parseStatement(text string, broken flaws) (statementText, error) {
 
 // isWriteWord reports whether a word begins a statement that changes the graph.
 func isWriteWord(word string) bool {
-	for _, writes := range [...]string{wordCreate, wordMerge, wordDelete, "DETACH", "SET", wordRemove, "DROP", "LOAD", "FOREACH"} {
+	for _, writes := range [...]string{wordCreate, wordMerge, wordDelete, wordDetach, "SET", wordRemove, "DROP", "LOAD", "FOREACH"} {
 		if strings.EqualFold(word, writes) {
 			return true
 		}

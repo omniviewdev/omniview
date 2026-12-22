@@ -330,8 +330,9 @@
 // known to hold a bound, which is not known to hold none while "scan" is named. An instant that is a fact of the resource (a
 // timestamp attribute) is exact, and sets nothing.
 //
-// A statement only reads. A word that writes is refused as [ErrInvalid], with no envelope, wherever it stands, after a comment too, and
-// so is a second statement. A statement that calls a procedure is refused in the same way when the query says it runs none
+// A statement only reads. A word that writes is refused as [ErrInvalid], with no envelope, wherever it stands, after a comment too.
+// The [Diagnostic] of a write has the code WRITE_CLAUSE and the place of the word, behind PROFILE too. A second statement is refused
+// at the word it begins with, whatever it does. A statement that calls a procedure is refused in the same way when the query says it runs none
 // ([StatementQuery.NoProcedures]). The history holds to both itself, whatever the host checked of the text before.
 //
 // A statement answers with the cost of its plan ([StatementResult.Cost]) as well as the envelope: what it may cost is known from its text and

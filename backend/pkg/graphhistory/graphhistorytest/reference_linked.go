@@ -236,13 +236,15 @@ func (r *Reference) Linked(ctx context.Context, query graphhistory.LinkedQuery) 
 type linkJoin struct {
 	cache  *linkCache
 	report *linkReport
+	// kinds is what the query asks for, which only a reference that is broken to apply them before the cap reads.
+	kinds []string
 }
 
 func (r *Reference) linkedLinks(query *graphhistory.LinkedQuery) *linkJoin {
 	if (!query.Links && !r.is(mutLinkedAlwaysLinks)) || r.is(mutLinkedIgnoresLinks) {
 		return nil
 	}
-	return &linkJoin{cache: newLinkCache(query.Weak), report: newLinkReport()}
+	return &linkJoin{cache: newLinkCache(query.Weak), report: newLinkReport(), kinds: query.Kinds}
 }
 
 // linkedStartLocked names the latest start of the environments of the list, and says whether the instant of a read that crosses
@@ -261,9 +263,23 @@ func (r *Reference) linkedStartLocked(coverage *graphhistory.Coverage, allow []g
 // linkStepsLocked returns the links that keys make from a root in one direction, to resources that the list holds, in the order of
 // the walk.
 func (r *Reference) linkStepsLocked(links *linkJoin, spec *walkSpec, here graphhistory.Ref, sign int) []step {
-	scope := linkScope{at: spec.at, allow: spec.allow, relationships: spec.relationships, report: links.report, beyond: false, sign: sign}
+	// Every link is joined, of whatever relationship, so that the walk charges the step of one that was not asked for, as it charges
+	// that of such an edge. Only the holders that the cap leaves out of a relationship that was asked for are told of.
+	scope := linkScope{at: spec.at, allow: spec.allow, relationships: nil, told: spec.relationships, report: links.report, beyond: false, sign: sign}
+	if r.is(mutLinkedFreeExcludedLinks) {
+		scope.relationships = spec.relationships
+	}
+	if r.is(mutLinkedKindsBeforeCap) {
+		scope.allow = slices.DeleteFunc(slices.Clone(spec.allow), func(p graphhistory.Population) bool {
+			return p.Type != spec.root.Type && !slices.Contains(links.kinds, p.Type)
+		})
+	}
 	var steps []step
 	for _, e := range r.keyLinksLocked(links.cache, &scope, here) {
+		// A rule of holders and a rule of a pair make a piece for each period: only the one that holds at the instant is a link then.
+		if !e.current(spec.at) && !r.is(mutLinkedChargesEndedLinks) {
+			continue
+		}
 		for _, way := range r.readingsOf(e) {
 			near, far := way.from, way.to
 			if sign < 0 {

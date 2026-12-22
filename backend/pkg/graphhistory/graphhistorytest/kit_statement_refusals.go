@@ -67,8 +67,14 @@ func sentenceStatementRefusesProcedures(t T, harness Harness) {
 		{"EXPLAIN CALL graph.catalog({facet: 'populations'})", wordProcedure},
 		{"AS OF '2026-01-01T00:00:00Z' CALL graph.catalog({facet: 'populations'})", wordProcedure},
 		{"// a note\n/* and another */ CALL graph.catalog({facet: 'populations'})", wordProcedure},
+		{"AS OF now() CALL graph.catalog({facet: 'populations'})", wordProcedure},
+		{"AS OF $at CALL graph.catalog({facet: 'populations'})", wordProcedure},
+		{"EXPLAIN AS OF now() - duration('PT1H') CALL graph.catalog({facet: 'populations'})", wordProcedure},
+		{"AS OF '2026-01-01T00:00:00Z' + duration('PT1H') CALL graph.catalog({facet: 'populations'})", wordProcedure},
 	} {
 		for _, explain := range []bool{false, true} {
+			// The same text is run first as a window runs it, whatever it is answered: a history that keeps the plan of it does not reuse it for a guest.
+			_, _ = k.b.Statement(k.ctx, refusalQuery(allow, test.text, explain, false))
 			// The code is one that the language of a provider spells as the reference does.
 			k.refusedStatement(refusalQuery(allow, test.text, explain, true), test.word, codeUnsupportedClause, placeIs)
 		}
@@ -78,6 +84,26 @@ func sentenceStatementRefusesProcedures(t T, harness Harness) {
 	k.wantWidgetRows(refusalQuery(allow, "MATCH (w:widgets {name: 'CALL'}) RETURN w.name", false, true), 0)
 	k.wantWidgetRows(refusalQuery(allow, widgetNames+" // CALL graph.catalog()", false, true), statementWidgets)
 	k.wantUnwritten(allow)
+	k.wantProceduresRefusedWhileCleared(allow)
+}
+
+// wantProceduresRefusedWhileCleared says that a call of a procedure is refused before anything of the history is looked for: while a pass clears the one environment of
+// the list, which a read then does not find, the refusal is the same.
+func (k *kit) wantProceduresRefusedWhileCleared(allow []graphhistory.Population) {
+	k.t.Helper()
+	step, err := k.b.Clear(k.ctx, graphhistory.ClearRequest{Environment: k.env, Before: "", MaxRows: 1, Abandon: false})
+	k.must("Clear", err)
+	if !step.More {
+		k.t.Fatalf("a step of one row cleared the whole environment")
+	}
+	if _, err = k.b.Statement(k.ctx, refusalQuery(allow, widgetNames, false, true)); !notFound(err) {
+		k.t.Errorf("a statement of an environment that is being cleared was answered with %v, and not as one of an environment that is not held", err)
+	}
+	for _, explain := range []bool{false, true} {
+		k.refusedStatement(refusalQuery(allow, "CALL graph.catalog({facet: 'populations'})", explain, true), wordProcedure, codeUnsupportedClause, placeIs)
+	}
+	_, err = k.b.Clear(k.ctx, graphhistory.ClearRequest{Environment: k.env, Before: step.Before, MaxRows: 0, Abandon: true})
+	k.must("Clear", err)
 }
 
 func sentenceStatementRefusesEveryWrite(t T, harness Harness) {
@@ -90,25 +116,26 @@ func sentenceStatementRefusesEveryWrite(t T, harness Harness) {
 		{"DROP INDEX widgets", "DROP"},
 		{"LOAD CSV FROM 'x' AS row RETURN row", "LOAD"},
 		{"MATCH (w:widgets) FOREACH (x IN w.name)", "FOREACH"},
-		{"MATCH (w:widgets) DETACH DELETE w", "DETACH"},
+		{"MATCH (w:widgets) DETACH DELETE w", wordDetach},
 		{"MATCH (w:widgets) RETURN w.name SET w.name = 'x'", "SET"},
 		{"MATCH (w:widgets) RETURN w.name LIMIT 1 CREATE (x:widgets {name: 'w-9'})", wordCreate},
 		{"// a note\nDELETE w", wordDelete},
 		{"/* a note */ MERGE (w:widgets {name: 'w-9'})", wordMerge},
 		{"MATCH (w:widgets) RETURN w.name /* then */ REMOVE w.name", wordRemove},
+		{"PROFILE DELETE w", wordDelete},
+		{"PROFILE MATCH (w:widgets) DETACH DELETE w", wordDetach},
 	} {
 		for _, explain := range []bool{false, true} {
 			k.refusedStatement(refusalQuery(allow, test.text, explain, false), test.word, codeWriteClause, placeIs)
 		}
 	}
-	// A second statement is refused at the word it begins with, whatever it does, and a write that a word which is not one stands before is refused there or at the write.
+	// A second statement is refused at the word it begins with, whatever it does.
 	for _, test := range []struct {
 		text, wrong string
 		relation    placeRelation
 	}{
 		{"MATCH (w:widgets) RETURN w.name; DELETE w", wordDelete, placeIs},
 		{"MATCH (g:gadgets) RETURN g.name; EXPLAIN MATCH (w:widgets) RETURN w.name", "EXPLAIN", placeIs},
-		{"PROFILE DELETE w", "PROFILE DELETE", placeWithin},
 	} {
 		k.refusedStatement(refusalQuery(allow, test.text, false, false), test.wrong, "", test.relation)
 	}

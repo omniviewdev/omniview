@@ -168,9 +168,15 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 		anyProperty: r.is(mutStatementIgnoresUnknownProps), readsEnvironment: r.is(mutStatementReadsEnvironment),
 		noProcedures: query.NoProcedures, refusesTheWord: r.is(mutStatementRefusesTheWordCall), writeNotTold: r.is(mutStatementWriteNotTold),
 		foreachNotAWrite: r.is(mutStatementForeachNotAWrite), ignoresRest: r.is(mutStatementIgnoresRest), stopsAtComment: r.is(mutStatementStopsAtComment),
+		stopsAtProfile: r.is(mutStatementWriteBehindProfile),
 	})
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A call of a procedure that the query does not run is refused before anything of the history is looked for, the allow list too.
+	if _, calls := callIn(query.Text); calls && query.NoProcedures && !r.answersRefused(&query) && !r.is(mutStatementReadsBeforeRefusing) {
+		return emptyStatement(), r.shaped(err)
+	}
+	r.noteStatementLocked(&query)
 	settled, allow, readErr := r.readLocked(ctx, query.Allow)
 	if readErr != nil {
 		return emptyStatement(), readErr
@@ -226,7 +232,22 @@ func (r *Reference) answersRefused(query *graphhistory.StatementQuery) bool {
 		return true
 	}
 	_, calls := callIn(query.Text)
-	return calls && query.NoProcedures && (r.is(mutStatementRunsProcedures) || query.Explain && r.is(mutStatementRunsExplainedProcedures))
+	if !calls || !query.NoProcedures {
+		return false
+	}
+	return r.is(mutStatementRunsProcedures) || query.Explain && r.is(mutStatementRunsExplainedProcedures) ||
+		r.is(mutStatementReusesPlans) && r.planned[query.Text]
+}
+
+// noteStatementLocked keeps what a reference that is broken to reuse a plan keeps of a statement that was run with procedures.
+func (r *Reference) noteStatementLocked(query *graphhistory.StatementQuery) {
+	if !r.is(mutStatementReusesPlans) || query.NoProcedures {
+		return
+	}
+	if r.planned == nil {
+		r.planned = make(map[string]bool)
+	}
+	r.planned[query.Text] = true
 }
 
 // renameLastLocked is the write that a reference broken to write a statement and then refuse it makes: the last resource of the history is named otherwise.

@@ -44,7 +44,8 @@ const (
 	// roots in request order. A Count step is one admitted resource identity in scope and name order,
 	// including a dead one, now as at a past instant. A walk step is one admitted directed edge interval in
 	// walk order. Charge it before checking time (even a closed interval), relationship, far kind or whether
-	// it reaches a new resource. Nothing outside Allow consumes a step. See [Count].
+	// it reaches a new resource. Nothing outside Allow consumes a step. A link that keys made is a step only
+	// while it holds at the instant (see [LinkedQuery]). See [Count].
 	MaxCountScan = 100_000
 	// MaxKindFilters is the most far types a tally or a linked read may name.
 	MaxKindFilters = 64
@@ -672,7 +673,8 @@ type Match struct {
 	// Attributes holds only the requested facts of the matching state, the last state for a removed match. See [Node.Attributes].
 	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// Incarnation is the plugin's identifier of the object in the state returned, the last state for a removed match, and empty when
-	// none was given ([Upsert.Incarnation]). It is valid text ([ValidText]).
+	// none was given ([Upsert.Incarnation]). It is valid text ([ValidText]). The host puts no incarnation in a reference that holds a
+	// character that is not drawn (a control, format or line separator character): it names such a match as one with none.
 	Incarnation string `json:"incarnation"`
 }
 
@@ -827,11 +829,20 @@ type TallyResult struct {
 // before the cap on a reference. The link of [LinkedRoot.Links] says what joined the two ([Link.Via]). A link is one more step of
 // the walk, in the order the walk has: far resource, relationship, label, start, sense, holder. A declared edge comes before a link
 // that ties with it, and of two links that tie the one whose rule has the lesser name, then the one whose value is the lesser, byte
-// for byte, comes first. A far resource is counted and listed once, however many edges and links reach it. A link that holds at the
-// instant costs one step of [MaxCountScan] in each direction it reads in, and a read with no step left for it sets [Count.AtLeast]
-// and [CauseScan]. A reference that was joined to more holders than [MaxLinksPerReference] names [CauseFanOut] in the truncation,
-// which does not set AtLeast. A read with Links depends on the start of the history of every environment of Allow, and says so as a
-// neighbourhood that crosses links does.
+// for byte, comes first. A far resource is counted and listed once, however many edges and links reach it.
+//
+// A link that holds at the instant costs one step of [MaxCountScan] in each direction it reads in, and a read with no step left for
+// it sets [Count.AtLeast] and [CauseScan]. The step is charged, as that of a declared edge is, before the relationship of the link
+// and the type of its far end are looked at: a link that Relationships or Kinds leaves out costs its step too. A link that does not
+// hold at the instant costs none, nor does one that the read does not follow for its strength.
+//
+// The cap on a reference, [MaxLinksPerReference], is applied after reach and strength and before Kinds: the holders that are joined
+// are the first that Allow admits, of whatever type, so that the holders of a type that was not asked for can take every place, and
+// a root can count no neighbour of an asked type with AtLeast unset. A reference of a relationship that the read follows, joined to
+// more holders than the cap, names [CauseFanOut] in the truncation, which says so, and does not set AtLeast.
+//
+// A read with Links depends on the start of the history of every environment of Allow, and says so as a neighbourhood that crosses
+// links does.
 type LinkedQuery struct {
 	Roots         []Ref    `json:"roots"`
 	At            Instant  `json:"at"`
@@ -1092,8 +1103,10 @@ type StatementQuery struct {
 	// more than it will.
 	Explain bool `json:"explain"`
 	// NoProcedures refuses a statement that calls a procedure (CALL) before it is planned or anything of the history is read, whether it
-	// is to run or to be explained: [ErrInvalid], with a [Diagnostic] of code UNSUPPORTED_CLAUSE whose place is the word CALL. Only the
-	// host sets it, from the kind of the caller of this call.
+	// is to run or to be explained: [ErrInvalid], with a [Diagnostic] of code UNSUPPORTED_CLAUSE whose place is the word CALL. The
+	// refusal comes before the history looks for what Allow names, so that it is the same when Allow holds no environment that can be
+	// read, as while one is being cleared. A plan that was made of the same text for a query that does not set it is not reused. Only
+	// the host sets it, from the kind of the caller of this call.
 	NoProcedures bool `json:"noProcedures"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
 	MaxRows int `json:"maxRows"`

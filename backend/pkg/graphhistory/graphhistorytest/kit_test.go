@@ -510,6 +510,12 @@ func mutationCases() []mutationCase {
 		{"a match that names no object", mutFindNoIncarnation, sentenceFindIncarnation},
 		{"a match that names the object that lives now", mutFindLiveIncarnation, sentenceFindIncarnation},
 		{"a find that names the objects of what the list leaves out", mutLeakFind, sentenceFindIncarnation},
+		{"a linked read that charges the pieces of a link that ended", mutLinkedChargesEndedLinks, sentenceLinkedLinkScan},
+		{"a linked read that charges no step for a link of a relationship that was not asked for", mutLinkedFreeExcludedLinks, sentenceLinkedLinkScan},
+		{"a linked read that applies the kinds before the cap on a reference", mutLinkedKindsBeforeCap, sentenceLinkedFanOut},
+		{"a history that reuses the plan of a window for a query that runs no procedure", mutStatementReusesPlans, sentenceStatementProcedures},
+		{"a history that looks for what a call of a procedure would read before it refuses it", mutStatementReadsBeforeRefusing, sentenceStatementProcedures},
+		{"a write behind PROFILE that is not told as a write", mutStatementWriteBehindProfile, sentenceStatementWords},
 	}
 }
 

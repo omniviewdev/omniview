@@ -237,9 +237,33 @@ func sentenceLinkedCapsReferences(t T, harness Harness) {
 	if row.Count != exactCount(over) || got.Truncation.Truncated {
 		t.Errorf("the referrers of a holder are not capped: %+v, cut by %v", row.Count, got.Truncation.Causes)
 	}
+	// The cap is applied before the kinds: the holders of a type that sorts first take every place, and the one of the type that is asked for is not joined.
+	crowd := k.pop(crowdType)
+	for i := range values[:graphhistory.MaxLinksPerReference] {
+		values[i] = keyed("", numbered(crowdType, i), "1", held(kindID, valueV2))
+	}
+	k.list(crowd, values[:graphhistory.MaxLinksPerReference]...)
+	k.give(holders, []graphhistory.Upsert{keyed("", nameH0, "1", held(kindID, valueV2))})
+	other := numbered(typeReferrers, over)
+	k.give(referrers, []graphhistory.Upsert{keyed("", other, "1", referring(kindID, valueV2))})
+	k.settle()
+	allow = []graphhistory.Population{referrers, holders, crowd}
+	row, got = k.linkedRow(linkedWith(allow, ref(referrers, other), typeHolders))
+	if row.Count != exactCount(0) || len(row.Nodes) != 0 || !slices.Equal(got.Truncation.Causes, []graphhistory.Cause{graphhistory.CauseFanOut}) {
+		t.Errorf("a reference is capped before the kinds, and says so: %+v of %v, cut by %v", row.Count, listedNames(row), got.Truncation.Causes)
+	}
+	row, got = k.linkedRow(linkedWith(allow, ref(referrers, other), typeHolders, crowdType))
+	if row.Count != exactCount(graphhistory.MaxLinksPerReference) || !slices.Equal(got.Truncation.Causes, []graphhistory.Cause{graphhistory.CauseFanOut}) {
+		t.Errorf("the first holders of every type are joined: %+v, cut by %v", row.Count, got.Truncation.Causes)
+	}
 }
 
+// crowdType sorts before the type of the kit's holders.
+const crowdType = "aaa-crowd"
+
 func sentenceLinkedLinksCostSteps(t T, harness Harness) {
+	wantExcludedLinksToCostSteps(t, harness)
+	wantEndedLinksToCostNoStep(t, harness)
 	k := start(t, harness)
 	widgets, early, holders := k.pop(typeWidgets), k.pop("early"), k.pop(typeHolders)
 	root := ref(widgets, nameW0)
@@ -266,5 +290,74 @@ func sentenceLinkedLinksCostSteps(t T, harness Harness) {
 		if row.Count != test.want || scanCut(got.Truncation) != test.want.AtLeast || len(row.Nodes) != test.want.N {
 			t.Errorf("after %d steps: expected %+v, got %+v with %d listed, cut by %v", test.edges, test.want, row.Count, len(row.Nodes), got.Truncation.Causes)
 		}
+	}
+}
+
+// unaskedEdges is declared edges from a root to a type that is not asked for, which sorts before the holders.
+func unaskedEdges(early graphhistory.Population, count int) []graphhistory.Edge {
+	edges := make([]graphhistory.Edge, count)
+	for i := range edges {
+		edges[i] = edgeTo(ref(early, numbered("n", graphhistory.MaxCountScan+i)), relOwns, graphhistory.SenseForward)
+	}
+	return edges
+}
+
+// wantExcludedLinksToCostSteps says that a link of a relationship that was not asked for costs its step, as a declared edge of one does.
+func wantExcludedLinksToCostSteps(t T, harness Harness) {
+	t.Helper()
+	k := start(t, harness)
+	widgets, early, holders := k.pop(typeWidgets), k.pop("early"), k.pop(typeHolders)
+	root := ref(widgets, nameW0)
+	k.rules(ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong))
+	k.list(holders, keyed("", nameH0, "1", held(kindID, valueV1)))
+	allow := []graphhistory.Population{widgets, early, holders}
+	// The declared edge that is asked for sorts after the link that is not.
+	asked := edgeTo(ref(holders, "h-1"), relOwns, graphhistory.SenseForward)
+	// The link and that edge take a step each, after those of the edges that are not asked for.
+	const linkStep, askedStep = 1, 1
+	for _, test := range []struct {
+		unasked int
+		want    graphhistory.Count
+	}{
+		{graphhistory.MaxCountScan - linkStep - askedStep, exactCount(1)},
+		{graphhistory.MaxCountScan - linkStep, graphhistory.Count{N: 0, AtLeast: true}},
+	} {
+		widget := linked("", nameW0, numbered("rev", test.unasked), append(unaskedEdges(early, test.unasked), asked)...)
+		widget.Keys = []graphhistory.Key{referring(kindID, valueV1)}
+		k.list(widgets, widget)
+		k.flush()
+		query := linkedWith(allow, root, typeHolders)
+		query.Relationships = []string{relOwns}
+		row, got := k.linkedRow(query)
+		if row.Count != test.want || scanCut(got.Truncation) != test.want.AtLeast {
+			t.Errorf("a link of a relationship that was not asked for, after %d steps: expected %+v, got %+v, cut by %v", test.unasked, test.want, row.Count, got.Truncation.Causes)
+		}
+	}
+}
+
+// wantEndedLinksToCostNoStep says that the pieces of a link that ended before the instant cost nothing: the history keeps no closed intervals of links.
+func wantEndedLinksToCostNoStep(t T, harness Harness) {
+	t.Helper()
+	k := start(t, harness)
+	widgets, early, holders := k.pop(typeWidgets), k.pop("early"), k.pop(typeHolders)
+	root := ref(widgets, nameW0)
+	k.rules(holdersRule(kindOther))
+	// The widget holds the value before the other holder changes: each change of the kind that the rule compares then ends a piece of the link and begins another.
+	first := keyed("", nameW0, "1", held(kindID, valueV1))
+	k.list(widgets, first)
+	k.settle()
+	for i := range len([...]int{1, 2, 3, 4}) {
+		k.list(holders, keyed("", nameH0, numbered("rev", i), held(kindID, valueV1), held(kindOther, numbered("value", i))))
+		k.settle()
+	}
+	// A link that reads both ways costs a step down and a step up.
+	const linkSteps = 2
+	widget := linked("", nameW0, "1", unaskedEdges(early, graphhistory.MaxCountScan-linkSteps)...)
+	widget.Keys = []graphhistory.Key{held(kindID, valueV1)}
+	k.list(widgets, widget)
+	k.flush()
+	row, got := k.linkedRow(linkedWith([]graphhistory.Population{widgets, early, holders}, root, typeHolders))
+	if row.Count != exactCount(1) || len(row.Nodes) != 1 || got.Truncation.Truncated {
+		t.Errorf("the pieces of a link that ended cost steps: %+v with %d listed, cut by %v", row.Count, len(row.Nodes), got.Truncation.Causes)
 	}
 }
