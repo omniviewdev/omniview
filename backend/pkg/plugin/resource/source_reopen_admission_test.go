@@ -395,8 +395,8 @@ func TestTheCallThatOpensTheSourceAgainIsAskedAfterTheOthers(t *testing.T) {
 	})
 }
 
-// A source whose readers keep changing while the host is asked about them is not opened on an answer that is not of them all: after a few rounds it is given up,
-// and its readers, told to read again, open one of their own.
+// A source whose readers never stop coming while the host is asked about them is not opened on an answer that is not of them all, nor asked about for ever: after
+// many times it is given up, and its readers, told to read again, open one of their own.
 func TestAReopenThatKeepsGainingReadersIsGivenUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
@@ -419,7 +419,7 @@ func TestAReopenThatKeepsGainingReadersIsGivenUp(t *testing.T) {
 		backoffElapses(open)
 
 		noOpens(t, provider, "an open for readers that were not all asked about")
-		require.Len(t, held, 1+maxOpenAdmissionRounds, "one reader joined in each round")
+		require.Len(t, held, 1+maxOpenReruns, "one reader joined in each round")
 		for _, interest := range held {
 			requireCode(t, "RESET_REQUIRED", interest.readEnd())
 		}
@@ -684,6 +684,87 @@ func TestWindowsThatJoinAFirstOpenNeverGiveItUp(t *testing.T) {
 		}
 		noOpens(t, provider, "one open for them all")
 	})
+}
+
+// A plugin's page opens one list from several panels at once. Its readers could be refused, so each that comes has all of them asked again, but a reader that comes
+// is no loss: the source is opened.
+func TestReadersThatJoinAFirstOpenDoNotGiveItUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+		policy := withOwnerPolicy(ctrl)
+		panel := func() *invocation.Scope {
+			scope := invocation.ForPlugin("p1")
+			t.Cleanup(func() { ctrl.RetireSourceOwner(scope.Principal().Owner()) })
+			return scope
+		}
+		// The panels that come while the host answers: each is held where the host is asked, and nowhere else.
+		var joined []*sourceInterest
+		var join func()
+		join = func() {
+			next := panel()
+			// The first question about a reader admits it; the second is the open's.
+			if len(joined)+1 < 2*maxOpenAdmissionRounds {
+				policy.atQuestion(next.Principal().Owner(), 2, join)
+			}
+			joined = append(joined, holdCollection(t, ctrl, next, target.Target))
+		}
+		first := panel()
+		policy.atQuestion(first.Principal().Owner(), 2, join)
+		reader := holdCollection(t, ctrl, first, target.Target)
+		synctest.Wait()
+
+		require.Len(t, joined, 2*maxOpenAdmissionRounds)
+		for _, interest := range append(joined, reader) {
+			require.NoError(t, interest.readEnd())
+		}
+		answerWidgets(t, provider, "w1")
+		synctest.Wait()
+		require.True(t, readsWidget(t, joined[len(joined)-1], target.Target, "w1"))
+		noOpens(t, provider, "one open for them all")
+	})
+}
+
+// Readers that are lost while the host is asked about them are what the rounds bound: as many rounds with a loss as that are asked again, one more gives the source
+// up.
+func TestAReopenThatKeepsLosingReadersIsGivenUp(t *testing.T) {
+	for name, losses := range map[string]int{"as many as the rounds": maxOpenAdmissionRounds, "one more": maxOpenAdmissionRounds + 1} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, false)
+				policy := withOwnerPolicy(ctrl)
+				holder, _ := windowScope(t, ctrl)
+				held := holdCollection(t, ctrl, holder, target.Target)
+				open := answerWidgets(t, provider, "w1")
+				others := make([]*sourceInterest, losses)
+				for i := range others {
+					other, _ := windowScope(t, ctrl)
+					others[i] = holdCollection(t, ctrl, other, target.Target)
+				}
+				synctest.Wait()
+
+				// Each time the host is asked about the holder, one of the others leaves.
+				var lose func()
+				lose = func() {
+					ctrl.sources.releaseInterest(others[0])
+					if others = others[1:]; len(others) != 0 {
+						policy.atQuestion(holder.Principal().Owner(), 1, lose)
+					}
+				}
+				policy.atQuestion(holder.Principal().Owner(), 1, lose)
+				backoffElapses(open)
+
+				require.Empty(t, others, "each loss had the holder asked again")
+				if losses > maxOpenAdmissionRounds {
+					noOpens(t, provider, "an open after one loss too many")
+					requireCode(t, "RESET_REQUIRED", held.readEnd())
+					return
+				}
+				answerWidgets(t, provider, "w1")
+				synctest.Wait()
+				require.NoError(t, held.readEnd())
+			})
+		})
+	}
 }
 
 // A reader that a recovery refuses before it reads is told the host's refusal when it does.

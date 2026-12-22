@@ -147,9 +147,14 @@ func (i *sourceInterest) refuseDenied(end error) {
 	}
 }
 
-// maxOpenAdmissionRounds is how many times admitOpen asks about the readers of a session before it gives the session up: each change of who reads it, and each call
-// that was lost while the open was made as it, asks about them again. A change of none but readers that the host admits whatever they ask is not counted.
-const maxOpenAdmissionRounds = 4
+const (
+	// maxOpenAdmissionRounds is how many rounds with a loss admitOpen goes through before it gives a session up: a reader refused or gone, a call lost while the
+	// open was made as it, or readers of which none could make the open.
+	maxOpenAdmissionRounds = 4
+	// maxOpenReruns is how many times admitOpen asks about the readers again because who reads changed, a reader that came included, before it gives a session up.
+	// A page that starts brings many readers, so it is far above what one does, and only readers that never stop coming reach it.
+	maxOpenReruns = 64
+)
 
 // openHolder is one interest that holds a session, as the host is asked about it before the session is opened.
 type openHolder struct {
@@ -166,8 +171,8 @@ var errSourceOpenContended = resourcev2.NewError(scopeCodeResetRequired, "The re
 //
 //   - The answers are of the attempt, target and binding they were asked for, and of the interests there were then, each as it held the session. When any of those
 //     changes, every one is asked again, and nobody is retired or admitted on the answers before; only the answer of a principal that the host admits whatever it
-//     asks stands, as none could differ. A session whose readers the policy could refuse keep changing through maxOpenAdmissionRounds rounds is given up, and its
-//     readers are told to read again. Those it could not refuse, however many come, never give it up.
+//     asks stands, as none could differ. A session that loses readers through more than maxOpenAdmissionRounds rounds, or is asked about again more than
+//     maxOpenReruns times, is given up, and its readers are told to read again.
 //   - The open is made as the session's own principal. An agent has no principal but its calls: its session is opened as a call that holds it and is admitted, the
 //     one it was last opened as while that one is, and is that call's from then on.
 //   - The refused readers are torn down first, the principal the open is made as is asked last, and a call's open lasts only as long as the call does
@@ -176,7 +181,7 @@ var errSourceOpenContended = resourcev2.NewError(scopeCodeResetRequired, "The re
 //
 // The host is asked under no lock.
 func (s *sourceSession) admitOpen(ctx context.Context, generation string, open func(context.Context) (resourcev2.SourceStream, error)) (resourcev2.SourceStream, bool, error) {
-	answers := openAnswers{stamp: readerStamp{}, holders: make(map[*sourceInterest]openAnswer), asked: false, opened: nil, carrier: nil, refusal: nil, rounds: 0} //nolint:exhaustruct // The zero stamp is of no session.
+	answers := openAnswers{stamp: readerStamp{}, holders: make(map[*sourceInterest]openAnswer), asked: false, opened: nil, carrier: nil, refusal: nil, losses: 0, reruns: 0} //nolint:exhaustruct // The zero stamp is of no session.
 	for {
 		holders, step := s.settleOpen(&answers, generation)
 		switch step {
@@ -198,6 +203,7 @@ func (s *sourceSession) admitOpen(ctx context.Context, generation string, open f
 				return stream, true, err
 			}
 			// The call the open was made as is gone: everyone is asked again.
+			answers.losses++
 			clear(answers.holders)
 			answers.forgetPrincipal()
 		}
@@ -218,8 +224,8 @@ type openAnswers struct {
 	opened  context.Context
 	carrier *sourceInterest
 	refusal error
-	// rounds is how many times holders that the policy could refuse were to be asked about.
-	rounds int
+	// losses is how many rounds lost a reader, and reruns how many times the holders were to be asked again because who holds the session changed.
+	losses, reruns int
 }
 
 func (a *openAnswers) forgetPrincipal() {
@@ -238,8 +244,10 @@ const (
 // next says what comes after the answers, for the holders there are now, and which of them the host refused. It forgets the answers that no longer hold.
 func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 	if !a.of(holders) {
-		if a.changedRevocably(holders) {
-			a.rounds++
+		if a.lost() {
+			a.losses++
+		} else {
+			a.reruns++
 		}
 		maps.DeleteFunc(a.holders, func(interest *sourceInterest, _ openAnswer) bool { return !interest.unconditional || interest.closed })
 		a.forgetPrincipal()
@@ -255,6 +263,7 @@ func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 	switch {
 	case len(refused) != 0:
 		// The principal of the open is asked once they are gone.
+		a.losses++
 		a.forgetPrincipal()
 		return refused, openAskPrincipal
 	case !a.asked:
@@ -263,7 +272,7 @@ func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 		return nil, openReady
 	}
 	// Nobody who holds the session could open all of it.
-	a.rounds++
+	a.losses++
 	clear(a.holders)
 	a.forgetPrincipal()
 	return nil, openAskHolders
@@ -283,13 +292,9 @@ func (a *openAnswers) of(holders []openHolder) bool {
 	return true
 }
 
-// changedRevocably says that a holder the policy could refuse came, left or holds the session another way since the answers. The caller holds the coordinator's lock.
-func (a *openAnswers) changedRevocably(holders []openHolder) bool {
-	for _, holder := range holders {
-		if answer, asked := a.holders[holder.interest]; !holder.interest.unconditional && (!asked || answer.given != holder.given) {
-			return true
-		}
-	}
+// lost says that a holder the policy could refuse has left since it was asked about. How an interest holds its session only ever grows (a view it takes, it holds
+// until it is released), so a holder that stays has lost nothing. The caller holds the coordinator's lock.
+func (a *openAnswers) lost() bool {
 	for interest := range a.holders {
 		if !interest.unconditional && interest.closed {
 			return true
@@ -331,7 +336,7 @@ func (s *sourceSession) settleOpen(answers *openAnswers, generation string) ([]o
 	case closing:
 		sc.removeSessionLocked(s)
 	case unheld:
-	case step == openAskHolders && answers.rounds > maxOpenAdmissionRounds:
+	case step != openReady && step != openDropped && (answers.losses > maxOpenAdmissionRounds || answers.reruns > maxOpenReruns):
 		s.rebindFailedLocked(errSourceOpenContended)
 		sc.leaveKeyLocked(s)
 		step = openDropped
