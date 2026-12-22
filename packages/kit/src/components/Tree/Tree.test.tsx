@@ -404,7 +404,8 @@ describe('Tree at scale', () => {
     expect(drawn()).toBeLessThanOrEqual(60);
     windowed.unmount();
     render(<Harness nodes={flat(201)} virtual={false} />);
-    expect(drawn()).toBe(201);
+    // By role: a row that is drawn but hidden from a reader does not count.
+    expect(screen.getAllByRole('treeitem')).toHaveLength(201);
   });
 
   it('draws again only the two rows that gain and lose the Tab stop on an arrow key', () => {
