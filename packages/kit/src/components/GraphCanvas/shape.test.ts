@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLOW_KINDS, graphScenarios } from './exampleGraphs';
 import { graphRows } from './rows';
-import { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { openedIds, shapeGraph, shapeOpened, type GraphOpening, type ShapeInput, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
 
 const node = (id: string, props: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...props });
@@ -682,4 +682,64 @@ describe('flow shaping', () => {
       expectListParity(input);
     });
   }
+});
+
+describe('what an opened card would fold now', () => {
+  const leaves = Array.from({ length: 6 }, (_, i) => node(`leaf-${i}`, { groupId: 'outer', step: 2 }));
+  // Over the drawing limit by far in the subframe, with cards too unlike to stack: the budget folds that frame, and would fold the outer one too if the failing card were not in it.
+  const many = Array.from({ length: 260 }, (_, i) => node(`card-${i}`, { kind: `kind-${i}`, groupId: 'sub', step: 2 }));
+  const root = node('root', { kind: 'application', groupId: 'outer', step: 0 });
+  const input: ShapeInput = {
+    nodes: [root, ...leaves, node('bad', { kind: 'store', groupId: 'outer', activity: 'error' }), ...many],
+    edges: [...leaves, ...many].map(({ id }) => owns('root', id)),
+    groups: [{ id: 'outer', label: 'Outer' }, { id: 'sub', label: 'Sub', parentId: 'outer' }],
+  };
+
+  const reopened = (base: ShapeInput, stackId: string, members: readonly string[], more: ReadonlyArray<[string, GraphOpening]> = []) => {
+    const openings = new Map<string, GraphOpening>([[stackId, { members, docked: false }], ...more]);
+    return shapeOpened({ ...base, openings, expanded: openedIds(openings) });
+  };
+
+  it.each([['', undefined], [', with one of its members selected', 'leaf-0']])('reports the stack and not the frame round it above the drawing limit%s', (_, selectedId) => {
+    const stackId = onlyForm(shapeGraph(input), 'stack').id;
+    const shaped = reopened({ ...input, selectedId }, stackId, ids(leaves));
+    expect([...shaped.refold!.get(stackId)!].sort()).toEqual(ids(leaves));
+  });
+
+  it('counts a member whose own docked set is open too', () => {
+    const five = leaves.slice(0, 5);
+    const base: ShapeInput = {
+      nodes: [root, ...five, node('key', { kind: 'settings', groupId: 'outer' })],
+      edges: [...five.map(({ id }) => owns('root', id)), edge('reads', 'leaf-0', 'key', { role: 'reference' })],
+      groups: [{ id: 'outer', label: 'Outer' }],
+    };
+    const stackId = onlyForm(shapeGraph(base), 'stack').id;
+    const shaped = reopened(base, stackId, [...ids(five), 'key'], [['leaf-0', { members: ['key'], docked: true }]]);
+    expect([...shaped.refold!.get(stackId)!].sort()).toEqual(ids(five));
+    expect(shaped.refold!.get('leaf-0')).toEqual(['key']);
+  });
+
+  it('shapes once, however many cards are open', () => {
+    let reads = 0;
+    const counted = node('counted');
+    Object.defineProperty(counted, 'activity', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return undefined;
+      },
+    });
+    const parents = Array.from({ length: 20 }, (_, i) => node(`parent-${i}`, { kind: 'application' }));
+    const children = parents.flatMap((parent) => Array.from({ length: 4 }, (_, i) => node(`${parent.id}-${i}`)));
+    const base: ShapeInput = { nodes: [counted, ...parents, ...children], edges: parents.flatMap((parent) => [0, 1, 2, 3].map((i) => owns(parent.id, `${parent.id}-${i}`))) };
+    const stacks = shapeGraph(base).nodes.filter(({ form }) => form === 'stack');
+    expect(stacks).toHaveLength(20);
+    const once = reads;
+    reads = 0;
+    const openings = new Map<string, GraphOpening>(stacks.map(({ id }) => [id, { members: shapeGraph(base).members.get(id)!, docked: false }]));
+    reads = 0;
+    const shaped = shapeOpened({ ...base, openings, expanded: openedIds(openings) });
+    expect(reads).toBe(once);
+    expect(shaped.refold!.size).toBe(20);
+  });
 });

@@ -1,6 +1,6 @@
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge, type PlacedNode } from './layout';
 import type { GraphModel } from './model';
-import { shapeGraph, type ShapedGraph, type ShapeInput } from './shape';
+import { shapeOpened, type ShapedGraph, type ShapeInput } from './shape';
 import type { CanvasNode } from './types';
 
 /** Work a worker can do: pure functions of plain data (`shapeGraph`, `layoutGraph` and `tidyGraph`). */
@@ -18,7 +18,7 @@ export function runJob<J extends EngineJob>(job: J): JobResult<J>;
 export function runJob(job: EngineJob): GraphLayout | ShapedGraph {
   switch (job.op) {
     case 'shape':
-      return shapeGraph(job.input);
+      return shapeOpened(job.input);
     case 'tidy':
       return tidyGraph(job.model, job.previous, job.flow);
     case 'layout':
@@ -203,7 +203,7 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
         }
 
         const input: ShapeInput = { ...originals, ...job.choices };
-        const drawn = shapeGraph(input);
+        const drawn = shapeOpened(input);
         const shaped: WireShaped = { ...drawn, nodes: wireList(drawn.nodes, input.nodes), edges: wireList(drawn.edges, input.edges), groups: wireList(drawn.groups, input.groups ?? []) };
         post({ type: 'shaped', id, shaped }, [shaped.nodes.from.buffer, shaped.edges.from.buffer, shaped.groups.from.buffer]);
         return;

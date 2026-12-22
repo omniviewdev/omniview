@@ -215,7 +215,7 @@ describe('GraphCanvas live status', () => {
 
   it('updates a status word and edge role without reshaping, laying out or moving focus, camera or route', () => {
     const layout = vi.spyOn(layouts, 'layoutGraph');
-    const shape = vi.spyOn(shapes, 'shapeGraph');
+    const shape = vi.spyOn(shapes, 'shapeOpened');
     try {
       const centre = node('source', { status: { label: 'Loading data', role: 'progress' } });
       const other = node('target');
@@ -261,7 +261,7 @@ describe('GraphCanvas live status', () => {
   it('shows 50 status changes on cards and lines with no layout, no route and no reshape, and no box moves', () => {
     const layout = vi.spyOn(layouts, 'layoutGraph');
     const route = vi.spyOn(routing, 'routeFlow');
-    const shape = vi.spyOn(shapes, 'shapeGraph');
+    const shape = vi.spyOn(shapes, 'shapeOpened');
     try {
       const nodes = Array.from({ length: 50 }, (_, index) => node(`task-${String(index)}`, { form: 'card' }));
       const edges = nodes.flatMap(({ id }, index) => index % 5 === 0 ? [] : [edge(nodes.at(index - 1)!.id, id)]);

@@ -9,7 +9,7 @@ export { GraphSlotShape, type GraphSlotShapeProps } from './GraphSlotShape';
 export { GraphViewToggle, type GraphChoice, type GraphStructureControls, type GraphViewToggleProps } from './GraphViewToggle';
 export { pathData as graphPathData } from './path';
 export { graphRows, type GraphRowsInput } from './rows';
-export { shapeGraph, type GraphOpening, type ShapeInput, type ShapedGraph } from './shape';
+export { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
 export type { GraphConnectionRow, GraphRow } from './describe';
 export type {
   GraphEngine,
