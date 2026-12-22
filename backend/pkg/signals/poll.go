@@ -203,7 +203,8 @@ func (h *Hub) schedulePollsLocked(next time.Time) time.Time {
 		stage := p.stage
 		p.stage = pollBusy
 		h.workers++
-		go h.runPoll(chosen, p, stage)
+		reading := chosen
+		h.work.Go(func() { h.runPoll(reading, p, stage) })
 		if h.workers == MaxJobs {
 			return next
 		}
@@ -340,6 +341,9 @@ func (p *poll) window() QueryRequest {
 
 func (h *Hub) planPoll(r *reader, p *poll) (pollStage, error) {
 	if err := r.waitCatalogs(); err != nil {
+		return pollDue, err
+	}
+	if err := h.admitted(r, p.request.Current); err != nil {
 		return pollDue, err
 	}
 	ids, err := identities(p.query.Subjects, r.routes)

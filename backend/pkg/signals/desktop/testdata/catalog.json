@@ -1,0 +1,82 @@
+{
+  "signals": [
+    {
+      "id": "load",
+      "kind": "series",
+      "unit": "none",
+      "display": "Load",
+      "stream": false,
+      "minIntervalMs": 30000,
+      "source": {
+        "pluginId": "alpha",
+        "connectionId": "",
+        "providerId": "alpha",
+        "datasourceUid": "",
+        "datasourceKind": "",
+        "native": true
+      },
+      "provider": {
+        "pluginId": "alpha",
+        "connectionId": "a"
+      },
+      "status": "ok",
+      "message": "",
+      "alternatives": [
+        {
+          "kind": "series",
+          "unit": "none",
+          "display": "Load",
+          "stream": false,
+          "minIntervalMs": 0,
+          "source": {
+            "pluginId": "beta",
+            "connectionId": "",
+            "providerId": "beta",
+            "datasourceUid": "source-7",
+            "datasourceKind": "fixture",
+            "native": false
+          },
+          "provider": {
+            "pluginId": "beta",
+            "connectionId": "b"
+          },
+          "status": "ok",
+          "message": ""
+        }
+      ]
+    },
+    {
+      "id": "lines",
+      "kind": "logs",
+      "unit": "",
+      "display": "Lines",
+      "stream": true,
+      "minIntervalMs": 0,
+      "source": {
+        "pluginId": "alpha",
+        "connectionId": "",
+        "providerId": "alpha",
+        "datasourceUid": "",
+        "datasourceKind": "",
+        "native": true
+      },
+      "provider": {
+        "pluginId": "alpha",
+        "connectionId": "a"
+      },
+      "status": "ok",
+      "message": "",
+      "alternatives": []
+    }
+  ],
+  "failures": [
+    {
+      "provider": {
+        "pluginId": "gamma",
+        "connectionId": "c"
+      },
+      "class": "unavailable",
+      "message": "signals are unavailable now"
+    }
+  ]
+}

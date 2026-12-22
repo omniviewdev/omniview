@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -68,6 +69,8 @@ type Hub struct {
 	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
 	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
 	endShutdown context.CancelFunc
+	// work counts the goroutines that run a job or a poll, which Close waits for.
+	work sync.WaitGroup
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -137,15 +140,17 @@ func (h *Hub) Diagnostics() Diagnostics {
 }
 
 // Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when its goroutines for the providers' sessions
-// have ended: a close is given [CloseDeadline], and one that has had it is waited for no longer. It is safe to call more than once, and must not be called from a sink.
+// have ended (a close is given [CloseDeadline], and one that has had it is waited for no longer) and when the calls that were inside a provider or a sink have returned,
+// or [DrainTimeout] after that. It is safe to call more than once, and must not be called from a sink.
 func (h *Hub) Close() {
 	for _, l := range h.shut() {
 		l.sink.End(EndClosed)
 	}
 	h.liveWork.Wait()
+	h.drain()
 }
 
-// shut closes the hub and returns the sessions whose sinks are to be told.
+// shut closes the hub under the lock: it cancels every call, starts no other, and returns the sessions whose sinks are to be told.
 func (h *Hub) shut() []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -167,7 +172,8 @@ func (h *Hub) shut() []*Live {
 }
 
 // Retire invalidates the connection's catalogs, queued and running reads and completed pairs. An empty
-// connection retires the entire plugin. A provider ignoring cancellation keeps its slot until it returns.
+// connection retires the entire plugin, and an empty plugin with it everything, which is what a caller says when anything
+// may have changed. A provider ignoring cancellation keeps its slot until it returns.
 // The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
 // an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) {
@@ -185,7 +191,7 @@ func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	matches := func(key access.Key) bool {
-		return key.Plugin == plugin && (connection == "" || key.Connection == connection)
+		return (plugin == "" || key.Plugin == plugin) && (connection == "" || key.Connection == connection)
 	}
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {
@@ -236,8 +242,12 @@ func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 // A connection that the caller may not read is the same answer whether or not it exists, and whether or not its plugin has a provider, because the rules come first and ask the
 // host nothing. The provider serves the whole plugin, so it stays inside the hub: the grant is only for key.Connection.
 func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
-	_, end := startOp(r.ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), telemetryutil.ConnectionID(key.Connection))
+	ctx, end := startOp(r.ctx, "signals.reach", telemetryutil.ConnectionID(key.Connection))
 	provider, err := h.providerFor(r, key)
+	if err == nil {
+		// Only now is the plugin id the host's own: before the lookup it is whatever text the caller wrote.
+		trace.SpanFromContext(ctx).SetAttributes(attribute.String("signals.plugin", key.Plugin))
+	}
 	end(&err)
 	return provider, err
 }

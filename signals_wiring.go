@@ -1,0 +1,92 @@
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/internal/telemetry"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// uiReferenceAdmitter admits a resource reference for the window that makes a call, against the catalog of its route.
+func uiReferenceAdmitter(resourceController resource.Controller, realm invocation.ContextScope) resource.ReferenceAdmitter {
+	return func(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
+		return resourceController.AdmitReference(realm.Context(ctx), operation, pluginID, route, ref)
+	}
+}
+
+// hostSignals is the host's one signals hub and what stands around it.
+type hostSignals struct {
+	hub *hubsignals.Hub
+	// controller is what the plugin manager runs for the signals capability: the holder of the providers, which tells
+	// the hub of every start, stop and crash. The holder itself is given to the hub and to nothing else.
+	controller plugintypes.Controller
+	// service is what a window reaches of the hub.
+	service *signalsdesktop.Service
+	// close stops the hub and its diagnostics.
+	close func()
+}
+
+// connectionChanges is what the resource controller tells of its connections.
+type connectionChanges interface {
+	SetConnectionChangeHook(begin func(pluginID, connectionID string) func())
+	OnCatalogRetired(callback func(pluginID, connectionID string)) func()
+}
+
+// retireOnConnectionChanges has the hub drop what it kept of a connection, on both of the ways the resource controller
+// says that one changes: around a change it makes (begin's own hook, the metric fence, stays), and at each retirement for
+// cause, which is all it says of a connection that a watched list changed or dropped. A retirement that names no plugin
+// says that anything may have changed, and the hub retires everything. The subscription ends at close.
+func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
+	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.Retire))
+	stop := resources.OnCatalogRetired(s.hub.Retire)
+	closeHub := s.close
+	s.close = func() {
+		stop()
+		closeHub()
+	}
+}
+
+// newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
+func newHostSignals(
+	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
+	current func(admitted context.Context) error,
+) (hostSignals, error) {
+	providers := signalsprovider.NewController(log)
+	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil})
+	if err != nil {
+		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
+	}
+	service, err := signalsdesktop.New(signalsdesktop.Config{
+		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithAdmissionBatch, Current: current,
+	})
+	if err != nil {
+		return hostSignals{}, fmt.Errorf("build the signals service: %w", err)
+	}
+	unregister := telemetry.RegisterPipelineState(func() telemetry.PipelineState {
+		sample := hub.Diagnostics()
+		return telemetry.PipelineState{
+			Queued: int64(sample.QueuedJobs), Inflight: int64(sample.RunningJobs),
+			CacheEntries: int64(sample.CacheEntries), CacheBytes: int64(sample.CacheBytes),
+			Observations: int64(sample.Pollers),
+			// The hub counts no catalog reads apart from its jobs and keeps no snapshot.
+			CatalogInflight: 0, CatalogWaiters: 0, SnapshotBytes: 0,
+		}
+	})
+	return hostSignals{
+		hub:        hub,
+		controller: signalsprovider.Retiring(providers, hub.Retire),
+		service:    service,
+		close: func() {
+			unregister()
+			hub.Close()
+		},
+	}, nil
+}

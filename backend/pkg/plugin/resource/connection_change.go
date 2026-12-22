@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -223,10 +224,35 @@ func (c *controller) emptyConnections(pluginID string, generation *pluginState) 
 		return
 	}
 	c.connsMu.Lock()
+	c.keepBaselineLocked(pluginID)
 	c.connections[pluginID] = nil
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.connectionListChanged(pluginID)
+}
+
+// keepBaselineLocked adds what the list holds, which a failure is about to empty, to what earlier failures kept and no
+// successful listing has replaced yet. A connection that was started between two failures is kept with every client
+// configuration it was held with, at most two: two that differ cannot both agree with what is listed next, which retires
+// it whatever a third would say. Caller holds connsMu.
+func (c *controller) keepBaselineLocked(pluginID string) {
+	if len(c.connections[pluginID]) == 0 {
+		return
+	}
+	kept := c.lostConnections[pluginID]
+	if kept == nil {
+		if c.lostConnections == nil {
+			c.lostConnections = make(map[string]map[string][]types.Connection)
+		}
+		kept = make(map[string][]types.Connection, len(c.connections[pluginID]))
+		c.lostConnections[pluginID] = kept
+	}
+	for _, connection := range c.connections[pluginID] {
+		held := kept[connection.ID]
+		if len(held) == 0 || len(held) == 1 && !resourcev2.SameConnectionClientConfig(held[0], connection) {
+			kept[connection.ID] = append(held, connection)
+		}
+	}
 }
 
 // Native discovery may mutate existing configurations. Fence every admitted
@@ -275,6 +301,12 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	for _, connection := range before {
 		known[connection.ID] = true
 	}
+	// What a failure emptied from the list is fenced too: the publication compares it with what is loaded.
+	c.connsMu.RLock()
+	for id := range c.lostConnections[pluginID] {
+		known[id] = true
+	}
+	c.connsMu.RUnlock()
 	c.pluginsMu.RLock()
 	for route := range generation.catalogBindings {
 		known[route] = true
@@ -322,10 +354,47 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
 		return nil, err
 	}
 	return effective, nil
+}
+
+// publishListedConnections publishes, for the caller that holds profilesMu, what a listing that succeeded answered. Every
+// publication of such a list goes through here. It is compared first with what the host listed before it, also before a
+// failure emptied that list: a connection that is gone is retired as a load retires it, and one that is listed with another
+// client configuration has the source of its route retired, as for a native rebinding: what was read or admitted through the
+// route is stale, and the connection's lifecycle is left as it was. A connection that the caller has retired already is in
+// neither. The credential sources of what is retired here are the caller's to revoke.
+func (c *controller) publishListedConnections(ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection) error {
+	dropped, changed := c.movedConnections(pluginID, listed)
+	for _, retirement := range []struct {
+		routes []string
+		remove bool
+	}{{dropped, true}, {changed, false}} {
+		if len(retirement.routes) == 0 {
+			continue
+		}
+		// Only the generation that is current retires anything: a listener that was replaced must not touch its successor's routes.
+		// The check and the invalidation share one write lock so a restart between them cannot retire the new generation's routes.
+		c.pluginsMu.Lock()
+		if generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
+			c.pluginsMu.Unlock()
+			return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired during connection publication.")
+		}
+		err := c.invalidateSourceRoutesLocked(pluginID, retirement.routes, retirement.remove)
+		c.pluginsMu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	if err := c.publishProfileConnections(ctx, pluginID, generation, native, listed); err != nil {
+		return err
+	}
+	c.connsMu.Lock()
+	delete(c.lostConnections, pluginID)
+	c.connsMu.Unlock()
+	return nil
 }
 
 // Caller holds profilesMu; generation and publication share the lifecycle fence.
@@ -367,6 +436,9 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	}
 	connections, err := provider.ListConnections(ctx)
 	if err != nil {
+		c.connsMu.Lock()
+		c.keepBaselineLocked(pluginID)
+		c.connsMu.Unlock()
 		if publishErr := c.publishProfileConnections(
 			ctx,
 			pluginID,
@@ -398,24 +470,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
 	}
-	// A connection the list no longer holds is retired as a load retires it, so
-	// that the watch and a load reach the same state whichever runs first: the routes are retired before the new list is published. The
-	// credential sources of such a connection are the ones the stale attachments above name.
-	if dropped := c.droppedConnections(pluginID, connections, stale); len(dropped) != 0 {
-		// Only the generation that is current retires anything: a listener that was replaced must not touch its successor's routes.
-		// The check and the invalidation share one write lock so a restart between them cannot retire the new generation's routes.
-		c.pluginsMu.Lock()
-		if c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
-			c.pluginsMu.Unlock()
-			return nil, resourcev2.NewError("RESET_REQUIRED", "Connection listener generation retired.")
-		}
-		invalidateErr := c.invalidateProfileRoutesLocked(pluginID, dropped)
-		c.pluginsMu.Unlock()
-		if invalidateErr != nil {
-			return nil, invalidateErr
-		}
-	}
-	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err
 	}
 	c.emitConnectionSync(pluginID)
@@ -423,20 +478,42 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	return connections, nil
 }
 
-// droppedConnections is, for the caller that holds profilesMu, the connections the host lists that the new list lacks, except the ones
-// already retired. A connection that is still listed under another configuration is left as a refresh always left it.
-func (c *controller) droppedConnections(pluginID string, listed []types.Connection, retired []string) []string {
-	still := make(map[string]bool, len(listed))
+// movedConnections is, for the caller that holds profilesMu, the connections that the host holds, or held before a failure
+// emptied the list, and that the new list lacks, which it returns first; and then those that it lists with a client
+// configuration that sends reads elsewhere ([resourcev2.SameConnectionClientConfig]) than any the host holds or held. A
+// change of how a connection is shown or orchestrated moves nothing. A retirement that removes a connection takes it out
+// of both (removeRetiredConnection).
+func (c *controller) movedConnections(pluginID string, listed []types.Connection) ([]string, []string) {
+	now := make(map[string]int, len(listed))
 	for i := range listed {
-		still[listed[i].ID] = true
+		now[listed[i].ID] = i
 	}
-	var dropped []string
-	for _, connection := range c.getConnections(pluginID) {
-		if !still[connection.ID] && !slices.Contains(retired, connection.ID) {
-			dropped = append(dropped, connection.ID)
+	var dropped, changed []string
+	judged := make(map[string]bool)
+	judge := func(held types.Connection) {
+		if judged[held.ID] {
+			return
+		}
+		if i, still := now[held.ID]; !still {
+			dropped = append(dropped, held.ID)
+			judged[held.ID] = true
+		} else if !resourcev2.SameConnectionClientConfig(held, listed[i]) {
+			changed = append(changed, held.ID)
+			judged[held.ID] = true
 		}
 	}
-	return dropped
+	for _, connection := range c.getConnections(pluginID) {
+		judge(connection)
+	}
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	lost := c.lostConnections[pluginID]
+	for _, id := range slices.Sorted(maps.Keys(lost)) {
+		for _, held := range lost[id] {
+			judge(held)
+		}
+	}
+	return dropped, changed
 }
 
 // RediscoverConnections loads the plugin's connections again, then tells every window and starts the connections that are to start

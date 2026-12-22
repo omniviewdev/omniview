@@ -192,6 +192,7 @@ func (c *controller) finishSourceRetirementLocked(pluginID string, generation *p
 
 func (c *controller) removeRetiredConnection(pluginID, connection string) {
 	c.connsMu.Lock()
+	delete(c.lostConnections[pluginID], connection)
 	cached := c.connections[pluginID]
 	for i := range cached {
 		if cached[i].ID == connection {

@@ -375,7 +375,7 @@ func (c *controller) refreshProfileConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	if err := c.publishProfileConnections(ctx, pluginID, generation, native, effective); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, native, effective); err != nil {
 		return nil, err
 	}
 	return effective, nil
@@ -717,7 +717,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		if effective != nil && resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
 			// Host durability is uncertain, but the listed source state is known.
 			// Preserve the original reset error even if publication also fails.
-			if publishErr := c.publishProfileConnections(
+			if publishErr := c.publishListedConnections(
 				context.WithoutCancel(ctx),
 				pluginID,
 				generation,
@@ -746,7 +746,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		flushNames = true
 		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
 	}
-	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
+	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
 	}
 	if err := removeUnreferencedProfileCredentials(root, next, previous); err != nil {

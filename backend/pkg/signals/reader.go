@@ -95,6 +95,9 @@ func (h *Hub) read(ctx context.Context, caller invocation.Principal, request Rea
 	if err = h.discover(r); err != nil {
 		return ReadAnswer{}, err
 	}
+	if err = h.admitted(r, q.Current); err != nil {
+		return ReadAnswer{}, err
+	}
 	plan := h.plan(r, q, ids)
 	if q.Window.Rows != nil {
 		if err = continuation.prepare(r, &plan, request); err != nil {

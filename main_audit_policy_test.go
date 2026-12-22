@@ -507,6 +507,28 @@ func TestRecordingChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, auditgate.Allow, rule.Decision, "the page reads the settings that say which connections are recorded")
 }
 
+// TestSignalReadsStayDeniedToARemoteWindow pins that the audit gateway serves no signals: an answer can hold log lines, and the reads reach plugins. A method that the service binds
+// later must be denied here as well until the owner decides otherwise.
+func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service."
+	var pinned []string
+	for _, fqn := range reflectedFQNs(t) {
+		name, ours := strings.CutPrefix(fqn, service)
+		if !ours {
+			continue
+		}
+		pinned = append(pinned, name)
+		rule, ok := policy.Method(fqn)
+		require.True(t, ok, fqn)
+		require.Equal(t, auditgate.Deny, rule.Decision, fqn)
+		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
+		require.False(t, verdict.Allowed, fqn)
+		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
+	}
+	require.Equal(t, []string{"Catalog", "Query", "Read"}, pinned)
+}
+
 var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)
 
 // Every event the host registers by name must be classified by an explicit

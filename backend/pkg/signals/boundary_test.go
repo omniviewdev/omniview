@@ -45,6 +45,20 @@ func hubtestAllowed() []string {
 	}
 }
 
+// desktopAllowed is what the window service imports: the hub and its frames, the identity of a window, the strict decoder of a request and the host's error. It reaches the resource
+// controller and the plugins only through the ports the host gives it, so it imports no Wails package and no plugin.
+func desktopAllowed() []string {
+	return []string{
+		sdkPkg + "signals",
+		sdkPkg + "resource/v2",
+		backend + "access",
+		backend + "apperror",
+		backend + "invocation",
+		backend + "signals",
+		backend + "transportjson",
+	}
+}
+
 // outsideTheBoundary returns the imports of source that are neither the standard library nor in allowed.
 func outsideTheBoundary(t *testing.T, name string, source any, allowed []string) []string {
 	t.Helper()
@@ -66,7 +80,7 @@ func outsideTheBoundary(t *testing.T, name string, source any, allowed []string)
 
 func outsideDirectory(t *testing.T, dir string) []string {
 	t.Helper()
-	hub, doubles := hubAllowed(), hubtestAllowed()
+	hub, doubles, desktop := hubAllowed(), hubtestAllowed(), desktopAllowed()
 	checked := 0
 	var outside []string
 	err := filepath.WalkDir(dir, func(file string, entry os.DirEntry, walkErr error) error {
@@ -78,8 +92,11 @@ func outsideDirectory(t *testing.T, dir string) []string {
 		}
 		checked++
 		allowed := hub
-		if filepath.Dir(file) == filepath.Join(dir, "hubtest") {
+		switch filepath.Dir(file) {
+		case filepath.Join(dir, "hubtest"):
 			allowed = doubles
+		case filepath.Join(dir, "desktop"):
+			allowed = desktop
 		}
 		if imports := outsideTheBoundary(t, file, nil, allowed); len(imports) != 0 {
 			t.Logf("%s imports %q outside the boundary", file, imports)
@@ -126,4 +143,13 @@ func TestTheBoundaryFailsOnWhatItForbids(t *testing.T) {
 	}
 	allowed := "package x\n\nimport (\n\t_ \"fmt\"\n\t_ " + strconv.Quote(backend+"access") + "\n)\n"
 	require.Empty(t, outsideTheBoundary(t, "x.go", allowed, hubAllowed()))
+	for _, path := range []string{
+		"github.com/wailsapp/wails/v3/pkg/application",
+		backend + "plugin/resource",
+		backend + "plugin/signalsprovider",
+		"github.com/omniviewdev/omniview/internal/telemetry",
+	} {
+		source := "package x\n\nimport _ " + strconv.Quote(path) + "\n"
+		require.Equal(t, []string{path}, outsideTheBoundary(t, "x.go", source, desktopAllowed()), path)
+	}
 }

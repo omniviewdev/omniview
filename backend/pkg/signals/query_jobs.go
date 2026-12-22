@@ -10,6 +10,25 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
+// DrainTimeout bounds what [Hub.Close] waits for the calls that are inside a provider or a sink after it cancelled them.
+const DrainTimeout = 5 * time.Second
+
+// drain waits, for at most [DrainTimeout], until no call of the hub is inside a provider or a sink. A closed hub starts
+// no other. A provider that ignores its cancellation is left behind, so that it cannot hold the host's shutdown.
+func (h *Hub) drain() {
+	done := make(chan struct{})
+	go func() {
+		h.work.Wait()
+		close(done)
+	}()
+	bound := time.NewTimer(DrainTimeout)
+	defer bound.Stop()
+	select {
+	case <-done:
+	case <-bound.C:
+	}
+}
+
 // Both Describe and Query consume one of the same four slots. A retired job is no longer joinable
 // and cannot publish, but only the goroutine that called the provider can give its slot back.
 type job struct {
@@ -106,7 +125,7 @@ func (h *Hub) dispatch() {
 			j.deadline = started.Add(limit)
 			j.ctx, j.cancel = context.WithDeadline(context.Background(), j.deadline)
 			h.jobs[j] = true
-			go h.run(j)
+			h.work.Go(func() { h.run(j) })
 		}
 	}
 	h.scheduleLocked()

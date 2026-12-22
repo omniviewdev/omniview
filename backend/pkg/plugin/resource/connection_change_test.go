@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -58,6 +59,193 @@ func TestEverySourceRetirementTellsTheChangeHook(t *testing.T) {
 	ctrl.pluginsMu.Unlock()
 	require.NoError(t, err)
 	require.Equal(t, [2]string{"plugin", "route"}, <-told)
+}
+
+// A watched list that keeps a connection's id and changes where its client goes retires the route, though no credential source is attached to say so: what was read through it
+// before is stale. A change of how the connection is shown retires nothing.
+func TestAWatchedConnectionThatPointsElsewhereIsRetired(t *testing.T) {
+	ctrl, provider, ref := profileFenceFixture(t)
+	listed := profileTestConnection("route", "A")
+	provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return []types.Connection{listed}, nil }
+	refresh := func() {
+		t.Helper()
+		_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+		require.NoError(t, err)
+	}
+	refresh()
+	admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "plugin", ref.Route, ref.Reference)
+	require.NoError(t, err)
+	told := make(chan [2]string, 4)
+	stop := ctrl.OnCatalogRetired(func(plugin, connection string) { told <- [2]string{plugin, connection} })
+	t.Cleanup(stop)
+
+	listed.Name = "another name"
+	refresh()
+	require.NoError(t, ctrl.ReferenceCurrent(admitted), "a name is not where a client goes")
+
+	listed = profileTestConnection("route", "B")
+	refresh()
+	require.Error(t, ctrl.ReferenceCurrent(admitted))
+	require.Equal(t, [2]string{"plugin", "route"}, <-told)
+}
+
+// A refresh or a load that fails empties the list the host holds. The last list that was listed successfully is still what was read through, so a connection that
+// points elsewhere, or is gone, when the listing works again is retired all the same.
+func TestAWatchedConnectionThatMovedWhileListingFailedIsRetired(t *testing.T) {
+	failures := map[string]func(t *testing.T, ctrl *controller, provider *mockProvider){
+		"failed refreshes": func(t *testing.T, ctrl *controller, provider *mockProvider) {
+			t.Helper()
+			listing := provider.ListConnectionsFunc
+			provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("listing failed") }
+			for range 2 {
+				_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+				require.Error(t, err)
+			}
+			provider.ListConnectionsFunc = listing
+		},
+		"a failed load": func(_ *testing.T, ctrl *controller, _ *mockProvider) {
+			ctrl.emptyConnections("plugin", ctrl.plugins["plugin"])
+		},
+	}
+	for name, fail := range failures {
+		for after, listedAfter := range map[string][]types.Connection{
+			"points elsewhere": {profileTestConnection("route", "B")},
+			"is gone":          {},
+		} {
+			t.Run(name+", then the connection "+after, func(t *testing.T) {
+				ctrl, provider, ref := profileFenceFixture(t)
+				listed := []types.Connection{profileTestConnection("route", "A")}
+				provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+				refresh := func() {
+					t.Helper()
+					_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+					require.NoError(t, err)
+				}
+				refresh()
+				admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "plugin", ref.Route, ref.Reference)
+				require.NoError(t, err)
+				fail(t, ctrl, provider)
+				require.Empty(t, ctrl.getConnections("plugin"), "the failure emptied the list")
+
+				listed = listedAfter
+				refresh()
+
+				require.Error(t, ctrl.ReferenceCurrent(admitted))
+			})
+		}
+	}
+}
+
+// What is read of a connection needs no reference of it (a signal of the whole connection), so a connection that left while the list was empty is retired by the
+// load that no longer lists it, and not only by a watch.
+func TestAConnectionThatALoadNoLongerListsAfterAFailureIsRetired(t *testing.T) {
+	failures := map[string]func(t *testing.T, ctrl *controller, provider *mockProvider){
+		"a failed refresh": func(t *testing.T, ctrl *controller, provider *mockProvider) {
+			t.Helper()
+			listing := provider.ListConnectionsFunc
+			provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("listing failed") }
+			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+			require.Error(t, err)
+			provider.ListConnectionsFunc = listing
+		},
+		"a failed load": func(t *testing.T, ctrl *controller, provider *mockProvider) {
+			t.Helper()
+			loading := provider.LoadConnectionsFunc
+			provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("load failed") }
+			_, err := ctrl.loadConfiguredConnections(testInvocationContext(), "plugin")
+			require.Error(t, err)
+			provider.LoadConnectionsFunc = loading
+		},
+	}
+	for name, fail := range failures {
+		t.Run(name, func(t *testing.T) {
+			ctrl, provider := listedFixture(t, profileTestConnection("route", "A"))
+			told := make(chan [2]string, 4)
+			ctrl.OnCatalogRetired(func(plugin, connection string) { told <- [2]string{plugin, connection} })
+			fail(t, ctrl, provider.mock)
+			require.Empty(t, ctrl.getConnections("plugin"), "the failure emptied the list")
+			epoch := ctrl.plugins["plugin"].connectionLifecycleEpoch["route"]
+
+			provider.listed = nil
+			_, err := ctrl.loadConfiguredConnections(testInvocationContext(), "plugin")
+			require.NoError(t, err)
+
+			require.Greater(t, ctrl.plugins["plugin"].connectionLifecycleEpoch["route"], epoch)
+			require.Equal(t, [2]string{"plugin", "route"}, <-told)
+		})
+	}
+}
+
+// A connection that was started again while the listing failed is read through what the start answered, and through what was listed before: a listing that agrees with
+// only one of them retires it, and so does one that no longer lists it.
+func TestAConnectionStartedWhileListingFailedIsJudgedByEveryConfiguration(t *testing.T) {
+	for name, test := range map[string]struct {
+		started  types.Connection
+		route    string
+		listed   []types.Connection
+		failures int
+	}{
+		"listed as before the failure": {
+			started: profileTestConnection("route", "B"), route: "route", failures: 0,
+			listed: []types.Connection{profileTestConnection("route", "A")},
+		},
+		"listed as it was started": {
+			started: profileTestConnection("route", "B"), route: "route", failures: 0,
+			listed: []types.Connection{profileTestConnection("route", "B")},
+		},
+		"gone after a second failure": {
+			started: profileTestConnection("other", "A"), route: "other", failures: 1,
+			listed: []types.Connection{profileTestConnection("route", "A")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, provider := listedFixture(t, profileTestConnection("route", "A"))
+			fail := func() {
+				t.Helper()
+				listing := provider.mock.ListConnectionsFunc
+				provider.mock.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("listing failed") }
+				_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider.mock, ctrl.plugins["plugin"])
+				require.Error(t, err)
+				provider.mock.ListConnectionsFunc = listing
+			}
+			fail()
+			// A start puts the connection it answers in the list, whatever the list held.
+			ctrl.connsMu.Lock()
+			ctrl.connections["plugin"] = upsertEffectiveConnectionStatus(ctrl.connections["plugin"], test.started)
+			ctrl.connsMu.Unlock()
+			for range test.failures {
+				fail()
+			}
+			epoch := ctrl.plugins["plugin"].sourceEpoch[test.route]
+
+			provider.listed = test.listed
+			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider.mock, ctrl.plugins["plugin"])
+			require.NoError(t, err)
+
+			require.Greater(t, ctrl.plugins["plugin"].sourceEpoch[test.route], epoch)
+		})
+	}
+}
+
+type listedProvider struct {
+	mock   *mockProvider
+	listed []types.Connection
+}
+
+// listedFixture is a plugin whose native list, effective list and load all answer listed, which the host has listed once.
+func listedFixture(t *testing.T, listed ...types.Connection) (*controller, *listedProvider) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &listedProvider{mock: connectionOverlayTestProvider(), listed: listed}
+	answer := func(context.Context) ([]types.Connection, error) { return slices.Clone(provider.listed), nil }
+	provider.mock.ListConnectionsFunc = answer
+	provider.mock.NativeConnectionsFunc = answer
+	provider.mock.LoadConnectionsFunc = answer
+	provider.mock.setCatalog(lifecycleTestCatalog("objects"))
+	registerMockPlugin(ctrl, "plugin", provider.mock)
+	_, err := ctrl.loadConfiguredConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	return ctrl, provider
 }
 
 func fenceGet(ref ResolvedReference) HostGetRequest {

@@ -12,10 +12,29 @@ import (
 // It does not fetch a resource body or grant resource Get permission.
 type ReferenceAdmitter func(context.Context, string, string, resourcev2.AccessRoute, resourcev2.ResourceReference) (context.Context, error)
 
+// referenceFence is what an admitted context says of what admitted it, beside the source epoch: the run of the plugin.
+type referenceFenceKey struct{}
+
+type referenceFence struct {
+	plugin     string
+	generation *pluginState
+}
+
+// ReferenceCurrent is native-only. It says whether what admitted a reference is still there, for a context that
+// AdmitReference returned: the same run of the plugin, with the same source behind the route. A utility that reads after
+// it has admitted asks it before it uses the reference. It asks no plugin.
+func (c *controller) ReferenceCurrent(admitted context.Context) error {
+	fence, ok := admitted.Value(referenceFenceKey{}).(referenceFence)
+	if !ok {
+		return resourcev2.NewError("RESET_REQUIRED", "The reference was not admitted.")
+	}
+	return c.currentGeneration(admitted, fence.plugin, fence.generation)
+}
+
 // AdmitReference is native-only; utilities supply their actual fixed operation.
 func (c *controller) AdmitReference(ctx context.Context, operation string, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) (admitted context.Context, retErr error) {
 	switch operation {
-	case "exec.CreateSession", "logs.CreateSession", "networker.StartResourcePortForwardingSession", "metric.Query", "metric.Subscribe":
+	case "exec.CreateSession", "logs.CreateSession", "networker.StartResourcePortForwardingSession", "metric.Query", "metric.Subscribe", "signals.Read":
 	default:
 		return ctx, resourcev2.NewError("INVALID_REQUEST", "Unsupported resource reference utility operation.")
 	}
@@ -62,6 +81,7 @@ func (c *controller) AdmitReference(ctx context.Context, operation string, plugi
 	// Keep the original request lifetime. The temporary catalog acquisition
 	// context is canceled on return and must never own the utility operation.
 	admitted = context.WithValue(ctx, sourceEpochKey{}, captureCatalogAdmission(sessionCtx, generation).epoch)
+	admitted = context.WithValue(admitted, referenceFenceKey{}, referenceFence{plugin: pluginID, generation: generation})
 	admitted = resourcev2.WithCatalogRevision(admitted, catalog.Revision)
 	target := resourcev2.ReadTarget{Route: route, Provider: reference.Address.Provider, Authority: reference.Address.Authority, Type: reference.Address.Type, Scope: scope}
 	admitted, err = c.boundary.Reauthorize(admitted, referenceQueryTarget(pluginID, target, reference))

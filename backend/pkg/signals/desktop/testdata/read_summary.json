@@ -1,0 +1,68 @@
+{
+  "frames": [],
+  "noData": [],
+  "summaries": [
+    {
+      "header": {
+        "k": "series",
+        "v": [
+          1,
+          0
+        ],
+        "r": 0,
+        "f": [],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "subjects": [
+            {
+              "n": 0,
+              "pluginId": "alpha",
+              "route": {
+                "connection": "a"
+              },
+              "reference": {
+                "address": {
+                  "provider": "alpha",
+                  "authority": "authority-of-a",
+                  "type": "box",
+                  "scope": [],
+                  "id": "one"
+                }
+              },
+              "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"box\",[],\"one\"]"
+            }
+          ],
+          "window": {
+            "from": 946684740000000,
+            "to": 946684800000000
+          }
+        }
+      },
+      "signal": "load",
+      "unit": "none",
+      "labels": [
+        [
+          "part",
+          "main"
+        ]
+      ],
+      "rows": 3,
+      "gaps": 1,
+      "min": 1,
+      "max": 3,
+      "mean": 2,
+      "last": 3,
+      "lastAt": 946684800000000
+    }
+  ],
+  "nextCursor": "",
+  "truncated": {
+    "truncated": false,
+    "causes": []
+  }
+}
