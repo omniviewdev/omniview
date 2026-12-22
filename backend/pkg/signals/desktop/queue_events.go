@@ -24,8 +24,9 @@ const (
 	eventOrigin
 )
 
-// eventCommas is what a row of an events frame takes on the wire beside its texts and its numbers, at the least, in the four columns of its texts.
-const eventCommas = 4
+// eventRowBytes is what a row of an events frame takes on the wire beside its texts, at the least, so that leaving it out takes no less: a comma in each column of texts and
+// of times, and a digit and a comma in those of its severity, subject and count.
+const eventRowBytes = 12
 
 // identified says whether every event of a frame has an id that reaches a window as it is. Ids that are not UTF-8 would be written with the same replacement and be one
 // there, and the SDK takes them, so the queue refuses their frame.
@@ -48,14 +49,16 @@ type eventRows struct {
 	owner *item
 	// frame is the frame as it came, without its table entries and what was cut, or the rows of it that were left when most were replaced.
 	frame signals.Frame
-	// ids, texts and dead are of each row of frame: its id, the bytes of its texts on the wire, and whether a newer version has taken its place. rows is those that have not.
+	// ids, bytes and dead are of each row of frame: its id, the bytes that it takes on the wire at the least, and whether a newer version has taken its place. rows is those
+	// that have not.
 	ids   []string
-	texts []int
+	bytes []int
 	dead  []bool
 	rows  int
 	// subjects counts the rows that are not dead by their subject.
 	subjects map[uint32]int
-	// measured is the bytes of frame on the wire when it was written to know them, and deadBytes what the dead rows take from it, or less.
+	// measured is the bytes of frame on the wire when it was written to know them, or more, and what the payload is charged for it: all of it stays reachable until the dead
+	// rows are copied out. deadBytes is the bytes of those rows.
 	measured, deadBytes int
 	// wide says that two times of the frame are further apart than a window holds as one step, so that leaving a row out could make a frame that cannot be written. All of
 	// its rows are sent, and the window takes the newer version that follows.
@@ -71,14 +74,14 @@ type eventAt struct {
 // eventsItem takes the rows of an events frame, whose table entries and what was cut are kept apart, and writes it once to know what it costs.
 func (q *Queue) eventsItem(frame *signals.Frame) (*item, error) {
 	held := &eventRows{
-		owner: nil, frame: *frame, ids: make([]string, frame.Rows), texts: make([]int, frame.Rows), dead: make([]bool, frame.Rows), subjects: make(map[uint32]int),
+		owner: nil, frame: *frame, ids: make([]string, frame.Rows), bytes: make([]int, frame.Rows), dead: make([]bool, frame.Rows), subjects: make(map[uint32]int),
 		measured: 0, deadBytes: 0, wide: wide(&frame.Fields[eventTime]) || wide(&frame.Fields[eventLast]), rows: frame.Rows,
 	}
 	held.frame.Meta.Subjects, held.frame.Meta.Sources, held.frame.Meta.Truncated = nil, nil, signals.Cut()
 	fields := frame.Fields
 	for i := range frame.Rows {
 		held.ids[i] = string(fields[eventID].Bytes(i))
-		held.texts[i] = eventCommas + textLen(held.ids[i]) + textLen(fields[eventReason].Bytes(i)) + textLen(fields[eventMessage].Bytes(i)) +
+		held.bytes[i] = eventRowBytes + textLen(held.ids[i]) + textLen(fields[eventReason].Bytes(i)) + textLen(fields[eventMessage].Bytes(i)) +
 			textLen(fields[eventOrigin].Bytes(i))
 		held.subjects[fields[eventSubject].Refs[i]]++
 	}
@@ -185,15 +188,15 @@ func (q *Queue) supersedeLocked(next *eventRows) {
 	}
 }
 
-// killLocked takes one waiting version of an event out of its payload, and says whether that left its frame without a row. What the version was charged goes with it.
+// killLocked takes one waiting version of an event out of its payload, and says whether that left its frame without a row. Its bytes are charged while they are reachable: until
+// the frame goes, or is copied once its dead rows are more than half of it.
 func (q *Queue) killLocked(at eventAt) bool {
 	held, row := at.rows, at.row
 	it := held.owner
 	q.countLocked(it, -1)
 	held.dead[row] = true
-	held.deadBytes += held.texts[row]
+	held.deadBytes += held.bytes[row]
 	held.rows--
-	it.size -= held.texts[row]
 	it.rows--
 	subject := held.frame.Fields[eventSubject].Refs[row]
 	if held.subjects[subject]--; held.subjects[subject] == 0 {
@@ -203,23 +206,24 @@ func (q *Queue) killLocked(at eventAt) bool {
 	delete(q.latest, held.ids[row])
 	switch {
 	case held.rows == 0:
-		it.size -= held.measured - held.deadBytes
-	case held.rows*halves < len(held.ids):
+		it.size -= held.measured
+	case held.deadBytes*halves > held.measured:
 		q.compactLocked(held)
 	}
 	q.countLocked(it, 1)
 	return held.rows == 0
 }
 
-// compactLocked makes the rows that are left of a frame ones of their own, so that the dead ones take no room.
+// compactLocked makes the rows that are left of a frame ones of their own, so that the dead ones take no room and are no longer charged.
 func (q *Queue) compactLocked(held *eventRows) {
 	keep := held.live()
-	ids, texts := make([]string, len(keep)), make([]int, len(keep))
+	ids, sizes := make([]string, len(keep)), make([]int, len(keep))
 	for i, row := range keep {
-		ids[i], texts[i] = held.ids[row], held.texts[row]
+		ids[i], sizes[i] = held.ids[row], held.bytes[row]
 	}
 	held.frame = selectedFrame(&held.frame, keep)
-	held.ids, held.texts, held.dead = ids, texts, make([]bool, len(keep))
+	held.ids, held.bytes, held.dead = ids, sizes, make([]bool, len(keep))
+	held.owner.size -= held.deadBytes
 	held.measured, held.deadBytes = held.measured-held.deadBytes, 0
 	q.indexLocked(held)
 }

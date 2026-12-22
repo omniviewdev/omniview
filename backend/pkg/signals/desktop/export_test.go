@@ -105,7 +105,6 @@ func recounted(it *item) item {
 			out.size += held.measured
 			for row, dead := range held.dead {
 				if dead {
-					out.size -= held.texts[row]
 					continue
 				}
 				out.rows++
@@ -160,6 +159,24 @@ func (q *Queue) HeldEntries() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.entries
+}
+
+// HeldEventStorage is the bytes of the columns that the events frames that wait keep reachable, and the bytes that the payloads with rows are charged.
+func (q *Queue) HeldEventStorage() (int, int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	reachable := 0
+	for _, it := range q.items {
+		for _, p := range it.parts {
+			if p.events == nil {
+				continue
+			}
+			for _, field := range p.events.frame.Fields {
+				reachable += cap(field.Blob)
+			}
+		}
+	}
+	return reachable, q.dataBytes
 }
 
 // HeldFrames are the events frames that wait to be sent as they came.

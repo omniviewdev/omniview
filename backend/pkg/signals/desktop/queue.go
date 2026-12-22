@@ -292,11 +292,18 @@ func (q *Queue) prepare(frame *signals.Frame) ([]*item, error) {
 	if err != nil || cut == nil {
 		return items, err
 	}
-	if len(items) == 0 {
-		items = []*item{newItem(itemRows)}
+	bound := q.limits.BatchBytes
+	if meta.Kind == signals.KindEvents {
+		bound = q.limits.MergedBytes
 	}
-	items[len(items)-1].cut = cut // It is told with the rows that it was said of.
-	return items, nil
+	// It is told with the rows that it was said of, and in a payload of its own when theirs has no room for it.
+	if n := len(items); n > 0 && items[n-1].charge()+cut.size+1 <= bound {
+		items[n-1].cut = cut
+		return items, nil
+	}
+	alone := newItem(itemRows)
+	alone.cut = cut
+	return append(items, alone), nil
 }
 
 // rowItems writes the table entries and the rows of a frame of data.

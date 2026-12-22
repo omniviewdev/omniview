@@ -349,6 +349,91 @@ func TestACountOfDroppedRowsIsTakenAtItsWidest(t *testing.T) {
 	assert.GreaterOrEqual(t, desktop.CountBytes, len(widest)-1, "an entry and its comma")
 }
 
+// A frame is charged for what it keeps reachable: the texts of replaced events too, until they are copied out of it.
+func TestAWaitingEventsFrameIsChargedForWhatItKeepsReachable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue, window := held(t, nil)
+		f := &feed{}
+		large := strings.Repeat("m", 64<<10)
+		for i := range 20 {
+			require.True(t, queue.Frame(f.events(t, ev{"same", int64(2*i + 2), large}, ev{"new" + strconv.Itoa(i), int64(2*i + 1), "tiny"})))
+			recounted(t, queue)
+
+			reachable, charged := queue.HeldEventStorage()
+			require.LessOrEqual(t, reachable, 2*charged, "after frame %d: %d bytes are reachable and %d charged", i, reachable, charged)
+		}
+
+		close(window.gate)
+		drain(queue, window)
+
+		assert.Len(t, window.column("id"), 21)
+		queue.Close()
+	})
+}
+
+func longLine(t *testing.T, f *feed, text int) signals.Frame {
+	t.Helper()
+	return f.logs(t, 0, ln{0, strings.Repeat("x", text)})
+}
+
+// longEvents is a frame of so many events that no message of theirs is past what one may be.
+func longEvents(t *testing.T, f *feed, text int) signals.Frame {
+	t.Helper()
+	events := make([]ev, 32)
+	for i := range events {
+		events[i] = ev{id: "e" + strconv.FormatUint(f.seq, 10) + "-" + strconv.Itoa(i), at: int64(len(events) - i), message: strings.Repeat("x", text/len(events))}
+	}
+	return f.events(t, events...)
+}
+
+// The note of what was cut goes on its own when the payload that it was said of has no room for it.
+func TestTheNoteOfWhatWasCutDoesNotTakeAPayloadPastItsBound(t *testing.T) {
+	const bound = 1 << 20
+	for name, test := range map[string]struct {
+		small func(*desktop.QueueLimits)
+		frame func(*testing.T, *feed, int) signals.Frame
+	}{
+		"lines":  {small: func(*desktop.QueueLimits) {}, frame: longLine},
+		"events": {small: func(l *desktop.QueueLimits) { l.MergedBytes = bound }, frame: longEvents},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				queue, window, _ := newQueue(t, test.small)
+				f := &feed{}
+				var first signals.Frame
+				if name == "lines" {
+					first = f.line(t, "first")
+				} else {
+					first = f.events(t, ev{"first", 1, "once"})
+				}
+				require.True(t, queue.Frame(first))
+				time.Sleep(time.Second)
+				drain(queue, window)
+
+				// The frame is made to be a hundred bytes short of the bound with the envelope of a payload.
+				seq := f.seq
+				probe := encoded(t, test.frame(t, f, 0))
+				f.seq = seq
+				frame := test.frame(t, f, bound-100-probe-len(`{"seq":2,"type":"rows","frames":[]}`))
+				require.Less(t, encoded(t, frame), bound-100)
+				require.Greater(t, encoded(t, frame), bound-300)
+				frame.Meta.Truncated = signals.Cut(signals.CauseUTF8)
+				require.True(t, queue.Frame(frame))
+				time.Sleep(time.Second)
+				drain(queue, window)
+
+				assert.LessOrEqual(t, window.longest(), bound)
+				var causes []signals.Cause
+				for _, got := range window.read() {
+					causes = append(causes, got.Meta.Truncated.Causes...)
+				}
+				assert.Contains(t, causes, signals.CauseUTF8)
+				queue.Close()
+			})
+		})
+	}
+}
+
 // A payload is held to its bound as it is on the wire, its envelope and what its frame says of itself included.
 func TestTwoLinesThatOnlyFitWithoutTheirFrameGoApart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
