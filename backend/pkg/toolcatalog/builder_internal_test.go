@@ -270,6 +270,90 @@ func TestABuildIndexesTheThreeLanes(t *testing.T) {
 	assert.True(t, find.TrustedRead)
 }
 
+// A generation carries what was read for it, which a consumer projects: the connections, the actions of each route as the
+// source answered them, and the families' tools. A change of a family keeps the reads of the generation before.
+func TestAGenerationCarriesWhatWasReadForIt(t *testing.T) {
+	source := newFakeSource()
+	refused := pluginAction("Bad-ID")
+	source.add(fixturePlugin, pluginAction("check"), refused, connectionAction("drain"))
+	source.inventory.Lent = []Loan{{Consumer: fixturePlugin, Owner: otherPlugin, Connection: "lent", Started: true}}
+	family := &fakeFamily{tools: []HostTool{hostFixture("omniview/graph.find.v1")}}
+	b := newBuilder(t, source, family)
+	b.Build(t.Context())
+
+	full := b.Snapshot()
+	require.Equal(t, uint64(1), full.Reads)
+	require.Equal(t, source.inventory, full.Inventory)
+	require.Equal(t, map[string][][]sdkaction.Descriptor{
+		fixturePlugin: {{pluginAction("check"), refused}, {connectionAction("drain")}},
+	}, full.Actions, "the refused ones too: a consumer says why they are not offered")
+	require.Equal(t, []Family{{ID: "omniview", Name: "Omniview", Tools: full.Families[0].Tools}}, full.Families)
+	require.Len(t, full.Families[0].Tools, 1)
+
+	release := source.holdReads()
+	family.set()
+	changed := b.Snapshot()
+	require.Equal(t, full.Generation+1, changed.Generation)
+	require.Equal(t, full.Reads, changed.Reads)
+	require.Equal(t, full.Inventory, changed.Inventory)
+	require.Equal(t, full.Actions, changed.Actions)
+	require.Empty(t, changed.Families[0].Tools)
+	release()
+	b.Wait()
+	require.Equal(t, uint64(2), b.Snapshot().Reads)
+}
+
+// The readiness that a failed read keeps is in the inventory that the generation carries.
+func TestAGenerationCarriesTheRetainedReadiness(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}, Transient: true}
+	b.Build(t.Context())
+	require.Equal(t, map[string][]string{fixturePlugin: {"c1"}}, b.Snapshot().Inventory.Connected)
+	require.False(t, b.Snapshot().Inventory.Complete)
+}
+
+func TestAHostEntryIsFoundByItsID(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"))
+	family := &fakeFamily{tools: []HostTool{hostFixture("omniview/graph.find.v1"), hostFixture("omniview/graph.path.v1")}}
+	b := newBuilder(t, source, family)
+	b.Build(t.Context())
+	entry, ok := b.Snapshot().HostEntry("omniview/graph.path.v1")
+	require.True(t, ok)
+	require.Equal(t, "omniview/graph.path.v1", entry.ID)
+	for _, id := range []string{"omniview/graph.walk.v1", "fixture-plugin/plugin-action/check", ""} {
+		_, ok = b.Snapshot().HostEntry(id)
+		require.False(t, ok, id)
+	}
+}
+
+// Wait returns once what was asked for is built and told.
+func TestWaitReturnsOnceTheBuildsAskedForAreTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newFakeSource()
+		b := New(Options{Source: source})
+		defer b.Close()
+		var told atomic.Int32
+		b.Subscribe(func(Snapshot) { told.Add(1) })
+		release := source.holdReads()
+		b.Request()
+		done := make(chan struct{})
+		go func() { defer close(done); b.Wait() }()
+		synctest.Wait()
+		select {
+		case <-done:
+			assert.Fail(t, "Wait returned while a build was held")
+		default:
+		}
+		release()
+		<-done
+		require.Equal(t, int32(1), told.Load())
+	})
+}
+
 func TestAnEntryGivesACopyOfItsDescriptor(t *testing.T) {
 	source := newFakeSource()
 	declared := pluginAction("check")
@@ -300,7 +384,7 @@ func TestASignalDuringABuildCausesExactlyOneMoreRead(t *testing.T) {
 		b.Request()
 	}
 	release()
-	b.wg.Wait()
+	b.Wait()
 	assert.Equal(t, 2, source.inventoryReads)
 	assert.Equal(t, int64(1), generations.Load(), "the pass that a signal overtook publishes nothing")
 }
@@ -323,7 +407,7 @@ func TestAPassThatASignalOvertookDoesNotUseTheReadiness(t *testing.T) {
 	b.Request()
 	release()
 	<-done
-	b.wg.Wait()
+	b.Wait()
 	require.Equal(t, [][]string{{"c1"}}, published, "one generation, which kept the readiness")
 	require.Equal(t, 3, source.inventoryReads, "the synchronous build reads again, and the loop has nothing left to do")
 }
@@ -341,7 +425,7 @@ func TestASignalThatACancelledBuildOvertookIsNotLost(t *testing.T) {
 	cancel()
 	release()
 	<-done
-	b.wg.Wait()
+	b.Wait()
 	require.Equal(t, uint64(1), b.Snapshot().Generation)
 }
 
@@ -361,7 +445,7 @@ func TestASignalWhileTheGenerationIsMadeStopsItsPublication(t *testing.T) {
 	generation, partial := b.Snapshot().Generation, b.partial
 	b.publish.Unlock()
 	b.build.Unlock()
-	b.wg.Wait()
+	b.Wait()
 
 	assert.False(t, finished, "the pass reads again")
 	assert.Equal(t, uint64(1), generation, "nothing is published")
@@ -555,7 +639,7 @@ func TestASubscriberMayBuildAndChangeTheHost(t *testing.T) {
 		}
 	})
 	b.Build(t.Context())
-	b.wg.Wait()
+	b.Wait()
 	require.IsIncreasing(t, seen)
 	require.Equal(t, seen[len(seen)-1], b.Snapshot().Generation)
 	require.Equal(t, []string{"omniview/graph.find.v1"}, last)
@@ -654,7 +738,7 @@ func TestAHostChangeIsPublishedBeforeItsCallbackReturns(t *testing.T) {
 
 	release()
 	<-done
-	b.wg.Wait()
+	b.Wait()
 	assert.Equal(t, want[1:], ids(b.Snapshot().Entries))
 }
 
@@ -679,7 +763,7 @@ func TestSubscribersSeeTheGenerationsInOrderOneAtATime(t *testing.T) {
 		go func() { defer group.Done(); family.set(hostFixture("omniview/fixture.t" + strconv.Itoa(i) + ".v1")) }()
 	}
 	group.Wait()
-	b.wg.Wait()
+	b.Wait()
 	require.Equal(t, last, b.Snapshot().Generation)
 }
 
@@ -716,7 +800,7 @@ func TestCloseReturnsOnlyAfterTheCallbacksEnded(t *testing.T) {
 	b.Request()
 	b.Build(t.Context())
 	family.set(hostFixture("omniview/graph.find.v1"))
-	b.wg.Wait()
+	b.Wait()
 	require.Equal(t, generation, b.Snapshot().Generation, "a closed builder publishes nothing")
 	b.Close()
 }

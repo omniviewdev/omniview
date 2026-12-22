@@ -175,7 +175,7 @@ func TestTheOutputSchemaIsCompiledOnceWithTheAdmittedDescriptor(t *testing.T) {
 	bare := toolInfo("alpha", "Alpha", sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}, toolcatalog.PluginKind)
 	require.Nil(t, bare.outputValidator)
 
-	catalog, calls := hostCatalog([]toolcatalog.HostTools{&fillFamily{}, &declaredOutputFamily{}})
+	catalog, calls := catalogOf([]toolcatalog.HostTools{&fillFamily{}, &declaredOutputFamily{}})
 	require.NotEmpty(t, calls)
 	var found bool
 	for _, tool := range catalog {

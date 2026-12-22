@@ -17,7 +17,7 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-var updateCatalogGolden = flag.Bool("update-catalog-golden", false, "rewrite testdata/relay_catalog.golden")
+var updateCatalogGolden = flag.Bool("update-catalog-golden", false, "rewrite testdata/relay_catalog.golden") //nolint:gochecknoglobals // a test flag
 
 // goldenHarness is a relay over both host families, the hub's actions with their own and borrowed connections, the grouped
 // resource tools, and every kind of refusal: a name conflict between two host tools and between a plugin's action and a
@@ -29,7 +29,7 @@ func goldenHarness(t *testing.T) *harness {
 	reserved := pluginAction("reserved", sdkaction.ScopeConnection, "")
 	reserved.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{connectionIDArg: {Type: sdkaction.SchemaString}})
 	declared["widgets"] = append(declared["widgets"], reserved, pluginAction("Bad-ID", sdkaction.ScopePlugin, ""))
-	declared["kubernetes"] = append(fixtureActions()["kubernetes"], taken)
+	declared["kubernetes"] = slices.Concat(fixtureActions()["kubernetes"], []sdkaction.Descriptor{taken})
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}
 	h, _ := newHubHarnessWith(t, declared, lent, func(o *Options) {
 		o.HostTools = []toolcatalog.HostTools{

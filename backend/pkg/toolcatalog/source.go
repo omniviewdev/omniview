@@ -35,6 +35,8 @@ type Inventory struct {
 	// Transient says that Connected is missing because of a failure that may pass: the builder then keeps the last
 	// readiness, once, for the connections that Configured still lists.
 	Transient bool
+	// Unread says that the source had nothing to read yet: the rest is no statement about the host's connections.
+	Unread bool
 }
 
 // Loan is one connection of Owner that Consumer may be granted.

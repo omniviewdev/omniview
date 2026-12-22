@@ -149,34 +149,47 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted}
 }
 
+// hostEntry is the entry of one tool of a family, or nil when nothing can run it: the published one when the tool is as it
+// was.
+func hostEntry(family string, tool *HostTool, previous []*Entry) *Entry {
+	if !Eligible(&tool.Descriptor) || tool.Handler == nil {
+		return nil
+	}
+	digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
+	if err != nil {
+		return nil
+	}
+	if entry := published(previous, tool.ID, digest); entry != nil && entry.Plugin == family {
+		return entry
+	}
+	admission, admitErr := Admit(family, tool.Descriptor, HostKind)
+	if admitErr != nil {
+		return nil
+	}
+	// The relay runs no host tool whose arguments it cannot check.
+	if _, inputErr := sdkaction.CompileSchema(*tool.ParamsSchema); inputErr != nil {
+		return nil
+	}
+	return newEntry(family, LaneHost, hostLocalName(tool.ID), &tool.Descriptor, digest, admission.MCPName)
+}
+
 // hostPart builds the part of the host's families.
-func hostPart(tools []familyTool, previous []*Entry, l limits, generation uint64) part {
-	candidates := make([]candidate, 0, len(tools))
+func hostPart(families []Family, previous []*Entry, l limits, generation uint64) part {
+	total := 0
+	for _, family := range families {
+		total += len(family.Tools)
+	}
+	candidates := make([]candidate, 0, total)
 	// claims counts the tools of each MCP name. Two host tools of one name are both refused.
-	claims := make(map[string]int, len(tools))
-	for i := range tools {
-		tool := &tools[i].tool
-		if !Eligible(&tool.Descriptor) || tool.Handler == nil {
-			continue
-		}
-		digest, err := sdkaction.DescriptorDigest(tool.Descriptor)
-		if err != nil {
-			continue
-		}
-		entry := published(previous, tool.ID, digest)
-		if entry == nil || entry.Plugin != tools[i].family {
-			admission, admitErr := Admit(tools[i].family, tool.Descriptor, HostKind)
-			if admitErr != nil {
-				continue
+	claims := make(map[string]int, total)
+	for _, family := range families {
+		for i := range family.Tools {
+			tool := &family.Tools[i]
+			if entry := hostEntry(family.ID, tool, previous); entry != nil {
+				claims[entry.mcpName]++
+				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
 			}
-			// The relay runs no host tool whose arguments it cannot check.
-			if _, inputErr := sdkaction.CompileSchema(*tool.ParamsSchema); inputErr != nil {
-				continue
-			}
-			entry = newEntry(tools[i].family, LaneHost, hostLocalName(tool.ID), &tool.Descriptor, digest, admission.MCPName)
 		}
-		claims[entry.mcpName]++
-		candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return claims[c.entry.mcpName] > 1 })
 	var omitted int

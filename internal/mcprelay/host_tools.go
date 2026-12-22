@@ -52,18 +52,18 @@ func compileHostCall(tool toolcatalog.HostTool, digest string, output *sdkaction
 // each of them by MCP name. A tool whose descriptor or schema is invalid, or
 // whose id is not a host id, is listed with its status, as a plugin's is, and
 // runs nothing.
-func hostCatalog(families []toolcatalog.HostTools) ([]ToolInfo, map[string]hostCall) {
+func hostCatalog(families []toolcatalog.Family) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
 	for _, family := range families {
-		// A copy: the family's slice is its own, and the relay may sort in two goroutines at once.
-		declared := slices.Clone(family.Tools())
+		// A copy: the slice is shared with every reader of the generation.
+		declared := slices.Clone(family.Tools)
 		sort.SliceStable(declared, func(i, j int) bool { return declared[i].ID < declared[j].ID })
 		for _, tool := range declared {
 			if !toolcatalog.Eligible(&tool.Descriptor) {
 				continue
 			}
-			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, toolcatalog.HostKind)
+			info := toolInfo(family.ID, family.Name, tool.Descriptor, toolcatalog.HostKind)
 			info.Host = true
 			info.nativeOperations = slices.Clone(tool.NativeOperations)
 			if info.Status == StatusOK {
@@ -96,7 +96,9 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 	r.mu.Lock()
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
-	if !ok || call.digest != t.descriptorDigest {
+	// The call runs the entry it was listed for: one that its family replaced or withdrew since runs nothing, from the
+	// moment the catalog holds that, also while the relay's publication of it is on its way.
+	if !ok || call.digest != t.descriptorDigest || !r.indexed(t) {
 		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
@@ -108,6 +110,12 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 		return hostSchemaFailure("result does not match the tool's schema", reply.Outcome), nil
 	}
 	return reply, err
+}
+
+// indexed says that the last generation of the tool catalog holds the host tool that t was listed for.
+func (r *Relay) indexed(t ToolInfo) bool {
+	entry, found := r.builder.Snapshot().HostEntry(t.Name)
+	return found && entry.Digest == t.descriptorDigest
 }
 
 func validHostToolJSON(schema *sdkaction.Validator, data []byte) bool {

@@ -35,7 +35,7 @@ func groupToolInfo(plugin, name string) ToolInfo {
 
 // goldenPipeline assembles a catalog as the relay does and says what each entry came to, and which host handlers remain.
 func goldenPipeline(plugins map[string][]sdkaction.Descriptor, families []toolcatalog.HostTools, groups []ToolInfo) ([]string, []string) {
-	hosted, calls := hostCatalog(families)
+	hosted, calls := catalogOf(families)
 	catalog := actionCatalog(plugins)
 	catalog = append(catalog, hosted...)
 	catalog = append(catalog, groups...)
@@ -177,10 +177,11 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 
 // A host tool the pass refuses cannot be called by its name: its handler is gone with its status.
 func TestARefusedHostToolCannotBeCalledByName(t *testing.T) {
-	hosted, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture.alone.v1")})
+	family := hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture.alone.v1")
+	hosted, calls := catalogOf([]toolcatalog.HostTools{family})
 	finalizeCatalog(hosted)
 	refuseHostCalls(hosted, calls)
-	relay := &Relay{hostCalls: calls}
+	relay := &Relay{hostCalls: calls, builder: indexOf(t, family)}
 	for _, info := range hosted {
 		_, err := relay.callHost(t.Context(), info, []byte(`{}`))
 		if info.Status == StatusOK {

@@ -245,11 +245,12 @@ func (r *Relay) currentInstructions() string {
 // instructionsChanged records that the source changed, and asks for the coalesced pass that composes.
 func (r *Relay) instructionsChanged() {
 	r.instructionsDirty.Store(true)
-	r.requestDiscovery()
+	r.builder.Request()
 }
 
-// Discovery holds resyncMu until all passes finish, including during shutdown. Bound the wait for the source by
-// the pass's own context. A stalled source can leave at most one outstanding read; it can never publish a late result.
+// A build of the tool catalog composes the instructions while the relay's source is read, and shutdown waits for the
+// build. Bound the wait for the source by the read's own context. A stalled source can leave at most one outstanding read;
+// it can never publish a late result.
 func (r *Relay) recomposeInstructions(ctx context.Context) {
 	if !r.instructionsDirty.Swap(false) {
 		return

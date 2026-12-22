@@ -261,10 +261,9 @@ func (s *spyListing) told() ([]string, []string) {
 	return added, gone
 }
 
-// settle waits until no discovery runs: the relay holds resyncMu from the moment that a discovery is asked for until the pass that runs last ends.
+// settle waits until no build of the catalog runs or is asked for, and the relay has published what the builds made.
 func settle(r *Relay) {
-	r.resyncMu.Lock()
-	defer r.resyncMu.Unlock()
+	r.builder.Wait()
 }
 
 // discoveryFixture is a relay on a clock that moves when the test says so, over a world that the test changes and that tells the relay of each change.
