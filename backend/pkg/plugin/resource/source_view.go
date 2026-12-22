@@ -649,24 +649,21 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	} else {
 		event.Upserts = records
 	}
-	// A projection pays for the event it actually receives. Check an indivisible record whose reservation
-	// exceeded a batch the same way, while the worker still holds its scratch charge.
-	if item.fields != nil || item.bytes > viewdata.BatchBytes {
-		size, err := sourceJSONSize(event)
-		if err != nil {
-			return event, err
-		}
-		if item.page == nil && item.bytes > viewdata.BatchBytes {
-			size += viewdata.ControlBytes
-		}
-		if size > viewdata.BatchBytes {
-			if item.page != nil {
-				return item.cutPage(event)
-			}
-			return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
-		}
-		item.bytes = size
+	// The reservation was a worst case, made before the row was encoded. The window pays for the event it actually receives.
+	size, err := sourceJSONSize(event)
+	if err != nil {
+		return event, err
 	}
+	if item.page == nil && item.bytes > viewdata.BatchBytes {
+		size += viewdata.ControlBytes // An indivisible record leaves room for its controls.
+	}
+	if size > viewdata.BatchBytes {
+		if item.page != nil {
+			return item.cutPage(event)
+		}
+		return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
+	}
+	item.bytes = size
 	return event, nil
 }
 
@@ -1336,9 +1333,7 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
-	// A one-record snapshot cannot display its row until snapshotEnd, even
-	// for a collection. Keep larger snapshots, resyncs and live changes paced.
-	firstSnapshot := true
+	// A snapshot cannot display its rows until snapshotEnd, so its end is never paced. Chunks, resets and live changes are.
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -1377,7 +1372,7 @@ func (v *sourceView) emitLoop() {
 						continue
 					}
 					item.event.Kind = "snapshot"
-					awaitEnd = firstSnapshot && len(v.snapshot) == 1
+					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
 					item.sensitive = v.snapshotSensitive
@@ -1390,8 +1385,7 @@ func (v *sourceView) emitLoop() {
 					v.snapshotChunks = v.snapshotChunks[1:]
 				} else {
 					item.event.Kind = "snapshotEnd"
-					immediate = firstSnapshot && len(v.snapshot) == 1
-					firstSnapshot = false
+					immediate = true
 					item.bytes = v.snapshotStatus.bytes
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.State = v.snapshotStatus.state
