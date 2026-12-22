@@ -74,7 +74,7 @@ export type GraphSceneNode = {
   /** The present flow node's own findings, not a roll-up or a status verdict. */
   readonly findings?: CanvasNode['findings'];
   /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
-  readonly rollup?: { readonly role: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
+  readonly rollup?: { readonly role?: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
   /** The worst failure and the number of failing descendants on this node's spine. */
   readonly failures?: { readonly role: StatusRole; readonly count: number };
   readonly mark: GraphMark | undefined;

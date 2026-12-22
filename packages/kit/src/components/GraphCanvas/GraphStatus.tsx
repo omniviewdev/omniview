@@ -5,7 +5,7 @@ import { tip } from '../TooltipHost';
 import type { GraphSceneNode } from './engine';
 import styles from './FlowCard.module.css';
 import { useProgressTarget } from './useProgressMotion';
-import { nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupLabel } from './words';
+import { nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupDescription } from './words';
 
 function failureDescription({ count, role }: NonNullable<GraphSceneNode['failures']>): string {
   return `${statusFailuresLabel(count)} (${statusRoleLabel(role)})`;
@@ -14,7 +14,7 @@ function failureDescription({ count, role }: NonNullable<GraphSceneNode['failure
 /** The ancestor's own observation and the failures below it are independent. */
 export function statusDescription(status: GraphSceneNode['status'], rollup: GraphSceneNode['rollup'], failures: GraphSceneNode['failures']): string | undefined {
   const own = rollup !== undefined
-    ? `${statusRoleLabel(rollup.role)}, ${statusRollupLabel(rollup.affected, rollup.total, rollup.observed)}`
+    ? statusRollupDescription(rollup)
     : status === undefined ? undefined : nodeStatusLabel(status);
   if (failures === undefined) {
     return own;

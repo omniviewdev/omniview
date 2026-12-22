@@ -530,10 +530,10 @@ function dependencies(): FlowGraph {
   return {
     groups: [],
     nodes: [
-      member('web', 'service', 'web', 'Orders failing', degraded),
-      member('gateway', 'gateway', 'api-gateway', 'Orders failing', degraded),
+      member('web', 'service', 'web', undefined, { ...degraded, reason: 'Orders failing' }),
+      member('gateway', 'gateway', 'api-gateway', undefined, { ...degraded, reason: 'Orders failing' }),
       member('orders', 'service', 'orders', undefined, { ...degraded, reason: 'Store unreachable' }),
-      member('inventory', 'service', 'inventory', 'Orders failing', degraded),
+      member('inventory', 'service', 'inventory', undefined, { ...degraded, reason: 'Orders failing' }),
       member('payments', 'service', 'payments', undefined),
       member('catalog', 'service', 'catalog', undefined),
       member('search', 'service', 'search', undefined),

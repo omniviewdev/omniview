@@ -1,3 +1,4 @@
+import type { GraphSceneNode } from './engine';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { countText } from '../Count/Count';
 import type { StatusRole } from '../Status';
@@ -229,18 +230,15 @@ export function nodeStatusLabel({ label, role }: NonNullable<CanvasNode['status'
   return source.toLowerCase() === meaning.toLowerCase() ? label : `${label} (${meaning})`;
 }
 
-export function statusRollupLabel(affected: number, total: number, observed: number): string {
-  const problems = `${String(affected)} of ${String(total)} not healthy`;
+/** The words of a fold's members. Without a role it claims no health: not all of them have that verdict. */
+export function statusRollupLabel({ role, affected, total, observed }: NonNullable<GraphSceneNode['rollup']>): string {
+  const problems = `${String(affected)} of ${String(total)} ${role === undefined ? 'with problems' : 'not healthy'}`;
   return observed < total ? `${problems}, ${String(observed)} of ${String(total)} observed` : problems;
 }
 
-/** What the count beside a stack or a summary shows. A part observation says so: its plain count would read as all of them being well. */
-export function statusRollupCount(affected: number, total: number, observed: number): string {
-  if (affected > 0) {
-    return `${String(affected)} of ${String(total)}`;
-  }
-
-  return observed < total ? `${String(observed)} of ${String(total)} observed` : String(total);
+export function statusRollupDescription(rollup: NonNullable<GraphSceneNode['rollup']>): string {
+  const label = statusRollupLabel(rollup);
+  return rollup.role === undefined ? label : `${statusRoleLabel(rollup.role)}, ${label}`;
 }
 
 /** The caller's reason, unless one of the `said` words is already the whole of it. */

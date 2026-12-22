@@ -17,7 +17,7 @@ import type { GraphZoom } from './levels';
 import { nodeStatus } from './status';
 import type { CanvasNode, GraphMark } from './types';
 import { useProgressTarget } from './useProgressMotion';
-import { FINDINGS_NOUN, nodeStatusLabel, statusRoleLabel, statusRollupCount, statusRollupLabel, unsaidReason, WORDS } from './words';
+import { FINDINGS_NOUN, nodeStatusLabel, statusRoleLabel, statusRollupLabel, unsaidReason, WORDS } from './words';
 
 type FlowCardProps = {
   readonly node: GraphSceneNode;
@@ -196,7 +196,8 @@ function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
   for (let i = 0; i < shown; i += 1) {
     const member = members.at(i)!;
     const status = member.status === undefined ? undefined : nodeStatus(member);
-    const description = `${member.label}, ${describe(member)}`;
+    const state = describe(member);
+    const description = [member.label, state, unsaidReason(member.reason, member.stateLabel, status?.label, ...state.split(/, | · /))].filter(Boolean).join(', ');
     cells.push(
       <span
         key={member.id}
@@ -251,8 +252,8 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const failures = available ? node.failures : undefined;
   const status = node.status === undefined ? undefined : nodeStatus(node);
   const role = aggregate?.role ?? status?.role;
-  const word = aggregate === undefined ? status?.label : statusRoleLabel(aggregate.role);
-  const statusText = word === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
+  const word = aggregate === undefined ? status?.label : aggregate.role === undefined ? undefined : statusRoleLabel(aggregate.role);
+  const statusText = word === undefined && aggregate === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
   // The reason leads: the line may be cut, and the kind repeats the icon. What the card already says, by its status word or aloud by its state, is not said twice.
   const sublabel = node.fullSublabel ?? node.sublabel;
   const state = describe(node, activity);
@@ -308,15 +309,15 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               </span>
               {!full || small ? observation : null}
               {aggregate !== undefined && (stack || !full) ? (
-                // With nothing affected a ratio would read as "none ready": the plain count says how many there are.
+                // The number affected beside their glyph; with none, the total, since "0 of 12" reads as none ready. An eye struck out says that not all were observed: the words would cut the name and the status.
                 <span
-                  className={aggregate.affected === 0 ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
+                  className={aggregate.affected === 0 || aggregate.role === undefined ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
                   data-ov-part="status-rollup"
                   data-ov-role={aggregate.affected === 0 ? undefined : aggregate.role}
-                  {...dataAttributes(tip(statusRollupLabel(aggregate.affected, aggregate.total, aggregate.observed)))}
+                  {...dataAttributes(tip(statusRollupLabel(aggregate)))}
                 >
-                  {aggregate.affected === 0 ? null : <StatusGlyph role={aggregate.role} size={12} />}
-                  {statusRollupCount(aggregate.affected, aggregate.total, aggregate.observed)}
+                  {aggregate.affected > 0 && aggregate.role !== undefined ? <StatusGlyph role={aggregate.role} size={12} /> : aggregate.observed < aggregate.total ? <Icon name="eye-off" size={12} /> : null}
+                  {aggregate.affected > 0 ? `${String(aggregate.affected)} of ${String(aggregate.total)}` : String(aggregate.total)}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
@@ -324,7 +325,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
             {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
             {full && stack && members !== undefined ? <MemberGrid members={members} /> : null}
             {full && form === 'summary' && aggregate !== undefined ? (
-              <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate.affected, aggregate.total, aggregate.observed)}</span>
+              <span className={styles.detail} data-ov-part="status-rollup">{statusRollupLabel(aggregate)}</span>
             ) : full && form === 'summary' && rollup !== undefined ? <span className={styles.detail}>{rollup.summary}</span> : null}
             {findings === undefined ? null : <Findings findings={findings} />}
             {failures === undefined ? null : <FailurePip failures={failures} />}

@@ -421,7 +421,7 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
   const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
   if (node !== undefined) {
     const kind = kinds[node.kind]?.label ?? node.kind;
-    const detail = [kind, node.sublabel, node.stateLabel ?? node.activity].filter(Boolean).join(' · ');
+    const detail = [kind, node.reason, node.sublabel, node.stateLabel ?? node.activity].filter(Boolean).join(' · ');
     return <><strong>{node.label}</strong><span>{detail}</span></>;
   }
 
@@ -933,7 +933,7 @@ function LiveWord({ status, on }: { readonly status: Observed | undefined; reado
 function StatusInspection({ graph, nodeId, edgeId, on }: { readonly graph: SampleGraph; readonly nodeId: string | undefined; readonly edgeId: string | undefined; readonly on: boolean }) {
   const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
   if (node !== undefined) {
-    const recorded = [FLOW_KINDS[node.kind]?.label ?? node.kind, node.sublabel, node.stateLabel].filter(Boolean).join(' · ');
+    const recorded = [FLOW_KINDS[node.kind]?.label ?? node.kind, node.reason, node.sublabel, node.stateLabel].filter(Boolean).join(' · ');
     return (
       <>
         <strong>{node.label}</strong>

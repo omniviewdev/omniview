@@ -2075,7 +2075,7 @@ export type GraphSceneNode = {
     readonly chips?: CanvasNode['chips'];
     readonly findings?: CanvasNode['findings'];
     readonly rollup?: {
-        readonly role: StatusRole;
+        readonly role?: StatusRole;
         readonly affected: number;
         readonly observed: number;
         readonly total: number;

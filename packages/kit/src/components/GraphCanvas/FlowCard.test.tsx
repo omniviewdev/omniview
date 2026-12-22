@@ -166,9 +166,26 @@ describe('what a card says at a glance', () => {
     const { container, rerender } = render(<FlowCard node={node(3, 12)} zoom="full" onImageError={vi.fn()} />);
     const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
     expect(count().textContent).toBe('3 of 12');
+    expect(count().querySelector('[data-ov-glyph="eye-off"]')).toBeNull();
     rerender(<FlowCard node={node(0, 3)} zoom="full" onImageError={vi.fn()} />);
-    expect(count().textContent).toBe('3 of 12 observed');
+    // The total and a mark that not all were seen: the words would cut the stack's name and status.
+    expect(count().textContent).toBe('12');
+    expect(count().querySelector('[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(count().getAttribute('data-ov-tip')).toBe('0 of 12 not healthy, 3 of 12 observed');
     expect(screen.getByRole('img', { name: /3 of 12 observed/ })).toBeTruthy();
+  });
+
+  it('claims no health for a stack whose members do not all have that verdict', () => {
+    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 5, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
+    const stack = screen.getByRole('img', { name: /0 of 5 with problems/ });
+    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|observed/i);
+    expect(stack.querySelector('[data-ov-part="status-rollup"]')!.textContent).toBe('5');
+    expect(stack.querySelector('[data-ov-glyph="status-success"]')).toBeNull();
+  });
+
+  it('says a member’s reason in the tip of its square', () => {
+    const { container } = render(<FlowCard node={folded('stack', [{ ...member(0, 'error'), reason: 'Cannot reach replica' }])} zoom="full" onImageError={vi.fn()} />);
+    expect(container.querySelector('[data-ov-member]')!.getAttribute('data-ov-tip')).toContain('Cannot reach replica');
   });
 
   it('counts a stack with nothing affected plainly, and otherwise names the number affected beside the glyph', () => {
