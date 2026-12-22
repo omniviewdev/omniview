@@ -257,7 +257,7 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
 /**
  * Values over time (the mock's `H.line`): a line for each series on a time axis, runs broken at the gaps, an optional area, dashed threshold lines with their words, a value axis of
  * three or four round ticks (from zero unless given), time ticks on round instants of the zone, and a key. It is one image named by `label` and each series' latest, lowest and highest
- * value; a tip over each instant says its time and every series' value there. Points are the runtime's prepared metric points as they are; a `null` is a gap, never a zero. With no
+ * value by default. Controlled inspection replaces the automatic summary and hover tips with prepared readings. A `null` is a gap, never a zero. With no
  * value at all the plot says so. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon activity
@@ -266,7 +266,8 @@ export function LineChart({ label, series, range, format, min, max, thresholds, 
   const summary = inspection?.summary;
   const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, legend, zone }, summary),
     [label, series, range, format, min, max, thresholds, legend, zone, summary]);
-  const marks = useMemo(() => annotations && annotationLayers(label, annotations, plot), [label, annotations, plot]);
+  const { start, end } = plot;
+  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="line-chart">
@@ -284,6 +285,8 @@ export function LineChart({ label, series, range, format, min, max, thresholds, 
     </div>
   );
 }
+
+const projectTime = (start: number, end: number) => (time: number) => ((time - start) / (end - start)) * SCALE;
 
 // Keep the series scan, ticks, traces and legend independent of both controlled selections.
 function preparePlot({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, legend, zone = 'local' }: LineChartProps, summary: string | undefined) {
@@ -320,13 +323,14 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
   const rangeEnd = range !== undefined && Number.isFinite(range.endMs) ? range.endMs : undefined;
   const start = rangeStart ?? (first <= last ? first : 0);
   const end = rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE);
-  const xOf = (time: number) => ((time - start) / (end - start)) * SCALE;
+  const xOf = projectTime(start, end);
   const yOf = (value: number) => ((axis.top - value) / (axis.top - axis.bottom)) * SCALE;
   const at = (value: number) => share((value - axis.bottom) / (axis.top - axis.bottom));
   const base = round(yOf(Math.min(Math.max(0, axis.bottom), axis.top)));
   const valueTexts = tickTexts(axis.ticks, format);
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
-  const name = `${label}: ${summary ?? [...(hasData ? series.map((one) => summaryOf(one, format)) : ['no data']), ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
+  const descriptions = summary === undefined ? (hasData ? series.map((one) => summaryOf(one, format)) : ['no data']) : [summary];
+  const name = `${label}: ${[...descriptions, ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
   const showLegend = legend ?? (series.length > 1 || thresholds.length > 0);
   const keyItems: LegendItem[] = [
     ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: one.dashed === true ? 'dashed' : 'line' })),
@@ -353,10 +357,10 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
             <line key={tick} className={index === 0 ? styles.baseline : styles.grid} x1={0} x2={SCALE} y1={round(yOf(tick))} y2={round(yOf(tick))} vectorEffect="non-scaling-stroke" data-ov-part={index === 0 ? 'baseline' : 'grid-line'} />
           ))}
           {series.map((one) => {
-            const trace = traceOf(one.points, xOf, yOf, base);
+            const trace = traceOf(one, xOf, yOf, base);
             return (
               <g key={one.id} className={styles.series} data-ov-part="series" data-ov-tone={one.tone}>
-                {one.area === true && trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
+                {trace.area !== '' ? <path className={styles.area} d={trace.area} data-ov-part="area" /> : null}
                 <path className={styles.line} d={trace.line} vectorEffect="non-scaling-stroke" data-ov-part="line" data-ov-dashed={one.dashed === true ? true : undefined} />
               </g>
             );

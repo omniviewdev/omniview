@@ -73,6 +73,21 @@ it('uses controlled, unsampled readings and no derived summary; navigation keeps
   expect(screen.queryByText('Missing')).toBeNull();
 });
 
+it('keeps threshold context, preserves shortcuts and commits the last touch before pointer leave', () => {
+  const onChange = vi.fn();
+  render(chart({ thresholds: [{ label: 'Budget 10', value: 10 }], inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
+  expect(screen.getByRole('img', { name: 'Work: Queue; Budget 10' })).toBeTruthy();
+  const slider = screen.getByRole('slider');
+  fireEvent.keyDown(slider, { key: 'End', metaKey: true });
+  fireEvent.keyDown(slider, { key: 'ArrowRight', isComposing: true });
+  expect(onChange).not.toHaveBeenCalled();
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+  fireEvent.pointerMove(slider, { clientX: 30, pointerType: 'touch' });
+  fireEvent.pointerUp(slider, { clientX: 98, pointerType: 'touch' });
+  fireEvent.pointerLeave(slider);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(200);
+});
+
 it('cancels queued work on a linked endpoint key and on withdrawal', () => {
   const onChange = vi.fn();
   const props = { inspection: { summary: 'Queue', stops, timeMs: 100, onChange } };

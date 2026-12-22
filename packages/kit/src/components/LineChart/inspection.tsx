@@ -90,7 +90,7 @@ export type ChartInspection = {
   readonly summary: string;
   /** In the plot window, strictly increasing. Include explicit stops for absent readings. */
   readonly stops: readonly ChartStop[];
-  /** A shared instant, not a series index. A withdrawn reading hides the cursor. */
+  /** Link charts with matching stop times. If this instant disappears, supply a new common time to restore inspection. */
   readonly timeMs: number;
   /** Share one stable callback across linked plots to coordinate pending pointer input. */
   readonly onChange: (timeMs: number) => void;
@@ -155,6 +155,10 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
   return (
     <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label} time`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={stop.text}
       onKeyDown={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+          return;
+        }
+
         let next: number;
         switch (event.key) {
           case 'Home': next = 0; break;
@@ -186,6 +190,12 @@ export function Cursor({ label, plot, inspection }: CursorProps) {
             pending.delete(onChange);
             point(element, clientX.current);
           });
+        }
+      }}
+      onPointerUp={event => {
+        if (event.pointerType === 'touch' || frame.current !== null) {
+          cancel();
+          point(event.currentTarget, event.clientX);
         }
       }}
       onPointerLeave={cancel} onPointerCancel={cancel}>

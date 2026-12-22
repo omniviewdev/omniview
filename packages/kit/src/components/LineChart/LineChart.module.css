@@ -272,6 +272,7 @@
   }
 
   .cursor {
+    overflow: clip;
     cursor: crosshair;
     touch-action: pan-y;
   }
@@ -285,9 +286,12 @@
   .guide {
     position: absolute;
     inset-block: 0;
-    left: clamp(0px, calc(var(--_at, 0) * 100%), 100% - 1px);
-    width: 1px;
-    background-color: var(--ov-fg);
+    left: 0;
+    width: 100%;
+    box-sizing: border-box;
+    border-left: 1px solid var(--ov-fg);
+    transform: translateX(min(calc(var(--_at, 0) * 100%), 100% - 1px));
+    pointer-events: none;
   }
 
   .reading {
@@ -295,6 +299,8 @@
     inset-block-start: var(--ov-spacing-4);
     inset-inline-start: var(--ov-spacing-4);
     max-inline-size: calc(100% - var(--ov-spacing-8));
+    max-block-size: calc(100% - var(--ov-spacing-8));
+    overflow: auto;
     box-sizing: border-box;
     padding: var(--ov-spacing-2) var(--ov-spacing-6);
     border-radius: var(--ov-radius-mark);
