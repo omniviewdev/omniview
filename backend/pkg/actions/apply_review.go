@@ -58,7 +58,7 @@ func (r *applyReview) message(write applyWrite) string {
 	if !write.previews {
 		message += " " + ApplyNoPreviewWarning
 	}
-	if len(r.server.changes) > 0 {
+	if len(r.server.changes) > 0 || r.server.unlisted() > 0 {
 		message += " " + ApplyStoresOtherWarning
 	}
 	if r.sent.merged > 0 {

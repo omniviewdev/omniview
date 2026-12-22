@@ -1517,6 +1517,21 @@ describe('the next window for an apply', () => {
     // What was asked for stays a list of its own.
     expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
   });
+
+  it('counts the differences of the server it does not list, with and without listed ones', async () => {
+    const context = { ...applyRun.context, unchecked: undefined };
+    const some = await showWire({ ...applyRun, context: { ...context, serverChanges: [{ path: '/a', op: 'add', after: '1' }], omittedServerChanges: 5 } });
+    let why = within(some.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (6)' })).toBeVisible();
+    expect(why.getByText('+5 more not shown')).toBeVisible();
+    cleanup();
+
+    const none = await showWire({ ...applyRun, context: { ...context, omittedServerChanges: 2 } });
+    why = within(none.prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (2)' })).toBeVisible();
+    expect(why.getByText('+2 more not shown')).toBeVisible();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
 });
 
 describe('the next window for a fix that says why', () => {
@@ -1861,6 +1876,8 @@ it.each([
   { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
   { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
   { problem: 'server changes that are not a list', overrides: { context: { ...fixRun.context, serverChanges: {} } } },
+  { problem: 'a negative count of server changes', overrides: { context: { ...fixRun.context, omittedServerChanges: -1 } } },
+  { problem: 'a count of server changes that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, omittedServerChanges: 1 } } },
   { problem: 'server changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, serverChanges: [{ path: '/a', op: 'add' }] } } },
   { problem: 'server changes beside a mark that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, serverChanges: [{ path: '/a', op: 'add' }] } } },
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },

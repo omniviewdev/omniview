@@ -74,7 +74,7 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [] } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0 } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   return (
@@ -96,11 +96,12 @@ function Why({ context }: { readonly context: RunContext }) {
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
       </div>
-      {serverChanges.length > 0 && <div className={styles.changes}>
-        <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length)})`}</Text>
-        <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
+      {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
+        <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
+        {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
           {serverChanges.map((change, index) => <ChangeItem key={index} change={change} words={serverWords} />)}
-        </ol>
+        </ol>}
+        {omittedServerChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedServerChanges)} more not shown`}</Text>}
       </div>}
       <dl className={styles.facts}>
         {(hasTitle || hasID) && <>

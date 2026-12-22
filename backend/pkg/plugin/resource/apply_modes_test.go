@@ -257,14 +257,32 @@ func TestApplyShowsWhatTheServerWouldStoreInstead(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
-// A dry run that answers another representation or revision than the object read cannot be read by the same privacy rules: it is refused, unshown.
+// A dry run answers the record the write would store: its revision may be another or none, and the revision sent with it holds the concurrency.
+func TestApplyAcceptsADryRunOfAnyRevision(t *testing.T) {
+	for name, revision := range map[string]*string{"a new revision": new("r2"), "no revision": nil} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, applyModes{dryRun: true})
+			provider.answers = func(record *resourcev2.Record) { record.SourceRevision = revision }
+			input := f.request(t, "r1", nil)
+			preview, err := f.previewApply(t, input)
+			require.NoError(t, err)
+			require.Empty(t, preview.Preview.Warnings)
+			_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+			require.NoError(t, err)
+			require.False(t, f.asked[0].Context.Unchecked)
+			require.Equal(t, new("r1"), provider.dryRuns[0].ExpectedRevision)
+			require.Len(t, f.mutations, 1)
+		})
+	}
+}
+
+// A dry run that answers another representation than the object read cannot be read by the same privacy rules: it is refused, unshown.
 func TestApplyRefusesADryRunOfAnotherFormOfTheObject(t *testing.T) {
 	for name, change := range map[string]func(*resourcev2.Record){
 		"representation": func(record *resourcev2.Record) {
 			record.Representation = resourcev2.Representation{ID: "summary", Revision: "r1"}
 		},
-		"revision":    func(record *resourcev2.Record) { record.SourceRevision = new("r2") },
-		"no revision": func(record *resourcev2.Record) { record.SourceRevision = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)
@@ -458,17 +476,84 @@ func TestApplyAsksOnlyWhereEveryChangeIsListed(t *testing.T) {
 	}
 }
 
-// The server's own differences are held to the same: one too many to list asks no one.
-func TestApplyAsksNoOneWhereTheServersDifferencesCannotAllBeListed(t *testing.T) {
+// The server's own differences never refuse an edit: up to the bound they are listed and the rest counted, one at a path that cannot be shown included.
+func TestApplyCountsTheServersDifferencesItDoesNotList(t *testing.T) {
 	f := newApplyFixture(t)
 	provider := f.withModes(t, applyModes{dryRun: true})
 	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
-		return echoed(request, bulk(resourcev2.MaxPatchChanges+1)), nil
+		members := bulk(resourcev2.MaxPatchChanges + 5)
+		members["\u0441ommand"] = str("x")
+		return echoed(request, members), nil
 	}
-	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-	require.Equal(t, "This edit changes more than can be shown for approval. Make a smaller edit.", requireAppError(t, err).Detail)
-	require.Empty(t, f.asked)
-	require.Empty(t, f.mutations)
+	input := f.request(t, "r1", nil)
+	preview, err := f.previewApply(t, input)
+	require.NoError(t, err)
+	require.Empty(t, preview.Preview.Blockers)
+	require.Len(t, preview.Server, sdkaction.MaxPreviewChanges)
+	require.Contains(t, preview.Preview.Warnings, fmt.Sprintf("%d more differences of the server's are not listed.", resourcev2.MaxPatchChanges+6-sdkaction.MaxPreviewChanges))
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Len(t, f.asked[0].Context.ServerChanges, resourcev2.MaxPatchChanges)
+	require.Equal(t, 6, f.asked[0].Context.OmittedServerChanges)
+	require.Contains(t, f.asked[0].Message, storesOther)
+
+	// Differences at paths that cannot be shown alone are still said.
+	f = newApplyFixture(t)
+	provider = f.withModes(t, applyModes{dryRun: true})
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return echoed(request, map[string]resourcev2.Value{"\u0441ommand": str("x")}), nil
+	}
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Empty(t, f.asked[0].Context.ServerChanges)
+	require.Equal(t, 1, f.asked[0].Context.OmittedServerChanges)
+	require.Contains(t, f.asked[0].Message, storesOther)
+}
+
+// entry is one object of a list that the server keeps in an order of its own.
+func entry(name, at string) resourcev2.Value {
+	return obj(map[string]resourcev2.Value{"manager": str(name), "time": str(at), "fields": str(strings.Repeat("ab ", 100))})
+}
+
+// A list of objects the server puts in another order is one difference, not a row for every member; a list it extends or edits in place is still listed
+// by what changed.
+func TestApplyShowsAReorderedListOfTheServersAsOneDifference(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stores resourcev2.Value
+		want   []sdkaction.Change
+	}{
+		"reordered": {
+			arr(entry("b", "1"), entry("a", "2"), entry("c", "1")),
+			[]sdkaction.Change{{Path: "/owners", Op: sdkaction.ChangeReplace}},
+		},
+		"edited in place": {
+			arr(entry("a", "2"), entry("b", "1"), entry("c", "1")),
+			[]sdkaction.Change{{Path: "/owners/0/time", Op: sdkaction.ChangeReplace, Before: `"1"`, After: `"2"`}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, applyModes{dryRun: true})
+			f.stored.Body.Map["owners"] = arr(entry("a", "1"), entry("b", "1"), entry("c", "1"))
+			provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+				return echoed(request, map[string]resourcev2.Value{"owners": tc.stores}), nil
+			}
+			preview, err := f.previewApply(t, f.request(t, "r1", map[string]resourcev2.Value{"owners": f.stored.Body.Map["owners"]}))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, preview.Server)
+		})
+	}
+	// An element the server puts in front is no reorder: what the list gains is read.
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	f.stored.Body.Map["owners"] = arr(entry("a", "1"), entry("b", "1"))
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return echoed(request, map[string]resourcev2.Value{"owners": arr(entry("z", "9"), entry("a", "1"), entry("b", "1"))}), nil
+	}
+	preview, err := f.previewApply(t, f.request(t, "r1", map[string]resourcev2.Value{"owners": f.stored.Body.Map["owners"]}))
+	require.NoError(t, err)
+	require.Contains(t, preview.Server, sdkaction.Change{Path: "/owners/0/manager", Op: sdkaction.ChangeReplace, Before: `"a"`, After: `"z"`})
 }
 
 // A change under a field whose values are hidden stops at that field: the names beneath it are no more shown than the values, in the list, the question,
@@ -526,18 +611,24 @@ func TestApplyMakesNoDryRunWhereNoQuestionCanBeAsked(t *testing.T) {
 	require.Empty(t, provider.dryRuns)
 }
 
-// A page's apply whose dry run the plugin refused is not sent to the plugin again for a while, and a refusal keeps no place among the questions.
+// A page's apply whose dry run the plugin refused answers the same edit with the same refusal for a while, without asking the plugin again. Another edit
+// is dry-run and asked: nobody declined anything. A refusal keeps no place among the questions.
 func TestAPagesRefusedDryRunIsNotRepeated(t *testing.T) {
 	f := newApplyFixture(t)
 	provider := f.withModes(t, applyModes{dryRun: true})
-	provider.stores = func(resourcev2.MutationRequest) (resourcev2.Value, error) {
-		return resourcev2.Value{}, resourcev2.NewError("INVALID_REQUEST", "no")
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if request.Input.Map["replicas"].Int == "3" {
+			return resourcev2.Value{}, resourcev2.NewError("INVALID_REQUEST", "no")
+		}
+		return request.Input, nil
 	}
 	service, window := pageApplyService(t, f)
-	require.Equal(t, "INVALID_REQUEST", requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil))).Code)
+	first := requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil)))
+	require.Equal(t, "INVALID_REQUEST", first.Code)
 	gets := f.gets
 	again := requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil)))
-	require.Equal(t, "DECLINED", again.Code)
+	require.Equal(t, "INVALID_REQUEST", again.Code)
+	require.Equal(t, first.Detail, again.Detail)
 	require.True(t, again.NotDispatched)
 	require.Len(t, provider.dryRuns, 1)
 	require.Equal(t, gets, f.gets, "the object is not read again either")
@@ -547,13 +638,14 @@ func TestAPagesRefusedDryRunIsNotRepeated(t *testing.T) {
 		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 		require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	}
-	provider.stores = nil
-	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-	require.NoError(t, err)
+
+	// The person fixes the refused value and saves again.
+	require.NoError(t, f.pageApply(window, t, service, f.request(t, "r1", map[string]resourcev2.Value{"replicas": num("2")})))
 	require.Len(t, f.asked, 1)
+	require.Len(t, f.mutations, 1)
 }
 
-// A withdrawal cancels a dry run in flight, and the record is not dry-run again for a while.
+// A withdrawal cancels a dry run in flight, and is remembered against nothing: the page that comes back saves as before.
 func TestAWithdrawalCancelsThePagesDryRun(t *testing.T) {
 	f := newApplyFixture(t)
 	provider := f.withModes(t, applyModes{dryRun: true})
@@ -568,10 +660,13 @@ func TestAWithdrawalCancelsThePagesDryRun(t *testing.T) {
 	}
 	require.Equal(t, "DECLINED", requireAppError(t, f.pageApply(window, t, service, input)).Code)
 	require.ErrorIs(t, during, context.Canceled)
-	require.Equal(t, "DECLINED", requireAppError(t, f.pageApply(window, t, service, input)).Code)
-	require.Len(t, provider.dryRuns, 1)
 	require.Empty(t, f.asked)
 	require.Empty(t, f.mutations)
+
+	provider.during = nil
+	require.NoError(t, f.pageApply(window, t, service, input))
+	require.Len(t, provider.dryRuns, 2)
+	require.Len(t, f.asked, 1)
 }
 
 // A run dry-runs once before it asks, asks with the changes it sends marked as previewed, and writes once.

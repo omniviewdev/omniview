@@ -145,6 +145,8 @@ type applyDiff struct {
 	merged int
 	// sensitive withholds every value, so that every map and list is followed by what differs inside it.
 	sensitive bool
+	// server says that this is the list of the server's differences from the edit, in which a list of objects put in another order is one change.
+	server bool
 	// scopes and encodes count the diff's work: the scopes it asked for and the values it encoded.
 	scopes, encodes int
 }
@@ -349,25 +351,23 @@ func (h *Hub) beginApplyQuestion(plan ApplyPlan) (*pendingConsent, error) {
 }
 
 // reviewDryRun adds what the plugin's dry run would store other than the edit, for a plugin that answers one of the write. A write the server refuses
-// in its dry run is not asked about.
+// in its dry run is not asked about. However much the server would do on its own, it never refuses the edit: what is not listed is counted.
 func reviewDryRun(ctx context.Context, plan ApplyPlan, write applyWrite, draft resourcev2.Value, review *applyReview) error {
 	if !write.previews {
 		return nil
-	}
-	if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged {
-		flight.markDryRun()
 	}
 	would, err := dryRunApply(ctx, plan, write.sent, draft)
 	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
+		// A dry run that was cancelled or withdrawn says nothing of the edit.
+		if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged && ctx.Err() == nil {
+			flight.refuseDryRun()
+		}
 		return err
 	}
-	review.server, review.checked = plan.diff(draft, would), true
-	if refusal := review.server.refusal(); refusal != "" {
-		return invalidApply(refusal)
-	}
+	review.server, review.checked = plan.serverDiff(draft, would), true
 	return nil
 }
 
@@ -465,7 +465,7 @@ func (h *Hub) askApply(pending *pendingConsent, place *seat, plan ApplyPlan, wri
 	reason := access.RunContext{
 		CheckID: "", CheckTitle: "", Message: "", Evidence: nil, Verification: "",
 		Changes: applyRows(review.sent.changes), OmittedChanges: 0, PreviewedAt: new(time.Now().UTC()), Unchecked: !review.checked,
-		ServerChanges: applyRows(review.server.changes),
+		ServerChanges: applyRows(review.server.changes), OmittedServerChanges: review.server.unlisted(),
 	}
 	confirmation.Context = &reason
 	err = h.askSeated(pending.ctx, place, confirmation)
@@ -544,10 +544,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 		if err != nil {
 			return none, err
 		}
-		review.server, review.checked = plan.diff(request.Input, would), true
-		if refusal := review.server.refusal(); refusal != "" {
-			blockers = append(blockers, refusal)
-		}
+		review.server, review.checked = plan.serverDiff(request.Input, would), true
 	}
 	if !write.previews {
 		warnings = append(warnings, ApplyNoPreviewWarning)
@@ -559,7 +556,7 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 	if err != nil {
 		return none, err
 	}
-	if more := review.server.omitted + len(review.server.changes) - len(server.Changes); more > 0 {
+	if more := review.server.unlisted() + len(review.server.changes) - len(server.Changes); more > 0 {
 		warnings = append(warnings, strconv.Itoa(more)+applyServerSuffix)
 	}
 	preview, err := applyPreview(review.sent, plan.Sensitive, blockers, warnings...)
@@ -644,7 +641,18 @@ func (plan ApplyPlan) diff(before, after resourcev2.Value) applyDiff {
 	return diff
 }
 
+// serverDiff is diff of what was asked for and what the server would store.
+func (plan ApplyPlan) serverDiff(asked, would resourcev2.Value) applyDiff {
+	var diff applyDiff
+	diff.sensitive, diff.server = plan.Sensitive, true
+	diff.walk("", plan.Privacy, asked, would)
+	return diff
+}
+
 func (d *applyDiff) full() bool { return len(d.changes) == maxApplyChanges }
+
+// unlisted counts the changes the list does not show.
+func (d *applyDiff) unlisted() int { return d.omitted + d.unshown }
 
 func (d *applyDiff) add(change sdkaction.Change) {
 	if d.full() {
@@ -667,6 +675,11 @@ func (d *applyDiff) walk(path string, scope ApplyScope, before, after resourcev2
 	case before.Kind == mcpMapKind && after.Kind == mcpMapKind:
 		d.walkMap(path, scope, before.Map, after.Map)
 	case before.Kind == applyListKind && after.Kind == applyListKind:
+		if d.server && reordered(before.List, after.List) {
+			shownBefore, shownAfter := d.sides(scope, before, after)
+			d.add(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownBefore, After: shownAfter})
+			return
+		}
 		d.walkList(path, scope, before.List, after.List)
 	case !sameValue(before, after):
 		d.replace(path, scope, before, after)
@@ -780,7 +793,7 @@ func (d *applyDiff) count(pathLen int, before, after resourcev2.Value, stored, k
 		d.omitted++
 	case before.Kind == mcpMapKind && after.Kind == mcpMapKind:
 		d.countMap(pathLen, before.Map, after.Map)
-	case before.Kind == applyListKind && after.Kind == applyListKind:
+	case before.Kind == applyListKind && after.Kind == applyListKind && (!d.server || !reordered(before.List, after.List)):
 		d.countList(pathLen, before.List, after.List)
 	default:
 		d.omitted++
@@ -841,11 +854,50 @@ func (d *applyDiff) countElement(parentLen, index int, before, after resourcev2.
 // replace lists a value replaced whole. Two sides that would read the same while the values differ (a number of another kind, a timestamp for a string)
 // are both withheld: no change shows two sides that read alike.
 func (d *applyDiff) replace(path string, scope ApplyScope, before, after resourcev2.Value) {
+	shownBefore, shownAfter := d.sides(scope, before, after)
+	d.list(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownBefore, After: shownAfter}, scope, before, after)
+}
+
+// sides is what a person reads of the two sides of a value replaced whole.
+func (d *applyDiff) sides(scope ApplyScope, before, after resourcev2.Value) (string, string) {
 	shownBefore, shownAfter := d.shown(scope, before), d.shown(scope, after)
 	if shownBefore != "" && shownBefore == shownAfter {
-		shownBefore, shownAfter = "", ""
+		return "", ""
 	}
-	d.list(sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: shownBefore, After: shownAfter}, scope, before, after)
+	return shownBefore, shownAfter
+}
+
+// reordered says that a list of objects of the same length holds one of them unchanged at another place: compared place by place it would read as a
+// change of every member of every element. A list that grows or shrinks is compared place by place, so that what it gains is read.
+func reordered(before, after []resourcev2.Value) bool {
+	if len(before) != len(after) || !allObjects(before) || !allObjects(after) {
+		return false
+	}
+	places := make(map[string]int, len(before))
+	for i := range before {
+		encoded, err := json.Marshal(before[i])
+		if err != nil {
+			return false
+		}
+		places[string(encoded)] = i
+	}
+	for i := range after {
+		if sameValue(before[i], after[i]) {
+			continue
+		}
+		encoded, err := json.Marshal(after[i])
+		if err != nil {
+			return false
+		}
+		if from, stored := places[string(encoded)]; stored && from != i {
+			return true
+		}
+	}
+	return false
+}
+
+func allObjects(values []resourcev2.Value) bool {
+	return !slices.ContainsFunc(values, func(value resourcev2.Value) bool { return value.Kind != mcpMapKind })
 }
 
 // list lists a change of a value that is not hidden, and then what is inside a side of it that is a map or a list and shows nothing: no change hides

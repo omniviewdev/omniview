@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -218,16 +219,35 @@ func (s *Service) runPageApply(ctx context.Context, principal invocation.Princip
 	return RunResult{Value: &null, Handle: "", Record: nil, Delete: nil}, nil
 }
 
-// pageDeclines is what the hub remembers of the declines of pages' runs: for each window and each action on each target, until when the same call is answered
-// as a denial without a question. The zero value is ready.
+// pageDeclines is what the hub remembers of pages' runs for a while: for each window and each action on each target, until when the same call is answered
+// without a question. It holds the declines, answered as a denial, or the refused dry runs of pages' applies, answered with their refusal; each has its own
+// bound, so that refusals never push a decline out. The zero value is ready.
 type pageDeclines struct {
-	mu    sync.Mutex
-	until map[pageDeclineKey]time.Time
+	mu   sync.Mutex
+	held map[pageDeclineKey]pageMemory
+}
+
+type pageMemory struct {
+	until time.Time
+	// refusal is what a refused dry run answered; a decline has none.
+	refusal *apperror.AppError
 }
 
 type pageDeclineKey struct {
 	principal invocation.Principal
 	place     string
+	// edit is the digest of what a refused dry run was asked about; a decline's is zero.
+	edit [sha256.Size]byte
+}
+
+// pageEditKeyOf names one edit of the place of key: the object's incarnation and the apply's input, the expected revision with it.
+func pageEditKeyOf(key pageDeclineKey, input ApplyRequest) (pageDeclineKey, bool) {
+	encoded, err := json.Marshal([]any{input.Reference.Incarnation, input.Input})
+	if err != nil {
+		return key, false
+	}
+	key.edit = sha256.Sum256(encoded)
+	return key, true
 }
 
 // pageDeclineKeyOf names what a page asks for, without its input or the incarnation it saw: asking again with other input is asking the same question. A request
@@ -262,30 +282,42 @@ func pageDeclineKeyOf(ctx context.Context, pluginID string, request resourcev2.A
 	if err != nil {
 		return none, false
 	}
-	return pageDeclineKey{principal: mark.window, place: string(place)}, true
+	return pageDeclineKey{principal: mark.window, place: string(place), edit: [sha256.Size]byte{}}, true
 }
 
 func (d *pageDeclines) holds(key pageDeclineKey, now time.Time) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return now.Before(d.until[key])
+	return now.Before(d.held[key].until)
 }
 
-func (d *pageDeclines) remember(key pageDeclineKey, now time.Time) {
+// refused is a copy of the refusal remembered for key, or nil.
+func (d *pageDeclines) refused(key pageDeclineKey, now time.Time) *apperror.AppError {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for held, until := range d.until {
-		if !now.Before(until) {
-			delete(d.until, held)
+	memory := d.held[key]
+	if !now.Before(memory.until) || memory.refusal == nil {
+		return nil
+	}
+	refusal := *memory.refusal
+	return &refusal
+}
+
+func (d *pageDeclines) remember(key pageDeclineKey, now time.Time, refusal *apperror.AppError) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for held, memory := range d.held {
+		if !now.Before(memory.until) {
+			delete(d.held, held)
 		}
 	}
-	if len(d.until) >= maxPageDeclines {
+	if len(d.held) >= maxPageDeclines {
 		return
 	}
-	if d.until == nil {
-		d.until = make(map[pageDeclineKey]time.Time)
+	if d.held == nil {
+		d.held = make(map[pageDeclineKey]pageMemory)
 	}
-	d.until[key] = now.Add(pageDeclineMemory)
+	d.held[key] = pageMemory{until: now.Add(pageDeclineMemory), refusal: refusal}
 }
 
 // pageDenied is the answer to a page's run that was not approved: the class of the person's decline, and the host's attestation that nothing was dispatched.
@@ -301,20 +333,20 @@ type pageApplyFlight struct {
 	nonce     string
 	pending   *pendingConsent
 	withdrawn bool
-	// dryRun says that the plugin was asked a dry run for it.
-	dryRun bool
+	// refusedDryRun says that the plugin's dry run of it answered a failure.
+	refusedDryRun bool
 }
 
-func (f *pageApplyFlight) markDryRun() {
+func (f *pageApplyFlight) refuseDryRun() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.dryRun = true
+	f.refusedDryRun = true
 }
 
-func (f *pageApplyFlight) dryRan() bool {
+func (f *pageApplyFlight) dryRunRefused() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.dryRun
+	return f.refusedDryRun
 }
 
 type pageApplyFlightKey struct{}
@@ -365,7 +397,7 @@ func (a *pageApplyFlights) begin(key pageDeclineKey, nonce string) (*pageApplyFl
 	if a.flights == nil {
 		a.flights = map[pageDeclineKey]*pageApplyFlight{}
 	}
-	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false, dryRun: false}
+	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false, refusedDryRun: false}
 	a.flights[key] = flight
 	return flight, func() {
 		a.mu.Lock()
@@ -404,6 +436,16 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	if named && h.pageDeclines.holds(key, h.registry.now()) {
 		return none, pageDenied(pageDeclinedText)
 	}
+	// An edit whose dry run was refused a moment ago is answered with that refusal: the plugin is not asked again, and another edit is.
+	var edit pageDeclineKey
+	var editNamed bool
+	if named {
+		if edit, editNamed = pageEditKeyOf(key, input); editNamed {
+			if refusal := h.pageRefusals.refused(edit, h.registry.now()); refusal != nil {
+				return none, refusal
+			}
+		}
+	}
 	var flight *pageApplyFlight
 	if named {
 		var release func()
@@ -419,13 +461,13 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	if err == nil {
 		return record, nil
 	}
-	var app *apperror.AppError
-	if named && flight != nil && flight.dryRan() && errors.As(err, &app) && app.NotDispatched {
-		// The plugin was asked a dry run and nothing was approved: the record is not dry-run again inside the memory window, whatever ended the run.
-		h.pageDeclines.remember(key, h.registry.now())
-	}
 	if flight != nil && flight.isWithdrawn() {
 		return record, pageDenied(pageWithdrawnText)
+	}
+	var app *apperror.AppError
+	if editNamed && flight != nil && flight.dryRunRefused() && errors.As(err, &app) {
+		h.pageRefusals.remember(edit, h.registry.now(), app)
+		return record, err
 	}
 	var expired expiredConfirmationError
 	switch {
@@ -436,7 +478,7 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 		return record, err
 	}
 	if named {
-		h.pageDeclines.remember(key, h.registry.now())
+		h.pageDeclines.remember(key, h.registry.now(), nil)
 	}
 	return record, err
 }
@@ -464,7 +506,7 @@ func (h *Hub) pageRun(ctx context.Context, pluginID string, input resourcev2.Act
 		return resourcev2.Value{}, err
 	}
 	if named {
-		h.pageDeclines.remember(key, h.registry.now())
+		h.pageDeclines.remember(key, h.registry.now(), nil)
 	}
 	return resourcev2.Value{}, err
 }

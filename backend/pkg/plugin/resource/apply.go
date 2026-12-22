@@ -100,9 +100,10 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if modes.previews || modes.previewsPatches {
 		plan.DryRun = func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
 			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, sent, descriptor, privacy)
-			// The privacy rules are the read object's: an answer of another representation or revision cannot be read by them, so none of it is.
-			if dryErr == nil && (record.Representation != stored.Representation || record.SourceRevision == nil || *record.SourceRevision != *stored.SourceRevision) {
-				return resourcev2.Record{}, resourcev2.NewError("UNSUPPORTED", "The plugin's dry run answered another form or revision of this object, so it cannot be shown.")
+			// The privacy rules are the read representation's: an answer of another cannot be read by them, so none of it is. Its revision is not compared:
+			// it is of the record the write would store, and the expected revision sent with the dry run holds the concurrency.
+			if dryErr == nil && record.Representation != stored.Representation {
+				return resourcev2.Record{}, resourcev2.NewError("UNSUPPORTED", "The plugin's dry run answered another form of this object, so it cannot be shown.")
 			}
 			return record, dryErr
 		}
