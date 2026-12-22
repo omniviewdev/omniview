@@ -517,12 +517,13 @@ func (item queuedSourceViewEvent) release(ledger *sourceWindowScratch) {
 // entire value, including when another pointer names one of its children.
 type sourceFieldMask map[string]sourceFieldMask
 
-func sourceFields(paths []string) sourceFieldMask {
-	if len(paths) == 0 {
+// sourceFields is the mask of what a projection takes of a body: nil takes all of it, and a mask that selects no member takes none.
+func sourceFields(projection viewdata.Projection) sourceFieldMask {
+	if !projection.CutsBody() {
 		return nil
 	}
 	root := make(sourceFieldMask)
-	for _, path := range paths {
+	for _, path := range projection.Fields {
 		node := root
 		path = strings.TrimPrefix(path, "/")
 		for {
@@ -622,7 +623,12 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 		if err != nil {
 			return event, err
 		}
-		item.fields.keep(&record.Body)
+		if !item.fields.keep(&record.Body) && item.projection.NoBody {
+			// Nothing of the body is named, or it is no map or list, which has no member for the mask to take out.
+			var empty resourcev2.Value
+			empty.Kind, empty.Map = packedSourceMapKind, map[string]resourcev2.Value{}
+			record.Body = empty
+		}
 		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
 			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,

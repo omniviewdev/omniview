@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { fitsUtf8, normaliseExtensionView, type ExtensionViewRoute } from '../../shell/core/tabs';
+import { namesOneObject, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 
 // What the page's address asks for, as the host names it: which plugin, which of its pages, the connection the user chose and the page's other parameters (the identity of the object a detail
 // page shows). The window opens with no URL (the native window loads `/` and cannot take a parameter), so every part is optional: an absent plugin is no request, an absent page is the plugin's
@@ -102,7 +103,15 @@ export function parseRoute(hash: string): HostRoute {
   // The query is decoded once, by URLSearchParams: decoding what it returns again would turn a connection that holds a literal percent escape (`north%2Fwest`, written `north%252Fwest`) into
   // another scope. The path's parts are encoded by `addressOf` with encodeURIComponent and are decoded once, by `decode`.
   const connection = parameters.get('connection');
-  return { plugin: decode(plugin), page: decode(page), connection: connection === null || connection === '' ? undefined : connection, params: paramsOf(parameters) };
+  const named = decode(page);
+  let params = paramsOf(parameters);
+  // A malformed address of an object keeps the type and names no object: its page says that it is not available.
+  if (named === SCHEMA_OBJECT_PAGE && !namesOneObject(parameters)) {
+    const { type } = params;
+    params = type === undefined ? NO_PARAMS : Object.freeze({ type });
+  }
+
+  return { plugin: decode(plugin), page: named, connection: connection === null || connection === '' ? undefined : connection, params };
 }
 
 /** What `addressOf` is asked for: a page of a plugin and the parameters that name its destination, the connection among them. A parameter with no value is left out. */

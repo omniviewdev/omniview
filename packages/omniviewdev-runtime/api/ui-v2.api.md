@@ -361,6 +361,8 @@ export interface BindingProjection {
     readonly facts?: readonly string[];
     // (undocumented)
     readonly fields?: readonly string[];
+    // (undocumented)
+    readonly noBody?: boolean;
 }
 
 // @public

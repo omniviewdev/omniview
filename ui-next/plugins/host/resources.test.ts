@@ -47,14 +47,58 @@ describe('the address of the page that shows a resource', () => {
     expect(parseRoute(href ?? '')).toEqual({ plugin: 'other', page: 'gadget', connection: 'north', params: { name: 'g' } });
   });
 
-  it('is none for a plugin that is not loaded, one that is not there, a kind its mapping gives no page for, and a page that does not show a resource', () => {
+  it('is none for a plugin that is not loaded, one that is not there, and a page that does not show a resource', () => {
     const loading: PluginEntry = { id: 'slow', name: 'Slow', phase: 'loading' };
     const { links } = openerOf([ready('acme'), loading]);
 
     expect(links.hrefOf(resource('slow', 'gadgets', 'g'))).toBeUndefined();
     expect(links.hrefOf(resource('absent', 'gadgets', 'g'))).toBeUndefined();
-    expect(links.hrefOf(resource('acme', 'gizmos', 'g'))).toBeUndefined();
     expect(links.hrefOf(resource('acme', 'sprockets', 's'))).toBeUndefined();
+  });
+
+  it('is the host\'s page of the object, in the owner\'s plugin, for a kind that the plugin maps to no page and no detail page claims', () => {
+    const { links } = openerOf([ready('acme'), ready('unmapped', acme())]);
+
+    expect(links.hrefOf(resource('acme', 'gizmos', 'g'))).toBe('#/acme/omniview.schema-object?type=gizmos&id=g&scope.bay=%3Deast&connection=north');
+    expect(links.hrefOf(resource('unmapped', 'gadgets', 'g'))).toBe('#/unmapped/omniview.schema-object?type=gadgets&id=g&scope.bay=%3Deast&connection=north');
+  });
+
+  it('keeps every dimension of the object\'s identity through the address, one with an empty value among them', () => {
+    const { links } = openerOf([ready('acme')]);
+    const base = resource('acme', 'gizmos', 'g');
+    const scoped: LinkedResource = { ...base, reference: { address: { ...base.reference.address, scope: [{ dimension: 'bay', value: '' }, { dimension: 'type', value: '=x' }] } } };
+
+    expect(parseRoute(links.hrefOf(scoped) ?? '')).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { 'type': 'gizmos', 'id': 'g', 'scope.bay': '=', 'scope.type': '==x' } });
+  });
+
+  it.each([
+    ['names a dimension twice', [{ dimension: 'bay', value: 'east' }, { dimension: 'bay', value: 'west' }]],
+    ['names a dimension with no name', [{ dimension: '', value: 'east' }]],
+    ['holds a value that is not text', [{ dimension: 'bay', value: 7 }]],
+    ['holds an entry that is not an object', ['bay']],
+  ])('is none for an identity whose scope %s', (_case, scope) => {
+    const { links } = openerOf([ready('acme')]);
+    const base = resource('acme', 'gizmos', 'g');
+    // A link is plugin data: its type says more than it holds to.
+    const malformed: unknown = { ...base, reference: { address: { ...base.reference.address, scope } } };
+
+    expect(links.hrefOf(malformed as LinkedResource)).toBeUndefined();
+  });
+
+  it('is none for a kind that a detail page of the plugin claims and its mapping gives no page for', () => {
+    const { links } = openerOf([ready('acme', contributionOf(() => undefined))]);
+
+    expect(links.hrefOf(resource('acme', 'gadgets', 'g'))).toBeUndefined();
+  });
+
+  it('is not taken from a detail page of another plugin, or of the same type of another provider', () => {
+    const { links } = openerOf([ready('acme'), ready('unmapped', acme())]);
+    const elsewhere = resource('acme', 'gadgets', 'g');
+    const foreign: LinkedResource = { ...elsewhere, reference: { address: { ...elsewhere.reference.address, provider: 'other' } } };
+
+    // acme claims gadgets of acme: the plugin beside it does not, and acme claims no gadgets of another provider.
+    expect(links.hrefOf(resource('unmapped', 'gadgets', 'g'))).toContain('omniview.schema-object');
+    expect(openerOf([ready('acme', contributionOf(() => undefined))]).links.hrefOf(foreign)).toContain('omniview.schema-object');
   });
 
   it('is none when the plugin\'s mapping throws, or names a page of another shape than a page of its own', () => {
@@ -113,7 +157,7 @@ describe('opening a resource', () => {
   it('opens nothing and says so when no page shows the resource', () => {
     const { links, open } = openerOf([ready('acme')]);
 
-    expect(links.open(resource('acme', 'gizmos', 'g'), undefined)).toBe('unavailable');
+    expect(links.open(resource('acme', 'sprockets', 's'), undefined)).toBe('unavailable');
     expect(links.open(resource('absent', 'gadgets', 'g'), CLICK)).toBe('unavailable');
     expect(open).not.toHaveBeenCalled();
   });

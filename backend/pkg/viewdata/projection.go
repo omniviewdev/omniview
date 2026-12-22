@@ -20,6 +20,7 @@ const (
 
 const (
 	memberFields      = "fields"
+	memberNoBody      = "noBody"
 	memberFacts       = "facts"
 	memberDisplayName = "displayName"
 )
@@ -29,10 +30,13 @@ const (
 // projection that names anything ([Projection.CheckFor]).
 //
 // A reader that names no fields takes the whole body of a record. A reader that names some takes the record's key and revision, and only those fields of the body, with the display name
-// ([Projection.TakesDisplayName]) and the facts that it names.
+// ([Projection.TakesDisplayName]) and the facts that it names. A reader that says it takes no body is told only the fields that it names of one, and an empty body when it names none:
+// the identity of the record, and what else it names.
 type Projection struct {
 	// Fields are the parts of the record's body that the reader draws, each an RFC 6901 pointer into the body.
 	Fields []string `json:"fields,omitempty"`
+	// NoBody says that the reader draws nothing of the record's body but its Fields, and so nothing when it names none: no pointer stands for no part of a body.
+	NoBody bool `json:"noBody,omitempty"`
 	// Facts are the names of the derived facts of the record that the reader draws.
 	Facts []string `json:"facts,omitempty"`
 	// DisplayName says that the reader draws the record's display name.
@@ -40,11 +44,16 @@ type Projection struct {
 }
 
 // Empty says that the projection names nothing: its reader takes whole records.
-func (p Projection) Empty() bool { return len(p.Fields) == 0 && len(p.Facts) == 0 && !p.DisplayName }
+func (p Projection) Empty() bool {
+	return len(p.Fields) == 0 && !p.NoBody && len(p.Facts) == 0 && !p.DisplayName
+}
+
+// CutsBody says that the reader is told less than the whole body of a record.
+func (p Projection) CutsBody() bool { return p.NoBody || len(p.Fields) > 0 }
 
 // TakesDisplayName says that the reader is told the display name of each record: it asked for it, or it takes whole records and so takes what the plugin said of each record besides its
-// body. A reader that names fields and not the display name takes the fields.
-func (p Projection) TakesDisplayName() bool { return p.DisplayName || len(p.Fields) == 0 }
+// body. A reader that cuts the body and does not name the display name takes what it named.
+func (p Projection) TakesDisplayName() bool { return p.DisplayName || !p.CutsBody() }
 
 // DecodeProjection reads one projection from its JSON text, with the strictness of [Decode]: the text is one object, it names no member that a projection lacks, it
 // repeats no field and no fact, and it is within its caps. A refusal names the field and never repeats a value.
@@ -62,20 +71,21 @@ func DecodeProjection(data []byte) (Projection, error) {
 	}
 	r := &reader{what: "Projection", members: members, err: nil}
 	r.value(memberFields, &p.Fields)
+	r.value(memberNoBody, &p.NoBody)
 	r.value(memberFacts, &p.Facts)
 	r.value(memberDisplayName, &p.DisplayName)
 	if r.err != nil {
-		return Projection{Fields: nil, Facts: nil, DisplayName: false}, r.err
+		return Projection{Fields: nil, NoBody: false, Facts: nil, DisplayName: false}, r.err
 	}
 	if len(r.members) > 0 {
 		names := make([]string, 0, len(r.members))
 		for name := range r.members {
 			names = append(names, name)
 		}
-		return Projection{Fields: nil, Facts: nil, DisplayName: false}, r.refuse(slices.Min(names), "is not defined for a projection")
+		return Projection{Fields: nil, NoBody: false, Facts: nil, DisplayName: false}, r.refuse(slices.Min(names), "is not defined for a projection")
 	}
 	if err := p.Validate(); err != nil {
-		return Projection{Fields: nil, Facts: nil, DisplayName: false}, err
+		return Projection{Fields: nil, NoBody: false, Facts: nil, DisplayName: false}, err
 	}
 	return p, nil
 }
@@ -100,6 +110,8 @@ func (p Projection) CheckFor(b Binding) error {
 	case SourceGraph, SourceRead, SourceSchema, SourceProblems, SourceTelemetry:
 		field := memberDisplayName
 		switch {
+		case p.NoBody:
+			field = memberNoBody
 		case len(p.Fields) > 0:
 			field = memberFields
 		case len(p.Facts) > 0:

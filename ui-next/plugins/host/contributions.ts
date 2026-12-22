@@ -2,12 +2,15 @@ import { facetsOf, nameOf, titleOf } from '../../page';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { clipText } from '../../page/sectionClip';
+import { CELL_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
 import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
+import { isSchemaPage } from './schemaPages/routes';
 import { tabContextOf, type PageAbout } from './tabContext';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
@@ -64,8 +67,9 @@ export function panelConnectionOf(route: TabRoute, choice: Pick<PluginChoice, 's
   return named ?? (choice?.state === 'ready' && choice.keys.length === 1 ? choice.keys[0] : undefined);
 }
 
-/** The page of a contribution a route names, as the host draws it: the plugin's own first page for one it does not have. */
-export const pageOf = (contribution: ContributionV1, route: Route): string => (Object.hasOwn(contribution.pages, route.contribution) ? route.contribution : contribution.home);
+/** The page of a contribution a route names, as the host draws it: one of the plugin's, a schema page of the host's in the plugin's route space, else the plugin's own first page. */
+export const pageOf = (contribution: ContributionV1, route: Route): string =>
+  (Object.hasOwn(contribution.pages, route.contribution) || isSchemaPage(route.contribution) ? route.contribution : contribution.home);
 
 /** The route's parameters a page's hook is told besides the connection (`RouteV1.params`): the ones that are text. For a detail page they are the object's identity. */
 export const textParamsOf = (route: Route): Readonly<Record<string, string>> =>
@@ -322,7 +326,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       }
 
       const { contribution } = entry;
-      const page = Object.hasOwn(contribution.pages, route.contribution) ? route.contribution : contribution.home;
+      const page = pageOf(contribution, route);
       const found = contribution.pages[page];
       if (found?.kind === 'detail') {
         // An object's face is the route's, the definition's and the connection's name alone: it is the same before the page's hook has run (the name is the one this window has learned, if any), in every state of the data, and in a tab that was never shown.
@@ -349,7 +353,9 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         return typeof key === 'string' && about === undefined ? { ...face, provisional: true } : face;
       }
 
-      const title = frame?.tab.title ?? found?.definition.title ?? entry.name;
+      // A schema page has no definition of the plugin's: until it has published its own words, it is called by what its route names (a type, or an object).
+      const named = isSchemaPage(page) ? (route.params.id ?? route.params.type) : undefined;
+      const title = frame?.tab.title ?? found?.definition.title ?? (typeof named === 'string' && named !== '' ? clipText(named, CELL_LIMITS.word) : entry.name);
       const opener = openerOf(contribution.sidebar.nodes, page);
       const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
       const visual = frame?.tab.visual ?? opener?.visual;
@@ -398,7 +404,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const entry = entryOf(route.plugin);
       const loaded = entry?.phase === 'ready' ? entry.contribution : undefined;
       // A route that names no page the plugin has is its first page, the plugin's `home`: what a connection opens.
-      const asksHome = loaded !== undefined && (route.contribution === HOME_PAGE || !Object.hasOwn(loaded.pages, route.contribution));
+      const asksHome = loaded !== undefined && (route.contribution === HOME_PAGE || (!Object.hasOwn(loaded.pages, route.contribution) && !isSchemaPage(route.contribution)));
       const page = asksHome ? loaded.home : route.contribution;
       // A page that is read in no connection (the landing) keeps none (KL2): the connection of the tab it is opened from is not carried to it, and the one a link or an entry names is dropped, so the page is one place whoever opens it.
       if (loaded !== undefined && readsNoConnection(Object.hasOwn(loaded.pages, page) ? loaded.pages[page] : undefined)) {

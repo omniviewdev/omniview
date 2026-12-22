@@ -418,3 +418,19 @@ Changed, in the new UI (`ui-next`):
 - A bundle of a plugin's dev server says once, in the console, that a call named another plugin.
 
 What a plugin changes: nothing, if its bindings are plain objects and it names its own plugin.
+
+## The host lists a type that no page of its plugin claims
+
+Added, in the new UI (`ui-next`):
+
+- Two page ids of the host's in every plugin's route space: `omniview.schema` (`{ type }`), the host's list of a type, and `omniview.schema-object` (`{ type, id, scope.<dimension> }`), the page of one object. The value of a dimension is written after a `=`, so that an empty one stays in the route (`scope.bay: '='`). An address whose scope names a dimension twice, or a dimension with no name, has no page. The second has no page yet: it says "A detail page for this type is not available."
+- `BindingProjection.noBody` (`@omniviewdev/runtime/ui/v2`, and `viewdata.Projection.NoBody` in Go): a reader that says `{ noBody: true }` takes of a body only the `fields` it names, and each record has an empty body when it names none. A reader that names nothing still takes whole records.
+- A list is claimed by a `list` or `filter-list` page of the plugin that names the type in `resourceType`, and by a `detail` page that names it and whose `definition.list` names a page. An object is claimed by a `detail` page that names the type. One page is enough; their order does not matter. A page claims only types of its own plugin's catalog.
+- The host serves `omniview.schema` for a type of the catalog with no claim on its list and no `Presentation.List: "none"`. Its columns are the name, the identity dimensions, the age where `createdField` is set, then `Presentation.Columns` (a column that draws the creation time is the age). Its view takes of each body only what the columns draw. A record that its source read only partly has nothing in the hinted columns. A column of priority 1 starts hidden in a window under 1440 px wide.
+- A leaf of a plugin's sidebar may open `{ page: 'omniview.schema', params: { type } }`.
+
+Changed:
+
+- A link to a resource, `openResource` and a resource row of the palette now open `omniview.schema-object` where the plugin's `palette.resourceTarget` answers `undefined` (or the plugin has none) and no detail page claims the type. Before, they opened nothing. A mapping that throws, or answers something that is not a page of an object, opens nothing, as before.
+
+What a plugin changes: nothing, if every type it draws is named by the `resourceType` of its pages. A list page of one type that names none is not a claim, and the host serves its own list beside it.

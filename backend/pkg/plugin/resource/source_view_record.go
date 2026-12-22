@@ -8,7 +8,7 @@ import (
 
 // Sizing and delivery must apply the same disclosure policy. A cut never replaces the provider's reason or limited paths.
 func projectRecordHeader(row *viewdata.ViewRecord, header *sourceMemberHeader, projection viewdata.Projection, sensitive bool) {
-	if len(projection.Fields) != 0 {
+	if projection.CutsBody() {
 		row.ProjectedFrom = row.Record.Coverage.Kind
 		if row.ProjectedFrom == readCoverageComplete {
 			// The SDK requires a reason for partial coverage. Never overwrite an acquisition limitation.

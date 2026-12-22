@@ -361,10 +361,10 @@ describe('choosing a row', () => {
     expect(open.mock.calls[0]?.[0]).toEqual({ route: { plugin: 'other', contribution: 'gadget', params: { name: 'valve', connection: 'south' } } });
   });
 
-  it('opens nothing for a kind its plugin shows no page for, and says so', async () => {
-    const { graph, store, open } = window();
+  it('opens nothing for a kind its plugin claims and maps to no page, and says so', async () => {
+    const { graph, store, open } = window({ entries: [ready('acme'), ready('other', contributionOf(() => undefined))] });
     await type(store, GROUP);
-    graph.calls.find[0]?.resolve(page([holder('other', 'south', 'sprockets', 'cog')]));
+    graph.calls.find[0]?.resolve(page([holder('other', 'south', 'gadgets', 'cog')]));
     await vi.advanceTimersByTimeAsync(0);
 
     const result = store.activate(rows(store)[0]?.id);

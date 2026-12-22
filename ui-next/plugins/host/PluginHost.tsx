@@ -158,6 +158,9 @@ import { sameLoad, type PluginEntry } from './pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';
+import { SchemaList, SchemaObject } from './schemaPages/list';
+import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
+import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
 import { NO_PARAMS, type HostRoute } from './route';
@@ -485,7 +488,7 @@ function sidebarPageRoute(entry: PluginEntry | undefined, route: TabRoute | unde
     }
 
     const page = entry.contribution.pages[before.contribution];
-    if (page && readsNoConnection(page) === (route.connection === undefined)) {
+    if ((page !== undefined || isSchemaPage(before.contribution)) && readsNoConnection(page) === (route.connection === undefined)) {
       return before;
     }
 
@@ -970,7 +973,9 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     }
 
     // The entry of the page on screen: the leaf that opens that page with the parameters the route carries, else the page's leaf that names none. An object's page selects the list it belongs to (its parameters are the object's, and no leaf is made of them).
-    const asked = ordinary ? (onScreen?.kind === 'detail' ? { page: onScreen.definition.list?.page, params: NO_PARAMS } : { page: pageOf(contribution, ordinary), params: textParamsOf(ordinary) }) : undefined;
+    // The host's page of an object selects the host's list of its type.
+    const listOfObject = ordinary?.contribution === SCHEMA_OBJECT_PAGE ? { page: SCHEMA_LIST_PAGE, params: { type: textParamsOf(ordinary).type ?? '' } } : undefined;
+    const asked = ordinary ? listOfObject ?? (onScreen?.kind === 'detail' ? { page: onScreen.definition.list?.page, params: NO_PARAMS } : { page: pageOf(contribution, ordinary), params: textParamsOf(ordinary) }) : undefined;
     const current = route?.kind === 'extension-view' && route.plugin === shown.id && route.point === contribution.sidebar.outlet
       ? group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.node.id
       : asked?.page === undefined ? undefined : currentOf(opened, asked.page, asked.params);
@@ -1160,9 +1165,8 @@ function useHostDeleteEntry(actions: Pick<WindowActionHost, 'subscribe' | 'store
 }
 
 /** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
-function ListContribution(props: ListProps) {
-  const { entry, page: pageId, memory } = props;
-  const page = entry.contribution.pages[pageId];
+function ListContribution(props: ListProps & { /** The page the route names: the plugin's, or the one the host made for a type. */ readonly list: PageV1 | undefined }) {
+  const { list: page, page: pageId, memory } = props;
   if (page?.kind !== 'list' && page?.kind !== 'filter-list') {
     throw new Error(`The plugin has no list page "${pageId}"`);
   }
@@ -1198,7 +1202,7 @@ function ListContribution(props: ListProps) {
     );
   }
 
-  return <ListData key={`${page.kind}:${entry.generation ?? ''}`} {...props} list={page} />;
+  return <ListData key={`${page.kind}:${props.entry.generation ?? ''}:${page.resourceType ?? ''}`} {...props} list={page} />;
 }
 
 type ListDataProps<TRow> = ListProps & { readonly list: ListPageV1<TRow> | FilterListPageV1<TRow> };
@@ -1229,7 +1233,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
-  const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, chosen ?? null]), [entry.id, entry.generation, readIn, pageId, chosen]);
+  const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
   // What the page vouches for a row with (`record`) is all the host needs of it: its action target, its selection identity and, when the page opts in (`delete`), its Delete target are derived from it.
   const { record: recordOf, typeTarget, delete: deletable } = view;
@@ -2010,6 +2014,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
   const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
+  const connectionName = useConnectionName(undefined, names, route.plugin, panelConnection);
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
   // A page of the host's own draws at once, unless it says for itself (`settlesItself`: the Graph page, whose body is a chunk that loads). A page of a plugin says for itself when it has drawn (`useReportSettled` in each of them, and `StatePage` for the state a plugin is in).
@@ -2036,9 +2041,18 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={page}
+      {/* One page id of the host's serves every type, so its boundary starts again for each. */}
+      <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
         fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
-        {found?.kind === 'detail' ? (
+        {page === SCHEMA_LIST_PAGE ? (
+          <SchemaList plugin={entry.id} contribution={contribution} type={textParamsOf(route).type ?? ''} connection={panelConnection} connectionName={connectionName}>
+            {(list) => (
+              <ListContribution entry={entry} list={list} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+            )}
+          </SchemaList>
+        ) : page === SCHEMA_OBJECT_PAGE ? (
+          <SchemaObject type={textParamsOf(route).type ?? ''} />
+        ) : found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         ) : found?.kind === 'overview' ? (
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} selection={selection} readIn={panelConnection} />
@@ -2046,7 +2060,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
           // A page read in no connection has no connection-bound panel handle.
           <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} historyHosts={historyHosts} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
         ) : (
-          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+          <ListContribution entry={entry} list={found} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         )}
       </PlacementBoundary>
     </LinkProvider>
