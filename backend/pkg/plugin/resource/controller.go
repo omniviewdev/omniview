@@ -1015,11 +1015,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		trace.WithAttributes(telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInteractive)))
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
-	// Read before the provider: a failure is then never laid on a generation newer than the one that was asked.
-	c.pluginsMu.RLock()
-	generation := c.plugins[pluginID]
-	c.pluginsMu.RUnlock()
-	provider, err := c.getLifecycle(ctx, pluginID)
+	generation, provider, err := c.lifecycleGeneration(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return types.ConnectionStatus{}, err

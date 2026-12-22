@@ -434,7 +434,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 		"pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(cause))
 	pm.endArchivePersistence(recovery.ID)
 	// A plugin that requires recovery is not served, although a rollback that resumed its process registered it again.
-	pm.retireSignalsProvider(recovery.ID)
+	pm.retireFailedBackend(recovery.ID)
 	pm.recordsMu.Lock()
 	record := pm.records[recovery.ID]
 	if record == nil || record.Backend == nil {

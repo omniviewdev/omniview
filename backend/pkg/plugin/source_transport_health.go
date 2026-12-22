@@ -46,6 +46,12 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 	if machine != nil {
 		machine.ForcePhase(lifecycle.PhaseFailed, fatalSourceTransportMessage)
 	}
+	pm.retireFailedBackend(id)
+}
+
+// retireFailedBackend takes back what the process of a plugin that is marked failed holds of the host. No crash report
+// of a failed plugin is taken, so whatever marks it failed while its process may still run calls this.
+func (pm *pluginManager) retireFailedBackend(id string) {
 	pm.retireConnectionSharing(id)
 	pm.retireActivities(id)
 	pm.retireHostGraph(id)

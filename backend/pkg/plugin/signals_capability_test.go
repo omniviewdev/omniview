@@ -237,7 +237,8 @@ func TestACrashReportOfAReplacedProcessLeavesTheReplacementsProvider(t *testing.
 }
 
 // An archive install that is refused and cannot be rolled back leaves the plugin failed. The rollback resumes the
-// process that ran before, whose provider is registered again, and then finds that it cannot finish: no provider is left.
+// process that ran before, whose provider is registered again, and then finds that it cannot finish: no provider is left,
+// and nothing else that the process holds of the host, since no crash report of a failed plugin is taken.
 func TestAFailedArchiveRollbackLeavesNoSignalsProvider(t *testing.T) {
 	for name, fail := range map[string]func(*testing.T, *pluginManager, *signalsProcess){
 		"the resumed process has exited": func(_ *testing.T, _ *pluginManager, process *signalsProcess) {
@@ -261,6 +262,10 @@ func TestAFailedArchiveRollbackLeavesNoSignalsProvider(t *testing.T) {
 			require.NoError(t, pm.writePluginStateJSON())
 			// The dev server does not stop, so the install is refused before the process is touched, and the rollback resumes it.
 			servers.stopErr = errors.New("the dev server does not stop")
+			stopped := false
+			pm.activities = &activityBinding{service: activityObserverService(t), processes: map[string]activityProcess{
+				"fixture-plugin": {generation: "generation", stop: func() { stopped = true }},
+			}}
 			process.onDispense = func() {
 				if lock := pm.pluginOpsLock("fixture-plugin"); lock.TryLock() {
 					lock.Unlock()
@@ -280,6 +285,7 @@ func TestAFailedArchiveRollbackLeavesNoSignalsProvider(t *testing.T) {
 			require.Equal(t, "Plugin archive rollback requires recovery", problem.Title)
 			_, ok := controller.Provider("fixture-plugin")
 			assert.False(t, ok, "a plugin that requires recovery has no provider")
+			assert.True(t, stopped, "and no activity producer")
 			assert.Equal(t, int32(2), provider.closes.Load(), "once when it is resumed, and once when the rollback fails")
 		})
 	}
