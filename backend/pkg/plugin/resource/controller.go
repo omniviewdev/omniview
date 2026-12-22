@@ -236,8 +236,11 @@ type controller struct {
 	pluginsMu   sync.RWMutex
 	plugins     map[string]*pluginState
 
-	connsMu              sync.RWMutex
-	connections          map[string][]types.Connection
+	connsMu     sync.RWMutex
+	connections map[string][]types.Connection
+	// lostConnections is, by plugin, the list the host held when a refresh or a load failed and emptied it: what was read is
+	// of it, so the next list that is listed successfully is compared with it (connection_change.go). Guarded by connsMu.
+	lostConnections      map[string][]types.Connection
 	profilesMu           sync.Mutex
 	profileNative        map[string][]types.Connection
 	connectionChangeHook func(pluginID, connectionID string) func()
@@ -445,6 +448,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
 	c.connsMu.Lock()
 	c.connections[pluginID] = make([]types.Connection, 0)
+	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 }
@@ -646,6 +650,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 
 	c.connsMu.Lock()
 	delete(c.connections, pluginID)
+	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.clearAutoConnectAttempts(pluginID)

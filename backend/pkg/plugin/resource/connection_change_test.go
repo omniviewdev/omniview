@@ -88,6 +88,53 @@ func TestAWatchedConnectionThatPointsElsewhereIsRetired(t *testing.T) {
 	require.Equal(t, [2]string{"plugin", "route"}, <-told)
 }
 
+// A refresh or a load that fails empties the list the host holds. The last list that was listed successfully is still what was read through, so a connection that
+// points elsewhere, or is gone, when the listing works again is retired all the same.
+func TestAWatchedConnectionThatMovedWhileListingFailedIsRetired(t *testing.T) {
+	failures := map[string]func(t *testing.T, ctrl *controller, provider *mockProvider){
+		"failed refreshes": func(t *testing.T, ctrl *controller, provider *mockProvider) {
+			t.Helper()
+			listing := provider.ListConnectionsFunc
+			provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("listing failed") }
+			for range 2 {
+				_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+				require.Error(t, err)
+			}
+			provider.ListConnectionsFunc = listing
+		},
+		"a failed load": func(_ *testing.T, ctrl *controller, _ *mockProvider) {
+			ctrl.emptyConnections("plugin", ctrl.plugins["plugin"])
+		},
+	}
+	for name, fail := range failures {
+		for after, listedAfter := range map[string][]types.Connection{
+			"points elsewhere": {profileTestConnection("route", "B")},
+			"is gone":          {},
+		} {
+			t.Run(name+", then the connection "+after, func(t *testing.T) {
+				ctrl, provider, ref := profileFenceFixture(t)
+				listed := []types.Connection{profileTestConnection("route", "A")}
+				provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+				refresh := func() {
+					t.Helper()
+					_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, ctrl.plugins["plugin"])
+					require.NoError(t, err)
+				}
+				refresh()
+				admitted, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "plugin", ref.Route, ref.Reference)
+				require.NoError(t, err)
+				fail(t, ctrl, provider)
+				require.Empty(t, ctrl.getConnections("plugin"), "the failure emptied the list")
+
+				listed = listedAfter
+				refresh()
+
+				require.Error(t, ctrl.ReferenceCurrent(admitted))
+			})
+		}
+	}
+}
+
 func fenceGet(ref ResolvedReference) HostGetRequest {
 	return HostGetRequest{TargetID: ref.TargetID, Request: resourcev2.GetRequest{Route: ref.Route, Reference: ref.Reference, Representation: ref.Representation}}
 }

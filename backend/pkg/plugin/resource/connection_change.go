@@ -223,10 +223,30 @@ func (c *controller) emptyConnections(pluginID string, generation *pluginState) 
 		return
 	}
 	c.connsMu.Lock()
+	c.keepBaselineLocked(pluginID)
 	c.connections[pluginID] = nil
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.connectionListChanged(pluginID)
+}
+
+// keepBaselineLocked keeps the list that a failure is about to empty, unless an earlier failure kept one that no
+// successful listing has replaced yet. Caller holds connsMu.
+func (c *controller) keepBaselineLocked(pluginID string) {
+	if len(c.connections[pluginID]) == 0 || c.lostConnections[pluginID] != nil {
+		return
+	}
+	if c.lostConnections == nil {
+		c.lostConnections = make(map[string][]types.Connection)
+	}
+	c.lostConnections[pluginID] = c.connections[pluginID]
+}
+
+// forgetBaseline drops what a failure kept: a successful listing has been published and compared with it.
+func (c *controller) forgetBaseline(pluginID string) {
+	c.connsMu.Lock()
+	defer c.connsMu.Unlock()
+	delete(c.lostConnections, pluginID)
 }
 
 // Native discovery may mutate existing configurations. Fence every admitted
@@ -325,6 +345,8 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
 		return nil, err
 	}
+	// A load retires every connection that it finds new, which after a failure is all of them.
+	c.forgetBaseline(pluginID)
 	return effective, nil
 }
 
@@ -367,6 +389,9 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	}
 	connections, err := provider.ListConnections(ctx)
 	if err != nil {
+		c.connsMu.Lock()
+		c.keepBaselineLocked(pluginID)
+		c.connsMu.Unlock()
 		if publishErr := c.publishProfileConnections(
 			ctx,
 			pluginID,
@@ -427,6 +452,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err
 	}
+	c.forgetBaseline(pluginID)
 	c.emitConnectionSync(pluginID)
 	c.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
@@ -435,17 +461,23 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 // movedConnections is, for the caller that holds profilesMu, the connections the host lists that the new list lacks,
 // which it returns first, and then those that it lists with a client configuration that sends reads elsewhere
 // ([resourcev2.SameConnectionClientConfig]), except the ones already retired. A change of how a connection is shown or
-// orchestrated moves nothing.
+// orchestrated moves nothing. What the host lists is, after a failure that emptied the list, what it listed before it.
 func (c *controller) movedConnections(pluginID string, listed []types.Connection, retired []string) ([]string, []string) {
 	now := make(map[string]int, len(listed))
 	for i := range listed {
 		now[listed[i].ID] = i
 	}
+	c.connsMu.RLock()
+	lost := c.lostConnections[pluginID]
+	c.connsMu.RUnlock()
 	var dropped, changed []string
-	for _, connection := range c.getConnections(pluginID) {
-		if slices.Contains(retired, connection.ID) {
+	// The kept list comes first: a connection that was started again since the failure is judged by it, not by the start.
+	seen := make(map[string]bool, len(lost))
+	for _, connection := range slices.Concat(lost, c.getConnections(pluginID)) {
+		if seen[connection.ID] || slices.Contains(retired, connection.ID) {
 			continue
 		}
+		seen[connection.ID] = true
 		if i, still := now[connection.ID]; !still {
 			dropped = append(dropped, connection.ID)
 		} else if !resourcev2.SameConnectionClientConfig(connection, listed[i]) {
