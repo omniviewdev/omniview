@@ -23,6 +23,8 @@ func hubAllowed() []string {
 	return []string{
 		sdkPkg + "signals",
 		sdkPkg + "resource/v2",
+		// Only for credential.Origin: the hub compares a destination with a slot's pins by the SDK's own canonical spelling before it asks a person.
+		sdkPkg + "credential",
 		backend + "access",
 		backend + "invocation",
 		backend + "telemetryutil",

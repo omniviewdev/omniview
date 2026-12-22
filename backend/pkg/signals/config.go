@@ -3,7 +3,9 @@ package signals
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"uuid"
 
@@ -24,7 +26,7 @@ type ConfigCall struct {
 	Current func() error
 }
 
-// configOp is the operation on the settings of a plugin that is running. The hub runs one for a plugin at a time.
+// configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
 type configOp struct {
 	key access.Key
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
@@ -50,13 +52,16 @@ type configTarget struct {
 
 // Configure does one operation on the datasource settings of a connection, for a window that the rules let read it. Every other caller is refused before a provider is
 // looked for. Settings and List are reads. Every other operation is put to a person first ([ConfigApprover]), with what the hub would send, and only that is sent, to the
-// provider that was asked about. A plugin has one operation at a time: a second is [ErrBusy]. A Save or a Delete that the provider did retires the connection.
+// provider that was asked about; it needs a [ConfigCall.Current] to ask afterwards. A connection has one operation at a time: a second is [ErrBusy]. A Save or a Delete
+// that was sent retires the connection unless the plugin refused it before doing it, and a new Save whose outcome is not known is an [UncertainSaveError].
 //
 // The request is copied: the caller may change it, and what it points to, once Configure has been called. A text that reads as a credential is refused wherever it stands.
 func (h *Hub) Configure(ctx context.Context, caller invocation.Principal, call ConfigCall) (signals.ConfigureResponse, error) {
 	ctx, end := startOp(ctx, "signals.configure")
+	// The span is ended however the call ends, and says a failure when a port panics.
+	err := error(NewError(ClassFailed))
+	defer end(&err)
 	response, err := h.configure(ctx, caller, call)
-	end(&err)
 	return response, err
 }
 
@@ -69,6 +74,10 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err := checkKey(key); err != nil {
 		return none, err
 	}
+	asked := call.Request.Settings == nil && call.Request.List == nil
+	if asked && call.Current == nil {
+		return none, NewError(ClassInvalid)
+	}
 	request, fresh, err := ownRequest(call.Request)
 	if err != nil {
 		return none, err
@@ -77,7 +86,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if request.Preview != nil && request.Preview.Subject.PluginID != key.Plugin {
 		return none, NewError(ClassInvalid)
 	}
-	// The plugin is taken before its provider is looked for, so that a retirement from here on finds the operation.
+	// The connection is taken before its provider is looked for, so that a retirement from here on finds the operation.
 	op, err := h.beginConfig(ctx, key)
 	if err != nil {
 		return none, err
@@ -87,7 +96,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	if request.Settings == nil && request.List == nil {
+	if asked {
 		question, prepareErr := h.question(target, request, fresh)
 		if prepareErr != nil {
 			return none, prepareErr
@@ -97,13 +106,23 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		}
 	}
 	response, err := h.send(target, request)
-	if err != nil {
-		return none, err
+	if err == nil {
+		err = h.mayAnswer(target)
 	}
-	if err = h.mayAnswer(target); err != nil {
+	if err != nil {
+		if fresh && !refusedUnrun(err) {
+			return none, &UncertainSaveError{DatasourceID: request.Save.ID, cause: err}
+		}
 		return none, err
 	}
 	return response, nil
+}
+
+// refusedUnrun reports whether a failure says that the operation was refused before anything was done: the SDK answers InvalidArgument for a request that it or the
+// provider refuses as it is, and Unimplemented for a provider that does not serve it. Any other failure may follow a write that was made.
+func refusedUnrun(err error) bool {
+	class := ClassOf(err)
+	return class == ClassInvalid || class == ClassUnsupported
 }
 
 func (h *Hub) beginConfig(ctx context.Context, key access.Key) (*configOp, error) {
@@ -112,12 +131,12 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key) (*configOp, error
 	switch {
 	case h.closed:
 		return nil, NewError(ClassUnavailable)
-	case h.configuring[key.Plugin] != nil:
+	case h.configuring[key] != nil:
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	op := &configOp{key: key, ctx: ctx, cancel: cancel, retired: false}
-	h.configuring[key.Plugin] = op
+	h.configuring[key] = op
 	h.work.Add(1)
 	return op, nil
 }
@@ -125,7 +144,7 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key) (*configOp, error
 func (h *Hub) endConfig(op *configOp) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.configuring, op.key.Plugin)
+	delete(h.configuring, op.key)
 	op.cancel()
 	h.work.Done()
 }
@@ -154,7 +173,8 @@ func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current fu
 	return target, nil
 }
 
-// mayAnswer asks again what let the caller in: its window is still there, and the rules still let it read the connection. No lock is held.
+// mayAnswer asks again what let the caller in: its window is still there, and the rules still let it read the connection; and then whether the operation still stands,
+// since either may be where a retirement comes from. No lock is held.
 func (h *Hub) mayAnswer(target configTarget) error {
 	if target.current != nil && target.current() != nil {
 		return NewError(ClassUnavailable)
@@ -162,7 +182,7 @@ func (h *Hub) mayAnswer(target configTarget) error {
 	if !h.policy.Permits(target.caller, target.op.key) {
 		return denied()
 	}
-	return nil
+	return h.configGone(target.op)
 }
 
 // confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
@@ -185,18 +205,19 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	return nil
 }
 
-// send has the provider do one operation, on a time of its own, and holds the answer to the request. A provider that says it saved or removed a datasource has the
-// connection retired, whatever becomes of its answer.
+// send has the provider do one operation, on a time of its own, and holds the answer to the request. A Save or a Delete retires the connection, whatever becomes of its
+// answer, unless the plugin refused it before doing it. That retirement does not end this operation.
 func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
 	var none signals.ConfigureResponse
 	ctx, cancel := context.WithTimeout(target.op.ctx, request.Deadline)
 	defer cancel()
 	ctx, end := startOp(ctx, "signals.configure.call", attribute.String("signals.plugin", target.op.key.Plugin))
+	err := error(NewError(ClassFailed))
+	defer end(&err)
 	response, err := target.settings.Configure(ctx, request)
-	end(&err)
 	gone := h.configGone(target.op)
-	if err == nil && (request.Save != nil || request.Delete != nil) {
-		h.Retire(target.op.key.Plugin, target.op.key.Connection)
+	if (request.Save != nil || request.Delete != nil) && (err == nil || !refusedUnrun(NewError(ProviderClassOf(err)))) {
+		h.retireExcept(target.op.key.Plugin, target.op.key.Connection, target.op)
 	}
 	switch {
 	case gone != nil:
@@ -207,6 +228,9 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	response = response.Redacted()
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
+	}
+	if request.Preview != nil {
+		response.Preview = admitPreview(target.op.key, request.Preview, response.Preview, time.Now())
 	}
 	return response, nil
 }
@@ -237,12 +261,37 @@ func ownRequest(asked signals.ConfigureRequest) (signals.ConfigureRequest, bool,
 	if asked.Validate() != nil {
 		return none, false, NewError(ClassInvalid)
 	}
-	// The wire's form of a request shares nothing with it.
+	// The wire's form of a request shares nothing with it but the one pointer of a reference, which the SDK hands on.
 	own, err := signals.ConfigureRequestFromProto(asked.ToProto())
-	if err != nil || holdsSecret(reflect.ValueOf(own)) {
+	if err != nil || holdsSecret(reflect.ValueOf(own)) || namesCredential(own) {
 		return none, false, NewError(ClassInvalid)
 	}
+	if own.Preview != nil {
+		if ref := own.Preview.Subject.Subject.Reference; ref != nil && ref.Incarnation != nil {
+			ref.Incarnation = new(*ref.Incarnation)
+		}
+	}
 	return own, fresh, nil
+}
+
+// namesCredential reports whether a matcher or a parameter is named for a credential, whatever its value is.
+func namesCredential(request signals.ConfigureRequest) bool {
+	var names []string
+	if request.Discover != nil {
+		for _, matcher := range request.Discover.Matchers {
+			names = append(names, matcher.Key)
+		}
+	}
+	if request.Preview != nil {
+		for _, param := range request.Preview.Recipe.Params {
+			names = append(names, param.Name)
+		}
+	}
+	return slices.ContainsFunc(names, func(name string) bool {
+		var answer signals.ConfigureResponse
+		answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
+		return answer.Redacted().DroppedValues != 0
+	})
 }
 
 // holdsSecret reports whether any text of a value reads as a credential. It walks the whole value, so a member that the SDK adds is checked with the rest.
@@ -287,7 +336,7 @@ func looksSecret(text string) bool {
 	return false
 }
 
-func betweenWords(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'`()[]{},;|", r) }
+func betweenWords(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'`()[]{},;|=:/&", r) }
 
 // readsAsSecret asks the SDK's own rule, which it applies to a name of an answer.
 func readsAsSecret(text string) bool {

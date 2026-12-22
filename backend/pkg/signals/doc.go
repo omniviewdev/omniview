@@ -49,8 +49,12 @@
 //
 // [Hub.Configure] brokers the settings of a connection's datasources ([signals.Configurer]) for a window, and keeps the provider to itself. Reading the form and the list
 // needs the connection's permission alone. Everything that sends a credential or changes where one is sent is first put to a person ([ConfigApprover]) as a
-// [ConfigQuestion], and only what was asked about is sent, once the caller, the rules and the provider are found as they were. A plugin has one operation at a time.
+// [ConfigQuestion], and only what was asked about is sent, once the caller, the rules and the provider are found as they were. A connection has one operation at a time.
 // The host stores no datasource and no secret: the plugin holds the one, and a credential is bound to a slot that the datasource names.
+//
+// A service over [Hub.Configure] tells [ErrBusy], [ErrNotConfirmed] and [UncertainSaveError] with [errors.Is] and [errors.As] before it maps an error by its class. A
+// dialog cleans control and bidirectional characters out of every text of a question, shows a URL's Origin, and shows one question at a time. The audit gateway keeps
+// these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
 // # Lifetime and diagnostics
 //

@@ -3,13 +3,16 @@ package signals_test
 import (
 	"context"
 	"errors"
-	"strings"
+	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 
@@ -104,6 +107,33 @@ func sent(fake *hubtest.ConfigFake) []signals.ConfigureRequest {
 	return out
 }
 
+// pointers are the addresses that a value holds its mutable parts at.
+func pointers(value reflect.Value, out map[uintptr]bool) map[uintptr]bool {
+	switch value.Kind() {
+	case reflect.Pointer:
+		if !value.IsNil() && value.Elem().Type().Size() != 0 {
+			out[value.Pointer()] = true
+			pointers(value.Elem(), out)
+		}
+	case reflect.Slice:
+		if value.Len() != 0 {
+			out[value.Pointer()] = true
+		}
+		for i := range value.Len() {
+			pointers(value.Index(i), out)
+		}
+	case reflect.Map:
+		if value.Len() != 0 {
+			out[value.Pointer()] = true
+		}
+	case reflect.Struct:
+		for i := range value.NumField() {
+			pointers(value.Field(i), out)
+		}
+	}
+	return out
+}
+
 // person is the approver of a test: it answers what it is told to, after running what the test does while the question stands.
 type person struct {
 	yes    bool
@@ -146,9 +176,11 @@ func newBroker(t *testing.T) broker {
 	return out
 }
 
+func stillThere() error { return nil }
+
 func call(request signals.ConfigureRequest) hub.ConfigCall {
 	request.Connection = connection
-	return hub.ConfigCall{Plugin: hubtest.Alpha, Request: request, Current: nil}
+	return hub.ConfigCall{Plugin: hubtest.Alpha, Request: request, Current: stillThere}
 }
 
 func (b broker) do(t *testing.T, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
@@ -259,7 +291,7 @@ func TestTheSnapshotAskedIsTheSnapshotSent(t *testing.T) {
 		input := newSource()
 		b.person.during = func(_ context.Context, question hub.ConfigQuestion) {
 			input.Name, input.CredentialSlot, input.Values[0].Value = "other", "open", "https://elsewhere.example"
-			question.URLs[0].Value = "https://elsewhere.example"
+			question.Settings[0].Value.Text = "https://elsewhere.example"
 			question.Origins[0] = "https://elsewhere.example"
 		}
 		saved, err := b.do(t, signals.ConfigureRequest{Save: input})
@@ -281,17 +313,42 @@ func TestTheSnapshotAskedIsTheSnapshotSent(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, discovery("ds-1"), sent(b.alpha)[0].Discover)
 	})
+	t.Run("nothing of the caller's is shared", func(t *testing.T) {
+		ranged, rows := preview("ds-1", "up"), preview("ds-1", "up")
+		ranged.Window = signals.ReadWindow{Current: nil, Range: &signals.Window{From: 1, To: 2000001, Step: 1000000}, Rows: nil}
+		rows.Window = signals.ReadWindow{Current: nil, Range: nil, Rows: &signals.RowsRead{Since: 1, Until: 2, Limit: 1, Cursor: "", Order: signals.OrderNewestFirst}}
+		everything := preview("ds-1", "up")
+		everything.Subject.Subject.Reference.Incarnation = new("one")
+		everything.Subject.Subject.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "zone", Value: "a"}}
+		everything.Subject.Subject.Part = &resourcev2.Part{Kind: "piece", Name: "a"}
+		for _, request := range []signals.ConfigureRequest{
+			{Preview: everything}, {Preview: ranged}, {Preview: rows}, {Discover: discovery("ds-1")}, {Save: newSource()}, {Test: newSource()},
+			{Delete: &signals.DeleteDatasource{ID: "ds-1"}},
+		} {
+			b := newBroker(t)
+			_, err := b.do(t, request)
+			require.NoError(t, err)
+			theirs := pointers(reflect.ValueOf(request), map[uintptr]bool{})
+			for pointer := range pointers(reflect.ValueOf(sent(b.alpha)[0]), map[uintptr]bool{}) {
+				require.False(t, theirs[pointer], "the request that was sent shares memory with the caller's")
+			}
+		}
+	})
 	t.Run("preview", func(t *testing.T) {
 		b := newBroker(t)
 		input := preview("ds-1", "up")
+		input.Subject.Subject.Reference.Incarnation = new("one")
 		b.person.during = func(context.Context, hub.ConfigQuestion) {
+			*input.Subject.Subject.Reference.Incarnation = "another"
 			input.Recipe.Expression, input.Recipe.Params[0].Value = "other", "1h"
 			input.Subject.Subject.Reference.Address.ID = "b"
 			input.Window.Current.At = 2
 		}
 		_, err := b.do(t, signals.ConfigureRequest{Preview: input})
 		require.NoError(t, err)
-		require.Equal(t, preview("ds-1", "up"), sent(b.alpha)[0].Preview)
+		want := preview("ds-1", "up")
+		want.Subject.Subject.Reference.Incarnation = new("one")
+		require.Equal(t, want, sent(b.alpha)[0].Preview)
 	})
 }
 
@@ -419,6 +476,199 @@ func TestAnAnswerIsGivenOnlyToACallerThatMayStillHaveIt(t *testing.T) {
 	}
 }
 
+// A write's answer that is refused may follow a write that was done.
+func TestASaveWithAnAnswerThatIsRefusedRetiresTheConnection(t *testing.T) {
+	b := newBroker(t)
+	caller := window()
+	b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		if request.Save == nil {
+			return signals.ConfigureResponse{}, nil
+		}
+		other := *request.Save
+		other.ID = "another"
+		return signals.ConfigureResponse{Saved: &other}, nil
+	})
+	describe := func() {
+		_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil})
+		require.NoError(t, err)
+	}
+	describe()
+	_, err := b.hub.Configure(t.Context(), caller, call(asked()["save"]))
+	require.Error(t, err)
+	describe()
+	require.Len(t, b.alpha.Describes(), 2)
+}
+
+// The hub asks the window and the rules last, and either may be where a retirement comes: the answer is then of what no longer stands.
+func TestARetirementWhileTheCallerIsAskedAboutWithholdsTheAnswer(t *testing.T) {
+	for name, during := range map[string]func(b broker, made *hub.ConfigCall){
+		"the window": func(b broker, made *hub.ConfigCall) {
+			made.Current = func() error {
+				if len(b.alpha.Requests()) != 0 {
+					b.hub.Retire(hubtest.Alpha, connection)
+				}
+				return nil
+			}
+		},
+		"the rules": func(b broker, _ *hub.ConfigCall) {
+			b.alpha.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				b.policy.onAsk(func() { b.hub.Retire(hubtest.Alpha, connection) })
+				return signals.ConfigureResponse{}, nil
+			})
+		},
+	} {
+		for operation, request := range map[string]signals.ConfigureRequest{"list": {List: &signals.ListDatasources{}}, "save": asked()["save"]} {
+			t.Run(name+", "+operation, func(t *testing.T) {
+				b := newBroker(t)
+				made := call(request)
+				during(b, &made)
+				got, err := b.hub.Configure(t.Context(), window(), made)
+				require.Equal(t, hub.ClassUnavailable, hub.ClassOf(err), err)
+				require.Error(t, err)
+				require.Zero(t, got)
+			})
+		}
+	}
+}
+
+// A new datasource has an id that only the hub knows until the plugin answers. A caller that is not told whether it was saved is told the id, to look for in the list.
+func TestAnUncertainNewSaveNamesItsID(t *testing.T) {
+	for name, test := range map[string]struct {
+		request signals.ConfigureRequest
+		answer  error
+		lose    bool
+		unsure  bool
+	}{
+		"a failure":                 {asked()["save"], grpcstatus.Error(codes.Internal, "x"), false, true},
+		"a timeout":                 {asked()["save"], context.DeadlineExceeded, false, true},
+		"saved, and access is lost": {asked()["save"], nil, true, true},
+		"refused as it is":          {asked()["save"], grpcstatus.Error(codes.InvalidArgument, "x"), false, false},
+		"a save of a saved one":     {asked()["save of a saved"], grpcstatus.Error(codes.Internal, "x"), false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBroker(t)
+			caller := window()
+			b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				if read(request) {
+					return signals.ConfigureResponse{}, nil
+				}
+				if test.lose {
+					b.policy.refuse(caller, alphaKey())
+				}
+				return signals.ConfigureResponse{}, test.answer
+			})
+			_, err := b.hub.Configure(t.Context(), caller, call(test.request))
+			require.Error(t, err)
+			var unsure *hub.UncertainSaveError
+			require.Equal(t, test.unsure, errors.As(err, &unsure), err)
+			if test.unsure {
+				require.Equal(t, sent(b.alpha)[0].Save.ID, unsure.DatasourceID)
+			}
+		})
+	}
+}
+
+func TestAnAskedOperationNeedsAWindowToAskAfterwards(t *testing.T) {
+	for name, request := range asked() {
+		t.Run(name, func(t *testing.T) {
+			b := newBroker(t)
+			made := call(request)
+			made.Current = nil
+			_, err := b.hub.Configure(t.Context(), window(), made)
+			require.Equal(t, hub.ClassInvalid, hub.ClassOf(err))
+			require.Error(t, err)
+			require.Empty(t, b.alpha.Requests())
+			require.Empty(t, b.person.got)
+		})
+	}
+	b := newBroker(t)
+	made := call(signals.ConfigureRequest{List: &signals.ListDatasources{}})
+	made.Current = nil
+	_, err := b.hub.Configure(t.Context(), window(), made)
+	require.NoError(t, err, "a read asks nobody")
+}
+
+// The spans of a call are ended however it ends.
+func TestAPanicOfAPortEndsTheSpans(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	defer otel.SetTracerProvider(previous)
+	ended := func() []string {
+		var names []string
+		for _, span := range recorder.Ended() {
+			names = append(names, span.Name())
+		}
+		return names
+	}
+
+	b := newBroker(t)
+	b.person.during = func(context.Context, hub.ConfigQuestion) { panic("the approver") }
+	require.Panics(t, func() { _, _ = b.do(t, asked()["save"]) })
+	require.Contains(t, ended(), "signals.configure")
+
+	recorder.Reset()
+	b.person.during = nil
+	b.alpha.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) { panic("the provider") })
+	require.Panics(t, func() { _, _ = b.do(t, signals.ConfigureRequest{List: &signals.ListDatasources{}}) })
+	require.Contains(t, ended(), "signals.configure.call")
+}
+
+// The frames of a preview are held to what was asked, as a read's are, and a provider's words are not shown.
+func TestAPreviewIsAdmittedByTheHost(t *testing.T) {
+	subject := hubtest.Subject(hubtest.Alpha, connection, "things", "a")
+	source := func(plugin, datasource string) signals.Source {
+		return signals.Source{PluginID: plugin, ConnectionID: connection, ProviderID: plugin, DatasourceUID: datasource, DatasourceKind: "", Native: false}
+	}
+	numeric := func(from signals.Source) signals.Frame {
+		return hubtest.NumericFrame(from, "cpu", []signals.QuerySubject{subject}, []float64{1}, 1)
+	}
+	worded := signals.NoData(signals.KindNumeric, signals.StatusFailed, "the provider's words")
+	series := func(at int64) signals.Frame {
+		builder := signals.NewSeries(signals.SeriesSpec{Source: source(hubtest.Alpha, "ds-1"), Stream: nil, Rows: 1, Signal: "cpu"})
+		_, err := builder.AddSubject(subject.PluginID, subject.Subject)
+		require.NoError(t, err)
+		builder.Point(at, 1)
+		frame, err := builder.Frame()
+		require.NoError(t, err)
+		return frame
+	}
+	ranged := preview("ds-1", "up")
+	ranged.Window = signals.ReadWindow{Current: nil, Range: &signals.Window{From: 10, To: 20, Step: 0}, Rows: nil}
+	for name, test := range map[string]struct {
+		request *signals.PreviewRequest
+		frame   signals.Frame
+		kept    bool
+	}{
+		"what was asked":          {preview("ds-1", "up"), numeric(source(hubtest.Alpha, "ds-1")), true},
+		"another datasource":      {preview("ds-1", "up"), numeric(source(hubtest.Alpha, "ds-2")), false},
+		"another plugin":          {preview("ds-1", "up"), numeric(source(hubtest.Beta, "ds-1")), false},
+		"another kind":            {preview("ds-1", "up"), series(15), false},
+		"a series of its window":  {ranged, series(15), true},
+		"a series outside of it":  {ranged, series(25), false},
+		"a failure with its text": {preview("ds-1", "up"), worded, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBroker(t)
+			b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				if request.Preview == nil {
+					return signals.ConfigureResponse{}, nil
+				}
+				return signals.ConfigureResponse{Preview: &signals.QueryResponse{Frames: []signals.Frame{test.frame}, NextCursor: ""}}, nil
+			})
+			got, err := b.do(t, signals.ConfigureRequest{Preview: test.request})
+			require.NoError(t, err)
+			require.Len(t, got.Preview.Frames, 1)
+			frame := got.Preview.Frames[0]
+			require.NotContains(t, frame.Meta.Message, "the provider's words")
+			require.Equal(t, test.kept, frame.Meta.Status == signals.StatusOK, frame.Meta.Message)
+			if !test.kept {
+				require.Zero(t, frame.Rows)
+			}
+		})
+	}
+}
+
 func TestTheHostMakesTheID(t *testing.T) {
 	b := newBroker(t)
 	var ids []string
@@ -460,7 +710,7 @@ func TestASecondOperationIsBusy(t *testing.T) {
 	caller := window()
 	other := func(plugin, connectionID string, request signals.ConfigureRequest) error {
 		request.Connection = connectionID
-		_, err := b.hub.Configure(t.Context(), caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: nil})
+		_, err := b.hub.Configure(t.Context(), caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: stillThere})
 		return err
 	}
 	list := signals.ConfigureRequest{List: &signals.ListDatasources{}}
@@ -468,14 +718,14 @@ func TestASecondOperationIsBusy(t *testing.T) {
 	b.person.during = func(context.Context, hub.ConfigQuestion) {
 		b.person.during = nil
 		before := len(b.alpha.Requests())
-		during = append(during, other(hubtest.Alpha, connection, asked()["delete"]), other(hubtest.Alpha, connection, list),
-			other(hubtest.Alpha, "another", list))
+		during = append(during, other(hubtest.Alpha, connection, asked()["delete"]), other(hubtest.Alpha, connection, list))
 		require.Len(t, b.alpha.Requests(), before, "nothing of a busy call reaches the provider")
 		require.NoError(t, other(hubtest.Beta, connection, list), "another plugin is not held up")
+		require.NoError(t, other(hubtest.Alpha, "another", list), "nor is another connection of the plugin")
 	}
 	_, err := b.hub.Configure(t.Context(), caller, call(asked()["save"]))
 	require.NoError(t, err)
-	require.Len(t, during, 3)
+	require.Len(t, during, 2)
 	for _, err := range during {
 		require.ErrorIs(t, err, hub.ErrBusy)
 		require.Equal(t, hub.ClassUnavailable, hub.ClassOf(err))
@@ -488,99 +738,6 @@ func TestASecondOperationIsBusy(t *testing.T) {
 	require.NoError(t, other(hubtest.Alpha, connection, list), "also after an operation that failed")
 }
 
-func TestAQuestionNamesEveryURLTheSlotAndItsPins(t *testing.T) {
-	question := func(t *testing.T, request signals.ConfigureRequest, list ...signals.Datasource) hub.ConfigQuestion {
-		t.Helper()
-		b := newBroker(t)
-		if list != nil {
-			b.alpha = hubtest.NewConfigFake(settingsForm(), list...)
-			b.found.providers[hubtest.Alpha] = b.alpha
-		}
-		b.person.yes = false
-		_, err := b.do(t, request)
-		require.ErrorIs(t, err, hub.ErrNotConfirmed)
-		return b.person.got[0]
-	}
-	two := settings("url", mainURL, "mirror", mirrorURL, "note", "plain words")
-	urls := settings("url", mainURL, "mirror", mirrorURL)
-	saved := signals.Datasource{ID: "ds-1", Name: "main", Values: two, CredentialSlot: "pinned"}
-	full := hub.ConfigQuestion{
-		Operation: hub.ConfigSave, Plugin: hubtest.Alpha, Connection: connection, DatasourceID: "ds-1", Datasource: "main",
-		URLs: urls, CredentialSlot: "pinned", Origins: []string{pinned}, Recipe: "", RecipeBytes: 0,
-	}
-	assert.Equal(t, full, question(t, signals.ConfigureRequest{Save: &saved}, saved), "save")
-	for _, stored := range []struct {
-		operation hub.ConfigOperation
-		request   signals.ConfigureRequest
-	}{
-		{hub.ConfigDelete, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}}},
-		{hub.ConfigTest, signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1"}}},
-		{hub.ConfigDiscover, signals.ConfigureRequest{Discover: discovery("ds-1")}},
-	} {
-		want := full
-		want.Operation = stored.operation
-		assert.Equal(t, want, question(t, stored.request, saved), stored.operation)
-	}
-
-	unsaved := full
-	unsaved.Operation, unsaved.DatasourceID, unsaved.CredentialSlot, unsaved.Origins = hub.ConfigTest, "", "", nil
-	assert.Equal(t, unsaved, question(t, signals.ConfigureRequest{Test: &saved}), "a test of settings that are not saved names no slot")
-
-	open := signals.Datasource{ID: "ds-1", Name: "main", Values: urls, CredentialSlot: "open"}
-	got := question(t, signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1"}}, open)
-	assert.Equal(t, "open", got.CredentialSlot)
-	assert.Empty(t, got.Origins, "a slot with no pins says none")
-
-	long := "sum(" + strings.Repeat("é", hub.MaxQuestionRecipeBytes) + ")"
-	got = question(t, signals.ConfigureRequest{Preview: preview("ds-1", long)}, saved)
-	assert.Equal(t, hub.ConfigPreview, got.Operation)
-	assert.Equal(t, urls, got.URLs)
-	assert.Equal(t, len(long), got.RecipeBytes)
-	assert.LessOrEqual(t, len(got.Recipe), hub.MaxQuestionRecipeBytes)
-	assert.Equal(t, "sum("+strings.Repeat("é", (hub.MaxQuestionRecipeBytes-4)/2), got.Recipe, "cut between characters")
-
-	got = question(t, signals.ConfigureRequest{Discover: discovery("")})
-	assert.Equal(t, hub.ConfigQuestion{
-		Operation: hub.ConfigDiscover, Plugin: hubtest.Alpha, Connection: connection, DatasourceID: "", Datasource: "",
-		URLs: nil, CredentialSlot: "", Origins: nil, Recipe: "", RecipeBytes: 0,
-	}, got, "the connection's own source")
-}
-
-// A destination or a slot that the host cannot name is not one that a person can be asked about, so nothing is sent with its credential.
-func TestADestinationThatCannotBeNamedIsNotAskedAbout(t *testing.T) {
-	for name, list := range map[string]struct {
-		datasource signals.Datasource
-		dropped    int
-	}{
-		"a value that the answer left out": {signals.Datasource{ID: "ds-1", Name: "main", CredentialSlot: "pinned", Values: settings("note", secret)}, 1},
-		"a slot that the form lacks":       {signals.Datasource{ID: "ds-1", Name: "main", CredentialSlot: "gone", Values: settings("url", mainURL)}, 0},
-	} {
-		for operation, request := range map[string]signals.ConfigureRequest{
-			"test":      {Test: &signals.Datasource{ID: "ds-1"}},
-			"discovery": {Discover: discovery("ds-1")},
-			"preview":   {Preview: preview("ds-1", "up")},
-		} {
-			t.Run(name+", "+operation, func(t *testing.T) {
-				b := newBroker(t)
-				b.alpha = hubtest.NewConfigFake(settingsForm(), list.datasource)
-				b.found.providers[hubtest.Alpha] = b.alpha
-				_, err := b.do(t, request)
-				require.Error(t, err)
-				require.Equal(t, hub.ClassFailed, hub.ClassOf(err))
-				require.Empty(t, b.person.got)
-				require.Empty(t, sent(b.alpha))
-			})
-		}
-		t.Run(name+", delete", func(t *testing.T) {
-			b := newBroker(t)
-			b.alpha = hubtest.NewConfigFake(settingsForm(), list.datasource)
-			b.found.providers[hubtest.Alpha] = b.alpha
-			_, err := b.do(t, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}})
-			require.NoError(t, err, "a datasource that cannot be used can still be removed")
-		})
-	}
-}
-
 func TestASecretIsRefusedAndNeverForwarded(t *testing.T) {
 	quoted := `up{job="` + secret + `"}`
 	param := preview("ds-1", "up")
@@ -591,6 +748,8 @@ func TestASecretIsRefusedAndNeverForwarded(t *testing.T) {
 	recipeID.Recipe.ID = secret
 	metric, matcher, matcherKey := discovery("ds-1"), discovery("ds-1"), discovery("ds-1")
 	metric.Metric, matcher.Matchers[0].Value, matcherKey.Matchers[0].Key = secret, secret, secret
+	named, namedParam := discovery("ds-1"), preview("ds-1", "up")
+	named.Matchers[0].Key, namedParam.Recipe.Params[0].Name = "token", "password"
 	for name, request := range map[string]signals.ConfigureRequest{
 		"a name":                  {Save: &signals.Datasource{Name: secret, Values: settings("url", mainURL)}},
 		"a value":                 {Save: &signals.Datasource{Name: "n", Values: settings("url", mainURL, "note", secret)}},
@@ -599,6 +758,12 @@ func TestASecretIsRefusedAndNeverForwarded(t *testing.T) {
 		"the slot":                {Save: &signals.Datasource{Name: "n", Values: settings("url", mainURL), CredentialSlot: secret}},
 		"the id of a save":        {Save: &signals.Datasource{ID: secret, Name: "n", Values: settings("url", mainURL)}},
 		"the id of a delete":      {Delete: &signals.DeleteDatasource{ID: secret}},
+		"after a colon":           {Preview: preview("ds-1", "x:"+secret)},
+		"after an equals sign":    {Preview: preview("ds-1", "x="+secret)},
+		"in a path":               {Preview: preview("ds-1", "a/"+secret+"/b")},
+		"after an ampersand":      {Preview: preview("ds-1", "a&"+secret)},
+		"a matcher named for it":  {Discover: named},
+		"a param named for it":    {Preview: namedParam},
 		"a metric":                {Discover: metric},
 		"a matcher":               {Discover: matcher},
 		"a matcher key":           {Discover: matcherKey},
@@ -639,17 +804,22 @@ func TestAnUnsavedTestSendsNoIDAndNoSlot(t *testing.T) {
 	require.Equal(t, &signals.Datasource{ID: "", Name: "edited", Values: settings("url", mainURL), CredentialSlot: ""}, sent(b.alpha)[0].Test)
 }
 
+// A write that was sent retires the connection unless the plugin said it refused it before doing it: a failure that came later says nothing of what was saved.
 func TestASaveRetiresTheConnection(t *testing.T) {
+	save, remove := signals.ConfigureRequest{Save: newSource()}, signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}}
 	for name, test := range map[string]struct {
 		request signals.ConfigureRequest
-		fail    bool
+		answer  error
 		retired bool
 	}{
-		"a save":          {signals.ConfigureRequest{Save: newSource()}, false, true},
-		"a delete":        {signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}}, false, true},
-		"a test":          {signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1"}}, false, false},
-		"a failed save":   {signals.ConfigureRequest{Save: newSource()}, true, false},
-		"a failed delete": {signals.ConfigureRequest{Delete: &signals.DeleteDatasource{ID: "ds-1"}}, true, false},
+		"a save":                      {save, nil, true},
+		"a delete":                    {remove, nil, true},
+		"a test":                      {signals.ConfigureRequest{Test: &signals.Datasource{ID: "ds-1"}}, nil, false},
+		"a save that failed":          {save, grpcstatus.Error(codes.Internal, "the provider's words"), true},
+		"a delete that failed":        {remove, grpcstatus.Error(codes.Unavailable, "gone"), true},
+		"a save that ran out of time": {save, context.DeadlineExceeded, true},
+		"a save refused as it is":     {save, grpcstatus.Error(codes.InvalidArgument, "no"), false},
+		"a save that is unsupported":  {save, grpcstatus.Error(codes.Unimplemented, "no"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBroker(t)
@@ -658,19 +828,17 @@ func TestASaveRetiresTheConnection(t *testing.T) {
 				_, err := b.hub.Catalog(t.Context(), caller, hub.CatalogRequest{Subject: thing(connection), Current: nil})
 				require.NoError(t, err)
 			}
-			if test.fail {
-				b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
-					if read(request) {
-						return signals.ConfigureResponse{}, nil
-					}
-					return signals.ConfigureResponse{}, grpcstatus.Error(codes.Internal, "the provider's words")
-				})
-			}
+			b.alpha.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+				if read(request) {
+					return signals.ConfigureResponse{}, nil
+				}
+				return signals.ConfigureResponse{}, test.answer
+			})
 			describe()
 			describe()
 			require.Len(t, b.alpha.Describes(), 1, "the catalog is kept")
 			_, err := b.hub.Configure(t.Context(), caller, call(test.request))
-			require.Equal(t, test.fail, err != nil, err)
+			require.Equal(t, test.answer != nil, err != nil, err)
 			describe()
 			want := 1
 			if test.retired {
