@@ -55,6 +55,11 @@ func TestTheFirstCatalogCallAfterAPluginChangeAnswersAndEndsTheApproval(t *testi
 	require.NoError(t, reply.err)
 	require.True(t, reply.result.IsError)
 	require.Zero(t, provider.completedActions())
+	// The agent can tell that it should read the catalog and ask again.
+	require.Len(t, reply.result.Content, 1)
+	refusal, ok := reply.result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.Equal(t, "The action or its target changed. Read the catalog again before you retry.", refusal.Text)
 }
 
 // The registry holds evidence of 512 types. A person is asked about an action of the first type of a larger catalog, and the

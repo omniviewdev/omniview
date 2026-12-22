@@ -53,14 +53,25 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	const failed = "tool invocation failed"
+	const (
+		failed      = "tool invocation failed"
+		changed     = "The action or its target changed. Read the catalog again before you retry."
+		unavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
+		timedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
+	)
+	reset := &resourcev2.ResourceOperationError{Code: "RESET_REQUIRED", Title: "PLUGIN-TITLE", Message: pluginSentence}
+	gone := &resourcev2.ResourceOperationError{Code: "UNAVAILABLE", Title: "PLUGIN-TITLE", Message: pluginSentence}
 	for name, tc := range map[string]struct {
 		err  error
 		want string
 	}{
-		"the normalised error":              {normalised, failed},
-		"the normalised error, wrapped":     {fmt.Errorf("read: %w", normalised), failed},
-		"the typed error":                   {typed, failed},
+		"the normalised error":              {normalised, timedOut},
+		"the normalised error, wrapped":     {fmt.Errorf("read: %w", normalised), timedOut},
+		"the typed error":                   {typed, timedOut},
+		"a reset":                           {reset, changed},
+		"a reset, normalised":               {apperror.ForResource(reset, "req-1"), changed},
+		"something unavailable":             {gone, unavailable},
+		"something unavailable, normalised": {apperror.ForResource(gone, "req-1"), unavailable},
 		"the SDK client's error and status": {grpcplugin.ResourceDomainError(wire.Err()), failed},
 		"a governance denial with text":     {&resourcev2.ResourceOperationError{Code: "GRANT_DENIED", Message: pluginSentence}, "GRANT_DENIED: Cross-plugin connection access is not permitted."},
 		"a plain error with text":           {fmt.Errorf("%s", pluginSentence), failed},

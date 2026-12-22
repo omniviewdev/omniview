@@ -72,7 +72,8 @@ type descriptorEvidenceSlot struct {
 
 type descriptorRead struct {
 	key descriptorEvidenceKey
-	// revision is the entry's when the read began, nil if it had no answer.
+	// slot is the entry the read began with, and revision what it held then, nil if it had no answer.
+	slot     *descriptorEvidenceSlot
 	revision *descriptorEvidence
 }
 
@@ -154,7 +155,7 @@ func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey) descriptorRead
 		slot = &descriptorEvidenceSlot{revision: nil, seen: now}
 		keepRegistryEntry(r.observations, key, slot, registryTypeLimit, func(e *descriptorEvidenceSlot) time.Time { return e.seen })
 	}
-	return descriptorRead{key: key, revision: slot.revision}
+	return descriptorRead{key: key, slot: slot, revision: slot.revision}
 }
 
 // Digest only admitted metadata, once per acquisition rather than per menu or
@@ -196,7 +197,8 @@ func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvide
 // Unchanged IDs retain their own epochs even when another action changes.
 func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints map[string]actionEvidence, now time.Time) (ActionObservation, error) {
 	slot := r.observations[read.key]
-	if slot == nil || slot.revision == nil && read.revision != nil {
+	// An empty entry that is not the read's own was made after what it began with was gone.
+	if slot == nil || slot.revision == nil && slot != read.slot {
 		return ActionObservation{}, errRegistryChanged
 	}
 	if sameDescriptorEvidence(slot.revision, fingerprints) {

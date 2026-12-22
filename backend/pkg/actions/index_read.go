@@ -72,7 +72,7 @@ func (h *Hub) readIndex(ctx context.Context, pluginID string, route resourcev2.A
 	var header resourcev2.Catalog
 	header.Provider, header.Revision = catalog.Provider, catalog.Revision
 	listed := Catalog{Resource: header, Authorities: nil, Stamp: stamp, Digest: [32]byte{}}
-	list, err := fetchActionDescriptors(source.Context, source, provider, route, typ, listed)
+	list, _, err := askActionDescriptors(source.Context, provider, route, typ, listed)
 	if err != nil {
 		return nil, err
 	}

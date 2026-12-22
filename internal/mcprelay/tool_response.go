@@ -14,9 +14,14 @@ const (
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
 	codeTimeout          = "TIMEOUT"
 	codeUnsupported      = "UNSUPPORTED"
+	codeUnavailable      = "UNAVAILABLE"
 	ownerUnavailable     = codeOwnerUnavailable + ": The connection owner is unavailable."
 	grantDenied          = "GRANT_DENIED: Cross-plugin connection access is not permitted."
 	toolFailed           = "tool invocation failed"
+	// A plugin can answer any of these after it acted, so none says that nothing ran.
+	targetChanged   = "The action or its target changed. Read the catalog again before you retry."
+	callUnavailable = "Something this call needs is not available now. If the call changes something, check the result before you retry."
+	callTimedOut    = "The call did not finish in time. If it changes something, check the result before you retry."
 )
 
 var errMissingToolResult = errors.New("tool returned no result")
@@ -91,6 +96,12 @@ func safeToolFailure(code string) string {
 		return grantDenied
 	case "DELEGATION_NOT_ACTIVE":
 		return "DELEGATION_NOT_ACTIVE: The delegated tool call is not active."
+	case "RESET_REQUIRED":
+		return targetChanged
+	case codeUnavailable:
+		return callUnavailable
+	case codeTimeout:
+		return callTimedOut
 	default:
 		return toolFailed
 	}
