@@ -45,6 +45,18 @@
 // report that fails ends the session. Its sink is called one call at a time and keeps nothing waiting, and is told why the session ended in the host's words.
 // [MaxLiveSessions] and [MaxPrincipalLiveSessions] bound them, counting a session until its provider has let go of it.
 //
+// # Datasource settings
+//
+// [Hub.Configure] brokers the settings of a connection's datasources ([signals.Configurer]) for a window, and keeps the provider to itself. Reading the form and the list
+// needs the connection's permission alone. Everything that sends a credential or changes where one is sent is first put to a person ([ConfigApprover]) as a
+// [ConfigQuestion], and only what was asked about is sent, once the caller, the rules and the provider are found as they were. A connection has one operation at a time.
+// The host stores no datasource and no secret: the plugin holds the one, and a credential is bound to a slot that the datasource names.
+//
+// A service over [Hub.Configure] tells [ErrBusy], [ErrNotConfirmed] and [UncertainSaveError] with [errors.Is] and [errors.As] before it maps an error by its class. A
+// dialog cleans control and bidirectional characters out of every text of a question and shows one question at a time. It shows a setting's Value AND its URLOrigins,
+// and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
+// keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
+//
 // # Lifetime and diagnostics
 //
 // Close an [Interest] when its answers are no longer needed, and a [Live] when its frames are not. [Hub.Close] cancels readers, provider calls and sinks, ends the live

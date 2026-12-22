@@ -2,6 +2,7 @@ package signals
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -11,9 +12,17 @@ import (
 
 // Providers is where the hub finds the provider that serves a plugin. The host's implementation is the signals controller (backend/pkg/plugin/signalsprovider), whose Retiring
 // wrapper tells the hub, with [Hub.Retire], of every start, stop and crash of a plugin; the hub imports no plugin. It may be called from many goroutines, and it answers false for a
-// plugin that has no provider now, which the hub tells a caller as unavailable.
+// plugin that has no provider now, which the hub tells a caller as unavailable. What it answers for a plugin is comparable, and the same until the plugin's provider is
+// replaced: the hub compares them across a question to a person.
 type Providers interface {
 	Provider(plugin string) (signals.Provider, bool)
+}
+
+// ConfigApprover asks a person whether the host may do an operation on datasource settings. The host's implementation draws a dialog that no page can press.
+type ConfigApprover interface {
+	// ApproveConfig answers true only when a person said yes to the question as it stands. It is called with no lock held, and returns once ctx ends: a plugin that
+	// retired or a caller that gave up ends it.
+	ApproveConfig(ctx context.Context, question ConfigQuestion) bool
 }
 
 // Policy says whether the rules let a caller read the signals of a connection. [access.Policy] implements it.
