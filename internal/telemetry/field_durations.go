@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/exemplar"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	keys "github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
@@ -27,7 +28,7 @@ func newFieldDurations() (*fieldDurations, error) {
 	r := sdkmetric.NewManualReader(sdkmetric.WithTemporalitySelector(func(sdkmetric.InstrumentKind) metricdata.Temporality {
 		return metricdata.DeltaTemporality
 	}))
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(r), sdkmetric.WithView(ExponentialViews()...), sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter))
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(r), sdkmetric.WithView(ExponentialViews()...), sdkmetric.WithExemplarFilter(exemplar.TraceBasedFilter))
 	d := &fieldDurations{reader: r, histogram: nil, operations: nil}
 	var err error
 	d.histogram, err = provider.Meter("omniview.field").Float64Histogram(keys.MetricSpanDuration, metric.WithUnit("ms"))
@@ -76,7 +77,9 @@ func (o fieldObserver) OnEnd(s sdktrace.ReadOnlySpan) {
 	}
 	if op := dst.durations.operations[s.Name()]; op != nil {
 		if d := s.EndTime().Sub(s.StartTime()); d >= 0 {
-			dst.durations.histogram.Record(context.Background(), float64(d)/float64(time.Millisecond), op)
+			// The filter keeps exemplars only for sampled spans; the span context carries the ids.
+			ctx := trace.ContextWithSpanContext(context.Background(), s.SpanContext())
+			dst.durations.histogram.Record(ctx, float64(d)/float64(time.Millisecond), op)
 		}
 	}
 }

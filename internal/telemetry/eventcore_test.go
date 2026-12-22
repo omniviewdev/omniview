@@ -189,8 +189,7 @@ func TestEventUploadFollowsTheConsentLevel(t *testing.T) {
 	}
 }
 
-// The records that were spans for want of an event core are events in the store now, and no span.
-func TestMigratedRecordsAreEventsNotSpans(t *testing.T) {
+func TestCrashEventsShareRecoveryContext(t *testing.T) {
 	svc, _, log, _ := startEventService(t, privacy.LevelLocal)
 
 	crashcapture.Emit(log, []*crash.Report{
@@ -203,7 +202,8 @@ func TestMigratedRecordsAreEventsNotSpans(t *testing.T) {
 	health.Unresponsive()
 
 	names := map[string]int{}
-	for _, r := range storedEvents(t, svc) {
+	events := storedEvents(t, svc)
+	for _, r := range events {
 		names[r.Record.GetEventName()]++
 		assert.Equal(t, logspb.SeverityNumber_SEVERITY_NUMBER_ERROR, r.Record.GetSeverityNumber())
 	}
@@ -214,9 +214,17 @@ func TestMigratedRecordsAreEventsNotSpans(t *testing.T) {
 		telemetrykeys.EventWebviewProcessTerminated: 1,
 		telemetrykeys.EventWebviewUnresponsive:      1,
 	}, names)
-	spans, err := svc.Hub().Store().Spans(context.Background(), store.SpanQuery{})
+	spans, err := svc.Hub().Store().Spans(context.Background(), store.SpanQuery{Full: true, Name: telemetrykeys.SpanAppStartupPhase})
 	require.NoError(t, err)
-	assert.Empty(t, spans, "no span is recorded for them")
+	require.Len(t, spans, 1)
+	for _, r := range events {
+		switch r.Record.GetEventName() {
+		case telemetrykeys.EventAppUncleanExit, telemetrykeys.EventCrashCollected:
+			require.NotEmpty(t, r.Record.GetTraceId())
+			require.Equal(t, spans[0].Span.GetTraceId(), r.Record.GetTraceId())
+			require.Equal(t, spans[0].Span.GetSpanId(), r.Record.GetSpanId())
+		}
+	}
 }
 
 func TestEventsAreNotStoredAtLevelOff(t *testing.T) {

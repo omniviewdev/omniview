@@ -14,6 +14,8 @@ import (
 	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // otlpSpans turns a plugin's OTLP request into finished spans for the hub. A span with a
@@ -107,7 +109,8 @@ func otlpSpanKind(k tracepb.Span_SpanKind) trace.SpanKind {
 func otlpAttributes(in []*commonpb.KeyValue) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(in))
 	for _, kv := range in {
-		if kv.GetKey() == "" {
+		// Only the host tracer can attest that its CPU profiler was running.
+		if kv.GetKey() == "" || kv.GetKey() == string(telemetrykeys.AttrPyroscopeProfileID) {
 			continue
 		}
 		switch v := kv.GetValue().GetValue().(type) {

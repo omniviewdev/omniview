@@ -30,12 +30,13 @@ type registration struct {
 	RefreshAfter time.Time `json:"refresh_after"`
 }
 
-// Client shares one registration and one in-flight request across the three signals.
+// Client shares one registration and one in-flight request across all signals.
 type Client struct {
 	base        string
 	ids         *identity.Store
 	register    *http.Client
 	upload      map[string]*http.Client
+	profile     *http.Client
 	gate        chan struct{}
 	last        registration
 	revoked     string
@@ -52,6 +53,7 @@ func New(base string, ids *identity.Store, target *sent.Target) *Client {
 		ids:         ids,
 		register:    &http.Client{Timeout: requestTimeout, CheckRedirect: stopRedirect},
 		upload:      make(map[string]*http.Client),
+		profile:     &http.Client{Timeout: requestTimeout, CheckRedirect: stopRedirect},
 		gate:        make(chan struct{}, 1),
 		last:        registration{InstallID: "", Token: "", ExpiresAt: time.Time{}, RefreshAfter: time.Time{}},
 		revoked:     "",
@@ -73,6 +75,33 @@ func (c *Client) Send(ctx context.Context, signal string, body []byte) (time.Dur
 	if c.upload[signal] == nil {
 		return drop, errors.New("field gateway: unsupported signal")
 	}
+	return c.exclusive(ctx, func(id string) (time.Duration, error) {
+		b := batch{client: c, id: id, renewed: false, post: func(ctx context.Context, token string, body []byte) (*http.Response, error) {
+			return c.post(ctx, signal, token, body)
+		}}
+		delay, err := b.send(ctx, body)
+		if !errors.Is(err, errTooLarge) {
+			return delay, err
+		}
+		left, right, ok := split(signal, body)
+		if !ok {
+			return drop, err
+		}
+		// Split only once. The spool retries the original batch on transient failure,
+		// so delivery remains at least once if the second half fails.
+		delay, err = b.send(ctx, left)
+		if err != nil && !errors.Is(err, errTooLarge) {
+			return delay, err
+		}
+		if wait, second := b.send(ctx, right); second != nil {
+			return wait, second
+		}
+		return delay, err
+	})
+}
+
+// exclusive serialises uploads across all signals and checks the install before fn runs.
+func (c *Client) exclusive(ctx context.Context, fn func(id string) (time.Duration, error)) (time.Duration, error) {
 	select {
 	case c.gate <- struct{}{}:
 		defer func() { <-c.gate }()
@@ -89,32 +118,15 @@ func (c *Client) Send(ctx context.Context, signal string, body []byte) (time.Dur
 	if id == c.revoked {
 		return drop, errors.New("field gateway: install revoked")
 	}
-	b := batch{client: c, id: id, signal: signal, renewed: false}
-	delay, err := b.send(ctx, body)
-	if !errors.Is(err, errTooLarge) {
-		return delay, err
-	}
-	left, right, ok := split(signal, body)
-	if !ok {
-		return drop, err
-	}
-	// Split only once. The spool retries the original batch on transient failure,
-	// so delivery remains at least once if the second half fails.
-	delay, err = b.send(ctx, left)
-	if err != nil && !errors.Is(err, errTooLarge) {
-		return delay, err
-	}
-	if wait, second := b.send(ctx, right); second != nil {
-		return wait, second
-	}
-	return delay, err
+	return fn(id)
 }
 
+// batch authenticates one upload; post sends it with the given bearer token.
 type batch struct {
 	client  *Client
 	id      string
-	signal  string
 	renewed bool
+	post    func(ctx context.Context, token string, body []byte) (*http.Response, error)
 }
 
 var errTooLarge = errors.New("field gateway: batch too large")
@@ -134,7 +146,7 @@ func (b *batch) send(ctx context.Context, body []byte) (time.Duration, error) {
 		token = c.last.Token
 	}
 	for {
-		resp, err := c.post(ctx, b.signal, token, body)
+		resp, err := b.post(ctx, token, body)
 		if err != nil {
 			return 0, err
 		}

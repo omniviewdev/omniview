@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/trace"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -95,7 +97,15 @@ func checkFieldMetric(t *testing.T, m *metricspb.Metric, got map[string]uint64) 
 			attrs := p.GetAttributes()
 			require.Len(t, attrs, 1)
 			require.Equal(t, "omniview.span.operation", attrs[0].GetKey())
-			require.Empty(t, p.GetExemplars())
+			for _, ex := range p.GetExemplars() {
+				require.Len(t, ex.GetTraceId(), 16)
+				require.Len(t, ex.GetSpanId(), 8)
+				require.NotEqual(t, make([]byte, 16), ex.GetTraceId())
+				require.NotEqual(t, make([]byte, 8), ex.GetSpanId())
+				require.Len(t, ex.GetFilteredAttributes(), 1)
+				require.Equal(t, "traceID", ex.GetFilteredAttributes()[0].GetKey())
+				require.Equal(t, hex.EncodeToString(ex.GetTraceId()), ex.GetFilteredAttributes()[0].GetValue().GetStringValue())
+			}
 			got[attrs[0].GetValue().GetStringValue()] += p.GetCount()
 		}
 	case "omniview.plugin.load_duration":
@@ -108,4 +118,29 @@ func checkFieldMetric(t *testing.T, m *metricspb.Metric, got map[string]uint64) 
 		}
 	}
 	return false
+}
+
+func TestFieldDurationExemplarsOnlySampled(t *testing.T) {
+	d, err := newFieldDurations()
+	require.NoError(t, err)
+	op := d.operations[keys.SpanBindingHandle]
+	tid := trace.TraceID{1, 2, 3}
+	sid := trace.SpanID{4, 5}
+	record := func(flags trace.TraceFlags, v float64) {
+		sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: flags})
+		d.histogram.Record(trace.ContextWithSpanContext(t.Context(), sc), v, op)
+	}
+	record(0, 1)
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, d.reader.Collect(t.Context(), &rm))
+	h, ok := rm.ScopeMetrics[0].Metrics[0].Data.(metricdata.ExponentialHistogram[float64])
+	require.True(t, ok)
+	require.Empty(t, h.DataPoints[0].Exemplars)
+	record(trace.FlagsSampled, 2)
+	require.NoError(t, d.reader.Collect(t.Context(), &rm))
+	h, ok = rm.ScopeMetrics[0].Metrics[0].Data.(metricdata.ExponentialHistogram[float64])
+	require.True(t, ok)
+	require.Len(t, h.DataPoints[0].Exemplars, 1)
+	require.Equal(t, tid[:], h.DataPoints[0].Exemplars[0].TraceID)
+	require.Equal(t, sid[:], h.DataPoints[0].Exemplars[0].SpanID)
 }
