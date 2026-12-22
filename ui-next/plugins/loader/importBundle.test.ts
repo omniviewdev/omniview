@@ -484,6 +484,15 @@ describe('importBundle', () => {
     expect(classify(failure).kind).toBe('incompatible');
   });
 
+  it('refuses a bundle whose dependency list cannot be read, before it runs, and says nothing of its text', async () => {
+    files[entryUrl('unread')] = { body: 'window.__ran=true;System.register([globalThis.canary],function(){return{execute:function(){}}});' };
+
+    const failure = await importBundle('unread').catch((error: unknown) => error);
+
+    expect(classify(failure)).toMatchObject({ kind: 'broken', detail: 'The bundle\'s dependency list cannot be read.' });
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+  });
+
   it('reports a file the host could not read as the status it answered', async () => {
     const failure = await importBundle('absent').catch((error: unknown) => error);
 

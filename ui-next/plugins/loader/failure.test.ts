@@ -13,6 +13,14 @@ describe('classify', () => {
     expect(failure.detail).toContain('@omniviewdev/base-ui, react-router');
   });
 
+  it('an incompatible bundle says at most 8 names, each cut at 128 characters, and how many it left out', () => {
+    const names = ['x'.repeat(200), ...Array.from({ length: 10 }, (_, index) => `n${String(index)}`)];
+
+    const failure = classify(new IncompatibleBundleError(names));
+
+    expect(failure.detail).toBe(`The bundle imports ${'x'.repeat(128)}…, n0, n1, n2, n3, n4, n5, n6 and 3 more, which this version does not serve`);
+  });
+
   it('a name SystemJS cannot resolve is incompatible too', () => {
     const failure = classify(new Error('(SystemJS Error#8 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#8) Unable to resolve bare specifier \'@omniviewdev/editors\' from http://localhost/_/plugins/x/assets/entry.js'));
 

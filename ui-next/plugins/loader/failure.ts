@@ -138,12 +138,22 @@ export function failureWords(failure: LoadFailure): FailureWords {
   return UNLOADED_WORDS[failure.cause ?? 'crashed'];
 }
 
+/** How many of a refused bundle's names the message says, and how much of each: they are the bundle's own text. */
+const SHOWN_NAMES = 8;
+const SHOWN_NAME_LENGTH = 128;
+
+function shownNames(names: readonly string[]): string {
+  const shown = names.slice(0, SHOWN_NAMES).map((name) => (name.length > SHOWN_NAME_LENGTH ? `${name.slice(0, SHOWN_NAME_LENGTH)}…` : name)).join(', ');
+
+  return names.length > SHOWN_NAMES ? `${shown} and ${String(names.length - SHOWN_NAMES)} more` : shown;
+}
+
 /** A bundle that imports names the host does not serve. Thrown before the bundle runs. */
 export class IncompatibleBundleError extends Error {
   readonly names: readonly string[];
 
   constructor(names: readonly string[]) {
-    super(`The bundle imports ${names.join(', ')}, which this version does not serve`);
+    super(`The bundle imports ${shownNames(names)}, which this version does not serve`);
     this.name = 'IncompatibleBundleError';
     this.names = names;
   }

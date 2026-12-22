@@ -1,3 +1,4 @@
+import { readDependencies } from '@omniviewdev/runtime/internal/bundle-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { boundCalls } from '../boundCalls';
@@ -8,7 +9,6 @@ import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/
 import { runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { runPageRequest } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
-import { readDependencies } from './preflight';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';

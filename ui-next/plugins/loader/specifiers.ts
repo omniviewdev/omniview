@@ -1,6 +1,6 @@
 // The modules the host shares with a plugin's new-UI bundle under contribution contract v1. A bundle's build marks exactly these
 // external, so the plugin renders with the host's one React and one kit (a copy of either breaks hooks and context), and the host refuses a bundle
-// that imports anything else before it runs a line of it (`preflight.ts`).
+// that imports anything else before it runs a line of it (`importBundle.ts`).
 //
 // This file imports nothing, on purpose: the build of a plugin bundle (and the fixture's) reads the list from here with Node, and `shared.ts` holds the
 // loaders that serve each name and is typed against this list, so the two cannot drift.

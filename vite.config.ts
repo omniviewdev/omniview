@@ -183,6 +183,7 @@ const domainTests = [
   'ui-next/shell/core/**/*.test.ts',
   'ui-next/shell/*/core/**/*.test.ts',
   'ui-next/plugins/contract/**/*.test.ts',
+  'packages/omniviewdev-runtime/src/ui/bundle/**/*.test.ts',
 ];
 const browserSetup = ['./ui/test-setup.ts', './ui-next/test-setup.ts'];
 
@@ -349,6 +350,7 @@ export default defineConfig({
       '@omniviewdev/runtime/ui/extensions/v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/v1.ts'),
       '@omniviewdev/runtime/ui/testing': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/testing.ts'),
       '@omniviewdev/runtime/internal/extensions-v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/extensions/wire.ts'),
+      '@omniviewdev/runtime/internal/bundle-v1': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/ui/bundle/imports.ts'),
       '@omniviewdev/runtime': path.resolve(__dirname, 'packages/omniviewdev-runtime/src/index.ts'),
     },
   },

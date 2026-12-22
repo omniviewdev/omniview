@@ -32,7 +32,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { omniviewExtensionsV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
 import { compile, OWNER, OWNER_CONNECTION, ownerProject, packOwnerContract, PEER, peerProject } from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
-import { readDependencies } from '../loader/preflight.ts';
+import { readDependencies } from '../../../packages/omniviewdev-runtime/src/ui/bundle/imports.ts';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
 import { manifestOf } from './src/manifest.ts';
 import { PORTS_ID, PORTS_NAME } from './src/ports.ts';
