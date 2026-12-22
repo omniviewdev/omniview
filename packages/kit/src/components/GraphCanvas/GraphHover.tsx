@@ -46,6 +46,8 @@ type GraphHoverProps = {
   /** What the part's own geometry says is under the pointer. Used for an engine, which draws nothing the pointer can name; the baseline's cards and lines name themselves. */
   readonly hovered: GraphTarget | undefined;
   readonly engine: boolean;
+  /** Which line is under a point of the box, for the line whose stroke the pointer met: the strokes of lines that run close together overlap. */
+  readonly nearestEdge?: ((point: GraphPoint, stroke: string) => string) | undefined;
   /** One caller's authority for what a card says. A new function is a new authority: whatever waited or showed under the old one is gone. */
   readonly renderNodeHover: ((id: string) => HoverCardContent | undefined) | undefined;
   readonly renderEdgeHover: ((id: string) => HoverCardContent | undefined) | undefined;
@@ -71,14 +73,15 @@ const SPEAKER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
 
 const keyOf = ({ kind, id }: Target): string => `${kind}:${id}`;
 
-function pick(target: Element, box: Element): { readonly target: Target; readonly item: Element } | undefined {
+function pick(target: Element, box: Element, nearest: (stroke: string) => string): { readonly target: Target; readonly item: Element } | undefined {
   const item = target.closest(ITEM);
   if (item === null || !box.contains(item)) {
     return undefined;
   }
 
   const node = item.getAttribute('data-ov-graph-node');
-  const id = node ?? item.getAttribute('data-ov-graph-edge');
+  const line = item.getAttribute('data-ov-graph-edge');
+  const id = node ?? (line !== null && item.localName === 'path' ? nearest(line) : line);
   return id === null || id === '' ? undefined : { target: { kind: node === null ? 'edge' : 'node', id }, item };
 }
 
@@ -147,6 +150,19 @@ function put(element: HTMLElement, target: Target, rect: GraphRect) {
   element.style.height = `${String(rect.y1 - rect.y0)}px`;
 }
 
+/** A card's second line has no tip where the canvas has hover cards. Where the caller has none for a node, the rest itself shows the line that is cut. */
+function cutLine(box: Element | null, id: string): HoverCardContent | undefined {
+  for (const card of box?.querySelectorAll('[data-ov-graph-node]') ?? []) {
+    if (card.getAttribute('data-ov-graph-node') === id) {
+      const line = card.querySelector('[data-ov-line]');
+      const text = line?.textContent ?? '';
+      return line !== null && line.scrollWidth > line.clientWidth ? { label: text, content: <p>{text}</p> } : undefined;
+    }
+  }
+
+  return undefined;
+}
+
 function pointOf(box: Element, { clientX, clientY }: PointerEvent): GraphPoint {
   const { left, top } = box.getBoundingClientRect();
   return { x: clientX - left, y: clientY - top };
@@ -162,7 +178,7 @@ function pointOf(box: Element, { clientX, clientY }: PointerEvent): GraphPoint {
  * of the pointer; the keyboard's rest waits again where the picture came to rest. The item leaving the scene, no longer being a present original, a new authority (`renderNodeHover` or `renderEdgeHover`
  * is another function), the page being hidden and unmounting all close the card too. Without a `HoverCardHost` above it, there is no card.
  */
-export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focusedEdgeId, hovered, engine, renderNodeHover, renderEdgeHover }: GraphHoverProps): ReactElement | null {
+export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focusedEdgeId, hovered, engine, nearestEdge, renderNodeHover, renderEdgeHover }: GraphHoverProps): ReactElement | null {
   const track = useHoverCardTarget();
   const anchor = useRef<HTMLSpanElement>(null);
   /** What the anchor stands for until the rest ends. */
@@ -212,7 +228,11 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     const rect = placeOf(current.target, current.point, scene, viewport, zoom);
     // A card is not opened for what the person cannot see; a drawing that has no size yet shows everything.
     const seen = rect !== undefined && (size.width === 0 || size.height === 0 || (rect.x1 > 0 && rect.x0 < size.width && rect.y1 > 0 && rect.y0 < size.height));
-    return render === undefined || !seen ? undefined : render(current.target.id);
+    if (render === undefined || !seen) {
+      return undefined;
+    }
+
+    return render(current.target.id) ?? (current.target.kind === 'node' ? cutLine(box.current, current.target.id) : undefined);
   });
 
   const begin = useEffectEvent((target: Target, entry: Entry, point: GraphPoint | undefined) => {
@@ -267,6 +287,8 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     track?.(element, 'restart');
   });
 
+  const lineAt = useEffectEvent((event: PointerEvent, stroke: string): string => box.current === null || nearestEdge === undefined ? stroke : nearestEdge(pointOf(box.current, event), stroke));
+
   /** An engine reports the item under the pointer itself. */
   const follow = useEffectEvent(() => {
     if (hovered?.kind === 'node' || hovered?.kind === 'edge') {
@@ -296,7 +318,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
         return;
       }
 
-      const hit = pick(target, element);
+      const hit = pick(target, element, (stroke) => lineAt(event, stroke));
       if (hit === undefined || tipped(target, hit.item)) {
         if (over.current !== undefined) {
           leave();
@@ -312,6 +334,13 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
       }
     };
 
+    // Along lines that run close together the nearest one changes without a word from the browser: the pointer stays on the stroke on top.
+    const onMove = (event: PointerEvent) => {
+      if (over.current?.startsWith('edge:') === true) {
+        onOver(event);
+      }
+    };
+
     const onOut = (event: PointerEvent) => {
       if (event.pointerType === 'touch' || over.current === undefined) {
         return;
@@ -320,7 +349,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
       // Moving from one part of an item to another is not leaving it: the part under the pointer now says so itself.
       const next = event.relatedTarget;
       if (next instanceof Element) {
-        const hit = pick(next, element);
+        const hit = pick(next, element, (stroke) => lineAt(event, stroke));
         if (hit !== undefined && keyOf(hit.target) === over.current && !tipped(next, hit.item)) {
           return;
         }
@@ -344,6 +373,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     if (!engine) {
       element.addEventListener('pointerover', onOver);
       element.addEventListener('pointerout', onOut);
+      element.addEventListener('pointermove', onMove);
     }
 
     element.addEventListener('wheel', onMotion, { passive: true });
@@ -352,6 +382,7 @@ export function GraphHover({ box, scene, viewport, size, zoom, focusedId, focuse
     return () => {
       element.removeEventListener('pointerover', onOver);
       element.removeEventListener('pointerout', onOut);
+      element.removeEventListener('pointermove', onMove);
       element.removeEventListener('wheel', onMotion);
       element.removeEventListener('gesturestart', onMotion);
       doc.removeEventListener('visibilitychange', onVisibility);

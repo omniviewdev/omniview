@@ -198,7 +198,7 @@ func TestAPluginWhoseProcessIsKilledIsRecoveredOnceWhenItsLostBindAndTheControll
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		c.pm.HandlePluginCrash(credentialPluginID)
+		c.pm.reportCrash(credentialPluginID)
 	}()
 	c.awaitRecovered(from)
 	receive(t, reported, "the controller's report to be answered")
@@ -248,7 +248,7 @@ func TestTheControllersReportOfAKilledPluginIsNotASecondCrashWhenTheLostBindIsHa
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		c.pm.HandlePluginCrash(credentialPluginID)
+		c.pm.reportCrash(credentialPluginID)
 	}()
 	receive(t, reported, "the report of the crash, which is the crash that the host is recovering")
 
@@ -273,7 +273,7 @@ func TestTheLostBindOfAPluginTheControllerReportedFirstIsNotAnotherCrash(t *test
 	c.adopt()
 	from := len(c.events.getEvents())
 
-	c.pm.HandlePluginCrash(credentialPluginID)
+	c.pm.reportCrash(credentialPluginID)
 	c.awaitQuiet()
 
 	require.Equal(t, 1, c.crashesCharged(), "the crash was counted once")

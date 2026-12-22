@@ -535,6 +535,8 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 	if s.typ.polled {
 		updates = ingestUpdatesNone
 	}
+	// History and key indexing consume facts, not styles. A viewer sharing this session supplies its own visual demand.
+	admitted = context.WithValue(admitted, skipVisualDemandKey{}, true)
 	interest, err := c.sources.acquire(admitted, pluginID, target, updates)
 	if err != nil {
 		return nil, err

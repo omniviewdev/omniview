@@ -28,6 +28,7 @@ func historySpec() spec {
 		description: "Read the recorded versions of one resource, newest first, with the labels each version held. " +
 			"A version says when it began and, when it ended, when and why. Pass the cursor of an answer to read the older versions. " +
 			"It can also return the recorded facts you name on each version, or count the versions in the window instead of listing them.",
+		keywords:  []string{wordHistory, "versions", "timeline", wordChanges},
 		operation: graphquery.OperationHistory,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:     targetSchema("The resource to read the history of."),

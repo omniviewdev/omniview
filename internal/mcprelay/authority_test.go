@@ -344,6 +344,26 @@ func TestAuthorityRejectsMissingOrInvalidActionIncarnationBeforeExactConsent(t *
 	}
 }
 
+// Only what Authorize admits whatever it asks is certified so: a source may rely on it not to be refused later.
+func TestOnlyTheHostAndItsWindowsAreAdmittedUnconditionally(t *testing.T) {
+	boundary := invocation.NewBoundary(NewAuthority())
+	for _, tc := range []struct {
+		kind invocation.Kind
+		want bool
+	}{{invocation.KindHost, true}, {invocation.KindWindow, true}, {invocation.KindAgent, false}, {invocation.KindPlugin, false}} {
+		if got := NewAuthority().Unconditional(invocation.NewScope(tc.kind).Principal()); got != tc.want {
+			t.Fatalf("%s: unconditional = %v, want %v", tc.kind, got, tc.want)
+		}
+	}
+	admitted, err := boundary.Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Get", invocation.Target{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boundary.Unconditional(admitted) {
+		t.Fatal("a window's admitted call is not certified by the boundary")
+	}
+}
+
 func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	a, cfg, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{"input":"immutable"}`))

@@ -22,8 +22,13 @@ const (
 )
 
 type registryTestProvider struct {
-	calls atomic.Int64
-	list  func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	calls   atomic.Int64
+	list    func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	catalog resourcev2.Catalog
+}
+
+func (p *registryTestProvider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return p.catalog, nil
 }
 
 func (p *registryTestProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
@@ -101,6 +106,7 @@ func newRegistryFixture(t testing.TB, types, actions int) *registryFixture {
 			Presentation: &sdkaction.Presentation{Agent: new(false)},
 		})
 	}
+	f.p.catalog = f.catalog.Resource
 	f.load = func(context.Context, string) (Catalog, error) { return f.catalog, nil }
 	f.p.list = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		return f.list, nil

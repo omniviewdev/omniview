@@ -33,6 +33,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/ownservers"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -85,8 +86,8 @@ type Options struct {
 	// (fourth) of the owner (third): the connection changes or stops, the owner or the consumer stops. A call of a tool that borrows a
 	// connection is bound to it while the person decides. nil: no tool borrows a connection.
 	WatchBorrowedRoute func(context.Context, string, string, string) context.Context
-	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, actions.HostFamily).
-	HostTools []actions.HostFamily
+	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, toolcatalog.HostTools).
+	HostTools []toolcatalog.HostTools
 	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
@@ -129,7 +130,7 @@ type Relay struct {
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
-	hostTools            []actions.HostFamily
+	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
@@ -239,7 +240,7 @@ func New(o Options) *Relay {
 		r.log.Warnw(r.lifecycleCtx, "mcp relay: calls of a provider's watch had not returned when the relay stopped", "calls", calls)
 	}, r.readmitSubscription, r.authority.policyRevision)
 	for _, family := range r.hostTools {
-		if gated, ok := family.(PluginGated); ok {
+		if gated, ok := family.(toolcatalog.PluginGated); ok {
 			gated.SetPluginGate(r.pluginReachable)
 		}
 	}
@@ -1339,7 +1340,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 		ctx = agentout.WithFrameBytes(ctx, hostFrameBytes(ctx, tool))
 		reply, err := r.callHost(ctx, tool, args)
 		attempt.hostOutcome = reply.Outcome
-		return relayToolResult(ctx, tool, reply.MCPReply, err)
+		return relayToolResult(ctx, tool, reply.Reply, err)
 	case tool.actionPin != nil:
 		return r.dispatchHubAction(ctx, tool, attempt, args)
 	default:

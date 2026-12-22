@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/registry"
 )
@@ -84,12 +85,39 @@ func storedAttrs(r store.SpanResult) map[string]string {
 	return out
 }
 
+func TestIngestFrontendSourceLimit(t *testing.T) {
+	svc, uploaded := startHubService(t, uploadingConfig())
+	rec := with(spanRecord("frontend.source_view.sync", map[string]any{
+		"omniview.outcome": "error", "error.type": "unavailable", "omniview.error.code": "RESOURCE_LIMIT",
+		"omniview.resource.kind": "private", "plugin_id": "unloaded", "reason": "window_views",
+	}), "status", "error")
+	require.NoError(t, NewTelemetryBinding(svc).IngestFrontend(envelope(t, 0, rec)))
+	require.NoError(t, svc.Hub().Flush(t.Context()))
+	require.NoError(t, svc.tracerProvider.ForceFlush(t.Context()))
+	spans := uploaded.GetSpans()
+	require.Len(t, spans, 1)
+	attrs := attribute.NewSet(spans[0].Attributes...)
+	code, ok := attrs.Value("omniview.error.code")
+	require.True(t, ok)
+	require.Equal(t, "RESOURCE_LIMIT", code.AsString())
+	require.False(t, attrs.HasValue("reason"), "only the host can attribute an admission limit")
+	require.False(t, attrs.HasValue("plugin_id"))
+	require.False(t, attrs.HasValue("omniview.resource.kind"))
+}
+
 func TestIngestFrontendSourceFailure(t *testing.T) {
 	svc, uploaded := startHubService(t, uploadingConfig())
 	binding := NewTelemetryBinding(svc)
+	loaded := &loadedPlugins{specs: make(map[string]*config.UITelemetrySpec)}
+	loaded.set("example", &config.UITelemetrySpec{Spans: []config.UISpanSpec{{
+		Name: "source_view.sync", Attributes: []config.UIAttributeSpec{{
+			Key: "plugin.resource.kind", Type: config.UIAttributeEnum, Values: []string{"widget"},
+		}},
+	}}})
+	WirePluginUITelemetry(binding, loaded.source)
 	rec := with(spanRecord("frontend.source_view.sync", map[string]any{
 		"omniview.outcome": "error", "error.type": "forbidden", "omniview.error.code": "FORBIDDEN",
-		"omniview.resource.kind": "deployment", "plugin_id": "kubernetes", "attempt": 2,
+		"omniview.resource.kind": "widget", "plugin_id": "example", "attempt": 2,
 		"http.response.status_code": 403, "omniview.op.name": "sync", "mode": "resync",
 		"reason": "private.example.com", "resource_type": "example.com::v1::Private",
 	}), "status", "error", "parentSpanId", "abcdef0123456789")
@@ -103,8 +131,8 @@ func TestIngestFrontendSourceFailure(t *testing.T) {
 	require.Equal(t, codes.Error, spans[0].Status.Code)
 	attrs := attribute.NewSet(spans[0].Attributes...)
 	for key, want := range map[attribute.Key]string{
-		"omniview.error.code": "FORBIDDEN", "omniview.resource.kind": "deployment",
-		"http.response.status_code": "403", "attempt": "2", "plugin_id": "kubernetes",
+		"omniview.error.code": "FORBIDDEN", "omniview.resource.kind": "widget",
+		"http.response.status_code": "403", "attempt": "2", "plugin_id": "example",
 	} {
 		value, ok := attrs.Value(key)
 		require.True(t, ok, "missing %s", key)

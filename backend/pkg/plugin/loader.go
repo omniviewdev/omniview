@@ -439,6 +439,9 @@ func (pm *pluginManager) startBackend(
 		if !succeeded {
 			cleanupErr := pm.shutdownPlugin(id, record)
 			resultErr = errors.Join(resultErr, cleanupErr)
+			pm.recordsMu.Lock()
+			record.FailedBackend = backend
+			pm.recordsMu.Unlock()
 			pm.storeFailedRecord(id, record, resultErr)
 		}
 	}()
@@ -773,10 +776,40 @@ func (pm *pluginManager) createBackend(
 	return backend, nil
 }
 
-// ReloadPlugin stops and re-loads a plugin.
-func (pm *pluginManager) ReloadPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
+// ReloadPlugin stops and re-loads a plugin. It takes the place of a crash recovery that waits to reload it: the recovery
+// ends, so that a crash of the process this reload starts is recovered as any other.
+func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
+	pm.endWaitingRecovery(id)
+	return pm.tracedReload(id, started, end)
+}
+
+// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload
+// that is refused before it changes anything takes no place: the plugin has no record to reload, or an archive
+// replacement is still pending. The recovery then goes on, as the plugin's one owner. The caller holds the plugin's
+// lifecycle lock, which a recovery holds while it makes an attempt.
+func (pm *pluginManager) endWaitingRecovery(id string) {
+	if pm.healthChecker != nil && pm.holds(id) && pm.guardArchiveRecovery(id) == nil {
+		pm.healthChecker.CancelRecovery(id)
+	}
+}
+
+// recoveryReload reloads a plugin whose crash is being recovered; the caller holds its lifecycle lock. The recovery of
+// a controller's report is traced and logged as a reload.
+func (pm *pluginManager) recoveryReload(id string, crashed *probedCrash) (plugintypes.PluginInfo, error) {
+	if !crashed.reported {
+		return pm.reloadPluginLocked(id)
+	}
+	started := time.Now()
+	_, end := pm.lifecycleScope("plugin.Reload", id)
+	return pm.tracedReload(id, started, end)
+}
+
+// tracedReload is reloadPluginLocked inside the reload's span, which end closes, with the log of its outcome.
+func (pm *pluginManager) tracedReload(
+	id string, started time.Time, end func(error),
+) (_ plugintypes.PluginInfo, resultErr error) {
 	defer func() {
 		end(resultErr)
 		if resultErr == nil {
@@ -831,16 +864,12 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	return info, err
 }
 
-// RetryFailedPlugin resets the crash budget and reloads the plugin.
-// Use this for user-initiated retries (e.g. the UI "Retry Plugin" button)
-// so the plugin gets fresh recovery attempts. Do NOT use for automated
-// crash recovery — use ReloadPlugin instead.
+// RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
+// retry's span. A retry that runs ends a waiting crash recovery and resets the crash budget, and one that is refused
+// leaves both (endWaitingRecovery). Automated crash recovery uses recoveryReload, which keeps the budget.
 func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
 	_, endRetry := pm.lifecycleScope("plugin.Retry", id)
 	defer func() { endRetry(resultErr) }()
-	if pm.healthChecker != nil {
-		pm.healthChecker.CancelRecovery(id)
-	}
 	return pm.ReloadPlugin(id)
 }
 

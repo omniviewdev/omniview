@@ -22,6 +22,7 @@ func linkedSpec() spec {
 			"A connection the session may not read refuses the whole call. A missing start has found false. " +
 			"For a start of an unobserved type, the count is a lower bound and coverage names the gap. " +
 			"It follows only the relationships that resources declare. It never joins the resources of two plugins by a value they share.",
+		keywords:  []string{"linked", wordDependencies, wordRelated, "links"},
 		operation: graphquery.OperationLinked,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			"targets": list("The resources to start from, from one to "+roots+", all in one connection. A reference that names an incarnation which is not the recorded one is answered as not found.",

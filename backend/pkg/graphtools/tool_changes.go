@@ -37,6 +37,7 @@ func changesSpec() spec {
 			"(default " + strconv.Itoa(defaultWaitSeconds) + ", up to " + strconv.Itoa(maxWaitSeconds) + "). " +
 			"At most two follows of a session wait at once; a third is refused: wait for one to return, or pass wait_seconds 0. " +
 			"A follow of connections tells action runs, without who ran them or with what. A follow around a resource tells none.",
+		keywords:  []string{wordChanges, wordHistory, "follow", "watch", "recent"},
 		operation: graphquery.OperationChanges,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:        targetSchema("The resource to read the changes around. Name it or connections, and not both."),

@@ -483,6 +483,15 @@ export enum ConnectionAutoConnectTrigger {
 }
 
 // @public
+class ConnectionKey {
+    constructor($$source?: Partial<ConnectionKey>);
+    static createFrom($$source?: any): ConnectionKey;
+    // (undocumented)
+    "kind": string;
+    "value": string;
+}
+
+// @public
 export class ConnectionLifecycle {
     constructor($$source?: Partial<ConnectionLifecycle>);
     // (undocumented)
@@ -644,6 +653,26 @@ export interface Dimension {
     allowEmpty: boolean;
     // (undocumented)
     name: string;
+}
+
+// @public
+enum Duration {
+    $zero = 0,
+    // (undocumented)
+    Hour = 3600000000000,
+    // (undocumented)
+    maxDuration = 9223372036854776000,
+    // (undocumented)
+    Microsecond = 1000,
+    // (undocumented)
+    Millisecond = 1000000,
+    // (undocumented)
+    minDuration = -9223372036854776000,
+    // (undocumented)
+    Minute = 60000000000,
+    Nanosecond = 1,
+    // (undocumented)
+    Second = 1000000000
 }
 
 // @public
@@ -837,7 +866,59 @@ export interface GraphAnswers {
 }
 
 // @public
+type GraphAttributeCount = {
+    readonly value?: unknown;
+    readonly count: GraphCount;
+};
+
+// @public
 export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[];
+
+// @public
+type GraphCause = 'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' | 'scan';
+
+// @public (undocumented)
+type GraphChangeKind = 'added' | 'removed' | 'modified';
+
+// Warning: (ae-forgotten-export) The symbol "GraphWatchRunChange" needs to be exported by the entry point v2.d.ts
+//
+// @public
+type GraphChangeRun = GraphWatchRunChange & {
+    readonly at: GraphHistoryInstant;
+};
+
+// @public
+type GraphChanges = {
+    readonly nodes: readonly GraphNodeChange[];
+    readonly edges: readonly GraphEdgeChange[];
+    readonly runs?: readonly GraphChangeRun[];
+    readonly runTruncation?: GraphTruncation;
+    readonly next: string;
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// Warning: (ae-forgotten-export) The symbol "GraphChangesRequest" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "GraphPopulationChangesRequest" needs to be exported by the entry point v2.d.ts
+//
+// @public
+type GraphChangesReadRequest = GraphChangesRequest | GraphPopulationChangesRequest;
+
+// @public
+type GraphChangesRequest = {
+    readonly target: GraphTarget;
+    readonly up?: number;
+    readonly down?: number;
+    readonly relationships?: readonly string[];
+    readonly from?: GraphHistoryInstant;
+    readonly to?: GraphHistoryInstant;
+    readonly links?: GraphLinkMode;
+    readonly runs?: boolean;
+    readonly trimRuns?: boolean;
+    readonly limit?: number;
+    readonly cursor?: string;
+};
 
 // @public
 export type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
@@ -847,6 +928,190 @@ export type GraphChipHint = {
     readonly fact: string;
     readonly format?: GraphChipFormat;
     readonly attentionAbove?: number;
+};
+
+// @public
+type GraphCount = {
+    readonly n: number;
+    readonly atLeast: boolean;
+};
+
+// @public
+type GraphCountDirection = 'down' | 'up';
+
+// @public
+type GraphCountReason = 'pending' | 'refused' | 'neverRecorded' | 'notCounted';
+
+// @public
+type GraphCountRow = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
+    readonly count?: GraphCount;
+    readonly reason?: GraphCountReason;
+};
+
+// @public
+type GraphCounts = {
+    readonly total?: GraphCount;
+    readonly reason?: GraphCountReason;
+    readonly byRelationship: readonly GraphRelationshipCount[];
+    readonly byAttribute?: readonly GraphAttributeCount[];
+};
+
+// @public
+type GraphCoverage = {
+    readonly partial: boolean;
+    readonly unobserved: readonly GraphPopulation[];
+    readonly unobservedTotal: number;
+    readonly historyStart: GraphHistoryInstant;
+    readonly beforeHistoryStart: boolean;
+    readonly skipped: readonly GraphSkipped[];
+    readonly unread?: readonly GraphUnread[];
+    readonly indexing?: readonly GraphIndexing[];
+    readonly indexingTotal?: number;
+    readonly keysLeft?: readonly GraphKeysLeft[];
+    readonly dangling?: readonly GraphDangling[];
+    readonly left?: readonly GraphLeftOut[];
+};
+
+// @public
+type GraphCoverageRequest = {
+    readonly target: GraphTarget;
+    readonly units?: readonly GraphUnit[];
+    readonly type?: string;
+    readonly from?: GraphHistoryInstant;
+    readonly to?: GraphHistoryInstant;
+};
+
+// @public (undocumented)
+type GraphCoverageResult = {
+    readonly populations: readonly GraphPopulationCoverage[];
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphDangling = {
+    readonly kind: string;
+    readonly rule: string;
+    readonly count: number;
+};
+
+// @public
+type GraphDiffRequest = {
+    readonly target: GraphTarget;
+    readonly up?: number;
+    readonly down?: number;
+    readonly relationships?: readonly string[];
+    readonly from: GraphHistoryInstant;
+    readonly to?: GraphHistoryInstant;
+    readonly links?: GraphLinkMode;
+    readonly runs?: boolean;
+    readonly trimRuns?: boolean;
+};
+
+// @public
+type GraphEdge = {
+    readonly source: number;
+    readonly target: number;
+    readonly type: string;
+    readonly label: string;
+    readonly from: GraphHistoryInstant;
+    readonly to: GraphHistoryInstant;
+    readonly sense?: GraphSense;
+    readonly origin?: GraphOrigin;
+    readonly via?: GraphVia;
+    readonly conflict?: boolean;
+    readonly attributes?: GraphFacts;
+};
+
+// @public (undocumented)
+type GraphEdgeChange = {
+    readonly kind: GraphChangeKind;
+    readonly at: GraphHistoryInstant;
+    readonly atGap: GraphHistoryInstant;
+    readonly source: GraphResource;
+    readonly target: GraphResource;
+    readonly type: string;
+    readonly label: string;
+    readonly sense?: GraphSense;
+    readonly origin?: GraphOrigin;
+    readonly via?: GraphVia;
+    readonly depth?: number;
+};
+
+// @public
+type GraphEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
+
+// @public
+type GraphExplainReason = 'outOfReach' | 'notRecorded' | 'unrelated';
+
+// @public
+type GraphExplainRequest = {
+    readonly from: GraphTarget;
+    readonly to: GraphTarget;
+    readonly at?: GraphHistoryInstant;
+    readonly hops?: number;
+    readonly links?: GraphLinkMode;
+};
+
+// @public
+type GraphExplanation = {
+    readonly related: boolean;
+    readonly reason?: GraphExplainReason;
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly keys?: readonly GraphKeyReason[];
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphFacts = Readonly<Record<string, unknown>>;
+
+// @public
+type GraphFindCount = {
+    readonly types: readonly string[];
+};
+
+// @public
+type GraphFindings = {
+    readonly count: number;
+    readonly severity: string;
+};
+
+// @public
+type GraphFindKey = {
+    readonly kind: string;
+    readonly value: string;
+    readonly relationship?: string;
+};
+
+// @public
+type GraphFindRequest = {
+    readonly target: GraphTarget;
+    readonly type?: string;
+    readonly scope?: readonly ScopeEntry[];
+    readonly prefix?: string;
+    readonly at?: GraphHistoryInstant;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly includeRemoved?: boolean;
+    readonly name?: string;
+    readonly labels?: Readonly<Record<string, string>>;
+    readonly key?: GraphFindKey;
+    readonly identifier?: string;
+    readonly attributes?: readonly string[];
+    readonly count?: GraphFindCount;
+};
+
+// @public
+type GraphGap = {
+    readonly from: GraphHistoryInstant;
+    readonly to: GraphHistoryInstant;
 };
 
 // @public
@@ -881,6 +1146,12 @@ export type GraphHints = {
 };
 
 // @public
+type GraphHistoryAttributeCount = {
+    readonly value?: unknown;
+    readonly count: GraphHistoryCount;
+};
+
+// @public
 export type GraphHistoryBuildReason = 'notInBuild';
 
 // @public
@@ -888,6 +1159,11 @@ export type GraphHistoryCause = 'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' 
 
 // @public (undocumented)
 export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
+
+// @public
+type GraphHistoryChangeRun = GraphWatchRunChange & {
+    readonly at: GraphHistoryInstant;
+};
 
 // @public
 export type GraphHistoryChanges = {
@@ -899,6 +1175,35 @@ export type GraphHistoryChanges = {
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
     readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphHistoryCount = {
+    readonly n: number;
+    readonly atLeast: boolean;
+};
+
+// @public
+type GraphHistoryCountDirection = 'down' | 'up';
+
+// @public
+type GraphHistoryCountReason = 'pending' | 'refused' | 'neverRecorded' | 'notCounted';
+
+// @public
+type GraphHistoryCountRow = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
+    readonly count?: GraphHistoryCount;
+    readonly reason?: GraphHistoryCountReason;
+};
+
+// @public
+type GraphHistoryCounts = {
+    readonly total?: GraphHistoryCount;
+    readonly reason?: GraphHistoryCountReason;
+    readonly byRelationship: readonly GraphHistoryRelationshipCount[];
+    readonly byAttribute?: readonly GraphHistoryAttributeCount[];
 };
 
 // @public
@@ -929,6 +1234,13 @@ export type GraphHistoryCoverageResult = {
 export type GraphHistoryCoveredConnection = {
     readonly pluginID: string;
     readonly connection: string;
+};
+
+// @public
+type GraphHistoryDangling = {
+    readonly kind: string;
+    readonly rule: string;
+    readonly count: number;
 };
 
 // @public
@@ -968,13 +1280,74 @@ export type GraphHistoryEdgeChange = {
 export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 
 // @public
+type GraphHistoryFacts = Readonly<Record<string, unknown>>;
+
+// @public
 export type GraphHistoryGap = {
     readonly from: GraphHistoryInstant;
     readonly to: GraphHistoryInstant;
 };
 
 // @public
+type GraphHistoryIndexing = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
+    readonly state: GraphHistoryIndexState;
+    readonly polled?: boolean;
+    readonly stale?: boolean;
+    readonly listedAt?: GraphHistoryInstant;
+    readonly dropped?: number;
+};
+
+// @public
+type GraphHistoryIndexState = 'cold' | 'listing' | 'indexed' | 'failed';
+
+// @public
+type GraphHistoryInfo = {
+    readonly available: boolean;
+    readonly reason?: GraphHistoryReason;
+    readonly version?: string;
+    readonly usage: GraphHistoryUsage;
+    readonly size: GraphHistorySize;
+    readonly historyStart: GraphHistoryInstant;
+    readonly settings: readonly GraphHistorySetting[];
+    readonly neighbourhoodDepth: number;
+    readonly recording?: GraphHistoryRecording;
+    readonly promptness?: GraphHistoryPromptness;
+    readonly skipped: readonly GraphSkipped[];
+};
+
+// @public
+type GraphHistoryInfoRequest = {
+    readonly pluginID: string;
+    readonly route?: AccessRoute;
+};
+
+// @public
 export type GraphHistoryInstant = string;
+
+// @public
+type GraphHistoryKeysLeft = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly kind: string;
+    readonly reason: string;
+    readonly count: number;
+};
+
+// @public
+type GraphHistoryLeftOut = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
+};
+
+// @public
+type GraphHistoryLinkCut = {
+    readonly rule: string;
+    readonly count: number;
+};
 
 // @public
 export type GraphHistoryMatch = {
@@ -1071,6 +1444,9 @@ export type GraphHistoryPopulationCoverage = {
 };
 
 // @public
+type GraphHistoryPromptness = 'live' | 'economy' | '';
+
+// @public
 export type GraphHistoryReason = 'off' | 'file' | GraphHistoryBuildReason;
 
 // @public (undocumented)
@@ -1093,7 +1469,27 @@ export type GraphHistoryRecording = {
 };
 
 // @public
+type GraphHistoryRelationshipCount = {
+    readonly relationship: string;
+    readonly sense: GraphHistorySense;
+    readonly direction: GraphHistoryCountDirection;
+    readonly type: string;
+    readonly count: GraphHistoryCount;
+};
+
+// @public
 export type GraphHistoryRemovalFailure = 'unavailable' | 'limit' | 'timedOut' | 'failed';
+
+// @public
+type GraphHistoryRequest = {
+    readonly target: GraphTarget;
+    readonly from?: GraphHistoryInstant;
+    readonly to?: GraphHistoryInstant;
+    readonly attributes?: readonly string[];
+    readonly count?: boolean;
+    readonly limit?: number;
+    readonly cursor?: string;
+};
 
 // @public
 export type GraphHistoryResource = {
@@ -1104,7 +1500,46 @@ export type GraphHistoryResource = {
 };
 
 // @public
+type GraphHistoryResult = {
+    readonly versions: readonly GraphVersion[];
+    readonly count?: GraphCount;
+    readonly next: string;
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
 export type GraphHistorySense = 'forward' | 'inverse' | 'symmetric';
+
+// @public (undocumented)
+type GraphHistorySetting = {
+    readonly name: string;
+    readonly value: string;
+};
+
+// @public
+type GraphHistorySize = {
+    readonly usedBytes: number;
+    readonly capBytes: number;
+    readonly overCap: boolean;
+};
+
+// @public
+type GraphHistorySkipped = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly reason: GraphHistorySkipReason;
+};
+
+// @public
+type GraphHistorySkipReason = 'notConnected' | 'notObserved' | 'neverRecorded' | 'notPermitted' | 'capped';
+
+// @public
+type GraphHistoryStub = {
+    readonly plugin: string;
+    readonly type: string;
+};
 
 // @public (undocumented)
 export type GraphHistoryTruncation = {
@@ -1130,6 +1565,15 @@ export type GraphHistoryUnread = {
 
 // @public
 export type GraphHistoryUnreadReason = 'pending' | 'refused';
+
+// @public (undocumented)
+type GraphHistoryUsage = {
+    readonly fileBytes: number;
+    readonly logBytes: number;
+    readonly usedBytes: number;
+    readonly freeBytes: number;
+    readonly historyStart: GraphHistoryInstant;
+};
 
 // @public (undocumented)
 export type GraphHistoryVersion = {
@@ -1166,6 +1610,52 @@ export type GraphHistoryVia = {
     readonly with?: GraphHistoryViaKey;
 };
 
+// @public
+type GraphHistoryViaKey = {
+    readonly kind: string;
+    readonly value: string;
+};
+
+// @public
+type GraphIndexing = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
+    readonly state: GraphIndexState;
+    readonly polled?: boolean;
+    readonly stale?: boolean;
+    readonly listedAt?: GraphHistoryInstant;
+    readonly dropped?: number;
+};
+
+// @public
+type GraphIndexState = 'cold' | 'listing' | 'indexed' | 'failed';
+
+// @public
+type GraphKeyEnd = 'from' | 'to';
+
+// @public
+type GraphKeyReason = {
+    readonly reason: GraphKeyReasonKind;
+    readonly end?: GraphKeyEnd;
+    readonly kind?: string;
+    readonly rule?: string;
+    readonly strength?: string;
+    readonly value?: string;
+};
+
+// @public
+type GraphKeyReasonKind = 'matched' | 'noKey' | 'noMatch' | 'noRule' | 'cold';
+
+// @public
+type GraphKeysLeft = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly kind: string;
+    readonly reason: string;
+    readonly count: number;
+};
+
 // @public (undocumented)
 export type GraphKit = {
     readonly parseInstant: typeof parseInstant;
@@ -1174,6 +1664,13 @@ export type GraphKit = {
     readonly diffRecords: typeof diffRecords;
     readonly isStatusRole?: typeof isStatusRole | undefined;
     readonly isSeverity?: typeof isSeverity | undefined;
+};
+
+// @public
+type GraphLeftOut = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly type: string;
 };
 
 // @public
@@ -1200,6 +1697,132 @@ export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<Visual
 export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>>;
 
 // @public
+type GraphLinkCut = {
+    readonly rule: string;
+    readonly count: number;
+};
+
+// @public
+type GraphLinkMode = 'strong' | 'off' | 'all';
+
+// @public
+type GraphMatch = {
+    readonly resource: GraphResource;
+    readonly state: GraphHistoryNodeState;
+    readonly removed: boolean;
+    readonly removedAt: GraphHistoryInstant;
+    readonly removedGap: GraphHistoryInstant;
+    readonly attributes?: GraphFacts;
+};
+
+// @public
+type GraphMatches = {
+    readonly matches: readonly GraphMatch[];
+    readonly counts?: readonly GraphCountRow[];
+    readonly next: string;
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphNeighbourhood = {
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly linkCuts?: readonly GraphLinkCut[];
+    readonly counts?: GraphCounts;
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphNeighbourhoodRequest = {
+    readonly target: GraphTarget;
+    readonly at?: GraphHistoryInstant;
+    readonly up?: number;
+    readonly down?: number;
+    readonly relationships?: readonly string[];
+    readonly attributes?: readonly string[];
+    readonly counts?: boolean;
+    readonly countBy?: string;
+    readonly maxNodes?: number;
+    readonly links?: GraphLinkMode;
+};
+
+// @public
+type GraphNode = {
+    readonly resource: GraphResource;
+    readonly depth: number;
+    readonly state: GraphHistoryNodeState;
+    readonly unresolved: boolean;
+    readonly stub?: GraphStub;
+    readonly attributes?: GraphFacts;
+    readonly findings?: GraphFindings | null;
+};
+
+// @public (undocumented)
+type GraphNodeChange = {
+    readonly kind: GraphChangeKind;
+    readonly at: GraphHistoryInstant;
+    readonly atGap: GraphHistoryInstant;
+    readonly resource: GraphResource;
+    readonly depth?: number;
+};
+
+// @public
+type GraphOrigin = 'stored' | 'keys' | 'live';
+
+// @public
+type GraphPath = {
+    readonly found: boolean;
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly coverage: GraphCoverage;
+    readonly truncation: GraphTruncation;
+    readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+type GraphPathDirection = 'down' | 'any';
+
+// @public
+type GraphPathRequest = {
+    readonly from: GraphTarget;
+    readonly to: GraphTarget;
+    readonly direction: GraphPathDirection;
+    readonly at?: GraphHistoryInstant;
+    readonly hops?: number;
+    readonly relationships?: readonly string[];
+    readonly links?: GraphLinkMode;
+};
+
+// @public
+type GraphPopulation = {
+    readonly type: string;
+    readonly scope: string;
+};
+
+// @public
+type GraphPopulationChangesRequest = {
+    readonly connections?: readonly GraphWatchConnection[];
+    readonly from?: GraphHistoryInstant;
+    readonly to?: GraphHistoryInstant;
+    readonly runs?: boolean;
+    readonly trimRuns?: boolean;
+    readonly limit?: number;
+    readonly cursor?: string;
+};
+
+// @public (undocumented)
+type GraphPopulationCoverage = {
+    readonly population: GraphPopulation;
+    readonly firstObserved: GraphHistoryInstant;
+    readonly observedSince: GraphHistoryInstant;
+    readonly gaps: readonly GraphGap[];
+};
+
+// @public
 export type GraphProjection = {
     readonly nodes: readonly CanvasNode[];
     readonly edges: readonly CanvasEdge[];
@@ -1224,6 +1847,15 @@ export type GraphRelationHint = {
     readonly type: string;
     readonly role: GraphEdgeRole;
     readonly first: 'source' | 'target';
+};
+
+// @public
+type GraphRelationshipCount = {
+    readonly relationship: string;
+    readonly sense: GraphSense;
+    readonly direction: GraphCountDirection;
+    readonly type: string;
+    readonly count: GraphCount;
 };
 
 // @public
@@ -1267,6 +1899,14 @@ export interface GraphRequests {
 }
 
 // @public
+type GraphResource = {
+    readonly pluginID: string;
+    readonly route: AccessRoute;
+    readonly reference: ResourceReference;
+    readonly addressKey: string;
+};
+
+// @public
 export type GraphSelector = {
     readonly field: string;
     readonly key?: string;
@@ -1274,6 +1914,9 @@ export type GraphSelector = {
     readonly value?: string | number | boolean;
     readonly values?: readonly (string | number | boolean)[];
 };
+
+// @public
+type GraphSense = 'forward' | 'inverse' | 'symmetric';
 
 // @public
 export type GraphSignalDemand = {
@@ -1285,6 +1928,35 @@ export type GraphSignalDemand = {
 export type GraphSignalSubject = {
     readonly id: string;
     readonly resource: NamedResource<ReadResource>;
+};
+
+// @public
+type GraphSkipped = {
+    readonly plugin: string;
+    readonly connection: string;
+    readonly reason: GraphSkipReason;
+};
+
+// @public
+type GraphSkipReason = 'notConnected' | 'notObserved' | 'neverRecorded' | 'notPermitted' | 'capped';
+
+// @public
+type GraphStub = {
+    readonly plugin: string;
+    readonly type: string;
+};
+
+// @public
+type GraphTarget = {
+    readonly pluginID: string;
+    readonly route: AccessRoute;
+    readonly reference?: ResourceReference;
+};
+
+// @public (undocumented)
+type GraphTruncation = {
+    readonly truncated: boolean;
+    readonly causes: readonly GraphCause[];
 };
 
 // @public (undocumented)
@@ -1303,6 +1975,81 @@ export type GraphTypeHint = {
         readonly fact: string;
     };
     readonly chips?: readonly GraphChipHint[];
+};
+
+// @public
+type GraphUnit = {
+    readonly type: string;
+    readonly scope?: readonly ScopeEntry[];
+};
+
+// @public
+type GraphUnread = {
+    readonly connection: string;
+    readonly type: string;
+    readonly reason: GraphUnreadReason;
+};
+
+// @public
+type GraphUnreadReason = 'pending' | 'refused';
+
+// @public (undocumented)
+type GraphVersion = {
+    readonly from: GraphHistoryInstant;
+    readonly fromGap: GraphHistoryInstant;
+    readonly to: GraphHistoryInstant;
+    readonly toGap: GraphHistoryInstant;
+    readonly incarnation: string;
+    readonly labels: Readonly<Record<string, string>>;
+    readonly withheldLabels: readonly string[];
+    readonly attributes: unknown;
+    readonly endReason: GraphEndReason;
+    readonly sourceRevision: string;
+    readonly eventTime: GraphHistoryInstant;
+    readonly endEventTime: GraphHistoryInstant;
+};
+
+// @public
+type GraphVia = {
+    readonly kind: string;
+    readonly value: string;
+    readonly rule: string;
+    readonly strength: string;
+    readonly with?: GraphViaKey;
+};
+
+// @public
+type GraphViaKey = {
+    readonly kind: string;
+    readonly value: string;
+};
+
+// @public
+type GraphWatchConnection = {
+    readonly pluginID: string;
+    readonly connection: string;
+    readonly types?: readonly string[];
+};
+
+// @public
+type GraphWatchRunChange = {
+    readonly runID: string;
+    readonly actionID: string;
+    readonly actorKind: string;
+    readonly sessionLabel: string;
+    readonly paramsHash: string;
+    readonly started: GraphHistoryInstant;
+    readonly finished: GraphHistoryInstant;
+    readonly outcome: string;
+    readonly incomplete: boolean;
+    readonly links: readonly GraphWatchRunLink[];
+};
+
+// @public
+type GraphWatchRunLink = {
+    readonly resource: GraphResource;
+    readonly role: 'target' | 'affected';
+    readonly disposition: string;
 };
 
 // @public
@@ -1550,6 +2297,12 @@ export function joinVersions<Version extends ReadVersion>(held: readonly Version
 
 // @public
 export function jsonToValue(input: unknown): Value;
+
+declare namespace link$0 {
+    export {
+        ConnectionKey
+    }
+}
 
 // @public
 export function listConnections(input?: ListConnectionsOptions): Promise<Connection[]>;
@@ -2833,6 +3586,12 @@ export interface TableMetricObservation {
 // @public (undocumented)
 export function telemetry(): PluginTelemetry;
 
+declare namespace time$0 {
+    export {
+        Duration
+    }
+}
+
 // @public
 export interface TypeActionTarget {
     // (undocumented)
@@ -3326,9 +4085,69 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 
 // Warnings were encountered during analysis:
 //
+// dist/ui-v2/resource/v2/graph-history.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphHistoryUsage" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:45:5 - (ae-forgotten-export) The symbol "GraphHistorySize" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:48:5 - (ae-forgotten-export) The symbol "GraphHistorySetting" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:54:5 - (ae-forgotten-export) The symbol "GraphHistoryPromptness" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:304:5 - (ae-forgotten-export) The symbol "GraphWatchRunLink" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:315:5 - (ae-forgotten-export) The symbol "GraphTruncation" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:317:5 - (ae-forgotten-export) The symbol "GraphSkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:364:5 - (ae-forgotten-export) The symbol "GraphIndexState" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:429:5 - (ae-forgotten-export) The symbol "GraphFindKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:442:5 - (ae-forgotten-export) The symbol "GraphFindCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:461:5 - (ae-forgotten-export) The symbol "GraphPathDirection" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:511:5 - (ae-forgotten-export) The symbol "GraphKeyReasonKind" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:513:5 - (ae-forgotten-export) The symbol "GraphKeyEnd" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:526:5 - (ae-forgotten-export) The symbol "GraphExplainReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:527:5 - (ae-forgotten-export) The symbol "GraphNode" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:528:5 - (ae-forgotten-export) The symbol "GraphEdge" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:530:5 - (ae-forgotten-export) The symbol "GraphKeyReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:570:5 - (ae-forgotten-export) The symbol "GraphTarget" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:582:5 - (ae-forgotten-export) The symbol "GraphLinkMode" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:596:5 - (ae-forgotten-export) The symbol "GraphWatchConnection" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:626:5 - (ae-forgotten-export) The symbol "GraphUnit" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:684:5 - (ae-forgotten-export) The symbol "GraphCause" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:692:5 - (ae-forgotten-export) The symbol "GraphSkipReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:700:5 - (ae-forgotten-export) The symbol "GraphPopulation" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:720:5 - (ae-forgotten-export) The symbol "GraphUnread" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:722:5 - (ae-forgotten-export) The symbol "GraphIndexing" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:726:5 - (ae-forgotten-export) The symbol "GraphKeysLeft" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:728:5 - (ae-forgotten-export) The symbol "GraphDangling" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:730:5 - (ae-forgotten-export) The symbol "GraphLeftOut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:738:5 - (ae-forgotten-export) The symbol "GraphUnreadReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:768:5 - (ae-forgotten-export) The symbol "GraphStub" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:778:5 - (ae-forgotten-export) The symbol "GraphFindings" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:794:5 - (ae-forgotten-export) The symbol "GraphSense" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:796:5 - (ae-forgotten-export) The symbol "GraphOrigin" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:798:5 - (ae-forgotten-export) The symbol "GraphVia" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:805:5 - (ae-forgotten-export) The symbol "GraphFacts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:812:5 - (ae-forgotten-export) The symbol "GraphLinkCut" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:814:5 - (ae-forgotten-export) The symbol "GraphCounts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:858:5 - (ae-forgotten-export) The symbol "GraphMatch" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:860:5 - (ae-forgotten-export) The symbol "GraphCountRow" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:891:5 - (ae-forgotten-export) The symbol "GraphChangeKind" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:895:5 - (ae-forgotten-export) The symbol "GraphResource" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:920:5 - (ae-forgotten-export) The symbol "GraphNodeChange" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:921:5 - (ae-forgotten-export) The symbol "GraphEdgeChange" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:923:5 - (ae-forgotten-export) The symbol "GraphChangeRun" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:927:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:953:5 - (ae-forgotten-export) The symbol "GraphViaKey" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1137:5 - (ae-forgotten-export) The symbol "GraphEndReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1144:5 - (ae-forgotten-export) The symbol "GraphVersion" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1172:5 - (ae-forgotten-export) The symbol "GraphCountDirection" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1180:5 - (ae-forgotten-export) The symbol "GraphCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1188:5 - (ae-forgotten-export) The symbol "GraphRelationshipCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1190:5 - (ae-forgotten-export) The symbol "GraphAttributeCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1207:5 - (ae-forgotten-export) The symbol "GraphCountReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1290:5 - (ae-forgotten-export) The symbol "GraphGap" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:1293:5 - (ae-forgotten-export) The symbol "GraphPopulationCoverage" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:154:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexState" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:200:5 - (ae-forgotten-export) The symbol "GraphHistoryCountDirection" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:208:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:215:5 - (ae-forgotten-export) The symbol "GraphHistoryRelationshipCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:217:5 - (ae-forgotten-export) The symbol "GraphHistoryAttributeCount" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:234:5 - (ae-forgotten-export) The symbol "GraphHistoryCountReason" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/history.d.ts:328:5 - (ae-forgotten-export) The symbol "GraphHistorySkipReason" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:351:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:358:5 - (ae-forgotten-export) The symbol "GraphHistoryIndexing" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:362:5 - (ae-forgotten-export) The symbol "GraphHistoryKeysLeft" needs to be exported by the entry point v2.d.ts
@@ -3341,7 +4160,6 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
 // dist/ui-v2/ui/history.d.ts:485:5 - (ae-forgotten-export) The symbol "GraphHistoryCountRow" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:548:5 - (ae-forgotten-export) The symbol "GraphHistoryChangeRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/history.d.ts:578:5 - (ae-forgotten-export) The symbol "GraphHistoryViaKey" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/history.d.ts:615:5 - (ae-forgotten-export) The symbol "GraphHistoryCount" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

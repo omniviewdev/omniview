@@ -221,7 +221,7 @@ func checkFailedCrashRecoveryEvents(t *testing.T) {
 	pm.healthChecker = nil
 	failing.Store(true)
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, toldOf("acme", "crashed", "reloaded", "failed"), toldUnloaded(t, events), "the window was told: %v", names(events))

@@ -681,6 +681,8 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 	if reason := pluginCheck(r); reason != "" {
 		return nil, reason
 	}
+	source := r.Name == telemetrykeys.SpanFrontendSourceViewSync
+	declaredKind := source && in.declaredSourceKind(r)
 	out := make([]attribute.KeyValue, 0, len(r.Attrs)+len(r.Local))
 	for key, v := range r.Attrs {
 		decl, ok := in.policy.Attribute(key)
@@ -692,7 +694,7 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 		if reason != "" {
 			return nil, reason
 		}
-		if r.Name == telemetrykeys.SpanFrontendSourceViewSync && !safeSourceAttribute(kv) {
+		if source && !safeSourceAttribute(kv, declaredKind) {
 			in.rejects[rejectAttributeDrop]++
 			continue
 		}
@@ -715,14 +717,14 @@ func (in *frontendBatch) attributes(sig registry.Signal, r *frontendRecord, targ
 
 // The runtime normally supplies these values. Repeat the closed vocabulary
 // at the page boundary: a plugin can call the ingest binding directly.
-func safeSourceAttribute(kv attribute.KeyValue) bool {
+func safeSourceAttribute(kv attribute.KeyValue, declaredKind bool) bool {
 	const resetMode, otherReason = "reset", "other"
 	switch kv.Key {
 	case telemetrykeys.AttrErrorCode:
 		switch kv.Value.AsString() {
 		case "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST",
 			"UNSUPPORTED", "UNAVAILABLE", "TIMEOUT", "CANCELED", "INTERNAL",
-			"PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "UNKNOWN":
+			"PROVIDER_ERROR", "SOURCE_SYNC_FAILED", "RESOURCE_LIMIT", "UNKNOWN":
 			return true
 		}
 	case telemetrykeys.AttrOpName:
@@ -741,14 +743,16 @@ func safeSourceAttribute(kv attribute.KeyValue) bool {
 			return true
 		}
 	case telemetrykeys.AttrPluginIDSnake:
-		return kv.Value.AsString() == "kubernetes"
+		return declaredKind
+	case telemetrykeys.AttrResourceKindSafe:
+		return declaredKind || kv.Value.AsString() == otherReason
 	case telemetrykeys.AttrAttempt:
 		return kv.Value.AsInt64() >= 0 && kv.Value.AsInt64() <= 1000
 	case telemetrykeys.AttrRecords:
 		return kv.Value.AsInt64() >= 0 && kv.Value.AsInt64() <= 10_000_000
 	case telemetrykeys.AttrHTTPResponseStatusCode:
 		return kv.Value.AsInt64() >= 100 && kv.Value.AsInt64() <= 599
-	case telemetrykeys.AttrOutcome, telemetrykeys.AttrResourceKindSafe, telemetrykeys.AttrErrorType:
+	case telemetrykeys.AttrOutcome, telemetrykeys.AttrErrorType:
 		return true // Enum membership already checked by frontendAttribute.
 	}
 	return false

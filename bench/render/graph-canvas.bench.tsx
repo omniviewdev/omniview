@@ -48,6 +48,8 @@ const card = '[data-ov-form="card"][data-ov-id]';
 
 async function firstPaint({ container }: Mounted) {
   await waitFor(() => container.querySelector('svg g[data-ov-id] > path[d]'), { label: 'routed graph lines' });
+  // A flow's cards mount in slices over later tasks: the drawing is all there when the last one is.
+  await waitFor(() => container.querySelectorAll(card).length === 250, { label: '250 mounted flow cards' });
   // A frame callback runs before paint. Leave a full paint opportunity before teardown.
   await nextFrame();
   await nextFrame();
@@ -61,16 +63,17 @@ function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string
   const next = <GraphScreen graph={graph} />;
   let mounted: Mounted;
   let changed = false;
-  const update = () => {
+  const inProgress = () => mounted.container.querySelectorAll<HTMLElement>(`${card}[data-ov-activity="progress"]`);
+  const update = async () => {
     changed = !changed;
     flushSync(() => mounted.root.render(changed ? next : first));
+    // The layout runs in a worker: the new cards are drawn when its answer is.
+    await waitFor(() => inProgress().length === (changed ? pending.size : 0), { label: 'the changed cards' });
     // Measure commit and browser layout without a refresh-interval floor on small updates.
     forceLayout();
   };
-  const checkProgress = (expectedCount: number) => {
-    const active = mounted.container.querySelectorAll<HTMLElement>(`${card}[data-ov-activity="progress"]`);
-    if (active.length !== expectedCount) throw new Error(`Unexpected in-progress card count: ${active.length}`);
-    for (const node of active) {
+  const checkProgress = () => {
+    for (const node of inProgress()) {
       if (!pending.has(node.dataset.ovId ?? '')) throw new Error(`Unexpected in-progress card: ${node.dataset.ovId}`);
     }
   };
@@ -80,10 +83,9 @@ function updateBench(name: string, graph: FlowGraph, pending: ReadonlySet<string
       mounted = mount(first);
       await firstPaint(mounted);
       // Verify both directions outside the timed samples, ending on the original observation.
-      update();
-      checkProgress(pending.size);
-      update();
-      checkProgress(0);
+      await update();
+      checkProgress();
+      await update();
     },
     teardown: () => mounted.unmount(),
   });

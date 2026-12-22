@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -197,7 +197,7 @@ func TestDirtyDiscoveryDoesNotPublishIntermediateInventory(t *testing.T) {
 // not read by discovery, and the removal is not queued behind it.
 func TestToolRemovalRetiresWhileResourceDiscoveryIsBlocked(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := newHarnessWith(t, func(o *Options) { o.HostTools = []actions.HostFamily{family} })
+	h := newHarnessWith(t, func(o *Options) { o.HostTools = []toolcatalog.HostTools{family} })
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeEchoName, ToolOverride{Enabled: new(true)}))
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), fakeEchoName)

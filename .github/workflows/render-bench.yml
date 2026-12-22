@@ -1,8 +1,8 @@
 # Render benchmarks: Vitest browser mode (Chromium) over the host's `ui/` and the Kubernetes plugin's UI source, with the Wails backend replaced by fixtures
 # (`pnpm bench:render`, vitest.render.config.ts). It asserts time bounds, so it is a performance gate, not a build check.
 #
-# THE PIN. KUBERNETES_PLUGIN_REF is a commit of the plugin's `main` branch: 524d1232a499cf868eb028af61912499736a37a5 (2026-11-14), the head of `main` when it was pinned and the commit the last
-# unpinned run recorded, so pinning changes nothing about what is measured. Before, the checkout followed the default branch, so a plugin merge could change the benchmark of an unrelated pull request.
+# THE PIN. KUBERNETES_PLUGIN_REF is a commit of the plugin's `main` branch: 828e6ac80fe24e3f5440ae7fbf59cd03a3b1a36c (2026-12-21, plugin #452), the head of `main` when it was pinned; its UI reads the
+# relationship hooks only when the host has them, which the pin before did not (this host's runtime no longer exports `relationshipLabel`). A moving checkout let a plugin merge change the benchmark of an unrelated run.
 # To bump it, in a pull request of this repository that changes nothing else:
 #   1. take the commit: `git ls-remote https://github.com/omniviewdev/omniview-plugin-kubernetes refs/heads/main`;
 #   2. put it in KUBERNETES_PLUGIN_REF; the step "Record Kubernetes commit" fails if the checkout is anything else;
@@ -22,7 +22,7 @@ concurrency:
 
 env:
   NODE_VERSION: "26.13.0"
-  KUBERNETES_PLUGIN_REF: 524d1232a499cf868eb028af61912499736a37a5
+  KUBERNETES_PLUGIN_REF: 828e6ac80fe24e3f5440ae7fbf59cd03a3b1a36c
 
 jobs:
   render-bench:

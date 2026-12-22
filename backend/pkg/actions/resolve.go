@@ -103,21 +103,8 @@ func (h *Hub) listBorrowing(ctx context.Context, pluginID string, route resource
 // ObserveActions retains exact descriptor continuity for a native discovery
 // consumer. The token cannot authorize dispatch or cross the Wails surface.
 func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
-	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.GetActions",
-		attribute.String("plugin_id", pluginID),
-		telemetryutil.ConnectionID(route.Connection),
-		attribute.String("resource_type", typ))
-	var err error
+	ctx, end, err := h.admitListing(ctx, pluginID, route, typ, attribute.String("resource_type", typ))
 	defer end(&err)
-	// A listing names the connection, and the type when it is for one: the reference
-	// holds that type alone.
-	listing := Target{PluginID: pluginID, Subject: routeSubject(route), TypeTarget: nil}
-	if typ != "" {
-		var reference resourcev2.ResourceReference
-		reference.Address.Type = typ
-		listing.Reference = &reference
-	}
-	ctx, err = h.host.Admit(ctx, "resource.GetActions", listing.Invocation(""))
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
@@ -128,6 +115,24 @@ func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourc
 		list, observation, err = h.discoverActions(ctx, pluginID, route, typ)
 	}()
 	return list, observation, err
+}
+
+// admitListing opens the span of an action listing and admits its caller for the listing's target. The caller ends the span
+// with the listing's error, the refusal included. The span carries the plugin and the connection, and what typed adds: a
+// type is a plugin's or a cluster's text that nothing has admitted yet, so only the caller knows whether it may be recorded.
+func (h *Hub) admitListing(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, typed ...attribute.KeyValue) (context.Context, func(*error), error) {
+	ctx, end := telemetryutil.StartOp(ctx, h.tracer, "resource.GetActions",
+		append([]attribute.KeyValue{attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(route.Connection)}, typed...)...)
+	// A listing names the connection, and the type when it is for one: the reference
+	// holds that type alone.
+	listing := Target{PluginID: pluginID, Subject: routeSubject(route), TypeTarget: nil}
+	if typ != "" {
+		var reference resourcev2.ResourceReference
+		reference.Address.Type = typ
+		listing.Reference = &reference
+	}
+	ctx, err := h.host.Admit(ctx, "resource.GetActions", listing.Invocation(""))
+	return ctx, end, err
 }
 
 func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {

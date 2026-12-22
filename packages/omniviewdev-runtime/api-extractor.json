@@ -22,6 +22,7 @@
     "enabled": true,
     "reportFolder": "<projectFolder>/api/",
     "reportFileName": "ui-v2.api.md",
+    "includeForgottenExports": true,
     "reportTempFolder": "<projectFolder>/.tool-cache/api-extractor/"
   },
   "docModel": { "enabled": false },

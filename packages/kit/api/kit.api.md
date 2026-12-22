@@ -253,6 +253,7 @@ export type CanvasNode = {
     readonly kind: string;
     readonly label: string;
     readonly sublabel?: string | undefined;
+    readonly reason?: string | undefined;
     readonly step: number;
     readonly state: GraphNodeState;
     readonly stateLabel?: string | undefined;
@@ -1955,6 +1956,7 @@ export type GraphRow = {
     readonly centre: boolean;
     readonly kind: string;
     readonly state: string;
+    readonly reason?: string | undefined;
     readonly mark: string | undefined;
     readonly hidden: number;
     readonly slots: readonly string[];
@@ -2050,6 +2052,7 @@ export type GraphSceneNode = {
     readonly box?: GraphRect | undefined;
     readonly fullLabel?: string | undefined;
     readonly fullSublabel?: string | undefined;
+    readonly reason?: string | undefined;
     readonly kindLabel?: string | undefined;
     readonly scope?: string | undefined;
     readonly stateLabel?: string | undefined;
@@ -2072,8 +2075,9 @@ export type GraphSceneNode = {
     readonly chips?: CanvasNode['chips'];
     readonly findings?: CanvasNode['findings'];
     readonly rollup?: {
-        readonly role: StatusRole;
+        readonly role?: StatusRole;
         readonly affected: number;
+        readonly observed: number;
         readonly total: number;
     };
     readonly failures?: {
@@ -5874,6 +5878,38 @@ export type TreeHandle = {
     readonly reveal: (id: string) => void;
     readonly expandAll: () => void;
     readonly collapseAll: () => void;
+};
+
+// @public
+export function Treemap(input: TreemapProps): JSX.Element | null;
+
+// @public (undocumented)
+export type TreemapGroup = {
+    readonly label: string;
+    readonly area: number;
+    readonly tiles: readonly TreemapTile[];
+};
+
+// @public (undocumented)
+export type TreemapProps = {
+    readonly label: string;
+    readonly groups: readonly TreemapGroup[];
+    readonly selectedId?: string | null;
+    readonly onSelect?: (id: string) => void;
+    readonly overflow?: ReactNode;
+} & DataAttributes;
+
+// @public (undocumented)
+export type TreemapTile = {
+    readonly id: string;
+    readonly label: string;
+    readonly area: number;
+    readonly value: string;
+    readonly share: string;
+    readonly state?: string;
+    readonly members?: readonly string[];
+    readonly disabled?: boolean;
+    readonly hue?: DataColor;
 };
 
 // @public (undocumented)

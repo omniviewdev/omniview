@@ -11,18 +11,18 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
 var (
-	_ actions.HostFamily = (*graphtools.Family)(nil)
-	_ SessionEnder       = (*graphtools.Family)(nil)
+	_ toolcatalog.HostTools    = (*graphtools.Family)(nil)
+	_ toolcatalog.SessionEnder = (*graphtools.Family)(nil)
 )
 
 const (
@@ -38,8 +38,8 @@ type nativeFamily struct {
 func (f *nativeFamily) ID() string              { return ident.HostPlugin }
 func (f *nativeFamily) Name() string            { return "Omniview" }
 func (f *nativeFamily) Subscribe(func()) func() { return func() {} }
-func (f *nativeFamily) Tools() []actions.MCPHostTool {
-	return []actions.MCPHostTool{{
+func (f *nativeFamily) Tools() []toolcatalog.HostTool {
+	return []toolcatalog.HostTool{{
 		NativeOperations: []string{"graphquery.Neighbourhood", "graphquery.Watch"},
 		Descriptor: sdkaction.Descriptor{
 			ID: nativeReadID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
@@ -49,20 +49,20 @@ func (f *nativeFamily) Tools() []actions.MCPHostTool {
 				"connection": {Type: sdkaction.SchemaString},
 			}, "operation"),
 		},
-		Handler: func(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 			var request struct {
 				Operation  string `json:"operation"`
 				Plugin     string `json:"plugin"`
 				Connection string `json:"connection"`
 			}
 			if err := json.Unmarshal(arguments, &request); err != nil {
-				return actions.MCPHostResult{}, err
+				return toolcatalog.HostResult{}, err
 			}
 			said, outcome := "admitted", sdkaction.OutcomeSucceeded
 			if _, err := f.boundary.Admit(ctx, request.Operation, invocation.Target{Provider: request.Plugin, Connection: request.Connection}); err != nil {
 				said, outcome = "refused", sdkaction.OutcomeDenied
 			}
-			return actions.MCPHostResult{MCPReply: textReply(said), Outcome: outcome}, nil
+			return toolcatalog.HostResult{Reply: textReply(said), Outcome: outcome}, nil
 		},
 	}}
 }
@@ -110,7 +110,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
 	h := hostHarness(t, family, nil)
-	catalog, _ := hostCatalog([]actions.HostFamily{family})
+	catalog, _ := hostCatalog([]toolcatalog.HostTools{family})
 	var find ToolInfo
 	for _, tool := range catalog {
 		if tool.MCPName == "omniview_graph_find" {
@@ -140,7 +140,7 @@ func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testin
 
 func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]actions.HostFamily{family})
+	catalog, _ := hostCatalog([]toolcatalog.HostTools{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -165,7 +165,7 @@ func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 // A tool that declares two operations, as the changes tool does for its window and its follow, is certified for a whole population in each of them, and in none that it did not declare.
 func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]actions.HostFamily{family})
+	catalog, _ := hostCatalog([]toolcatalog.HostTools{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -216,7 +216,7 @@ func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
 		graphquery.OperationLinked, graphquery.OperationDependents, graphquery.OperationWatch,
 	}
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]actions.HostFamily{family})
+	catalog, _ := hostCatalog([]toolcatalog.HostTools{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)

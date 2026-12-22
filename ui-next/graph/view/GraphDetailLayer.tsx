@@ -56,6 +56,8 @@ function NodeCard(props: CardProps) {
   }
 
   const { address } = inspected.node.resource.reference;
+  // The card on the canvas may cut where the resource is, so its hover card says the whole of it.
+  const place = address.scope.map((entry) => entry.value).join(' / ');
   return (
     <div className={styles.card} data-graph-card="node">
       <div className={styles.cardHead}>
@@ -64,6 +66,11 @@ function NodeCard(props: CardProps) {
         <Text variant="caption" tone="muted">
           {state.kindName(address.type)}
         </Text>
+        {place === '' ? null : (
+          <Text variant="caption" tone="muted">
+            {place}
+          </Text>
+        )}
       </div>
       <NodeFactsView facts={inspected.facts} say={say} />
     </div>

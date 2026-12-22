@@ -1,6 +1,6 @@
 import type { AccessRoute } from '../../resource/v2/domain';
 import { useResolvedPluginId } from '../useResolvedPluginId';
-import { useResourceTypesAs } from './useResourceTypesAs';
+import { useResourceCatalog } from './useResourceCatalog';
 
 /**
  * Resource types a route advertises, for a screen that presents or depends on the catalog.
@@ -15,5 +15,8 @@ import { useResourceTypesAs } from './useResourceTypesAs';
  * Catalogs are scoped to the connection's readiness generation, so a restarted or replaced
  * connection never serves its previous target's catalog.
  */
-export const useResourceTypes = ({ pluginID, route, enabled = true }: { pluginID?: string; route: AccessRoute; enabled?: boolean }) =>
-  useResourceTypesAs(useResolvedPluginId(pluginID), { route, enabled });
+export const useResourceTypes = ({ pluginID: explicitPluginID, route, enabled = true }: { pluginID?: string; route: AccessRoute; enabled?: boolean }) => {
+  const pluginID = useResolvedPluginId(explicitPluginID);
+  const resourceTypes = useResourceCatalog({ pluginID, route, enabled, refresh: 'whenStale', select: (catalog) => catalog.types });
+  return { resourceTypes };
+};

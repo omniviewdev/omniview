@@ -22,7 +22,7 @@ import (
 //	input of discover                     told by                                                    where
 //	the actions of the plugins            the connections' OnInventoryChange: a plugin started       Options.Connections
 //	                                      or stopped
-//	the tools of the host's families      HostFamily.Subscribe                                       Options.HostTools
+//	the tools of the host's families      toolcatalog.HostTools.Subscribe                            Options.HostTools
 //	the connections each plugin lists     the connections' OnInventoryChange: a plugin started       Options.Connections
 //	                                      or stopped, a profile saved, imported, reset or removed,
 //	                                      connections found again

@@ -478,7 +478,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	}
 	target = sourceInterestTarget(target)
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
-	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil}
+	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil, unconditional: sc.ctrl.boundary.Unconditional(ctx)}
 	interest.joinPolicy = policy
 	if object != nil && interest.window {
 		object.window = interest.owner
@@ -528,7 +528,7 @@ retry:
 	if interest.joinPolicy == joinTick && !sc.tickRoomLocked(pluginID, target.Route.Connection) {
 		sc.mu.Unlock()
 		cancel()
-		return resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached.")
+		return sourceAdmissionError{"connection_sessions", resourcev2.NewError(scopeCodeResourceLimit, "Source session limit reached.")}
 	}
 	// An object read prepared before a catalog that changed how its type reads registers nothing: neither a session of its own nor a join.
 	if object != nil && !sc.ctrl.objectReadCurrent(generation, target, binding.ObjectReads) {
@@ -596,10 +596,10 @@ func (sc *sourceCoordinator) registerInterest(interest *sourceInterest) error {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.delivery.Retired(interest.owner) {
-		return resourcev2.NewError("NOT_FOUND", "Source owner retired.")
+		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
 	}
 	if len(sc.interests) >= maxSourceViews {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Source interest limit reached.")
+		return sourceAdmissionError{"global_interests", resourcev2.NewError(scopeCodeResourceLimit, "Source interest limit reached.")}
 	}
 	if sc.interests == nil {
 		sc.interests = make(map[string]*sourceInterest)
@@ -613,7 +613,7 @@ func (sc *sourceCoordinator) checkOpeningLocked(opctx context.Context, interest 
 		return err
 	}
 	if sc.delivery.Retired(interest.owner) || interest.closed {
-		return resourcev2.NewError("NOT_FOUND", "Source owner retired.")
+		return sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source owner retired.")}
 	}
 	return sc.ctrl.currentGeneration(opctx, pluginID, generation)
 }
@@ -680,10 +680,15 @@ type sourceInterest struct {
 	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
 	holdsView bool
 	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
-	demand     bool
-	joinPolicy sourceJoinPolicy
+	demand bool
+	// unconditional says that the host admits the interest's principal whatever it asks (invocation.Boundary.Unconditional).
+	unconditional bool
+	joinPolicy    sourceJoinPolicy
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
-	retired       atomic.Bool
+	retired atomic.Bool
+	// refused says that the host refused the interest's principal: whatever reads it is told the host's refusal. It is set under the session's and the
+	// coordinator's locks.
+	refused       bool
 	ctx           context.Context
 	target        resourcev2.ReadTarget
 	session       *sourceSession
@@ -899,7 +904,11 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 				views = append(views, v)
 			}
 		}
-		s.endReadInterestLocked(interest, errSourceReadClosed)
+		end := errSourceReadClosed
+		if interest.refused {
+			end = errSourceReadDenied
+		}
+		s.endReadInterestLocked(interest, end)
 		sc.closeInterestLocked(interest)
 		owners = append(owners, interest.owner)
 	}
@@ -994,9 +1003,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 // (or opens it), and the view is the caller's own, and no other window's. A view joins a session only when the session's key and the audience of the caller match, and only if the
 // host admits the caller for the session as it is when the view is published (lockAdmitted).
 func (c *controller) openView(ctx context.Context, pluginID string, request HostSourceViewRequest) (viewdata.Opened, error) {
-	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataOpen, pluginID, request.Target.Type)
+	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataOpen)
 	var err error
-	defer func() { endSourceCall(span, err, "") }()
+	defer func() { endSourceOpen(span, err) }()
 	object, isObject := request.binding.(viewdata.ObjectBinding)
 	switch {
 	case isObject && request.point:
@@ -1014,8 +1023,31 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	}
 	var opened viewdata.Opened
 	opened, err = c.openAdmitted(ctx, pluginID, request)
-	finishResource(ctx, &err)
+	if err != nil {
+		// Keep the original gate for the span, not the wire conversion.
+		wireErr := err
+		finishResource(ctx, &wireErr)
+		return viewdata.Opened{}, wireErr
+	}
+	opened, err = c.sources.finishOpen(ctx, opened)
 	return opened, err
+}
+
+// Cancellation after publication turns success into an error. The caller
+// never receives the handle, so it cannot release the view itself.
+func (sc *sourceCoordinator) finishOpen(ctx context.Context, opened viewdata.Opened) (viewdata.Opened, error) {
+	var err error
+	finishResource(ctx, &err)
+	if err == nil {
+		return opened, nil
+	}
+	sc.mu.Lock()
+	v := sc.views[opened.ViewID]
+	sc.mu.Unlock()
+	if v != nil {
+		sc.hiddenView(v)
+	}
+	return viewdata.Opened{}, err
 }
 
 // openAdmitted is openView for a caller that the host has admitted for the target: the span of the operation and the end of the admission are openView's.
@@ -1037,7 +1069,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	ticket, ok := s.lockReaderTicket(true, true, readerSelection{recipient: "", pending: interest, page: nil})
 	if !ok {
 		sc.releaseInterest(interest)
-		return viewdata.Opened{}, resourcev2.NewError("NOT_FOUND", "Source retired.")
+		return viewdata.Opened{}, sourceAdmissionError{sourceAdmissionRetired, resourcev2.NewError("NOT_FOUND", "Source retired.")}
 	}
 	if !ticket.admits(owner) {
 		s.mu.Unlock()
@@ -1052,16 +1084,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	s.ticket = ticket
 	searchAllowed := ticket.search.has(owner)
 	sc.mu.Lock()
-	if err = ctx.Err(); err != nil || interest.closed || len(sc.views) >= maxSourceViews || s.closed {
-		sc.mu.Unlock()
-		s.unlockAdmitted()
-		sc.releaseInterest(interest)
-		if err != nil {
-			return viewdata.Opened{}, err
-		}
-		return viewdata.Opened{}, resourcev2.NewError("RESOURCE_LIMIT", "Source view limit reached or source retired.")
-	}
-	if err = sc.delivery.TakeView(owner); err != nil {
+	if err = sc.takeViewLocked(ctx, interest); err != nil {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
@@ -1079,6 +1102,28 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	s.unlockAdmitted()
 	go v.emitLoop()
 	return opened, nil
+}
+
+func (sc *sourceCoordinator) takeViewLocked(ctx context.Context, interest *sourceInterest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	retired := interest.closed || interest.session.closed
+	if retired || len(sc.views) >= maxSourceViews {
+		reason := "global_views"
+		if retired {
+			reason = sourceAdmissionRetired
+		}
+		return sourceAdmissionError{reason, resourcev2.NewError(scopeCodeResourceLimit, "Source view limit reached or source retired.")}
+	}
+	if err := sc.delivery.TakeView(interest.owner); err != nil {
+		reason := "window_views"
+		if resourcev2.ErrorCode(err) == errorCodeNotFound {
+			reason = sourceAdmissionRetired
+		}
+		return sourceAdmissionError{reason, err}
+	}
+	return nil
 }
 
 // publishViewLocked makes a view of the interest the live view of its window on the session. It returns the view, and what the window is told when the view is opened: the id of the view,
@@ -1179,7 +1224,7 @@ func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operatio
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr error) {
-	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataSync, pluginID, "")
+	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataSync)
 	var failure string
 	defer func() { endSourceCall(span, retErr, failure) }()
 	v, err := c.sourceView(ctx, pluginID, id, viewdata.OperationSync)
@@ -1199,9 +1244,6 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 	if s.views[v.id] != v {
 		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
-	}
-	if span.IsRecording() {
-		span.SetAttributes(telemetrykeys.AttrResourceKindSafe.String(sourceTraceKind(s.target.Type)))
 	}
 	v.mu.Lock()
 	v.syncParent = trace.SpanContextFromContext(ctx)
@@ -1230,7 +1272,7 @@ func (c *controller) refreshView(ctx context.Context, pluginID, id string) error
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (retErr error) {
-	ctx, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataRefresh, pluginID, "")
+	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataRefresh)
 	defer func() { endSourceCall(span, retErr, "") }()
 	for range sourceRefreshAdmissions {
 		v, target, err := c.admitSourceView(ctx, pluginID, id, viewdata.OperationRefresh)
@@ -1239,9 +1281,6 @@ func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, sh
 		}
 		if v == nil {
 			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
-		}
-		if span.IsRecording() {
-			span.SetAttributes(telemetrykeys.AttrResourceKindSafe.String(sourceTraceKind(target.Type)))
 		}
 		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
 			return err

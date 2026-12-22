@@ -173,6 +173,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           hovered={hovered}
           muted={muted}
           inGap={time === 'gap'}
+          framed={decoration?.framed.has(node.id)}
           onImageError={onImageError}
         />,
       );

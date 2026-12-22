@@ -124,6 +124,10 @@ export type CanvasNode = {
   /** A second, muted line ("3 replicas", "Removed Dec 4"). */
   readonly sublabel?: string | undefined;
   /**
+   * Why the node is as it is, in the caller's words ("Cannot reach replica"). A flow card's second line starts with it, the list's State column and a screen reader say it. It is not repeated where `stateLabel` or `status` already says the whole of it.
+   */
+  readonly reason?: string | undefined;
+  /**
    * The ring the node is on: 0 is the centre and 1, 2, … are the steps around it. A neighbourhood puts a node at the number of steps it is from the centre; a caller may group by role
    * instead. Only the centre is at 0: another node at 0 is drawn on ring 1.
    */
@@ -363,7 +367,10 @@ export type GraphCanvasReady = {
    * An empty list releases the previous set.
    */
   readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
-  /** Preview of a present original on pointer rest or keyboard focus in a flow. Return `undefined` when no preview is available. */
+  /**
+   * Preview of a present original on pointer rest or keyboard focus in a flow. Return `undefined` when no preview is available. A card's second line has no tip of its own where there is a preview, and it may be cut:
+   * the preview has to say the whole of the node's `reason`, scope and `sublabel`.
+   */
   readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
   /** Preview of an individual flow connection on pointer rest or keyboard focus. A merged line never picks an arbitrary original. */
   readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;

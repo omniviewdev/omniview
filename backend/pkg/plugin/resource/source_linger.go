@@ -142,7 +142,7 @@ func (sc *sourceCoordinator) makeRoomLocked(pluginID, connection string) ([]*sou
 		return nil, nil
 	}
 	if oldest == nil {
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source session limit reached.")
+		return nil, sourceAdmissionError{"connection_sessions", resourcev2.NewError(scopeCodeResourceLimit, "Source session limit reached.")}
 	}
 	sc.removeSessionLocked(oldest)
 	return []*sourceSession{oldest}, nil

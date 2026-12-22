@@ -208,14 +208,11 @@ async function icons(page, where) {
 
 // ---- the box of every glyph and where its ink sits -------------------------------------------------------------------------
 // A glyph is drawn at 12, 16 and 20 px: its svg is exactly that square, and the ink it draws (the geometry of its paths and half a stroke
-// beyond it) stays inside its artboard and sits at its centre. The 24 artboard is Lucide's, whose keylines keep the ink in 2..22 and
-// centred; the 16 artboard is Int UI's. The tolerance is the off-centre ink of the registry's glyphs before the per-kind glyphs (G1),
-// measured here in both engines: at most 1.0 on the 24 artboard (case-sensitive, a short wide glyph) and 0.5 on the 16 one; the thirty
-// new glyphs measure 0.85 at most (the document of the cog, whose cog reaches past the left edge of the page); the six of the notification
-// centre (O1b-2) measure 0.30 at most (the bell, on the 16 artboard). `folder-plus` (the landing kit, KL1) is Int UI's newFolder, whose folder keeps
-// the top left and whose plus takes the bottom right: its ink is centred at 8.50, 9.00, 1.0 off on the 16 artboard, and it alone has that room.
-const INK_OFF_CENTRE = { 24: 1.0, 16: 0.5 };
-const INK_OFF_CENTRE_GLYPH = { 'folder-plus': 1.0 };
+// beyond it) stays inside its artboard and sits at its centre. The artboard is Lucide's 24, whose keylines keep the ink in 2..22 and
+// centred. The tolerance is the off-centre ink of Lucide's short, wide and lopsided glyphs (case-sensitive is at most 1.0).
+// `wrap-text` (Lucide text-wrap) hangs its returning arrow below its lines: its ink is centred 1.5 below, and it alone has that room.
+const INK_OFF_CENTRE = 1.0;
+const INK_OFF_CENTRE_GLYPH = { 'wrap-text': 1.5 };
 async function glyphGeometry(page, where) {
   const rows = await page.locator('[data-example="Icon/AllGlyphs"] svg').evaluateAll((svgs) => svgs.map((svg) => {
     const rect = svg.getBoundingClientRect();
@@ -234,7 +231,7 @@ async function glyphGeometry(page, where) {
     const diffs = [];
     if (Math.abs(row.w - row.size) > 0.01 || Math.abs(row.h - row.size) > 0.01) diffs.push(`drawn ${row.w}x${row.h}, not ${row.size}x${row.size}`);
     if (row.minX < -0.01 || row.minY < -0.01 || row.maxX > row.box + 0.01 || row.maxY > row.box + 0.01) diffs.push(`ink ${row.minX.toFixed(2)},${row.minY.toFixed(2)} to ${row.maxX.toFixed(2)},${row.maxY.toFixed(2)} leaves the ${row.box} artboard`);
-    const room = INK_OFF_CENTRE_GLYPH[row.glyph] ?? INK_OFF_CENTRE[row.box];
+    const room = INK_OFF_CENTRE_GLYPH[row.glyph] ?? INK_OFF_CENTRE;
     if (Math.abs(row.cx - row.box / 2) > room + 0.01 || Math.abs(row.cy - row.box / 2) > room + 0.01) diffs.push(`ink centred at ${row.cx.toFixed(2)},${row.cy.toFixed(2)}, more than ${room} from the centre of the ${row.box} artboard`);
     for (const diff of diffs) fail(where, `glyph ${row.glyph} at ${row.size}: ${diff}`);
     if (diffs.length) bad.push(row.glyph);

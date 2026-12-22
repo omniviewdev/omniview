@@ -1,3 +1,4 @@
+import type { GraphSceneNode } from './engine';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { countText } from '../Count/Count';
 import type { StatusRole } from '../Status';
@@ -229,8 +230,20 @@ export function nodeStatusLabel({ label, role }: NonNullable<CanvasNode['status'
   return source.toLowerCase() === meaning.toLowerCase() ? label : `${label} (${meaning})`;
 }
 
-export function statusRollupLabel(affected: number, total: number): string {
-  return `${String(affected)} of ${String(total)} not healthy`;
+/** The words of a fold's members. Without a role it claims no health: not all of them have that verdict. */
+export function statusRollupLabel({ role, affected, total, observed }: NonNullable<GraphSceneNode['rollup']>): string {
+  const problems = `${String(affected)} of ${String(total)} ${role === undefined ? 'with problems' : 'not healthy'}`;
+  return observed < total ? `${problems}, ${String(observed)} of ${String(total)} observed` : problems;
+}
+
+export function statusRollupDescription(rollup: NonNullable<GraphSceneNode['rollup']>): string {
+  const label = statusRollupLabel(rollup);
+  return rollup.role === undefined ? label : `${statusRoleLabel(rollup.role)}, ${label}`;
+}
+
+/** The caller's reason, unless one of the `said` words is already the whole of it. */
+export function unsaidReason(reason: string | undefined, ...said: ReadonlyArray<string | undefined>): string | undefined {
+  return reason === undefined || reason === '' || said.includes(reason) ? undefined : reason;
 }
 
 export function statusFailuresLabel(count: number): string {

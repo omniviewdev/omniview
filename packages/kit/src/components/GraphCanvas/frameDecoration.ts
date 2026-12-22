@@ -24,6 +24,8 @@ type Control = Pick<FrameLabel, 'label' | 'box' | 'count' | 'activity' | 'collap
 /** World-space paint and the text alternative share the same disclosure decisions. */
 export type FrameDecoration = FrameLabels & Outlines & {
   readonly scopes: ReadonlyMap<string, string>;
+  /** The nodes whose frame is drawn with its name, which a card then leaves off its second line. */
+  readonly framed: ReadonlySet<string>;
   readonly bands: readonly LaneBand[];
   readonly direction: GraphFlowDirection;
   readonly crossings: readonly FrameCrossing[];
@@ -55,18 +57,23 @@ function controlsFor(labels: FrameLabels, layout: GraphLayout, shaped: ShapedGra
 }
 
 /** Resolve innermost scopes by identity, not by comparing the possibly repeated or shortened labels in the drawing. */
-function scopesFor(nodes: readonly CanvasNode[], names: FrameLabels['names']): ReadonlyMap<string, string> {
+function scopesFor(nodes: readonly CanvasNode[], { names, groups }: Pick<FrameLabels, 'names' | 'groups'>): Pick<FrameDecoration, 'scopes' | 'framed'> {
   const scopes = new Map<string, string>();
+  const framed = new Set<string>();
   if (names.size > 0) {
+    const drawn = new Set(groups.map((frame) => frame.id));
     for (const { id, groupId } of nodes) {
       const name = groupId === undefined ? undefined : names.get(groupId);
       if (name !== undefined) {
         scopes.set(id, name);
+        if (drawn.has(groupId!)) {
+          framed.add(id);
+        }
       }
     }
   }
 
-  return scopes;
+  return { scopes, framed };
 }
 
 /** No camera input. Toggling an outline does not rebuild frame labels, re-intersect routes or change an engine's scene. */
@@ -79,7 +86,7 @@ export function useFrameDecoration({ layout, model, groups, lanes, shaped, direc
     }
 
     const result = frameLabels(drawing, model, groups ?? [], lanes, shaped);
-    return { ...result, scopes: scopesFor(shaped?.nodes ?? model.nodes, result.names) };
+    return { ...result, ...scopesFor(shaped?.nodes ?? model.nodes, result) };
   }, [drawing, model, groups, lanes, shaped]);
   const interactive = onCollapse !== undefined;
   const controls = useMemo(() => interactive && labels !== undefined && drawing !== undefined ? controlsFor(labels, drawing, shaped) : NO_CONTROLS, [interactive, labels, drawing, shaped]);
