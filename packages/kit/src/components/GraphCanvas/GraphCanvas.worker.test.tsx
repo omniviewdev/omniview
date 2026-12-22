@@ -106,6 +106,45 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(drawn(container)).toEqual(ids(8).sort());
   });
 
+  it('asks with data that reaches the layout before and none before that, so that a live feed keeps only what it can still draw from', () => {
+    const ids = (n: number) => ['hub', ...Array.from({ length: n }, (_, i) => `n${i}`)];
+    const { rerender } = render(<GraphCanvas {...props(ids(1))} />);
+    const made: unknown[] = [];
+    for (let n = 2; n <= 6; n += 1) {
+      rerender(<GraphCanvas {...props(ids(n))} />);
+      for (let entry = requests.find((item) => !item.answered); entry !== undefined; entry = requests.find((item) => !item.answered)) {
+        const { job, answer: asked } = entry;
+        entry.answered = true;
+        const result = runJob(job);
+        if (job.op === 'layout') {
+          made.push(result);
+        }
+
+        act(() => {
+          asked.done(result);
+        });
+      }
+    }
+
+    const reached = new Set<unknown>();
+    const visit = (value: unknown) => {
+      if ((typeof value !== 'object' && typeof value !== 'function') || value === null || reached.has(value)) {
+        return;
+      }
+
+      reached.add(value);
+      for (const item of value instanceof Map ? [...value.entries()].flat() : value instanceof Set ? value : Object.values(value)) {
+        visit(item);
+      }
+    };
+
+    visit(requests.findLast(({ job }) => job.op === 'layout')!.job);
+    expect(made.length).toBeGreaterThan(3);
+    expect(made.map((layout) => reached.has(layout))).toEqual(made.map((_, i) => i === made.length - 2));
+    // A function would keep what it reads out of sight of this test.
+    expect([...reached].filter((value) => typeof value === 'function')).toEqual([]);
+  });
+
   it('cancels a sent request when the canvas no longer needs one', () => {
     const input = props(['hub', 'a']);
     const { rerender } = render(<GraphCanvas {...input} />);

@@ -165,16 +165,26 @@ export function restoreLayout(answer: WireAnswer, previous: GraphLayout | undefi
   return { ...answer, nodes, byId: indexNodes(nodes), edges: restore(answer.edges, previous?.edges ?? []) };
 }
 
-/** The places the worker found for the words of a layout's lines, and what else they were found from. A drawing of the layout with anything else finds them again. */
-const foundWords = new WeakMap<GraphLayout, { readonly job: LayoutJob; readonly words: WordPlaces }>();
+/**
+ * The places the worker found for the words of a layout's lines, and what else they were found from. A drawing of the layout with anything else finds them again.
+ * Never the job: it holds the layout before, which is a key here too, so each layout would keep every one before it.
+ */
+type FoundWords = { readonly model: GraphModel; readonly docked: FlowOptions['docked']; readonly slots: LayoutJob['slots']; readonly words: WordPlaces };
 
-export function keepWords(layout: GraphLayout, job: LayoutJob, words: WordPlaces): void {
-  foundWords.set(layout, { job, words });
+const foundWords = new WeakMap<GraphLayout, FoundWords>();
+
+/** What `wordsFound` compares, and the places. */
+export function wordsOfJob({ model, flow, slots }: LayoutJob, words: WordPlaces): FoundWords {
+  return { model, docked: flow.docked, slots, words };
+}
+
+export function keepWords(layout: GraphLayout, found: FoundWords): void {
+  foundWords.set(layout, found);
 }
 
 export function wordsFound(layout: GraphLayout, model: GraphModel, docked: FlowOptions['docked'], slots: LayoutJob['slots']): WordPlaces | undefined {
   const found = foundWords.get(layout);
-  return found?.job.model === model && found.job.flow.docked === docked && found.job.slots === slots ? found.words : undefined;
+  return found?.model === model && found.docked === docked && found.slots === slots ? found.words : undefined;
 }
 
 function indexNodes(nodes: GraphLayout['nodes']): GraphLayout['byId'] {

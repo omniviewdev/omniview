@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { createLayoutEngine, type LayoutWorker } from './layoutClient';
-import { serveLayouts, wordsFound, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
+import { serveLayouts, wordsFound, wordsOfJob, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
 import { buildModel } from './model';
 import { buildScene } from './scene';
 import { shapeGraph, type ShapedGraph } from './shape';
@@ -291,6 +291,29 @@ describe('the layout client', () => {
 
     expect(local.nodes.some((item) => !inputs.has(item))).toBe(true);
     expect(got!.nodes.some((item) => inputs.has(item))).toBe(true);
+  });
+
+  it('keeps nothing of the job beside the places of the words: the layout before would keep the one before that, and so on', () => {
+    const seed = layoutGraph(first, 'flow', 0, undefined, flow);
+    const seen = new Set<unknown>();
+    const visit = (value: unknown) => {
+      if (typeof value !== 'object' || value === null || seen.has(value)) {
+        return;
+      }
+
+      seen.add(value);
+      for (const item of value instanceof Map ? [...value.entries()].flat() : value instanceof Set ? value : Object.values(value)) {
+        visit(item);
+      }
+    };
+
+    for (const job of [layoutOf(second, seed), { op: 'tidy', model: second, flow, previous: seed } satisfies LayoutJob]) {
+      seen.clear();
+      visit(wordsOfJob(job, new Float64Array(4)));
+      expect(seen.has(second)).toBe(true);
+      expect(seen.has(seed)).toBe(false);
+      expect(seen.has(job)).toBe(false);
+    }
   });
 
   describe('one step in each task', () => {

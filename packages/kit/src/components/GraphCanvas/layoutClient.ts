@@ -1,5 +1,5 @@
 import type { GraphLayout } from './layout';
-import { keepWords, restoreLayout, restoreShaped, runJob, wireOriginals, type EngineJob, type FromWorker, type JobResult, type LayoutJob, type ShapeJob, type ToWorker, type WireLayout, type WirePart } from './layoutJob';
+import { keepWords, restoreLayout, restoreShaped, runJob, wireOriginals, wordsOfJob, type EngineJob, type FromWorker, type JobResult, type LayoutJob, type ShapeJob, type ToWorker, type WireLayout, type WirePart } from './layoutJob';
 import { nextTask } from './nextTask';
 import type { ShapedGraph } from './shape';
 
@@ -127,7 +127,7 @@ export function createLayoutEngine(spawn: () => LayoutWorker, later: (work: () =
     } else {
       const job = entry.job as LayoutJob;
       const layout = restoreLayout(data.layout, job.op === 'tidy' ? job.previous : job.seed);
-      keepWords(layout, job, data.words);
+      keepWords(layout, wordsOfJob(job, data.words));
       hold(layout, data.id);
       settle(entry, { result: layout });
     }
