@@ -1,3 +1,4 @@
+import { CELL, crowded, emptyGrid, put, STRIDE, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect } from './engine';
 import { BOLD_CHAR_WIDTH, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
 import type { LaneBand } from './laneBands';
@@ -80,64 +81,6 @@ export function boundaryChoices(boundaries: readonly GraphBoundary[], source: Pi
 }
 
 const contains = (outer: GraphRect, inner: GraphRect) => outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
-
-// The footprints of the drawing, and the tags placed so far, in a uniform grid made once for all the outlines of a call: a question about
-// a rectangle reads the few cells it covers, not every card. A card is about a cell wide, so it is in a handful of them.
-const CELL = 256;
-const STRIDE = 1 << 20;
-
-type Grid = {
-  readonly boxes: GraphRect[];
-  readonly ids: Array<string | undefined>;
-  readonly cells: Map<number, number[]>;
-};
-
-const emptyGrid = (): Grid => ({ boxes: [], ids: [], cells: new Map() });
-
-function put(grid: Grid, box: GraphRect, id?: string): void {
-  const at = grid.boxes.length;
-  grid.boxes.push(box);
-  grid.ids.push(id);
-  const lastX = Math.floor(box.x1 / CELL);
-  const lastY = Math.floor(box.y1 / CELL);
-  for (let cx = Math.floor(box.x0 / CELL); cx <= lastX; cx += 1) {
-    for (let cy = Math.floor(box.y0 / CELL); cy <= lastY; cy += 1) {
-      const cell = grid.cells.get(cx * STRIDE + cy);
-      if (cell === undefined) {
-        grid.cells.set(cx * STRIDE + cy, [at]);
-      } else {
-        cell.push(at);
-      }
-    }
-  }
-}
-
-/** Whether a box other than the one named `except` overlaps the rectangle. */
-function crowded(grid: Grid, x0: number, y0: number, x1: number, y1: number, except?: string): boolean {
-  if (x0 >= x1 || y0 >= y1) {
-    return false;
-  }
-
-  const lastX = Math.floor(x1 / CELL);
-  const lastY = Math.floor(y1 / CELL);
-  for (let cx = Math.floor(x0 / CELL); cx <= lastX; cx += 1) {
-    for (let cy = Math.floor(y0 / CELL); cy <= lastY; cy += 1) {
-      const cell = grid.cells.get(cx * STRIDE + cy);
-      if (cell === undefined) {
-        continue;
-      }
-
-      for (const at of cell) {
-        const other = grid.boxes[at]!;
-        if (other.x0 < x1 && x0 < other.x1 && other.y0 < y1 && y0 < other.y1 && grid.ids[at] !== except) {
-          return true;
-        }
-      }
-    }
-  }
-
-  return false;
-}
 
 /** How many boxes overlap `box` when it is `pad` larger on every side, each counted once however many cells it is in. */
 function neighbours(grid: Grid, box: GraphRect, pad: number): number {

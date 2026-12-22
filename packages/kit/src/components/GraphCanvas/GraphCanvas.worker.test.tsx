@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GraphEngineFrame } from './engine';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import type { LayoutAnswer } from './layoutClient';
@@ -127,6 +128,35 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(before).toBe(1);
     expect(built).toHaveBeenCalledTimes(1);
     expect(drawn(container)).toEqual(['a', 'b', 'hub']);
+  });
+
+  it('makes the scene of a drawing with docked cards once too', () => {
+    const built = vi.spyOn(scenes, 'buildScene');
+    const leaves = ['d1', 'd2'];
+    const input = props(['hub', 'a', ...leaves]);
+    const nodes = input.nodes.map((item) => leaves.includes(item.id) ? { ...item, form: 'pill' as const } : item);
+    const { container } = render(<GraphCanvas {...input} nodes={nodes} edges={input.edges.map((edge) => ({ ...edge, role: leaves.includes(edge.to) ? 'reference' as const : 'flow' as const }))} />);
+    built.mockClear();
+    settle();
+    expect(camera(container)!.querySelectorAll('[data-ov-docked="hub"]')).toHaveLength(2);
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives an update the cards and lines that did not change as they were, so that only the others are drawn again', () => {
+    const frames: GraphEngineFrame[] = [];
+    const engine = { name: 'probe', mount: () => ({ render: (frame: GraphEngineFrame) => frames.push(frame), destroy: () => undefined }) };
+    const { rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b'])} engine={engine} />);
+    settle();
+    const before = frames.at(-1)!.scene;
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} engine={engine} />);
+    settle();
+    const after = frames.at(-1)!.scene;
+    expect(after.nodes).toHaveLength(4);
+    for (const old of before.nodes) {
+      expect(after.nodes.find(({ id }) => id === old.id)).toBe(old);
+    }
+
+    expect(before.edges.some((old) => after.edges.includes(old))).toBe(true);
   });
 
   it('repaints a status without a request', () => {

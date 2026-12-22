@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { emptyGrid, put } from './boxGrid';
 import type { GraphRect, GraphScenePath } from './engine';
 import { SAMPLE_KINDS, basicGraph, compareGraph, generatedGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
 import { CHAR_WIDTH, overlaps } from './geometry';
@@ -11,6 +12,15 @@ import { WORDS } from './words';
 
 // The word on a connection ("owns", "uses") is drawn at the middle of its line. A name that lies there, the end of another line, a slot or another word would be cut or covered by it, so the scene keeps it clear of all of them, as it does the words of the rings:
 // the word moves along its line to the nearest place where nothing is, or is not drawn at rest when there is none, and is drawn while its connection is hovered, selected or focused. It is still the connection's label: the list and what a screen reader hears have it.
+
+const boxes = (...taken: readonly GraphRect[]) => {
+  const grid = emptyGrid();
+  for (const box of taken) {
+    put(grid, box);
+  }
+
+  return grid;
+};
 
 const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? '';
 
@@ -115,12 +125,12 @@ describe('the place of a word along its line', () => {
   const middle = { x: 100, y: 0 };
 
   it('is the middle when nothing is there', () => {
-    expect(placeEdgeWord(line, middle, 'owns', [])).toEqual(middle);
+    expect(placeEdgeWord(line, middle, 'owns', boxes())).toEqual(middle);
   });
 
   it('is the nearest stop along the line that is clear, when a name lies on the middle', () => {
     const name: GraphRect = { x0: 80, y0: -12, x1: 120, y1: 12 };
-    const at = placeEdgeWord(line, middle, 'owns', [name]);
+    const at = placeEdgeWord(line, middle, 'owns', boxes(name));
     expect(at).toBeDefined();
     expect(at).not.toEqual(middle);
     expect(at?.y).toBe(0);
@@ -132,7 +142,7 @@ describe('the place of a word along its line', () => {
   it('follows a cubic line instead of the chord between its ends', () => {
     const curved: GraphScenePath = { kind: 'curve', points: [{ x: 0, y: 0 }, { x: 80, y: 120 }, { x: 160, y: 40 }, { x: 240, y: 0 }] };
     const name: GraphRect = { x0: 100, y0: 48, x1: 140, y1: 72 };
-    const at = placeEdgeWord(curved, { x: 120, y: 60 }, 'owns', [name])!;
+    const at = placeEdgeWord(curved, { x: 120, y: 60 }, 'owns', boxes(name))!;
     expect(overlaps(wordBox('owns', at), name, 2)).toBe(false);
     // The control points are evenly spaced on x, so x / 240 is the cubic's parameter.
     const t = at.x / 240;
@@ -143,7 +153,7 @@ describe('the place of a word along its line', () => {
   it('moves a blocked word along the rail of an elbow', () => {
     const path: GraphScenePath = { kind: 'elbow', points: [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 160, y: 100 }, { x: 160, y: 200 }] };
     const name: GraphRect = { x0: 65, y0: 90, x1: 95, y1: 110 };
-    const at = placeEdgeWord(path, { x: 80, y: 100 }, 'owns', [name])!;
+    const at = placeEdgeWord(path, { x: 80, y: 100 }, 'owns', boxes(name))!;
     expect(overlaps(wordBox('owns', at), name, 2)).toBe(false);
     expect(at.y).toBe(100);
     expect(at.x).toBeGreaterThan(0);
@@ -164,6 +174,6 @@ describe('the place of a word along its line', () => {
 
   it('is none when the whole line is covered, and the word is then not drawn at rest', () => {
     const covered: GraphRect = { x0: -10, y0: -20, x1: 210, y1: 20 };
-    expect(placeEdgeWord(line, middle, 'owns', [covered])).toBeUndefined();
+    expect(placeEdgeWord(line, middle, 'owns', boxes(covered))).toBeUndefined();
   });
 });

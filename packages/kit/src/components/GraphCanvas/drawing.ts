@@ -7,7 +7,7 @@ import { layoutEngine, type LayoutChannel } from './layoutClient';
 import { runJob, sameJob, type EngineJob, type JobResult, type LayoutJob, type ShapeJob } from './layoutJob';
 import { observeGraph, type GraphModel, type GraphObservation } from './model';
 import type { MotionIntent } from './motion';
-import { buildScene, repaintEdges, repaintNodes } from './scene';
+import { buildScene, keepDrawn, repaintEdges, repaintNodes } from './scene';
 import { isOverloaded, orderedGroups, shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
 import { graphStatus, type GraphStatus } from './status';
 import type { CanvasEdge, CanvasNode, GraphCanvasReady, GraphGroup } from './types';
@@ -627,7 +627,8 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
   const seed = newPicture || firstContent || (rings ? !Object.is(laid?.steps, steps) : initialAspect !== aspect) ? undefined : laid;
   const placement = overloaded || shapePending ? undefined : place(seed, graph, flow, layout, steps);
   const job = placement !== undefined && 'op' in placement ? placement : undefined;
-  const iconSource = overloaded ? basis : visibleIcons(laid, basis, docked, originals);
+  // Kept from the render that asked for a layout to the one that draws it: other icons would make its scene again.
+  const iconSource = useMemo(() => overloaded ? basis : visibleIcons(laid, basis, docked, originals), [overloaded, laid, basis, docked, originals]);
   const { icons, onImageError } = useNodeIcons(iconSource, kinds);
   const draw = (next: GraphLayout, arranged: FlowOptions = flow, command?: MotionIntent): Drawing => {
     const same = laid?.layout === next && laid.kinds === kinds && laid.icons === icons && laid.docked === docked && laid.ringLabels === ringLabels && laid.slots === slots;
@@ -652,6 +653,10 @@ export function useDrawing(canvas: GraphCanvasReady, size: GraphSize, expanded: 
         scene = made.scene;
       } else {
         scene = buildScene(model, next, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots, shaped, originals, paint);
+        if (laid?.graph.pick === rings) {
+          scene = keepDrawn(laid.scene, scene);
+        }
+
         madeScenes.set(next, { model, kinds, icons, ringLabels, slots, projection, paint, scene });
       }
 
