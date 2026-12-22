@@ -88,6 +88,7 @@ func viewCommands() []commandRow {
 		{label: "Search…", id: "host.search", legacy: ""},
 		{label: "Toggle Panel", id: "host.panel.toggle", legacy: EventBottomDrawerMinimize},
 		{label: "Toggle Maximized Panel", id: "host.panel.maximize", legacy: ""},
+		{label: "Toggle Sidebar", id: "host.sidebar.toggle", legacy: ""},
 		{label: "New Terminal", id: "host.terminal.new", legacy: EventTerminalCreate},
 		{label: "Next Tab", id: "host.tab.next", legacy: ""},
 		{label: "Previous Tab", id: "host.tab.previous", legacy: ""},

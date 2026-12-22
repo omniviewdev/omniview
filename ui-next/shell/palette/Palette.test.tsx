@@ -147,12 +147,13 @@ describe('opening and closing', () => {
     expect(fireEvent.keyDown(field(), { key: 'Tab', shiftKey: true })).toBe(true);
   });
 
-  it('keeps the window\'s own chords from the page behind it: close, jump and toggle panel are taken while it is open, and left alone once it is closed', () => {
+  it('keeps the window\'s own chords from the page behind it: close, jump, toggle panel and toggle sidebar are taken while it is open, and left alone once it is closed', () => {
     const m = mount();
     const chords = [
       { code: 'KeyW', key: 'w' },
       { code: 'Digit2', key: '2' },
       { code: 'KeyJ', key: 'j' },
+      { code: 'KeyB', key: 'b' },
     ];
     const press = (init: { code: string; key: string }): boolean => fireEvent.keyDown(document.body, { ...init, metaKey: true });
     for (const chord of chords) {

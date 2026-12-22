@@ -151,7 +151,7 @@ const ROUTED: ReadonlySet<string> = new Set(Object.values(ROUTES).flatMap((route
 /** Whether a command has a route of its own, and so is not the generic route's. */
 export const isRouted = (command: string): boolean => ROUTED.has(command);
 
-const BLOCKING = new Set(['host.panel.toggle', 'host.panel.maximize']);
+const BLOCKING = new Set(['host.panel.toggle', 'host.panel.maximize', 'host.sidebar.toggle']);
 const blocking = (command: string): boolean => BLOCKING.has(command);
 
 type Entry = Binding & {
@@ -171,7 +171,7 @@ export type Keymap = {
   readonly route: (name: Routed, event: KeyEventLike, state?: RouteState) => Binding | undefined;
   /** Whether any binding of the window, in any context, is this key: a key that nothing binds is not the router's to look at. */
   readonly binds: (event: KeyEventLike) => boolean;
-  /** Whether an open palette keeps this key from the page behind it: the tab chords and the panel's toggle and maximize. */
+  /** Whether an open palette keeps this key from the page behind it: the tab chords, the panel's toggle and maximize, and the sidebar's toggle. */
   readonly blocks: (event: KeyEventLike) => boolean;
   /** The chord to show for a command, in the SDK's notation, or `undefined` when it has none. */
   readonly chordOf: (command: string, options?: ChordOptions) => string | undefined;

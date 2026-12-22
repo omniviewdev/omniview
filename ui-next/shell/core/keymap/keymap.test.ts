@@ -92,6 +92,7 @@ describe('what a person is shown', () => {
     ['host.tab.next', '⌃Tab', 'Ctrl+Tab', '⌃⌥→', 'Ctrl+Alt+→'],
     ['host.tab.previous', '⌃⇧Tab', 'Ctrl+Shift+Tab', '⌃⌥←', 'Ctrl+Alt+←'],
     ['host.panel.toggle', '⌘J', 'Ctrl+J', '⌃⌥J', 'Ctrl+Alt+J'],
+    ['host.sidebar.toggle', '⌘B', 'Ctrl+B', '⌘B', 'Ctrl+B'],
     ['host.panel.maximize', '⌘⇧J', 'Ctrl+Alt+Shift+J', '⌃⌥⇧J', 'Ctrl+Alt+Shift+J'],
     ['host.settings.open', '⌘,', 'Ctrl+,', '⌃⌥,', 'Ctrl+Alt+,'],
     ['host.search', '⌘K', 'Ctrl+K', '⌘K', 'Ctrl+K'],
@@ -230,11 +231,12 @@ describe('the contexts the router asks in', () => {
     expect(keymap.route('palette', search, { open: true })?.context).toBe('palette');
   });
 
-  it('keeps from an open palette the tab chords and the panel\'s toggle and maximize', () => {
+  it('keeps from an open palette the tab chords, the panel\'s toggle and maximize and the sidebar\'s toggle', () => {
     const keymap = createKeymap({ platform: 'other', nativeWindow: true });
     const ctrl = (code: string, over: Record<string, unknown> = {}) => ({ code, key: code, metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, ...over });
     expect(keymap.blocks(ctrl('KeyW'))).toBe(true);
     expect(keymap.blocks(ctrl('KeyJ'))).toBe(true);
+    expect(keymap.blocks(ctrl('KeyB'))).toBe(true);
     expect(keymap.blocks(ctrl('KeyK'))).toBe(false);
     expect(keymap.blocks(ctrl('Comma'))).toBe(false);
   });

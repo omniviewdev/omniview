@@ -31,7 +31,7 @@ What we took:
 - Opening: hover after 250 ms (the kit's submenu delay `HOVER_DELAY`), or a click, Enter, Space or ArrowRight with the focus on the first item. While one flyout is open, moving to another trigger switches at once. Closing: 300 ms after the pointer leaves trigger and menu (`FLYOUT_CLOSE_DELAY`). A flyout opened by click or key never closes on pointer leave. A trigger whose menu just closed under the pointer does not reopen until the pointer leaves it.
 - Safe triangle: the triangle from the last point on the open trigger to the flyout's near edge, the same `approaching` test the kit's submenus use. Inside it, a crossed trigger waits 250 ms; reaching the menu cancels the wait.
 - Keyboard (WAI-ARIA menu button): the column is a `RovingGroup` (Up/Down). Enter, Space and ArrowRight open. ArrowLeft and Escape close and return focus to the trigger. Tab closes.
-- Toggle: in the expanded header (end) and at the top of the collapsed column, with the shortcut in its tip when one is bound. Command `host.sidebar.toggle`, reachable from the button and the palette. It has **no default chord** (see the owner question): the wanted default is Mod+B (VS Code; JetBrains' Cmd+B is Go to Declaration), but every host default must be inside the SDK's host-reserved list, and Mod+B is not. The command id, the route in `core/keymap/keymap.ts` and the handler in `panel/usePanelChords.ts` stay, so a scheme row is the only later step.
+- Toggle: in the expanded header (end) and at the top of the collapsed column, with the shortcut in its tip when one is bound. Command `host.sidebar.toggle`, reachable from the button and the palette. The default chord is Mod+B (VS Code's key; every built-in scheme inherits it, JetBrains included, although JetBrains uses Cmd+B for Go to Declaration). It is also the accelerator of View > Toggle Sidebar. Mod+B is on the SDK's host-reserved list; `go.mod` must move to the SDK release that carries the reservation before the Go reservation tests pass.
 
 ## Design
 
@@ -72,7 +72,7 @@ What we took:
   - Changed: `Sidebar.tsx`, `Sidebar.module.css`, `Shell.tsx`, `Shell.module.css`, `panel/useSplitter.ts`, `panel/usePanelChords.ts`, `core/panel/{height,arrange,store,state,types,persist,index}.ts`, `core/keymap/keymap.ts` (route table plus a comment path), `README.md` (one path).
   - Deleted: `panel/splitter.ts`, `panel/splitter.test.ts`.
 - Host: `plugins/host/palette.ts` (Toggle sidebar, Reset sidebar width).
-- Keymap scheme: no change (the sidebar toggle has no scheme row; see the owner question).
+- Keymap scheme: `host.sidebar.toggle` on Mod+B in `omniview.json` (folder `Sidebar`). Native menu: View > Toggle Sidebar (`backend/menus/app_v3.go`). Host chords: Mod+B in `core/chords.ts`.
 - Kubernetes plugin: no change. `ShellTreeNode` already has a required `icon` and an optional `visual` on groups and entries.
 
 ## Tests
@@ -126,11 +126,10 @@ The header is 41 px and the tree rows are the kit Tree's. Both follow ch16 R6 an
 
 ## Backend catalog
 
-- TANGENTIAL, `plugin-sdk@v0.58.0/pkg/action/chord.go:88` `reservedHostChord` (case `chordControl, chordMeta`, line 101) and its mirror `ui-next/shell/core/chords.ts` `hostPhysicalChord`: add Mod+B (Control+B and Meta+B) to the host-reserved chords. Then add one row to `internal/keymap/schemes/omniview.json` (title `Toggle sidebar`, folder `host.sidebar`) and the golden rows. Interim: no default chord; button and palette only.
+- The SDK's `reservedHostChord` (`plugin-sdk/pkg/action/chord.go`) and its mirror `ui-next/shell/core/chords.ts` `hostPhysicalChord` reserve Mod+B (Control+B and Meta+B). The host's `go.mod` must move to the SDK release that carries the reservation; until then `TestEveryDefaultIsCanonicalAndReservedBySDK` and `TestEverySchemeChordIsReservedBySDK` fail on Mod+B.
+- With the integrated terminal focused, Mod+B behaves as Mod+J does. On a Mac, Command+B toggles the sidebar and the shell receives nothing; Control+B reaches the shell. On Windows and Linux, Control+B (the tmux prefix) toggles the sidebar and the terminal also sends it to the shell.
 
 ## Open questions for the owner
 
-- OPEN: the requested key binding for the sidebar toggle is not delivered. The plugin SDK's host-reserved chord list (`plugin-sdk@v0.58.0/pkg/action/chord.go:88`) has no free suitable chord: Mod+1..9 and Control+Alt+1..9 are the tab jumps, Mod+0 is zoom reset, Mod+Shift+E is `host.extensions.slots`, and the rest are system or editing keys (redo, Hide Others, window cycling). The keymap model cannot hold a titled command without a chord (`internal/keymap/schemes.go:225` `checkCommands`, `internal/keymap/keymap.go:77`), so the command is not on the Keyboard page and cannot be bound there. Options: (1) add Mod+B to the SDK reserved list (an SDK release, then one scheme row); (2) allow unbound titled root commands in the keymap model.
-- If Mod+B becomes a host chord (option 1), Control+B (tmux prefix) on Linux and Windows no longer reaches the integrated terminal, as in VS Code. Confirm that trade.
 - Collapsed column: node `status` badges and the plugin `accent` tint are not drawn (RailItem with `visual` draws the glyph only). Flyout entries cannot carry modifier-click dispositions (they navigate the plain way, like a tree keyboard choice) and show no approximate counts. Confirm, or ask for kit additions.
 - The pane sash (`panel/panes/sash.ts`) is a ratio splitter with its own gesture code; it was not merged into `splitter.ts` (different model: shares, not a size). Candidate follow-up if one primitive is wanted there too.

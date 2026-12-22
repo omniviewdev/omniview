@@ -76,6 +76,30 @@ describe('window chord routing', () => {
     expect(fixture.ids()).toHaveLength(1);
   });
 
+  it('toggles the sidebar from a page control and from a text input, and not under a dialog', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const panel = staticPanel();
+    renderHook(() => {
+      usePanelChords(panel.store);
+    });
+    const collapsed = (): boolean => panel.store.getSnapshot().sidebar.collapsed;
+    const toggle = { code: 'KeyB', key: 'b', metaKey: true };
+    expect(fireEvent.keyDown(focusButton(), toggle)).toBe(false);
+    expect(collapsed()).toBe(true);
+
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, toggle)).toBe(false);
+    expect(collapsed()).toBe(false);
+
+    const modal = document.createElement('dialog');
+    modal.open = true;
+    document.body.append(modal);
+    expect(fireEvent.keyDown(focusButton(modal), toggle)).toBe(true);
+    expect(collapsed()).toBe(false);
+  });
+
   it('leaves the native New Terminal accelerator alone on Windows and Linux', () => {
     const fixture = tabs('Win32');
     vi.stubGlobal('chrome', { webview: { postMessage: vi.fn() } });

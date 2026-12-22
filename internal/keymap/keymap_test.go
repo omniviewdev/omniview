@@ -19,7 +19,7 @@ func TestDefaultsParse(t *testing.T) {
 		commands[row.Command] = true
 	}
 	for _, command := range []string{
-		"host.tab.close", "host.tab.reopen", "host.tab.next", "host.tab.previous", "host.panel.toggle", "host.panel.maximize", "host.panel.session.close",
+		"host.tab.close", "host.tab.reopen", "host.tab.next", "host.tab.previous", "host.panel.toggle", "host.panel.maximize", "host.panel.session.close", "host.sidebar.toggle",
 		"host.search", "host.settings.open", "host.terminal.new", "host.terminal.clear", "host.extensions.slots", "host.window.close",
 	} {
 		require.True(t, commands[command], command)
