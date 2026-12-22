@@ -225,7 +225,7 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	record, err := getter.Get(ctx, request)
 	if err != nil {
 		check.noteGetFailure(err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return noRecord, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
@@ -442,7 +442,7 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if err != nil {
 		search.keepFailure(cut, err, false)
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return empty, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
@@ -522,7 +522,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	page, err := querier.NativeQuery(ctx, request)
 	if err != nil {
 		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return _result, err
 	}
 	if err := resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {

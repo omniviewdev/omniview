@@ -506,6 +506,11 @@ func unfilteredLocalPrincipal(p invocation.Principal) bool {
 	return p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow
 }
 
+// Unconditional certifies the branch of Authorize that admits a principal whatever it asks.
+func (*Authority) Unconditional(p invocation.Principal) bool {
+	return unfilteredLocalPrincipal(p)
+}
+
 // CoversResourceGets describes the same unconditional local policy branch as
 // Authorize. It certifies no plugin, connection credential or backend rights.
 func (*Authority) CoversResourceGets(p invocation.Principal, _ invocation.Target) bool {

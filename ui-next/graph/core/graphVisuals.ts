@@ -25,7 +25,7 @@ export function readProjection(value: unknown): SavedProjection {
   const held = isRecord(value) ? value : {};
   const preset = typeof held.lens === 'string' ? held.lens : undefined;
   const state: QueryProjection = {
-    layout: held.layout === 'flow' ? 'flow' : 'rings',
+    layout: held.layout === 'rings' ? 'rings' : 'flow',
     lens: preset === undefined ? undefined : graphLensChoices().find((choice) => choice.id === preset),
     groupBy: isGrouping(held.groupBy) ? held.groupBy : undefined,
     direction: held.direction === 'right' || held.direction === 'down' ? held.direction : undefined,

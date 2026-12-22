@@ -374,3 +374,53 @@ describe('GraphCanvas: the mount of a flow that waits for its worker', () => {
     expect(drawn(container)).toHaveLength(FIRST_SLICE);
   });
 });
+
+describe('GraphCanvas: the first draw from a worker', () => {
+  it('is fitted to the box that is left once the footer has arrived', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      const footer = this.getAttribute('aria-roledescription') === 'graph' && this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
+      return footer ? 440 : 500;
+    });
+    const observers: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+
+      observe() {
+        return undefined;
+      }
+
+      unobserve() {
+        return undefined;
+      }
+
+      disconnect() {
+        return undefined;
+      }
+    });
+    // Seven leaves of one router are a stack, so the footer has a count to show; the chain below makes the height decide the fit.
+    const ids = ['hub', ...Array.from({ length: 5 }, (_, i) => `a${i}`)];
+    const leaves = Array.from({ length: 24 }, (_, i) => node(`leaf-${i}`, { step: 2, fold: { stackAt: 100 } }));
+    const stacked = Array.from({ length: 7 }, (_, i) => node(`s${i}`, { kind: 'host', form: undefined }));
+    const all = [...props(ids).nodes, ...leaves, ...stacked];
+    const edges = [...props(ids).edges, ...[...leaves, ...stacked].map(({ id }) => link('hub', id))];
+    const { container } = render(<GraphCanvas {...props(ids)} nodes={all} edges={edges} />);
+    const observe = () => {
+      act(() => {
+        for (const notify of observers) {
+          notify();
+        }
+      });
+    };
+
+    observe();
+    settle();
+    observe();
+    expect(container.querySelector('[data-ov-part="reductions"]')).not.toBeNull();
+    const first = camera(container)!.style.transform;
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(camera(container)!.style.transform).toBe(first);
+    vi.unstubAllGlobals();
+  });
+});

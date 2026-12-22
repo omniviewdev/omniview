@@ -166,6 +166,15 @@ describe('useGraphBinding', () => {
     expect(view.result.current.data).toBe(told.data);
   });
 
+  it('never asks the host for a binding replaced before the view code arrives', async () => {
+    graph.open.mockResolvedValue(fakeClient());
+    const view = renderHook((binding: GraphBinding) => useGraphBinding(binding), { initialProps: INFO });
+    view.rerender(OTHER);
+    await settle();
+    expect(graph.open).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(graph.open.mock.calls[0]![0].binding)).toMatchObject({ request: OTHER.request });
+  });
+
   it('closes the view when the panel goes away, and one that arrives after it did is closed too', async () => {
     const client = fakeClient();
     graph.open.mockResolvedValue(client);

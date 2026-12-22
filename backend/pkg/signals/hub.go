@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -60,6 +61,13 @@ type Hub struct {
 	lastPoll   uint64
 	workers    int
 	cursors    cursors
+	// live holds every session until its provider has let go of it, and liveShares counts them by holder. liveWork is what Close waits for.
+	live       map[*Live]struct{}
+	liveShares map[principalKey]int
+	liveWork   sync.WaitGroup
+	// shutdown ends when the hub closes, and with it every wait for a provider that has not let go of a session.
+	shutdown    context.Context //nolint:containedctx // The life of the hub, which its own goroutines wait under.
+	endShutdown context.CancelFunc
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -84,6 +92,9 @@ func New(config Config) (*Hub, error) {
 	h.jobs = make(map[*job]bool)
 	h.pollers = make(map[*reader]*poll)
 	h.cursors = newCursors()
+	h.live = make(map[*Live]struct{})
+	h.liveShares = make(map[principalKey]int)
+	h.shutdown, h.endShutdown = context.WithCancel(context.Background())
 	return h, nil
 }
 
@@ -96,6 +107,7 @@ type Diagnostics struct {
 	CacheEntries, CacheBytes  int
 	CatalogEntries            int
 	Pollers, PollWorkers      int
+	LiveSessions              int
 	NextWake                  time.Time
 }
 
@@ -106,6 +118,7 @@ func (h *Hub) Diagnostics() Diagnostics {
 	var d Diagnostics
 	d.Interests, d.RequestedPairs = len(h.readers), h.requested
 	d.Pollers, d.PollWorkers, d.NextWake = len(h.pollers), h.workers, h.wakeAt
+	d.LiveSessions = len(h.live)
 	d.RunningJobs = len(h.jobs)
 	d.CacheEntries, d.CacheBytes = len(h.cache.pairs), h.cache.bytes()
 	for _, desc := range h.catalogs {
@@ -123,22 +136,52 @@ func (h *Hub) Diagnostics() Diagnostics {
 	return d
 }
 
-// Close stops the hub: every call after it is answered as unavailable. It is safe to call more than once.
+// Close stops the hub: every call after it is answered as unavailable, and every live session ends as closed. It returns when its goroutines for the providers' sessions
+// have ended: a close is given [CloseDeadline], and one that has had it is waited for no longer. It is safe to call more than once, and must not be called from a sink.
 func (h *Hub) Close() {
+	for _, l := range h.shut() {
+		l.sink.End(EndClosed)
+	}
+	h.liveWork.Wait()
+}
+
+// shut closes the hub and returns the sessions whose sinks are to be told.
+func (h *Hub) shut() []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
+	h.endShutdown()
+	var told []*Live
+	for l := range h.live {
+		if h.endLocked(l, EndClosed, byHost) {
+			told = append(told, l)
+		}
+	}
 	for r := range h.readers {
-		h.abortLocked(r, NewError(ClassUnavailable))
+		h.retireReaderLocked(r, EndClosed)
 	}
 	clear(h.catalogs)
 	h.cache.clear()
 	h.scheduleLocked()
+	return told
 }
 
 // Retire invalidates the connection's catalogs, queued and running reads and completed pairs. An empty
 // connection retires the entire plugin. A provider ignoring cancellation keeps its slot until it returns.
+// The live sessions that the connection serves or is the origin of end, as reconfigured, or as restarted for
+// an entire plugin, and their sinks are told before Retire returns. It does not wait for their providers.
 func (h *Hub) Retire(plugin, connection string) {
+	cause := EndReconfigured
+	if connection == "" {
+		cause = EndRestarted
+	}
+	for _, l := range h.retire(plugin, connection, cause) {
+		l.sink.End(cause)
+	}
+}
+
+// retire is Retire under the lock, and returns the sessions whose sinks are to be told.
+func (h *Hub) retire(plugin, connection string, cause EndCause) []*Live {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	matches := func(key access.Key) bool {
@@ -146,12 +189,12 @@ func (h *Hub) Retire(plugin, connection string) {
 	}
 	for r := range h.readers {
 		if p := h.pollers[r]; p != nil && p.matches(matches) {
-			h.abortLocked(r, NewError(ClassUnavailable))
+			h.retireReaderLocked(r, cause)
 			continue
 		}
 		for key := range r.catalogs {
 			if matches(key) {
-				h.abortLocked(r, NewError(ClassUnavailable))
+				h.retireReaderLocked(r, cause)
 				break
 			}
 		}
@@ -166,7 +209,9 @@ func (h *Hub) Retire(plugin, connection string) {
 			h.cache.remove(key)
 		}
 	}
+	told := h.endMatchingLocked(matches, cause)
 	h.scheduleLocked()
+	return told
 }
 
 // Readers hold the exact descriptions they joined through delivery. These pointers are generation fences:
@@ -174,7 +219,7 @@ func (h *Hub) Retire(plugin, connection string) {
 func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 	for r := range h.readers {
 		if d := r.catalogs[key]; d != nil && d != keep {
-			h.abortLocked(r, NewError(ClassUnavailable))
+			h.retireReaderLocked(r, EndReconfigured)
 		}
 	}
 	h.cache.invalidate(key)

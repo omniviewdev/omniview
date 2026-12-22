@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLOW_KINDS, graphScenarios } from './exampleGraphs';
 import { graphRows } from './rows';
-import { shapeGraph, type ShapeInput, type ShapedGraph } from './shape';
+import { openedIds, shapeGraph, shapeOpened, type GraphOpening, type ShapeInput, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
 
 const node = (id: string, props: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'host', label: id, step: 1, state: 'present', ...props });
@@ -682,4 +682,177 @@ describe('flow shaping', () => {
       expectListParity(input);
     });
   }
+});
+
+describe('what an opened card would fold now', () => {
+  const leaves = Array.from({ length: 6 }, (_, i) => node(`leaf-${i}`, { groupId: 'outer', step: 2 }));
+  // Over the drawing limit by far in the subframe, with cards too unlike to stack: the budget folds that frame, and would fold the outer one too if the failing card were not in it.
+  const many = Array.from({ length: 260 }, (_, i) => node(`card-${i}`, { kind: `kind-${i}`, groupId: 'sub', step: 2 }));
+  const root = node('root', { kind: 'application', groupId: 'outer', step: 0 });
+  const input: ShapeInput = {
+    nodes: [root, ...leaves, node('bad', { kind: 'store', groupId: 'outer', activity: 'error' }), ...many],
+    edges: [...leaves, ...many].map(({ id }) => owns('root', id)),
+    groups: [{ id: 'outer', label: 'Outer' }, { id: 'sub', label: 'Sub', parentId: 'outer' }],
+  };
+
+  const reopened = (base: ShapeInput, stackId: string, members: readonly string[], more: ReadonlyArray<[string, GraphOpening]> = []) => {
+    const openings = new Map<string, GraphOpening>([[stackId, { members, docked: false }], ...more]);
+    return shapeOpened({ ...base, openings, expanded: openedIds(openings) });
+  };
+
+  it.each([['', undefined], [', with one of its members selected', 'leaf-0']])('reports the stack and not the frame round it above the drawing limit%s', (_, selectedId) => {
+    const stackId = onlyForm(shapeGraph(input), 'stack').id;
+    const shaped = reopened({ ...input, selectedId }, stackId, ids(leaves));
+    expect([...shaped.refold!.get(stackId)!].sort()).toEqual(ids(leaves));
+  });
+
+  it('counts a member whose own docked set is open too', () => {
+    const five = leaves.slice(0, 5);
+    const base: ShapeInput = {
+      nodes: [root, ...five, node('key', { kind: 'settings', groupId: 'outer' })],
+      edges: [...five.map(({ id }) => owns('root', id)), edge('reads', 'leaf-0', 'key', { role: 'reference' })],
+      groups: [{ id: 'outer', label: 'Outer' }],
+    };
+    const stackId = onlyForm(shapeGraph(base), 'stack').id;
+    const shaped = reopened(base, stackId, [...ids(five), 'key'], [['leaf-0', { members: ['key'], docked: true }]]);
+    expect([...shaped.refold!.get(stackId)!].sort()).toEqual(ids(five));
+    expect(shaped.refold!.get('leaf-0')).toEqual(['key']);
+  });
+
+  it('shapes once, however many cards are open', () => {
+    let reads = 0;
+    const counted = node('counted');
+    Object.defineProperty(counted, 'activity', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return undefined;
+      },
+    });
+    const parents = Array.from({ length: 20 }, (_, i) => node(`parent-${i}`, { kind: 'application' }));
+    const children = parents.flatMap((parent) => Array.from({ length: 4 }, (_, i) => node(`${parent.id}-${i}`)));
+    const base: ShapeInput = { nodes: [counted, ...parents, ...children], edges: parents.flatMap((parent) => [0, 1, 2, 3].map((i) => owns(parent.id, `${parent.id}-${i}`))) };
+    const stacks = shapeGraph(base).nodes.filter(({ form }) => form === 'stack');
+    expect(stacks).toHaveLength(20);
+    const once = reads;
+    reads = 0;
+    const openings = new Map<string, GraphOpening>(stacks.map(({ id }) => [id, { members: shapeGraph(base).members.get(id)!, docked: false }]));
+    reads = 0;
+    const shaped = shapeOpened({ ...base, openings, expanded: openedIds(openings) });
+    expect(reads).toBe(once);
+    expect(shaped.refold!.size).toBe(20);
+  });
+});
+
+describe('closing a card the budget made', () => {
+  type Case = { readonly input: ShapeInput; readonly id: string; readonly opening: GraphOpening };
+
+  const open = ({ input, id, opening }: Case) => {
+    const openings = new Map([[id, opening]]);
+    return shapeOpened({ ...input, openings, expanded: openedIds(openings) });
+  };
+
+  // What the canvas offers, and what closing really does: the same members, or nothing where fewer than two would fold.
+  const offered = (at: Case) => {
+    const failing = new Set(at.input.nodes.filter(({ activity }) => activity === 'error').map(({ id }) => id));
+    const members = (open(at).refold!.get(at.id) ?? []).filter((id) => !failing.has(id));
+    return members.length > 1 ? [...members].sort() : [];
+  };
+
+  const closed = ({ input, opening }: Case) => {
+    const shaped = shapeGraph(input);
+    const members = opening.members.filter((id) => shaped.holder.has(id) && !id.startsWith('key-') && input.nodes.some((node) => node.id === id));
+    return members.length > 1 ? members.sort() : [];
+  };
+
+  const families = (counts: readonly number[], budget: number, failing: ReadonlySet<string> = new Set()): ShapeInput => {
+    const parents = counts.map((_, i) => node(`parent-${i}`, { kind: 'application' }));
+    const children = counts.flatMap((count, i) => Array.from({ length: count }, (__, k) => node(`parent-${i}-${k}`, failing.has(`parent-${i}-${k}`) ? { activity: 'error' } : {})));
+    return { budget, nodes: [...parents, ...children], edges: children.map(({ id }) => owns(id.slice(0, id.lastIndexOf('-')), id)) };
+  };
+
+  /** Opens the first card the budget made of a family, then changes the input under it. */
+  const budgetCard = (before: ShapeInput, after: (members: readonly string[]) => ShapeInput): Case | undefined => {
+    const shaped = shapeGraph(before);
+    const id = shaped.nodes.find((node) => node.id.startsWith('siblings:'))?.id;
+    if (id === undefined) {
+      return undefined;
+    }
+
+    const members = shaped.members.get(id)!;
+    return { input: after(members), id, opening: { members, docked: false } };
+  };
+
+  const without = (input: ShapeInput, gone: ReadonlySet<string>): ShapeInput => ({ ...input, nodes: input.nodes.filter(({ id }) => !gone.has(id)), edges: input.edges.filter(({ to }) => !gone.has(to)) });
+
+  it('offers nothing when the budget no longer needs a family too small to stack', () => {
+    const at = budgetCard(families([3, 3, 3], 10), (members) => without(families([3, 3, 3], 10), new Set(members.slice(2))))!;
+    expect(closed(at)).toEqual([]);
+    expect(offered(at)).toEqual([]);
+  });
+
+  it('offers the members that stack on their own once the input is within the limit', () => {
+    // Five alike, and three that each have another side connection: only the budget puts them on one card.
+    const base = families([8], 3);
+    const sinks = ['x', 'y', 'z'].map((id) => node(id, { kind: 'store' }));
+    const side = (from: string, to: string) => edge(`${from}~${to}`, from, to, { role: 'reference' });
+    const input: ShapeInput = {
+      ...base,
+      nodes: [...base.nodes, ...sinks],
+      edges: [...base.edges, side('parent-0-5', 'x'), side('parent-0-6', 'y'), side('parent-0-7', 'z'), side('x', 'y'), side('y', 'z'), side('z', 'x')],
+    };
+    const at = budgetCard(input, () => ({ ...input, budget: input.nodes.length }))!;
+    expect(at.opening.members).toHaveLength(8);
+    expect(closed(at)).toHaveLength(5);
+    expect(offered(at)).toEqual(closed(at));
+  });
+
+  it('offers what closing does, over random families, budgets, failures and departures', () => {
+    let seed = 1;
+    const random = (below: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 0x100000000) * below);
+    };
+
+    const sinks = ['x', 'y'].map((id) => node(id, { kind: 'store' }));
+    const side = (from: string, to: string) => edge(`${from}~${to}`, from, to, { role: 'reference' });
+    const wrong: string[] = [];
+    let compared = 0;
+    for (let run = 0; run < 3000; run += 1) {
+      const counts = Array.from({ length: 1 + random(4) }, () => 2 + random(9));
+      const all = counts.flatMap((count, i) => Array.from({ length: count }, (_, k) => `parent-${i}-${k}`));
+      const failing = new Set(all.filter(() => random(12) === 0));
+      const sided = all.filter(() => random(8) === 0).map((id) => side(id, random(2) === 0 ? 'x' : 'y'));
+      const keyed = all.filter(() => random(12) === 99);
+      const framed = new Set(counts.flatMap((_, i) => (random(3) === 99 ? [String(i)] : [])));
+      const plain = families(counts, 3, failing);
+      const whole: ShapeInput = {
+        ...plain,
+        groups: [...framed].map((i) => ({ id: `frame-${i}`, label: `Frame ${i}` })),
+        nodes: [...plain.nodes, ...sinks, ...keyed.map((id) => node(`key-${id}`, { kind: 'settings' }))].map((item) => {
+          const family = /(?:parent-)(\d+)/u.exec(item.id)?.[1];
+          return family !== undefined && framed.has(family) ? { ...item, groupId: `frame-${family}` } : item;
+        }),
+        edges: [...plain.edges, side('x', 'y'), side('y', 'x'), ...sided, ...keyed.map((id) => side(id, `key-${id}`))],
+      };
+      const before = { ...whole, budget: Math.max(3, whole.nodes.length - 1 - random(whole.nodes.length - 2)) };
+      const at = budgetCard(before, (members) => {
+        const gone = new Set(members.filter(() => random(3) === 0));
+        return { ...without(before, gone), budget: before.budget + random(9) - 4 };
+      });
+      // A budget too small even for the folded cards evicts some at the end, an opened family's card among them: that is no fold to offer.
+      if (at === undefined || shapeGraph(at.input).overflow.length > 0) {
+        continue;
+      }
+
+      compared += 1;
+      const [says, does] = [offered(at), closed(at)];
+      if (says.join() !== does.join()) {
+        wrong.push(`run ${run}: offered ${says.join()} but closing folds ${does.join()}`);
+      }
+    }
+
+    expect(compared).toBeGreaterThan(300);
+    expect(wrong).toEqual([]);
+  });
 });

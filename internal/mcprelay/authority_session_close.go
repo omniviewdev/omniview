@@ -44,7 +44,7 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	return session
 }
 
-// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it ([SessionEnder]). It runs on a goroutine
+// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it (toolcatalog.SessionEnder). It runs on a goroutine
 // of its own after the session's context ended, with no lock of the authority held. Installing another replaces the one before.
 func (a *Authority) OnSessionEnd(end func(session string)) {
 	a.mu.Lock()

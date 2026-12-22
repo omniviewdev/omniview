@@ -65,7 +65,7 @@ function targets(world: HTMLElement): Art {
 // has world coordinates in its style. No descendant's inline style is copied. The size
 // and the name of a glyph stay: its stylesheet sizes and inks it by them.
 const SHAPE = /^(?:span|svg|g|rect|circle|ellipse|path|line|polygon|polyline)$/u;
-const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|spine|nested|has-dock|size|glyph))$/u;
+const PAINT = /^(?:class|viewBox|width|height|x|y|cx|cy|r|rx|ry|points|d|transform|opacity|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|pathLength|data-ov-(?:form|hue|state|status|status-glyph|activity|role|block|mark|tone|fill|stroke|centre|dimmed|muted|strength|quiet|spine|nested|has-dock|size|glyph))$/u;
 
 /**
  * A line that can have a hover card is a `use` of the route that the pointer hits (`GraphEdgeShape`), and its copy cannot point into the live scene: the route is gone with the line. It is drawn as a path of its own, with the

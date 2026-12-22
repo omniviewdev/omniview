@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -34,7 +34,7 @@ func groupToolInfo(plugin, name string) ToolInfo {
 }
 
 // goldenPipeline assembles a catalog as the relay does and says what each entry came to, and which host handlers remain.
-func goldenPipeline(plugins map[string][]sdkaction.Descriptor, families []actions.HostFamily, groups []ToolInfo) ([]string, []string) {
+func goldenPipeline(plugins map[string][]sdkaction.Descriptor, families []toolcatalog.HostTools, groups []ToolInfo) ([]string, []string) {
 	hosted, calls := hostCatalog(families)
 	catalog := actionCatalog(plugins)
 	catalog = append(catalog, hosted...)
@@ -60,7 +60,7 @@ func goldenPipeline(plugins map[string][]sdkaction.Descriptor, families []action
 }
 
 // brokenHostTool is a host tool whose handler is missing, so it is listed with an invalid schema status and runs nothing.
-func brokenHostTool(id string) actions.MCPHostTool {
+func brokenHostTool(id string) toolcatalog.HostTool {
 	tool := hostToolOf(id, sdkaction.EffectRead)
 	tool.Handler = nil
 	return tool
@@ -70,7 +70,7 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 	cases := []struct {
 		name     string
 		plugins  map[string][]sdkaction.Descriptor
-		families []actions.HostFamily
+		families []toolcatalog.HostTools
 		groups   []ToolInfo
 		want     []string
 		calls    []string
@@ -78,7 +78,7 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 		{
 			name:     "a plugin cannot take a host tool's name",
 			plugins:  map[string][]sdkaction.Descriptor{"omniview": {pluginDescriptor("graph_find", sdkaction.ScopePlugin)}},
-			families: []actions.HostFamily{hostFamilyOf("omniview/graph.find.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/graph.find.v1")},
 			want:     []string{"omniview_graph_find omniview/host ok", "omniview_graph_find omniview/plugin conflict"},
 			calls:    []string{"omniview_graph_find"},
 		},
@@ -89,7 +89,7 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 		},
 		{
 			name:     "two host entries of one name are both refused",
-			families: []actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture_a.b.v1", "omniview/fixture.a_b.v1", "omniview/fixture.alone.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture_a.b.v1", "omniview/fixture.a_b.v1", "omniview/fixture.alone.v1")},
 			want: []string{
 				"omniview_fixture_a_b omniview/host conflict", "omniview_fixture_a_b omniview/host conflict",
 				"omniview_fixture_alone omniview/host ok",
@@ -124,7 +124,7 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 		{
 			name:     "a host tool beats a group tool and a built-in",
 			plugins:  map[string][]sdkaction.Descriptor{"omniview": {pluginDescriptor("fixture_echo", sdkaction.ScopeConnection)}},
-			families: []actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1")},
 			groups:   []ToolInfo{groupToolInfo("omniview", "fixture_echo")},
 			want: []string{
 				"omniview_fixture_echo omniview/group conflict", "omniview_fixture_echo omniview/host ok", "omniview_fixture_echo omniview/plugin conflict",
@@ -134,26 +134,26 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 		},
 		{
 			name:     "a valid host id beside a same-name id with a broken schema stays listed and callable",
-			families: []actions.HostFamily{idFamily{declared: []actions.MCPHostTool{hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead), brokenHostTool("omniview/fixture.echo.v2")}}},
+			families: []toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead), brokenHostTool("omniview/fixture.echo.v2")}}},
 			want:     []string{"omniview_fixture_echo omniview/host invalid-schema", "omniview_fixture_echo omniview/host ok"},
 			calls:    []string{"omniview_fixture_echo"},
 		},
 		{
 			name:     "a valid host id beside an invalid-name entry of the same name stays callable",
-			families: []actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1")},
 			groups:   []ToolInfo{{PluginID: "omniview", Name: "echo", MCPName: "omniview_fixture_echo", Host: true, Status: StatusInvalidName}},
 			want:     []string{"omniview_fixture_echo omniview/host invalid-name", "omniview_fixture_echo omniview/host ok"},
 			calls:    []string{"omniview_fixture_echo"},
 		},
 		{
 			name:     "names that differ in case are different names",
-			families: []actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1", "omniview/Fixture.echo.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/Fixture.echo.v1")},
 			want:     []string{"omniview_omniview/Fixture.echo.v1 omniview/host invalid-name", "omniview_fixture_echo omniview/host ok"},
 			calls:    []string{"omniview_fixture_echo"},
 		},
 		{
 			name:     "a conflicted group carried from an earlier pass leaves the host tool callable",
-			families: []actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1")},
+			families: []toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1")},
 			groups:   []ToolInfo{{PluginID: "omniview", Name: "fixture_echo", MCPName: "omniview_fixture_echo", Group: "read", Status: StatusConflict}},
 			want:     []string{"omniview_fixture_echo omniview/group conflict", "omniview_fixture_echo omniview/host ok", "omniview_list_connections omniview/builtin conflict"},
 			calls:    []string{"omniview_fixture_echo"},
@@ -177,7 +177,7 @@ func TestNameOutcomesOverCollisions(t *testing.T) {
 
 // A host tool the pass refuses cannot be called by its name: its handler is gone with its status.
 func TestARefusedHostToolCannotBeCalledByName(t *testing.T) {
-	hosted, calls := hostCatalog([]actions.HostFamily{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture.alone.v1")})
+	hosted, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf("omniview/fixture.echo.v1", "omniview/fixture.echo.v2", "omniview/fixture.alone.v1")})
 	finalizeCatalog(hosted)
 	refuseHostCalls(hosted, calls)
 	relay := &Relay{hostCalls: calls}

@@ -3,7 +3,6 @@
   .item {
     --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
-    --_status: var(--_hue);
     --_mark: var(--ov-fg-muted);
     --_secondary: var(--ov-fg-muted);
     --_mark-tint: var(--ov-bg-popup);
@@ -157,8 +156,13 @@
     min-height: 0;
   }
 
-  .item[data-ov-full-card] .name,
+  /* Not a grid: `text-overflow` does not apply to the text of a grid container, so a long second line would be cut with no ellipsis. */
   .item[data-ov-full-card] .words > .detail {
+    align-self: center;
+    min-width: 0;
+  }
+
+  .item[data-ov-full-card] .name {
     display: grid;
     align-content: center;
     grid-template-columns: minmax(0, 1fr);
@@ -231,6 +235,10 @@
   }
 
   .count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-2);
     padding: 0 var(--ov-spacing-4);
     border-radius: var(--ov-radius-control);
     background-color: var(--_tint);
@@ -429,25 +437,20 @@
     border-color: var(--_mark);
   }
 
-  :is(.cell, .item)[data-ov-activity='healthy'] {
+  .cell[data-ov-activity='healthy'] {
     --_status: var(--ov-status-healthy);
   }
 
-  :is(.cell, .item)[data-ov-activity='progress'] {
+  .cell[data-ov-activity='progress'] {
     --_status: var(--ov-status-progress);
   }
 
-  :is(.cell, .item)[data-ov-activity='attention'] {
+  .cell[data-ov-activity='attention'] {
     --_status: var(--ov-status-attention);
   }
 
-  :is(.cell, .item)[data-ov-activity='error'] {
+  .cell[data-ov-activity='error'] {
     --_status: var(--ov-status-error);
-  }
-
-  .item[data-ov-block] {
-    background-color: var(--_status);
-    border-color: var(--_status);
   }
 
   /* Inset the edge without moving the card's contents or replacing a selection halo. */
@@ -481,6 +484,156 @@
     border-color: var(--ov-status-error);
   }
 
+  /* The camera's scale in steps of 1.25 (`paintScale`): from the smallest to the largest scale. */
+  :where([data-ov-scale='-13']) {
+    --_zoom: 0.05498;
+  }
+
+  :where([data-ov-scale='-12']) {
+    --_zoom: 0.06872;
+  }
+
+  :where([data-ov-scale='-11']) {
+    --_zoom: 0.0859;
+  }
+
+  :where([data-ov-scale='-10']) {
+    --_zoom: 0.1074;
+  }
+
+  :where([data-ov-scale='-9']) {
+    --_zoom: 0.1342;
+  }
+
+  :where([data-ov-scale='-8']) {
+    --_zoom: 0.1678;
+  }
+
+  :where([data-ov-scale='-7']) {
+    --_zoom: 0.2097;
+  }
+
+  :where([data-ov-scale='-6']) {
+    --_zoom: 0.2621;
+  }
+
+  :where([data-ov-scale='-5']) {
+    --_zoom: 0.3277;
+  }
+
+  :where([data-ov-scale='-4']) {
+    --_zoom: 0.4096;
+  }
+
+  :where([data-ov-scale='-3']) {
+    --_zoom: 0.512;
+  }
+
+  :where([data-ov-scale='-2']) {
+    --_zoom: 0.64;
+  }
+
+  :where([data-ov-scale='-1']) {
+    --_zoom: 0.8;
+  }
+
+  :where([data-ov-scale='0']) {
+    --_zoom: 1;
+  }
+
+  :where([data-ov-scale='1']) {
+    --_zoom: 1.25;
+  }
+
+  :where([data-ov-scale='2']) {
+    --_zoom: 1.562;
+  }
+
+  :where([data-ov-scale='3']) {
+    --_zoom: 1.953;
+  }
+
+  :where([data-ov-scale='4']) {
+    --_zoom: 2.441;
+  }
+
+  :where([data-ov-scale='5']) {
+    --_zoom: 3.052;
+  }
+
+  :where([data-ov-scale='6']) {
+    --_zoom: 3.815;
+  }
+
+  /* A block of the overview is filled only by a verdict. Without one it is neutral, so that the hue of a kind never passes for a status, and the kind is a thin edge. Widths are in screen pixels: the camera scales the card. */
+  .item[data-ov-block] {
+    --_px: calc(1px / var(--_zoom, 1));
+
+    background-color: var(--ov-bg-popup);
+  }
+
+  .item[data-ov-block]:where(:not([data-ov-mark])) {
+    border-color: var(--ov-graph-ring);
+    border-width: var(--_px);
+  }
+
+  .item[data-ov-block]:not([data-ov-tone])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-tab);
+    border-left: calc(2 * var(--_px)) solid var(--_hue);
+    pointer-events: none;
+  }
+
+  .item[data-ov-block][data-ov-tone='healthy'] {
+    --_fill: var(--ov-status-healthy);
+  }
+
+  .item[data-ov-block][data-ov-tone='progress'] {
+    --_fill: var(--ov-status-progress);
+  }
+
+  .item[data-ov-block][data-ov-tone='attention'] {
+    --_fill: var(--ov-status-attention);
+  }
+
+  .item[data-ov-block][data-ov-tone='error'] {
+    --_fill: var(--ov-status-error);
+  }
+
+  .item[data-ov-block][data-ov-tone] {
+    background-color: var(--_fill);
+  }
+
+  .item[data-ov-block]:where([data-ov-tone]:not([data-ov-mark])) {
+    border-color: var(--_fill);
+  }
+
+  /* The glyph of a failing or attention block keeps one size on screen, 12 px, so that it is read at any scale. Its round ground is 16 px, and shrinks to the height of a smaller block so that it does not cover the neighbours. At the smallest scales the glyph itself still overlaps them, by choice: a failure that can be seen is worth more than a clean edge, and errors stay on top. */
+  .alarm {
+    position: absolute;
+    box-sizing: border-box;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    --_size: clamp(4px, calc(var(--_height, 0px) * var(--_zoom, 1)), 16px);
+
+    width: var(--_size);
+    height: var(--_size);
+    border-radius: 50%;
+    background-color: var(--ov-bg-popup);
+    transform: translate(-50%, -50%) scale(calc(1 / var(--_zoom, 1)));
+    pointer-events: none;
+  }
+
+  .alarm[data-ov-role='error'] {
+    z-index: 2;
+  }
+
   .item[data-ov-dimmed] {
     opacity: 0.58;
   }
@@ -502,5 +655,90 @@
   .item[data-ov-focused] {
     outline: 2px dashed var(--ov-fg);
     outline-offset: 4px;
+  }
+
+  /* Over the fill of a verdict, and in screen pixels: a block of the overview shows the pointer and the selection too. */
+  .item[data-ov-block]:is([data-ov-hovered], [data-ov-selected], :hover) {
+    border-color: var(--ov-graph-selected);
+    border-width: calc(2 * var(--_px));
+  }
+
+  .item[data-ov-block][data-ov-selected] {
+    box-shadow: 0 0 0 calc(3 * var(--_px)) var(--ov-graph-selected);
+  }
+
+  /* The system's colours replace ours. A verdict is then a glyph's shape, and at overview a solid block: the fills are drawn here, because the browser would paint every one of them as the canvas. */
+  @media (forced-colors: active) {
+    /* The system colours of this mode, private so that the token guard on colour properties still holds everywhere else. */
+    .item,
+    .cell,
+    .alarm {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+      --_system-accent: Highlight;
+    }
+
+    /* The mark inside a filled glyph keeps its own paint, which can be the colour of the glyph itself. */
+    .item svg[data-ov-status-glyph] path ~ path {
+      fill: var(--_system-ground);
+    }
+
+    .item[data-ov-block],
+    .item[data-ov-block][data-ov-tone],
+    .cell {
+      forced-color-adjust: none;
+      color: var(--_system-ink);
+      background-color: var(--_system-ground);
+      background-image: none;
+    }
+
+    .cell {
+      border: 1px solid var(--_system-ink);
+    }
+
+    /* A member with no observation must not look like a healthy one. */
+    .cell:not([data-ov-activity]) {
+      border-style: dotted;
+    }
+
+    .item[data-ov-block] {
+      border-color: var(--_system-ink);
+    }
+
+    /* The edges of the kind's and the status's colour. */
+    .item[data-ov-block]:not([data-ov-tone])::before,
+    .item[data-ov-block][data-ov-status]::before {
+      content: none;
+    }
+
+    .item[data-ov-block]:is([data-ov-tone='attention'], [data-ov-tone='error']),
+    .cell[data-ov-activity='error'] {
+      background-color: var(--_system-ink);
+    }
+
+    .cell[data-ov-activity='attention'] {
+      background-image: linear-gradient(135deg, var(--_system-ink) 50%, var(--_system-ground) 50%);
+    }
+
+    .item[data-ov-block]:is([data-ov-hovered], [data-ov-selected], :hover) {
+      border-color: var(--_system-accent);
+    }
+
+    .item[data-ov-block][data-ov-selected] {
+      box-shadow: 0 0 0 calc(3 * var(--_px)) var(--_system-accent);
+    }
+
+    .item[data-ov-block][data-ov-focused] {
+      outline-color: var(--_system-ink);
+    }
+
+    .alarm {
+      border: 1px solid var(--_system-ink);
+      background-color: var(--_system-ground);
+    }
+
+    .item .alarm svg[data-ov-status-glyph] {
+      color: var(--_system-ink);
+    }
   }
 }

@@ -43,6 +43,8 @@ export type GraphSceneNode = {
   /** The uncut flow name and second line, for tooltips and accessible descriptions. */
   readonly fullLabel?: string | undefined;
   readonly fullSublabel?: string | undefined;
+  /** The caller's `reason`. */
+  readonly reason?: string | undefined;
   readonly kindLabel?: string | undefined;
   /** The innermost frame's name, if any. */
   readonly scope?: string | undefined;
@@ -72,7 +74,11 @@ export type GraphSceneNode = {
   /** The present flow node's own findings, not a roll-up or a status verdict. */
   readonly findings?: CanvasNode['findings'];
   /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
-  readonly rollup?: { readonly role: StatusRole; readonly affected: number; readonly total: number };
+  /**
+   * The members of a stack or summary: how many need attention or failed (`affected`), and how many are `present` (`observed`), of `total`. There is none unless a member carries a status. `role` is the worst of their roles; it is absent when no member has a role, and when
+   * the worst is healthy, running, stopped or info but not every member has a role.
+   */
+  readonly rollup?: { readonly role?: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
   /** The worst failure and the number of failing descendants on this node's spine. */
   readonly failures?: { readonly role: StatusRole; readonly count: number };
   readonly mark: GraphMark | undefined;
@@ -104,6 +110,8 @@ export type GraphSceneEdge = {
   readonly to: string;
   /** Flow only: whether this connection belongs to the chosen spine, including back edges and loops. */
   readonly spine?: boolean | undefined;
+  /** Flow only: a reference or placement connection off the spine. It is drawn faintly until an end of it, or the line, is pointed at, focused or selected. */
+  readonly quiet?: boolean | undefined;
   /** Draw this path as given: its ends already account for the node shapes. */
   readonly path: GraphScenePath;
   /** The tip at the end of the path and the two base corners, or none for a line without an arrow. */

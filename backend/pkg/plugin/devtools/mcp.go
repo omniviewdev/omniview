@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
@@ -69,15 +69,15 @@ func (t *Tools) reachable(pluginID string) bool {
 }
 
 // switchedOff is the answer of a tool asked about a plugin the user keeps from agents.
-func switchedOff(pluginID string) actions.MCPHostResult {
-	return actions.MCPHostResult{
-		MCPReply: actions.MCPErrorReply("Cannot reach %s: the user has switched this plugin off for agents.", echoed(pluginID)),
-		Outcome:  sdkaction.OutcomeDenied,
+func switchedOff(pluginID string) toolcatalog.HostResult {
+	return toolcatalog.HostResult{
+		Reply:   toolcatalog.ErrorReply("Cannot reach %s: the user has switched this plugin off for agents.", echoed(pluginID)),
+		Outcome: sdkaction.OutcomeDenied,
 	}
 }
 
 // pluginFailure is the answer to a tool that asked for a plugin that cannot be read: the id that the agent gave is in the host's words only as the caller's, cut and in the envelope.
-func pluginFailure(err error, pluginID string) actions.MCPHostResult {
+func pluginFailure(err error, pluginID string) toolcatalog.HostResult {
 	var app *apperror.AppError
 	switch {
 	case !errors.As(err, &app):
@@ -98,51 +98,58 @@ func (t *Tools) Name() string { return FamilyName }
 // Subscribe calls changed when Tools may answer differently.
 func (t *Tools) Subscribe(changed func()) func() { return t.service.Subscribe(changed) }
 
+// wordBuild is the search word of the tools that concern a build.
+const wordBuild = "build"
+
 // Tools are the family's tools: none while no plugin is linked for
 // development, so an agent of a person who develops no plugin is offered none.
-func (t *Tools) Tools() []actions.MCPHostTool {
+func (t *Tools) Tools() []toolcatalog.HostTool {
 	if !t.service.anyLinked() {
 		return nil
 	}
-	return []actions.MCPHostTool{
-		t.tool(toolPlugins, "List development plugins",
+	return []toolcatalog.HostTool{
+		t.tool(toolPlugins, "List development plugins", []string{"plugins", "list", "status", wordBuild},
 			"List the plugins linked for development from a checkout, each with its phase (ready, starting, building, failed, stopped). "+
 				"The answer also has what its source builds, the stages of its lifecycle, its last build, its problems and the actions it offers now.",
 			sdkaction.EffectRead, closedArguments(nil, nil), nil, t.list),
-		t.tool(toolLoad, "Load a development plugin",
+		t.tool(toolLoad, "Load a development plugin", []string{"load", "start", wordBuild},
 			"Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it. Waits until "+
 				"every stage it needs is ready and returns the plugin; a failure returns the plugin with its phase, error and problems.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionStart)),
-		t.tool(toolUnload, "Unload a development plugin",
+		t.tool(toolUnload, "Unload a development plugin", []string{"unload", "stop"},
 			"Stop a development plugin: its dev server, its build watcher and its backend. It stays linked; omniview_dev_load starts it again.",
 			sdkaction.EffectDestructive, pluginArgument(), &sdkaction.Confirmation{
 				Title: "Unload development plugin?", Message: "This stops the development server, build watcher, and backend of the selected plugin.",
 				Label: "Unload plugin",
 			}, t.action(ActionStop)),
-		t.tool(toolReload, "Reload a development plugin",
+		t.tool(toolReload, "Reload a development plugin", []string{"reload", "restart"},
 			"Load a running development plugin again from what is built, with no build: its backend restarts and the window loads its interface again.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionReload)),
-		t.tool(toolRebuild, "Rebuild a development plugin",
+		t.tool(toolRebuild, "Rebuild a development plugin", []string{"rebuild", wordBuild, "compile"},
 			"Build a development plugin's Go backend again and reload it, its dev server kept. Waits for the build and the reload and returns "+
 				"the plugin: ok is false when the build or the reload failed, and its problems say where.",
 			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionRebuild)),
-		t.tool(toolLogs, "Read development output",
+		t.tool(toolLogs, "Read development output", []string{"logs", "output", wordBuild, "errors"},
 			"Read what a development plugin's build, build watcher and dev server wrote. Without after, the last lines; with after, the lines "+
 				"after that line number (next of an earlier answer), so a caller can follow the output.",
 			sdkaction.EffectRead, logArguments(), nil, t.logs),
-		t.tool(toolProblems, "List development problems",
+		t.tool(toolProblems, "List development problems", []string{"errors", "problems", "compile", "diagnostics"},
 			"List the problems of a development plugin's source, each with its file, line and column. "+
 				"They are the Go compiler's errors and the errors of Vite's transform of its interface. The answer also says why the plugin failed, when it did.",
 			sdkaction.EffectRead, pluginArgument(), nil, t.problems),
 	}
 }
 
-func (t *Tools) tool(id, label, description string, effect sdkaction.Effect, params sdkaction.Schema, confirmation *sdkaction.Confirmation, run actions.MCPHostHandler) actions.MCPHostTool {
-	return actions.MCPHostTool{
+func (t *Tools) tool(
+	id, label string, keywords []string, description string, effect sdkaction.Effect, params sdkaction.Schema, confirmation *sdkaction.Confirmation,
+	run toolcatalog.HostHandler,
+) toolcatalog.HostTool {
+	return toolcatalog.HostTool{
 		Descriptor: sdkaction.Descriptor{
 			ID:              id,
 			Label:           label,
 			Description:     description,
+			Keywords:        keywords,
 			Icon:            "",
 			Scope:           sdkaction.ScopePlugin,
 			Streaming:       false,
@@ -239,7 +246,7 @@ func decode(arguments json.RawMessage) (pluginRequest, error) {
 	return request, nil
 }
 
-func (t *Tools) list(ctx context.Context, _ json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) list(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 	snapshot := t.service.List()
 	plugins := make([]Plugin, 0, len(snapshot.Plugins))
 	for _, plugin := range snapshot.Plugins {
@@ -250,7 +257,7 @@ func (t *Tools) list(ctx context.Context, _ json.RawMessage) (actions.MCPHostRes
 	snapshot.Plugins, snapshot.Worst = plugins, order(plugins)
 	answer, err := listAnswer(ctx, snapshot)
 	if err != nil {
-		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
@@ -265,8 +272,8 @@ type actionResult struct {
 
 // action runs one action. A failed build is a normal answer with a failed
 // native outcome, so the agent can read its diagnostics without implying success.
-func (t *Tools) action(action Action) actions.MCPHostHandler {
-	return func(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) action(action Action) toolcatalog.HostHandler {
+	return func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 		request, err := decode(arguments)
 		if err != nil {
 			return toolFailure("%s", err.Error()), nil
@@ -282,14 +289,14 @@ func (t *Tools) action(action Action) actions.MCPHostHandler {
 			return toolFailure("Cannot %s %s: %s", action, current.ID, reason), nil
 		}
 		if err = ctx.Err(); err != nil {
-			return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeCancelled}, err
+			return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeCancelled}, err
 		}
 		plugin, err := t.service.Do(ctx, action, request.PluginID)
 		return toolActionAnswer(ctx, plugin, err)
 	}
 }
 
-func toolActionAnswer(ctx context.Context, plugin Plugin, err error) (actions.MCPHostResult, error) {
+func toolActionAnswer(ctx context.Context, plugin Plugin, err error) (toolcatalog.HostResult, error) {
 	result := actionResult{OK: err == nil, Error: "", Plugin: plugin}
 	outcome := sdkaction.OutcomeSucceeded
 	if err != nil {
@@ -304,21 +311,21 @@ func toolActionAnswer(ctx context.Context, plugin Plugin, err error) (actions.MC
 	// The action ran. Its answer says so whatever the size of what the plugin found (see [actionAnswer]).
 	answer, answerErr := actionAnswer(ctx, plugin, err, result)
 	if answerErr != nil {
-		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, answerErr
+		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, answerErr
 	}
 	return toolAnswer(answer, outcome)
 }
 
-func toolAnswer(answer any, outcome sdkaction.Outcome) (actions.MCPHostResult, error) {
-	result, err := actions.MCPJSONReply(answer)
-	return actions.MCPHostResult{MCPReply: result, Outcome: outcome}, err
+func toolAnswer(answer any, outcome sdkaction.Outcome) (toolcatalog.HostResult, error) {
+	result, err := toolcatalog.JSONReply(answer)
+	return toolcatalog.HostResult{Reply: result, Outcome: outcome}, err
 }
 
-func toolFailure(format string, args ...any) actions.MCPHostResult {
-	return actions.MCPHostResult{MCPReply: actions.MCPErrorReply(format, args...), Outcome: sdkaction.OutcomeFailed}
+func toolFailure(format string, args ...any) toolcatalog.HostResult {
+	return toolcatalog.HostResult{Reply: toolcatalog.ErrorReply(format, args...), Outcome: sdkaction.OutcomeFailed}
 }
 
-func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
 		return toolFailure("%s", err.Error()), nil
@@ -341,7 +348,7 @@ func (t *Tools) logs(ctx context.Context, arguments json.RawMessage) (actions.MC
 	}
 	answer, err := logsAnswer(ctx, page, request.After == nil)
 	if err != nil {
-		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }
@@ -355,7 +362,7 @@ type problemsResult struct {
 	Omitted int `json:"omitted,omitempty"`
 }
 
-func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
 		return toolFailure("%s", err.Error()), nil
@@ -369,7 +376,7 @@ func (t *Tools) problems(ctx context.Context, arguments json.RawMessage) (action
 	}
 	answer, err := problemsAnswer(ctx, problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems, Omitted: 0})
 	if err != nil {
-		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, err
+		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, err
 	}
 	return toolAnswer(answer, sdkaction.OutcomeSucceeded)
 }

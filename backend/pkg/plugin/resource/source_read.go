@@ -196,6 +196,9 @@ func (i *sourceInterest) readAccessLocked() error {
 func (i *sourceInterest) readAdmissionLocked() error {
 	s, admission := i.session, i.readAdmission
 	sc := s.coordinator
+	if i.refused {
+		return errSourceReadDenied
+	}
 	if i.closed {
 		return errSourceReadClosed
 	}
@@ -343,7 +346,7 @@ func (i *sourceInterest) beginRead(ctx context.Context) (*sourceReadSnapshot, er
 	}
 	if sc.readViews.Add(1) > maxSourceReadViews {
 		sc.readViews.Add(-1)
-		return nil, errSourceReadLimit
+		return nil, sourceAdmissionError{"read_views", errSourceReadLimit}
 	}
 	x := new(sourceReadSnapshot)
 	x.interest, x.ctx, x.watermark = i, ctx, s.readWatermarkLocked()

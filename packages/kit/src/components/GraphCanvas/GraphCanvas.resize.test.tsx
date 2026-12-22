@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FLOW_KINDS, SAMPLE_NOUNS, graphScenarios } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
@@ -8,6 +8,8 @@ import type { CanvasNode } from './types';
 // The viewport is the middle row of the canvas: what its own footer takes (a chip that offers to collapse the frame of the focused node), it loses.
 let height = 500;
 const FOOTER = 60;
+// Whether the footer takes its height as soon as it holds any count, as a browser's does, or only once it offers to collapse a frame.
+let anyFooter = false;
 const observers = new Set<() => void>();
 
 beforeAll(() => {
@@ -20,7 +22,8 @@ beforeAll(() => {
       }
 
       const footer = this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
-      return height - (footer?.textContent?.includes('Collapse') === true ? FOOTER : 0);
+      const takes = anyFooter ? footer !== null && footer !== undefined : footer?.textContent?.includes('Collapse') === true;
+      return height - (takes ? FOOTER : 0);
     },
   });
   vi.stubGlobal('ResizeObserver', class {
@@ -47,6 +50,7 @@ afterEach(() => {
   vi.useRealTimers();
   observers.clear();
   height = 500;
+  anyFooter = false;
 });
 
 const poseOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-camera]')?.style.transform;
@@ -131,5 +135,56 @@ describe('the view of a flow when its box changes size', () => {
     height = 300;
     observe();
     expect(poseOf(container)).not.toBe(fitted);
+  });
+});
+
+describe('the view of a flow the person panned', () => {
+  it('keeps a view the person panned when the footer changes later', () => {
+    const { container, rerender } = render(canvas());
+    const group = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+    fireEvent.keyDown(group, { key: 'ArrowLeft', shiftKey: true });
+    const panned = poseOf(container);
+    rerender(canvas(framed));
+    observe();
+    expect(poseOf(container)).toBe(panned);
+  });
+});
+
+describe('the fit tool of a flow', () => {
+  const chain = graphScenarios.dependencies();
+  const offered = (viewport: { x: number; y: number; k: number }) => {
+    const view = render(<GraphCanvas state="ready" label="Release" nodes={chain.nodes} edges={chain.edges} groups={chain.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" viewport={viewport} onSelect={() => undefined} />);
+    const result = view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered') === 'true';
+    cleanup();
+    return result;
+  };
+
+  const fitted = () => {
+    const view = render(<GraphCanvas state="ready" label="Release" nodes={chain.nodes} edges={chain.edges} groups={chain.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />);
+    const [k, , , , x, y] = /matrix\(([^)]+)\)/u.exec(poseOf(view.container)!)![1]!.split(',').map(Number);
+    cleanup();
+    return { k: k!, x: x!, y: y! };
+  };
+
+  it('is not offered for a fitted drawing, or while some cards are read zoomed in', () => {
+    const fit = fitted();
+    expect(offered(fit)).toBe(false);
+    expect(offered({ k: fit.k * 2, x: fit.x, y: fit.y })).toBe(false);
+  });
+
+  it('is offered when no card is in view, or one is out of view at the fit zoom or below', () => {
+    const fit = fitted();
+    expect(offered({ k: fit.k * 2, x: 100_000, y: 0 })).toBe(true);
+    expect(offered({ k: fit.k, x: fit.x + 500, y: fit.y })).toBe(true);
+    expect(offered({ k: fit.k / 2, x: fit.x + 600, y: fit.y })).toBe(true);
+  });
+  it('is offered for an untouched view once Tidy has put cards below the edge', () => {
+    const hub = { ...loose, id: 'hub', label: 'hub' };
+    const leaves = Array.from({ length: 40 }, (_, i) => ({ ...loose, id: `leaf-${String(i)}`, label: `leaf ${String(i)}`, step: 2, fold: { stackAt: 100 } }));
+    const tree = (n: number) => <GraphCanvas state="ready" label="Release" nodes={[hub, ...leaves.slice(0, n)]} edges={leaves.slice(0, n).map((leaf) => ({ id: leaf.id, from: 'hub', to: leaf.id, role: 'flow' as const, state: 'present' as const }))} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />;
+    const view = render(tree(3));
+    view.rerender(tree(40));
+    fireEvent.click(view.getByRole('button', { name: 'Tidy' }));
+    expect(view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered')).toBe('true');
   });
 });

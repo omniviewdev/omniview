@@ -9,11 +9,11 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -24,8 +24,8 @@ func tracer() trace.Tracer { return otel.Tracer(traceScope) }
 
 // handler is what the relay runs for a call of a tool, after it admitted the call and checked the arguments against the schema. A call is one span, named by the id of the tool, with
 // how it ended, how many bytes its answer has and whether the answer was cut: no argument, no name and no label.
-func (f *Family) handler(s spec) actions.MCPHostHandler {
-	return func(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+func (f *Family) handler(s spec) toolcatalog.HostHandler {
+	return func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 		ctx, end := telemetryutil.StartOp(ctx, tracer(), s.id())
 		var failure error
 		defer func() { end(&failure) }()
@@ -34,7 +34,7 @@ func (f *Family) handler(s spec) actions.MCPHostHandler {
 		if err != nil {
 			failure = err
 			if errors.Is(err, context.Canceled) {
-				return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeCancelled}, err
+				return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeCancelled}, err
 			}
 			return failed(err), nil
 		}
@@ -48,8 +48,8 @@ func (f *Family) handler(s spec) actions.MCPHostHandler {
 
 // call reads for one call: the arguments are decoded before anything is asked of the host, the boundary admits what is read, and only an agent reads. It returns the answer, how many
 // bytes its text has and whether it was cut, or the error that the agent is told in the host's words.
-func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (actions.MCPHostResult, int, bool, error) {
-	var none actions.MCPHostResult
+func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (toolcatalog.HostResult, int, bool, error) {
+	var none toolcatalog.HostResult
 	plan, err := s.prepare(arguments)
 	if err != nil {
 		return none, 0, false, err
@@ -67,7 +67,7 @@ func (f *Family) call(ctx context.Context, s spec, arguments json.RawMessage) (a
 	if principal.Kind() != invocation.KindAgent {
 		return none, 0, false, refused("FORBIDDEN", "These tools are for agent sessions.")
 	}
-	var reply actions.MCPHostResult
+	var reply toolcatalog.HostResult
 	var size int
 	var cut bool
 	run := func(readCtx context.Context) error {
@@ -130,21 +130,21 @@ func (f *Family) admit(ctx context.Context, operation string, targets []invocati
 }
 
 // succeeded is the reply of an answer: the JSON as text, and the same JSON as structured content. The relay quotes the text, once, as data of the host.
-func succeeded(text string) actions.MCPHostResult {
-	return actions.MCPHostResult{
-		MCPReply: &actions.MCPReply{
-			Content: []actions.MCPText{{Text: text}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
+func succeeded(text string) toolcatalog.HostResult {
+	return toolcatalog.HostResult{
+		Reply: &toolcatalog.Reply{
+			Content: []toolcatalog.Text{{Text: text}}, StructuredContent: json.RawMessage(text), IsError: false, ErrorCode: "",
 		},
 		Outcome: sdkaction.OutcomeSucceeded,
 	}
 }
 
 // failed is the reply of a call that read nothing: the code and the sentence of the host, and nothing of the text of the error.
-func failed(err error) actions.MCPHostResult {
+func failed(err error) toolcatalog.HostResult {
 	code, sentence := words(err)
-	reply := actions.MCPErrorReply("%s: %s", code, sentence)
+	reply := toolcatalog.ErrorReply("%s: %s", code, sentence)
 	reply.ErrorCode = code
-	return actions.MCPHostResult{MCPReply: reply, Outcome: outcomeOf(code)}
+	return toolcatalog.HostResult{Reply: reply, Outcome: outcomeOf(code)}
 }
 
 // refusalError is a refusal in the family's own words.

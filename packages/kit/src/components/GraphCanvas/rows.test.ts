@@ -396,3 +396,24 @@ it('names the boundaries of an original that waits for room, though its set has 
   expect(rows.find(({ node }) => node.id === 'queued-a')).toMatchObject({ waiting: true, context: 'Parent: room-0 · Boundary: Queue' });
   expect(context('queued-b')).toBe('Parent: room-0');
 });
+
+describe('the reason in rows', () => {
+  it('is in the row and its spoken sentences, apart from the sublabel', () => {
+    const nodes: CanvasNode[] = [{ ...member('store'), activity: 'error', sublabel: 'shop', reason: 'Cannot reach replica' }];
+    const row = graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] }).at(0)!;
+    expect(row.reason).toBe('Cannot reach replica');
+    expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).toMatch(/error\. Cannot reach replica\./i);
+    expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).not.toContain('shop');
+  });
+
+  it('is not repeated where the state or status already says the whole of it', () => {
+    const nodes: CanvasNode[] = [
+      { ...member('known'), stateLabel: 'Last known · 3/3 ready', reason: 'Last known · 3/3 ready' },
+      { ...member('live'), status: { role: 'error', label: 'Crash · loop' }, reason: 'Crash · loop' },
+      { ...member('echo'), activity: 'healthy', reason: 'Healthy' },
+    ];
+    for (const row of graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] })) {
+      expect(row.reason, row.node.id).toBeUndefined();
+    }
+  });
+});

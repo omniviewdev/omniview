@@ -161,7 +161,7 @@ func TestACrashTellsTheWindowThePluginIsGone(t *testing.T) {
 	pm, recorder := loadedPlugin(t, "acme")
 	exhaustedRecovery(t, pm, "acme")
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, []map[string]any{{"pluginID": "acme", "cause": "crashed"}}, toldUnloaded(t, events), "the window was told: %v", names(events))
@@ -174,7 +174,7 @@ func TestEveryCrashTellsTheWindowNotOnlyTheFirstOfACycle(t *testing.T) {
 	// A plugin that crashed a moment ago and was brought back crashes again: "plugin/crash" is sent for the first crash of a cycle only, but the plugin it brought back is gone from the window again.
 	checker.crashBudgets["acme"] = &crashBudget{count: 1, windowStart: time.Now()}
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, -1, indexOfEvent(events, EventCrash, 0), "this is not the first crash of its cycle")
@@ -191,7 +191,7 @@ func checkCrashRecoveryEvents(t *testing.T) {
 	// what it reads is the crash first, then the reload, then the plugin running again, so the cause it shows for as long as the plugin is gone is the one the plugin went away with.
 	pm.healthChecker = nil
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, []map[string]any{{"pluginID": "acme", "cause": "crashed"}, {"pluginID": "acme", "cause": "reloaded"}}, toldUnloaded(t, events), "the window was told: %v", names(events))

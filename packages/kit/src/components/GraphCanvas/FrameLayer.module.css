@@ -182,4 +182,47 @@
     top: calc(var(--_y, 0px) + var(--ov-spacing-2));
     pointer-events: auto;
   }
+
+  /* SVG paint is not replaced by forced colours, so a dark theme's ink and halo would stay on the system's canvas. */
+  @media (forced-colors: active) {
+    /* The system colours of this mode, private so that the token guard on colour properties still holds everywhere else. */
+    .lane,
+    .region,
+    .crossing {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+    }
+
+    .name,
+    .note {
+      stroke: var(--_system-ground);
+    }
+
+    .name,
+    .region[data-ov-hue] .name,
+    .note,
+    .laneName,
+    .count,
+    .tagName {
+      fill: var(--_system-ink);
+    }
+
+    .badge,
+    .tag,
+    .heading {
+      fill: var(--_system-ground);
+    }
+
+    .fill,
+    .boundaryFill,
+    .band {
+      fill: none;
+    }
+
+    .outline,
+    .boundary,
+    .tag {
+      stroke: var(--_system-ink);
+    }
+  }
 }

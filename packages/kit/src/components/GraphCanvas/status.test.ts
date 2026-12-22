@@ -49,7 +49,30 @@ describe('status observations', () => {
   it.each(roles)('names a known %s verdict, counts it as affected only if it is a problem, and never counts an unknown as a verdict', (role) => {
     const nodes = [observed('a', role, { groupId: 'g' }), node('b', { groupId: 'g' }), observed('c', 'error', { groupId: 'g', state: 'last-seen' })];
     const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
-    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ role, affected: role === 'attention' || role === 'error' ? 1 : 0, total: 3 });
+    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ ...(role === 'progress' || role === 'attention' || role === 'error' ? { role } : undefined), affected: role === 'attention' || role === 'error' ? 1 : 0, observed: 2, total: 3 });
+  });
+
+  it('counts a present member as observed whether or not it has a verdict, and claims healthy only when every one has that verdict', () => {
+    const member = { groupId: 'g' };
+    const nodes = [observed('app', 'healthy', member), node('s1', member), node('s2', member), node('s3', member), node('job', { ...member, status: { label: 'Pending' } })];
+    const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
+    const rollup = graphStatus(model(nodes), shape)!.rollups.get(shape.holder.get('app')!);
+    expect(rollup).toEqual({ affected: 0, observed: 5, total: 5 });
+    const whole = nodes.map((item) => observed(item.id, 'healthy', member));
+    expect(graphStatus(model(whole), shape)!.rollups.get(shape.holder.get('app')!)).toEqual({ role: 'healthy', affected: 0, observed: 5, total: 5 });
+  });
+
+  it('says that a fold was only partly observed where a member has a status word, and says nothing of a fold without any status', () => {
+    const states = (i: number) => (i < 4 ? 'present' : i < 8 ? 'removed' : 'last-seen');
+    const nodes = Array.from({ length: 12 }, (_, i) => node(`m${String(i).padStart(2, '0')}`, { groupId: 'g', state: states(i) }));
+    const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
+    expect(graphStatus(model(nodes), shape)).toBeUndefined();
+    // Another part of the graph having a status says nothing of this fold.
+    const beside = [...nodes, observed('other', 'error')];
+    const shaped = shapeGraph({ nodes: beside, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
+    expect(graphStatus(model(beside), shaped)!.rollups.size).toBe(0);
+    const worded = nodes.map((item, i) => (i === 0 ? { ...item, status: { label: 'Waiting' } } : item));
+    expect(graphStatus(model(worded), shape)?.rollups.get(shape.holder.get('m00')!)).toEqual({ affected: 0, observed: 4, total: 12 });
   });
 
   it('counts only siblings in a stack, all originals in a closed frame and reads replacements through the same fold', () => {
@@ -62,12 +85,12 @@ describe('status observations', () => {
     const open = shapeGraph({ nodes, edges, groups: [group] });
     const stack = open.holder.get('a')!;
     const before = graphStatus(model(nodes, edges), open)!;
-    expect(before.rollups.get(stack), 'a running and a starting member are not failures').toEqual({ role: 'progress', affected: 0, total: 4 });
+    expect(before.rollups.get(stack), 'a running and a starting member are not failures').toEqual({ role: 'progress', affected: 0, observed: 4, total: 4 });
     expect(before.failures.size).toBe(0);
 
     const next = nodes.map((item) => item.id === 'd' ? observed('d', 'attention', member) : item);
     const after = graphStatus(model(next, edges), open, undefined, true)!;
-    expect(after.rollups.get(stack)).toEqual({ role: 'attention', affected: 1, total: 4 });
+    expect(after.rollups.get(stack)).toEqual({ role: 'attention', affected: 1, observed: 4, total: 4 });
     expect(after.failures.get('root')).toEqual({ role: 'attention', count: 1 });
     expect(after.failures.has(stack)).toBe(false);
     expect([...after.originalEdges.keys()]).toEqual(['root:d']);
@@ -77,7 +100,7 @@ describe('status observations', () => {
     const closed = shapeGraph({ nodes, edges, groups: [{ ...group, collapsed: true }] });
     const summary = closed.holder.get('leaf')!;
     const folded = graphStatus(model(nodes, edges), closed)!;
-    expect(folded.rollups.get(summary)).toEqual({ role: 'error', affected: 1, total: 5 });
+    expect(folded.rollups.get(summary)).toEqual({ role: 'error', affected: 1, observed: 5, total: 5 });
     expect(folded.failures.size).toBe(0);
   });
 
@@ -131,7 +154,7 @@ describe('failure pips and optional strong paths', () => {
     const shape = shapeGraph({ nodes, edges, groups: [{ id: 'g', label: 'Group', collapsed: true }] });
     const status = graphStatus(model(nodes, edges), shape, undefined, true)!;
     const summary = shape.holder.get('a')!;
-    expect(status.rollups.get(summary)).toEqual({ role: 'error', affected: 1, total: 3 });
+    expect(status.rollups.get(summary)).toEqual({ role: 'error', affected: 1, observed: 3, total: 3 });
     expect(status.failures.get(summary)).toEqual({ role: 'attention', count: 1 });
     expect(status.failures.has('left')).toBe(false);
     expect(status.failures.get('right')).toEqual({ role: 'error', count: 2 });

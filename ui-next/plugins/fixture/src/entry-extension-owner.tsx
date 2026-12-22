@@ -1,5 +1,5 @@
 import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
-import { pluginData, type PluginData } from '@omniviewdev/runtime/ui/v2';
+import { pluginData, typeVisualKey, type PluginData } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { laneOf } from './lane';
@@ -104,6 +104,7 @@ function useThing({ route }: ContextV1): DetailPageViewV1 {
 
 const thingPage = {
   kind: 'detail',
+  resourceType: typeVisualKey('fixture-x-owner', 'fixture::v1::Thing'),
   definition: {
     kind: 'Thing',
     tile: { icon: 'box' },

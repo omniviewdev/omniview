@@ -1,6 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Activity, Profiler, type ProfilerOnRenderCallback } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -17,6 +17,9 @@ import { SettingsProvider } from '../settings/context';
 import { createSettingsControl } from '../settings/host';
 import { fakeHost as fakeSettingsHost } from '../settings/model/testing';
 import { Settings } from '../settings/Settings';
+// The sheet's chunk, loaded with the file and not inside the test that opens the sheet: on a loaded runner that load takes seconds of the test's timeout.
+import * as settingsSurface from '../settings/surface';
+import { loadMarkdown } from '../../testing/markdown';
 import { catalogEntry, harness, inventoryEntry, registryFixture, publishedRelease, settle, type Harness } from './core/testing';
 import type { RegistryClient, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
@@ -27,9 +30,6 @@ import { createPluginsPage, openThemeRegistry, PLUGINS_ROUTE, type PluginsPageDe
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
 // what the page does with them: that it draws the inventory, keeps the choice in the tab's memory, runs the host's calls and shows them under way, tells a failure through the notices in the host's words, asks before it
 // uninstalls, takes the plugin out on the host's event, and listens only while it is on screen. jsdom has no layout, no top layer and no Escape key for a modal: the geometry and the paint are the probe's.
-
-// The kit draws Markdown from a chunk it loads on first use, and on a busy runner that load alone has passed the one second a `findBy` waits by default: the first heading of a README then fails for time, not for what is drawn.
-configure({ asyncUtilTimeout: 5_000 });
 
 // The two hooks the panes read the model through are wrapped to count calls (a call is a render of the component that makes it) and delegate to the real ones, as the tab model's render-count test does.
 const reads = vi.hoisted(() => ({ list: 0, rows: new Map<string, number>() }));
@@ -151,7 +151,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
   }
 
   const settings = options.openAppearance === true ? createSettingsControl({
-    load: async () => import('../settings/surface'),
+    load: async () => settingsSurface,
     client: fakeSettingsHost().client,
     findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
   }) : undefined;
@@ -207,6 +207,8 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 }
 
 let popoverRule: HTMLStyleElement;
+
+beforeAll(loadMarkdown);
 
 beforeAll(() => {
   // jsdom has no `showModal` or `close`: stand-ins that set and remove the attribute, as the markup would. Local to this file, never in the shared setup.

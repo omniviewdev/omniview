@@ -148,7 +148,7 @@ func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
 	pm.healthChecker = hc
 
 	// This should trigger max-retries path immediately.
-	pm.HandlePluginCrash("crash-test")
+	pm.reportCrash("crash-test")
 
 	record := pm.records["crash-test"]
 	assert.Equal(t, lifecycle.PhaseFailed, record.Phase)
@@ -177,7 +177,7 @@ func TestHandlePluginCrash_SetsPhaseRecovering(t *testing.T) {
 	}
 	pm.healthChecker = hc
 
-	pm.HandlePluginCrash("phase-plugin")
+	pm.reportCrash("phase-plugin")
 
 	// After HandlePluginCrash, the phase should have been set to Recovering
 	// (then to Failed by max-retries path).
@@ -205,7 +205,7 @@ func TestHandlePluginCrash_FallbackContextAware(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		pm.HandlePluginCrash("fallback-plugin")
+		pm.reportCrash("fallback-plugin")
 		close(done)
 	}()
 

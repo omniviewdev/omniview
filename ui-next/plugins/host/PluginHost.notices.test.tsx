@@ -43,6 +43,7 @@ const view = (): DetailView => ({
 
 const sprocket: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: ['bay'] }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ scope: [{ label: 'Connection', icon: 'server', text: 'north' }], source: { state: { kind: 'ready' }, view: view(), refreshing: false, refresh: async () => undefined } }),
 };

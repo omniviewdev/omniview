@@ -63,8 +63,8 @@ func TestALingeringPointReadIsNotOpenedAgainForNobody(t *testing.T) {
 }
 
 // An agent's session runs as the call that opened it. When another call of the same agent joins it and the first call loses the record, a reconnect is not made as
-// the first call: the principal that the open runs as is asked again, as every reader is.
-func TestAnAgentsPointReadIsNotOpenedAgainAsACallThatLostTheRecord(t *testing.T) {
+// the first call: it is made as the call that may still read the record.
+func TestAnAgentsPointReadIsOpenedAgainAsACallThatStillReadsTheRecord(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
 		policy := withRecordPolicy(ctrl)
@@ -83,7 +83,9 @@ func TestAnAgentsPointReadIsNotOpenedAgainAsACallThatLostTheRecord(t *testing.T)
 		open.stream.Close()
 		time.Sleep(sourceReopenBackoff[len(sourceReopenBackoff)-1])
 		synctest.Wait()
-		noOpens(t, provider, "a reconnect as the call that lost the record")
+		request, ok := invocation.FromContext(readPoint(t, provider).ctx)
+		require.True(t, ok)
+		require.Equal(t, second.Principal(), request.Principal(), "the reconnect is made as the call that may still read the record")
 	})
 }
 

@@ -102,6 +102,7 @@ func (pm *pluginManager) ReloadManagedPlugin(ctx context.Context, id, source, ge
 	if record != nil && record.DevPath != source {
 		return fmt.Errorf("installed plugin source changed")
 	}
+	pm.endWaitingRecovery(id)
 	_, err := pm.reloadPluginLocked(id)
 	return err
 }

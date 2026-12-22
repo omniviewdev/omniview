@@ -156,6 +156,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([['widgets', 'Widget'], ['spr
 /** The plugin of the connection, with a page that shows a widget: its own mapping of an address to a page gives one for a widget and none for any other kind. */
 const WIDGET_PAGE: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/widgets',
   definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ scope: [], source: { state: { kind: 'ready' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 };

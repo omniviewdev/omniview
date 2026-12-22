@@ -15,6 +15,7 @@ func actionRunsSpec() spec {
 		description: "List the recorded action runs of one resource, or of some connections over a window, without who ran them or with what. " +
 			"The runs of a resource come newest first, and its reference must name the incarnation. The runs of connections come oldest first, each with the resources it touched. " +
 			"Pass the cursor of an answer to read the next page.",
+		keywords:  []string{"actions", "runs", "audit", wordHistory, wordChanges},
 		operation: graphquery.OperationActionRuns,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget: targetSchema("The resource, with the incarnation in its reference. Name it or connections, and not both."),

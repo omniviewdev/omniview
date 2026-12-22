@@ -36,15 +36,14 @@ type Member = Branch & { readonly frame: Frame };
 
 type Band = { rank: number; start: number; end: number };
 
-/** Open only undersized gaps between occupied ranks. A cut translates everything beyond it along
- * the main axis, so wrapping, shelf assignments and cross-axis order do not change. Packed islands
- * can have overlapping rank envelopes (no common gap) or gaps out of physical order. */
-export function gapOffsets(bands: ReadonlyArray<Readonly<Band>>, required: ReadonlyMap<number, number>): ((main: number) => number) | undefined {
-  if (required.size === 0) {
-    return undefined;
-  }
+/** Everything beyond `at` moves `shift` further out along one axis. */
+export type Cut = { readonly at: number; readonly shift: number };
+export type Cuts = { readonly x: readonly Cut[]; readonly y: readonly Cut[] };
 
-  const cuts: Array<{ at: number; shift: number }> = [];
+/** Open only undersized gaps between occupied ranks. Packed islands can have overlapping rank
+ * envelopes (no common gap) or gaps out of physical order. */
+export function gapCuts(bands: ReadonlyArray<Readonly<Band>>, required: ReadonlyMap<number, number>): Cut[] {
+  const cuts: Cut[] = [];
   for (let i = 1; i < bands.length; i += 1) {
     const before = bands[i - 1]!;
     const width = bands[i]!.start - before.end;
@@ -54,30 +53,29 @@ export function gapOffsets(bands: ReadonlyArray<Readonly<Band>>, required: Reado
     }
   }
 
-  if (cuts.length === 0) {
-    return undefined;
-  }
+  return cuts;
+}
 
-  cuts.sort((a, b) => a.at - b.at);
+/** How far a coordinate moves. It never moves less than one before it, so wrapping, shelf
+ * assignments and the order along either axis do not change. */
+export function cutOffset(cuts: readonly Cut[]): (at: number) => number {
+  const sorted = [...cuts].sort((a, b) => a.at - b.at);
+  const ats = sorted.map(({ at }) => at);
   let total = 0;
-  for (const cut of cuts) {
-    total += cut.shift;
-    cut.shift = total;
-  }
-
-  return (main) => {
+  const shifts = sorted.map(({ shift }) => total += shift);
+  return (at) => {
     let lo = 0;
-    let hi = cuts.length;
+    let hi = ats.length;
     while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (cuts[mid]!.at <= main) {
+      const mid = (lo + hi) >>> 1;
+      if (ats[mid]! <= at) {
         lo = mid + 1;
       } else {
         hi = mid;
       }
     }
 
-    return lo === 0 ? 0 : cuts[lo - 1]!.shift;
+    return lo === 0 ? 0 : shifts[lo - 1]!;
   };
 }
 

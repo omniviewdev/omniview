@@ -28,6 +28,9 @@ function Drawing({ envelope, read, visuals }: { readonly envelope: Envelope; rea
   }} expanded={expanded} onExpand={setExpanded} visuals={visuals} />;
 }
 
+/** The expansion of a node by double-click is of Rings, which a person chooses. */
+const chooseRings = () => fireEvent.click(screen.getByRole('radio', { name: 'Rings' }));
+
 function activate(canvas: HTMLElement, id = hub.resource.addressKey) {
   const { point } = ringNodeAt(canvas, id);
   const mouse = { ...point, pointerType: 'mouse', pointerId: 1, button: 0 };
@@ -58,7 +61,9 @@ describe('the result in the kit canvas', () => {
     const onSelect = vi.fn();
     render(<GraphResult envelope={envelope} at="" read={host.reads.neighbourhood} kindName={name} selection={{ kind: 'node', id: hub.resource.addressKey }} onSelect={onSelect} expanded={undefined} onExpand={vi.fn()} />);
     const canvas = () => screen.getByRole('group', { name: /^Graph of resources,/ });
-    expect(screen.getByRole('radio', { name: 'Rings', checked: true })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Structure', checked: true })).toBeInTheDocument();
+    expect(canvas().querySelector('[data-ov-centre="true"]')).toBeNull();
+    chooseRings();
     expect(canvas().querySelector('[data-ov-centre="true"]')).toHaveAttribute('data-ov-id', hub.resource.addressKey);
     fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Lens' }), { target: { value: 'dependencies' } });
@@ -117,6 +122,7 @@ describe('the result in the kit canvas', () => {
     const alone = wireNode('widgets', 'isolated');
     const envelope = readEnvelope(answerRows([], [], { graph: { nodes: [hub, leaf, alone], edges: [wireEdge(0, 1)] }, meta: { live: false } }).envelope)!;
     const { container } = render(<Drawing envelope={envelope} read={host.reads.neighbourhood} />);
+    chooseRings();
     const canvas = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     const before = pictureOf(canvas);
     const selected = 'svg g[data-ov-hue][data-ov-selected="true"]';
@@ -154,6 +160,7 @@ describe('the result in the kit canvas', () => {
   it('cancels pending work on another walk, Reset or a new answer and never merges late walks', async () => {
     const host = createGraphDouble();
     const { container, rerender } = render(<Drawing envelope={answer(true)} read={host.reads.neighbourhood} />);
+    chooseRings();
     const canvas = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     expect(canvas.querySelector('svg')?.getAttribute('data-ov-time')).toBe('live');
     const original = pictureOf(canvas);
@@ -185,6 +192,7 @@ describe('the result in the kit canvas', () => {
   it('rejects a walk from another authority after a reconnect, and retries from the original resource', async () => {
     const host = createGraphDouble();
     const { container } = render(<Drawing envelope={answer(true)} read={host.reads.neighbourhood} />);
+    chooseRings();
     const canvas = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     const original = pictureOf(canvas);
     activate(canvas);
@@ -247,6 +255,7 @@ describe('the result in the kit canvas', () => {
     const edges = Array.from({ length: 620 }, (_, i) => wireEdge(Math.floor(i / 40), i % 40 + 20));
     const envelope = readEnvelope(answerRows([], [], { graph: { nodes, edges } }).envelope)!;
     const { container } = render(<Drawing envelope={envelope} read={host.reads.neighbourhood} />);
+    chooseRings();
     const status = screen.getByRole('group', { name: 'Graph status' });
     expect(status).toHaveTextContent('300 of 512 resources');
     expect(status).toHaveTextContent('600 of 620 relationships');

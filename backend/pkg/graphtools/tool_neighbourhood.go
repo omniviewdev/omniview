@@ -24,6 +24,7 @@ func neighbourhoodSpec() spec {
 			"A walk follows relationships down, the way they read, and up, against the way they read. " +
 			"Each node carries the reference that the resource tools take. " +
 			"It can also return recorded facts on each node, and count the resources one relationship away without listing them.",
+		keywords:  []string{wordDependencies, wordRelated, "topology", "neighbors"},
 		operation: graphquery.OperationNeighbourhood,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget:        targetSchema("The resource to read around."),

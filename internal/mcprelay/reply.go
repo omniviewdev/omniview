@@ -12,8 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -781,7 +781,7 @@ func connectionsResult(ctx context.Context, pluginID string, listings []connecti
 // code: see [toolResponse]). Each block of text is redacted and quoted as data. The blocks and the structured content together, as written, are the size of the reply; a plugin's
 // text is never shortened into another fact, so a reply over the size is refused. The tool advertises no output schema: the answer of an action is a tagged value, which no output
 // schema of the descriptor describes.
-func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, result *actions.MCPReply) (*mcp.CallToolResult, error) {
+func pluginToolResult(ctx context.Context, tool ToolInfo, connection string, result *toolcatalog.Reply) (*mcp.CallToolResult, error) {
 	frame := newReplyFrame(ctx, tool.PluginID, kindTool, connection)
 	var structured json.RawMessage
 	if len(result.StructuredContent) > 0 {
@@ -838,7 +838,7 @@ func hostFrameBytes(ctx context.Context, tool ToolInfo) int {
 // block, in the envelope with the host as its source, and as the structured content. The two copies and the provenance are the size of the reply; an answer that is larger
 // than the size is the refusal of [replyFrame.tooLarge], with no structured content, because the family cut it by whole entries as far as it could and a reply is never
 // shortened into another fact. An error is the family's sentence: not quoted, and cut to the size.
-func hostToolResult(ctx context.Context, tool ToolInfo, result *actions.MCPReply) (*mcp.CallToolResult, error) {
+func hostToolResult(ctx context.Context, tool ToolInfo, result *toolcatalog.Reply) (*mcp.CallToolResult, error) {
 	frame := hostFrame(ctx, tool)
 	if result.IsError {
 		return hostErrorResult(frame, result), nil
@@ -873,7 +873,7 @@ func hostToolResult(ctx context.Context, tool ToolInfo, result *actions.MCPReply
 }
 
 // hostErrorResult is the reply to a host tool that failed: the sentence that the family wrote, with its credentials removed, at most the size.
-func hostErrorResult(f replyFrame, result *actions.MCPReply) *mcp.CallToolResult {
+func hostErrorResult(f replyFrame, result *toolcatalog.Reply) *mcp.CallToolResult {
 	said := make([]string, 0, len(result.Content))
 	blocks := make([]mcp.Content, 0, len(result.Content))
 	for _, content := range result.Content {

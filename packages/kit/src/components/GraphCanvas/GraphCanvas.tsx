@@ -29,7 +29,7 @@ import { placementFrames, type MotionScene } from './motion';
 import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
-import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph } from './shape';
+import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph, closeOpening, type GraphOpening } from './shape';
 import type { GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useChipCadence } from './useChipCadence';
@@ -137,6 +137,17 @@ function glideBetween(from: GraphViewport, to: GraphViewport, apply: GlideStep):
       frame = undefined;
     }
   };
+}
+
+/**
+ * The overview's blocks and marks keep their size on screen. Their scale is an attribute of the camera, in steps of a ratio of 1.25 (`FlowCard.module.css`), so that a gesture or a controlled camera restyles the cards only
+ * when the scale has moved by a step, and no React commit is made for it.
+ */
+function paintScale(camera: HTMLDivElement, k: number) {
+  const step = String(Math.round(Math.log(k) / Math.log(1.25)));
+  if (camera.dataset.ovZoom === 'overview' && camera.dataset.ovScale !== step) {
+    camera.dataset.ovScale = step;
+  }
 }
 
 /** A zoom-out can hide already mounted ring detail immediately. React changes membership only at rest. */
@@ -545,7 +556,11 @@ function GroupActions({ groups, onCollapse }: {
   );
 }
 
-function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activity, onCollapse, openList }: {
+type Restack = { readonly id: string; readonly label: string; readonly target: string };
+
+function FlowTools({ reductions, restacks, nouns, groups, waitingLabel, cyclesLabel, activity, onRestack, onCollapse, openList }: {
+  readonly restacks: readonly Restack[];
+  readonly onRestack: (restack: Restack) => void;
   readonly reductions: GraphReductions;
   readonly nouns: ReadyProps['nouns'];
   readonly groups: readonly GraphGroup[];
@@ -555,7 +570,7 @@ function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activ
   readonly onCollapse: NonNullable<ReadyProps['onCollapse']>;
   readonly openList: (target: ListTarget) => void;
 }) {
-  const commands = groups.length > 0 || waitingLabel !== undefined || REDUCTIONS.some((key) => reductions[key] > 0);
+  const commands = restacks.length > 0 || groups.length > 0 || waitingLabel !== undefined || REDUCTIONS.some((key) => reductions[key] > 0);
   // A count of connections that loop back is a note: no command and no reduction. It stands beside the group of the reductions, and alone where there is none.
   const note = cyclesLabel === undefined ? null : <Chip data-ov-part="cycle-count">{cyclesLabel}</Chip>;
   if (!commands) {
@@ -592,6 +607,11 @@ function FlowTools({ reductions, nouns, groups, waitingLabel, cyclesLabel, activ
             </Chip>
           );
         })}
+        {restacks.map((restack) => (
+          <Button key={restack.id} size="compact" data-ov-part="restack" onClick={() => {
+            onRestack(restack);
+          }}>{restack.label}</Button>
+        ))}
         <GroupActions key={groups[0]?.id} groups={groups} onCollapse={onCollapse} />
       </RovingGroup>
       {note}
@@ -654,7 +674,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const measured = size.width > 0 && size.height > 0;
   // A summary's drawing id can change as originals arrive. Remember its logical frame instead,
   // separately from node and stack ids. A controlled frame stays closed until its owner agrees.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>();
+  const [openings, setOpenings] = useState<ReadonlyMap<string, GraphOpening>>();
   const [openedGroups, setOpenedGroups] = useState<ReadonlySet<string>>();
   const controlledGroups = onCollapse !== undefined;
   const groupIndex = useMemo(() => {
@@ -683,7 +703,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // previous drawing as a seed, but never uses its scene or layout to represent the new input.
   const [display, setDisplay] = useState<{ readonly drawing: Drawing | undefined; readonly focus: string | undefined }>();
   const laid = display?.drawing;
-  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, expanded, laid, expandedGroups);
+  const { drawing, graph, input, shaped, overloaded, blank, fitKey, arrange, onImageError } = useDrawing(canvas, size, openings, laid, expandedGroups);
   const { model, basis } = graph;
   const placed = drawing?.layout;
   const originals = drawing?.projection?.originals;
@@ -785,9 +805,14 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const sublabels = stays ? !crowded && viewport.k >= SUBLABEL_MIN_SCALE : zoom === 'full';
   const detail = stays ? !crowded || viewport.k >= DETAIL_MIN_SCALE : zoom !== 'overview';
 
-  // The fit tool is offered, drawn as the call to action, when part of the picture is out of the view or the picture has drifted from a whole layout. Nothing is ever tidied by itself: the person presses it.
+  // The fit tool is offered, drawn as the call to action, when part of the picture is out of the view or, in rings, the picture has drifted from a whole layout. Nothing is ever tidied by itself: the person presses it.
+  // A flow that the person reads zoomed in has cards out of view as a matter of course: it offers the tool when no card is in view, or one is out of view and either the person has not moved the view or the zoom is at or below the
+  // one that would show them all.
   const inView: GraphRect = { x0: -viewport.x / viewport.k, y0: -viewport.y / viewport.k, x1: (size.width - viewport.x) / viewport.k, y1: (size.height - viewport.y) / viewport.k };
-  const offered = stays && measured && placed !== undefined && (placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some((node) => !overlaps(inView, node.box)));
+  const outOfView = (node: PlacedNode) => !overlaps(inView, node.box);
+  const offered = measured && placed !== undefined && (stays
+    ? placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some(outOfView)
+    : content !== undefined && placed.nodes.some(outOfView) && (held?.moved === false || viewport.k <= fitContent(content, size, false).k || placed.nodes.every(outOfView)));
 
   // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
   const previousFocus = display?.focus;
@@ -1087,16 +1112,41 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
   // Keep the owner and its originals open even if a later observation changes their connections.
-  const expandMembers = (id: string, members: readonly string[]) => {
-    setExpanded((before) => {
-      const next = new Set(before).add(id);
-      for (const member of members) {
-        next.add(member);
-      }
+  const expandMembers = (id: string, members: readonly string[], docked: boolean) => {
+    setOpenings((before) => new Map(before).set(id, { members, docked }));
+  };
 
-      return next;
+  // What shaping keeps out of a fold whatever was opened: the selection, the ends of the selected connection, and what is failing.
+  const folding = (members: readonly string[]): readonly string[] => {
+    const line = selectedEdgeId === undefined ? undefined : edges.find((edge) => edge.id === selectedEdgeId);
+    return members.filter((id) => {
+      const node = (originals ?? model.byId).get(id);
+      return node !== undefined && id !== selectedId && id !== line?.from && id !== line?.to && node.activity !== 'error' && node.activity !== 'attention';
     });
   };
+
+  // Close what was opened. The focus goes to the card the originals fold into.
+  const restack = ({ id, target }: Restack) => {
+    box.current?.focus({ preventScroll: true });
+    revealRequest.current = focusId;
+    setFocusState(target);
+    setFocusEdge(undefined);
+    setOpenings((before) => before === undefined ? undefined : closeOpening(before, id));
+  };
+
+  const restacks: Restack[] = [];
+  if (openings !== undefined && view === 'graph' && focusId !== undefined) {
+    for (const [id, { docked }] of openings) {
+      // What would fold as the originals are now, which the members at the time of opening may no longer be.
+      const members = shaped?.refold?.get(id) ?? [];
+      if ((docked && id === focusId) || members.includes(focusId)) {
+        const closing = folding(members);
+        if (closing.length > (docked ? 0 : 1)) {
+          restacks.push({ id, label: WORDS.restack(countText(closing.length), docked), target: docked ? id : closing[0]! });
+        }
+      }
+    }
+  }
 
   const openFold = (id: string): boolean => {
     const members = foldMembers(shaped, id);
@@ -1111,7 +1161,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     if (group !== undefined) {
       changeGroup(group, false);
     } else {
-      expandMembers(id, members);
+      expandMembers(id, members, false);
     }
 
     return true;
@@ -1208,7 +1258,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       revealRequest.current = true;
       setFocusState(id);
       setFocusEdge(undefined);
-      expandMembers(id, leaves);
+      expandMembers(id, leaves, true);
     }
   };
 
@@ -1305,6 +1355,27 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       setMeasures(next);
     }
   });
+  // A new drawing is fitted as it is rendered, and the footer that arrives in the same commit takes height from the box it was fitted to. Once for each new
+  // drawing, before it is painted, fit a view the person has not moved to the box as it now is. Later changes of the footer never move the view.
+  const fitCommitted = useEffectEvent(() => {
+    const element = box.current;
+    if (element === null || stays || held === undefined || held.moved || content === undefined || interacting()) {
+      return;
+    }
+
+    const now: GraphSize = { width: element.clientWidth, height: element.clientHeight };
+    if (now.width === size.width && now.height === size.height) {
+      return;
+    }
+
+    const outer = root.current ?? element;
+    const hostNow: GraphSize = { width: outer.clientWidth, height: outer.clientHeight };
+    setMeasures({ size: now, host: hostNow });
+    setHeld({ ...held, host: hostNow, viewport: fitContent(content, now, readable) });
+  });
+  useLayoutEffect(() => {
+    fitCommitted();
+  }, [held?.key]);
   // A canvas that waits for its first answer has nothing to fit. The observer's first report, which comes in the same frame as the mount's own layout, measures it
   // without a layout and a render inside the mount.
   const measureMount = useEffectEvent((element: HTMLDivElement) => {
@@ -1450,6 +1521,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
       ringPreview(camera.current, stays ? live?.k : undefined, crowded);
+      paintScale(camera.current, at.k);
     } else if (rendering.current === undefined) {
       // A child engine can have mounted with the preceding gesture before the fit key reset.
       enginePaint.current?.();
@@ -1480,6 +1552,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       host();
     } else if (camera.current !== null) {
       camera.current.style.transform = cameraTransform(at);
+      paintScale(camera.current, at.k);
       if (settled.stays && at.k !== painted.current.k) {
         ringPreview(camera.current, at.k, settled.crowded);
       }
@@ -1641,6 +1714,12 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   };
 
+  /** Of the lines whose strokes for the pointer overlap at a point, the nearest. */
+  const nearestEdge = (point: GraphPoint, stroke: string): string => {
+    const world = toWorld(painted.current, point);
+    return hit?.edgeAt(world.x, world.y, painted.current.k, zoom) ?? stroke;
+  };
+
   const targetAt = (point: GraphPoint, target: EventTarget): GraphTarget | undefined => {
     // The nearest form wins, so a nested pill selects its own original, not the card behind it.
     if (!stays && !engineOn && target instanceof Element) {
@@ -1648,7 +1727,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       if (part !== null && camera.current?.contains(part)) {
         const { ovId, ovExpand, ovDockMore, ovGraphEdge } = part.dataset;
         if (ovGraphEdge !== undefined) {
-          return { kind: 'edge', id: ovGraphEdge };
+          // A word is what it says. A stroke is as wide as the reach of its line, over those of its neighbours.
+          return { kind: 'edge', id: part.localName === 'path' ? nearestEdge(point, ovGraphEdge) : ovGraphEdge };
         }
 
         if (ovExpand !== undefined) {
@@ -2042,6 +2122,13 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       if (focusId !== undefined) {
         expand(focusId);
       }
+    } else if (key === '-' || key === '_') {
+      const last = restacks.at(-1);
+      if (last === undefined) {
+        return;
+      }
+
+      restack(last);
     } else if (canChangeView && (key === 'l' || key === 'L')) {
       changeView('list');
     } else {
@@ -2300,6 +2387,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
             focusedEdgeId={ring ? focusedEdge : undefined}
             hovered={hover}
             engine={engineOn}
+            nearestEdge={nearestEdge}
             renderNodeHover={canvas.renderNodeHover}
             renderEdgeHover={canvas.renderEdgeHover}
           />
@@ -2340,6 +2428,8 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         {shaped === undefined ? null : (
           <FlowTools
             reductions={shaped.reductions}
+            restacks={restacks}
+            onRestack={restack}
             nouns={nouns}
             groups={focusedGroups}
             waitingLabel={waitingLabel}
@@ -2425,7 +2515,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
  *
  * Flow fits a new drawing once. Live changes leave surviving nodes and the camera in place. Tidy makes room for waiting nodes and closes holes in the current order. Re-arrange makes a new layout; Fit changes only the camera.
  *
- * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch: the list opens on the first of them, whatever is selected, and selects nothing. Click a stack or summary, or press Enter, to open it. With `onCollapse`, the caller
+ * A flow draws a reduced graph. Choose a count to reach the original members and connections in the list, even without a host view switch: the list opens on the first of them, whatever is selected, and selects nothing. Click a stack or summary, or press Enter, to open it. An opened stack or docked set is closed again by its command under the drawing, or `-`; the selected and failing members stay out. With `onCollapse`, the caller
  * controls which frames are closed through `groups`; selecting a member in the list keeps it in the drawing. Picking a merged line opens its original connections, a page at a time when there are many. Choose one with the arrows and Enter, or Escape to return without changing the selection.
  * After selecting a connection in the list, Enter or Space on the graph selects that same original. A long list is shown in pages, on the page of the selection or of the original the keyboard reached. If the input exceeds the drawing limits, or a flow cannot fold
  * enough nodes safely, the canvas shows the full list instead and explains why. The requested view resumes when the graph fits again.

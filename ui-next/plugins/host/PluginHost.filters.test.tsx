@@ -24,6 +24,7 @@ const noShells: readonly never[] = [];
 const base = widgetPage('Widgets', answering(WIDGETS));
 const detail: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/widgets',
   definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
     view: { tabs: { overview: { kind: 'overview', sections: [] } } } } }),

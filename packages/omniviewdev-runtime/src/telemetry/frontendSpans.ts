@@ -5,7 +5,7 @@ import { frontendRecorder, type ViewTrace } from './recorder';
 type RecordSpan = (name: FrontendSpanName, attrs: FrontendSpanAttributes, startMs: number, endMs: number, failed: boolean) => void;
 export type FrontendSpanRecorder = RecordSpan & {
   /** The host owns trace identities, sampling, consent and propagation to Wails. */
-  beginSourceView?: () => ViewTrace | undefined;
+  beginSourceView?: (pluginId: string, resourceType: string) => ViewTrace | undefined;
 };
 export type ErrorClass = (typeof frontendSpanSchema)['frontend.resource.call']['error_class']['values'][number];
 

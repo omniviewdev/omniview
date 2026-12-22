@@ -6,29 +6,14 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
-
-// PluginGated is a family whose tools list or act on the host's plugins (a development tool names the plugin it builds). The relay gives it, once, its rule
-// for them: the user's per-plugin switches (Settings, AI Tools), so that a plugin the user keeps from agents is neither listed nor acted on by a host tool.
-type PluginGated interface {
-	SetPluginGate(allowed func(pluginID string) bool)
-}
-
-// SessionEnder is a family that keeps something for the session of an agent from one of its calls to the next: a cursor, a follow, a wait. The relay tells it, once, when a session ends, however it
-// ends: its transport closes, the listener closes it, or the relay's credential is retired or its switch, token or port changes. session is what the principals of the session's calls name as their
-// session ([invocation.Principal.Session]), which is also the holder of what the session keeps in the graph's hub ([invocation.Principal.Holder]). The call comes from a goroutine of its own after the
-// session ended, with none of the relay's locks held, so a family may take its own locks and call the hub in it. A family lets go of what it kept for the session, and of nothing else; a session that
-// made no call of the family's may be told of as well, and is nothing to it.
-type SessionEnder interface {
-	SessionEnded(session string)
-}
 
 // sessionEnded tells each family that keeps something for a session that the session ended.
 func (r *Relay) sessionEnded(session string) {
 	for _, family := range r.hostTools {
-		if ender, ok := family.(SessionEnder); ok {
+		if ender, ok := family.(toolcatalog.SessionEnder); ok {
 			ender.SessionEnded(session)
 		}
 	}
@@ -43,7 +28,7 @@ func (r *Relay) pluginReachable(pluginID string) bool {
 
 // hostCall binds the handler and compiled schemas to the admitted descriptor.
 type hostCall struct {
-	handler actions.MCPHostHandler
+	handler toolcatalog.HostHandler
 	digest  string
 	input   *sdkaction.Validator
 	output  *sdkaction.Validator
@@ -51,7 +36,7 @@ type hostCall struct {
 
 // compileHostCall binds the handler of tool to what was compiled when its descriptor was admitted: its input schema here, and output, the validator that [toolInfo] made of the output
 // schema (nil for a tool that declares none). The output schema is compiled once.
-func compileHostCall(tool actions.MCPHostTool, digest string, output *sdkaction.Validator) (hostCall, bool) {
+func compileHostCall(tool toolcatalog.HostTool, digest string, output *sdkaction.Validator) (hostCall, bool) {
 	var unavailable hostCall
 	if tool.Handler == nil {
 		return unavailable, false
@@ -67,7 +52,7 @@ func compileHostCall(tool actions.MCPHostTool, digest string, output *sdkaction.
 // each of them by MCP name. A tool whose descriptor or schema is invalid, or
 // whose id is not a host id, is listed with its status, as a plugin's is, and
 // runs nothing.
-func hostCatalog(families []actions.HostFamily) ([]ToolInfo, map[string]hostCall) {
+func hostCatalog(families []toolcatalog.HostTools) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
 	for _, family := range families {
@@ -75,7 +60,7 @@ func hostCatalog(families []actions.HostFamily) ([]ToolInfo, map[string]hostCall
 		declared := slices.Clone(family.Tools())
 		sort.SliceStable(declared, func(i, j int) bool { return declared[i].ID < declared[j].ID })
 		for _, tool := range declared {
-			if !actions.MCPEligible(&tool.Descriptor) {
+			if !toolcatalog.Eligible(&tool.Descriptor) {
 				continue
 			}
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
@@ -107,18 +92,18 @@ func refuseHostCalls(catalog []ToolInfo, calls map[string]hostCall) {
 
 // callHost runs a host tool the authority admitted. Arguments that do not
 // match the tool's schema are an error of the call, said to the caller.
-func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (actions.MCPHostResult, error) {
+func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (toolcatalog.HostResult, error) {
 	r.mu.Lock()
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
 	if !ok || call.digest != t.descriptorDigest {
-		return actions.MCPHostResult{MCPReply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
+		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
 		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
 	}
 	reply, err := call.handler(ctx, argsJSON)
-	if err == nil && reply.MCPReply != nil && !reply.IsError && call.output != nil &&
+	if err == nil && reply.Reply != nil && !reply.IsError && call.output != nil &&
 		!validHostToolJSON(call.output, reply.StructuredContent) {
 		return hostSchemaFailure("result does not match the tool's schema", reply.Outcome), nil
 	}
@@ -131,6 +116,6 @@ func validHostToolJSON(schema *sdkaction.Validator, data []byte) bool {
 
 // Schema failures are tool errors, not transport errors. Do not expose values
 // or validation diagnostics in the result.
-func hostSchemaFailure(message string, outcome sdkaction.Outcome) actions.MCPHostResult {
-	return actions.MCPHostResult{MCPReply: actions.MCPErrorReply("%s", message), Outcome: outcome}
+func hostSchemaFailure(message string, outcome sdkaction.Outcome) toolcatalog.HostResult {
+	return toolcatalog.HostResult{Reply: toolcatalog.ErrorReply("%s", message), Outcome: outcome}
 }

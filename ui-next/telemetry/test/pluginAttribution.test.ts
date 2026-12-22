@@ -281,11 +281,15 @@ test('source dispatches retain the initiating interaction across awaits, without
   const uninstall = transport.installFetchInterceptor(host);
   let epoch = 0;
   const tracer = { contexts, ids, clock, transport, enabled: () => true, epoch: () => epoch, allow: BINDING_ALLOW_LIST };
-  const adapt = adaptRuntimeSpans({ ...tracer, tracer, recorder });
+  const adapt = adaptRuntimeSpans({
+    ...tracer, tracer, recorder,
+    sourceTelemetryKind: (id, type) => id === 'acme' && type === 'native:widgets' ? 'widget' : undefined,
+  });
   const input = { traceId: ids.traceId(), spanId: ids.spanId(), sampled: false };
   contexts.setAmbient(input, 1);
-  const source = adapt.beginSourceView?.();
+  const source = adapt.beginSourceView?.('acme', 'native:widgets');
   assert.ok(source);
+  assert.equal(source.resourceKind, 'widget');
   const invoke = () => host.fetch('/wails/runtime');
   await source.call('Open', invoke);
   clock.advance(10);
@@ -305,7 +309,8 @@ test('source dispatches retain the initiating interaction across awaits, without
     assert.equal(parseTraceparent(headers[i].traceparent)?.traceId, failure.traceId);
   }
 
-  const stale = adapt.beginSourceView?.();
+  const stale = adapt.beginSourceView?.('unknown', 'native:widgets');
+  assert.equal(stale?.resourceKind, undefined);
   epoch++;
   stale?.finish('frontend.source_view.sync', {}, 1, 2, true);
   assert.equal(recorder.spans.length, 3, 'a consent change invalidates the pending trace');
