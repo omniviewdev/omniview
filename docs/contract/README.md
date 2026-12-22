@@ -2,7 +2,7 @@
 
 What a plugin may depend on, how each dependency is numbered, and how a break is made. The rule is **one major per contract, no shims**: the host offers exactly one major of each surface it owns, a break is a new major with the old one deleted, and a plugin that does not fit is refused with the exact reason.
 
-**Status.** Step 0 (K0) lays down the model, the migration log, the support list and the three format schemas. The generators, the checker (`plugin-sdk/pkg/contract`), the `ov plugin pack`, `verify` and `describe` commands, and the install and load gates arrive in later phases (K1 to K10). Until they land, nothing in this folder is enforced by code.
+**Status.** K0, K1 and K2 landed. K0 lays down the model, the migration log, the support list and the three format schemas. K1 and K2 are in the plugin SDK: one manifest type and one id rule, and `plugin-sdk/pkg/contract` with the table of wire versions, the SDK's contract index and snapshots, the change-control test and the tier 1 checker. The host's index, the `ov plugin pack`, `verify` and `describe` commands, and the install and load gates arrive in later phases (K3 to K10). Until they land, the host enforces nothing in this folder.
 
 Files:
 
