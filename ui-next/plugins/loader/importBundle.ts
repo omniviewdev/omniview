@@ -1,7 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { boundCalls } from '../boundCalls';
-import { registerPluginScripts, unregisterPluginScripts } from './attribution';
+import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
@@ -48,6 +48,7 @@ type PageLoad = {
   readonly prefix: string;
   readonly registry: PageRegistry;
   readonly stop: AbortController;
+  sourceManifest: PageManifestTelemetry | undefined;
   readonly unlink: (() => void) | undefined;
 };
 
@@ -137,7 +138,7 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
  * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced.
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined, development: boolean): Promise<typeof Runtime> {
-  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, declaredTelemetry(manifestTelemetry)]);
+  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, manifestTelemetry]);
   signal.throwIfAborted();
   const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
     signal.throwIfAborted();
@@ -309,8 +310,9 @@ async function loadPage(
     }
 
     const stop = new AbortController();
-    const registry = pageRegistry(pluginID, prefix, stop.signal, telemetry);
-    page = { prefix, stop, registry, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
+    const sourceManifest = telemetry && declaredTelemetry(telemetry);
+    const registry = pageRegistry(pluginID, prefix, stop.signal, sourceManifest);
+    page = { prefix, stop, registry, sourceManifest, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
     pageLoads.set(pluginID, page);
     registerPluginScripts(pluginID, devOrigin);
   }
@@ -319,6 +321,16 @@ async function loadPage(
   try {
     const result = await within(page.registry.import(url), timeoutMs, signal);
     signal.throwIfAborted();
+    // Share the runtime's bounded manifest read, without delaying pages that do not import the runtime.
+    if (page.sourceManifest) {
+      void page.sourceManifest.then((manifest) => {
+        if (manifest) {
+          registerSourceKinds(pluginID, result, manifest, signal);
+        }
+      });
+      page.sourceManifest = undefined;
+    }
+
     return result;
   } catch (error) {
     if (pageLoads.get(pluginID) === page) {

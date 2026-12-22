@@ -182,7 +182,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
   const visibility = viewVisibility(() => reopen());
 
   /** The host retired the view (it lost the window's socket) or does not know it: ask for another, and tell the page its answer is on the way. */
-  async function recover(): Promise<void> {
+  async function recover(explicit: boolean): Promise<void> {
     void stop();
     generation = rejectedGeneration = undefined;
     awaiting = true;
@@ -190,6 +190,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
     attempts = [];
     update({});
     for (let attempt = 0; !closed; attempt++) {
+      if (visibility.deferWhileHidden(explicit)) return;
       try {
         // The replacement must admit the original read, not adopt an old handle.
         const replacement = await ViewData.Open(request);
@@ -223,7 +224,7 @@ export async function openSchemaView({ request }: ViewOpen): Promise<SourceViewC
 
   function reopen(explicit = false): Promise<void> {
     if (closed || denied || (!explicit && (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))) return Promise.resolve();
-    recovery ??= recover().finally(() => { recovery = undefined; });
+    recovery ??= recover(explicit).finally(() => { recovery = undefined; });
     return recovery;
   }
 
