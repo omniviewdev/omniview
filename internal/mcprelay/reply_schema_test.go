@@ -38,7 +38,7 @@ func answerSchema() *sdkaction.Schema {
 func outputTool(tb testing.TB, schema *sdkaction.Schema) ToolInfo {
 	tb.Helper()
 	d := sdkaction.Descriptor{ID: fillID, Label: "Vault", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil), OutputSchema: schema}
-	info := toolInfo(ident.HostPlugin, "Plugin", d, hostTool)
+	info := toolInfo(ident.HostPlugin, "Plugin", d, toolcatalog.HostKind)
 	require.Equal(tb, StatusOK, info.Status)
 	info.Host = true
 	return info
@@ -172,7 +172,7 @@ func TestTheAnswerOfAnActionIsNotCheckedAgainstTheSchemaItsDescriptorDeclares(t 
 func TestTheOutputSchemaIsCompiledOnceWithTheAdmittedDescriptor(t *testing.T) {
 	declared := outputTool(t, answerSchema())
 	require.NotNil(t, declared.outputValidator)
-	bare := toolInfo("alpha", "Alpha", sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}, pluginTool)
+	bare := toolInfo("alpha", "Alpha", sdkaction.Descriptor{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}, toolcatalog.PluginKind)
 	require.Nil(t, bare.outputValidator)
 
 	catalog, calls := hostCatalog([]toolcatalog.HostTools{&fillFamily{}, &declaredOutputFamily{}})

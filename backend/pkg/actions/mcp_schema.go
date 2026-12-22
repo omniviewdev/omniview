@@ -1,8 +1,6 @@
 package actions
 
 import (
-	"bytes"
-	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,43 +40,6 @@ const (
 	mcpIncarnationField = "incarnation"
 	mcpMapKind          = "map"
 )
-
-// MCPObjectSchema projects an admitted plain-JSON SDK tool schema. It retains
-// exact numbers while refusing values that MCP's registration decoder cannot read.
-func MCPObjectSchema(schema *sdkaction.Schema) (map[string]any, bool) {
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return nil, false
-	}
-	var projected map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if decoder.Decode(&projected) != nil || !mcpSchemaNumbersSupported(projected) {
-		return nil, false
-	}
-	return projected, true
-}
-
-func mcpSchemaNumbersSupported(value any) bool {
-	switch value := value.(type) {
-	case json.Number:
-		_, err := value.Float64()
-		return err == nil
-	case map[string]any:
-		for _, child := range value {
-			if !mcpSchemaNumbersSupported(child) {
-				return false
-			}
-		}
-	case []any:
-		for _, child := range value {
-			if !mcpSchemaNumbersSupported(child) {
-				return false
-			}
-		}
-	}
-	return true
-}
 
 // Fixed schema nodes are JSON values inside the public maps. Keep owned slices
 // for dynamic keywords and use arrays for fixed keywords.

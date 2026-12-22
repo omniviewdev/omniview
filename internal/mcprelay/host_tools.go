@@ -34,18 +34,14 @@ type hostCall struct {
 	output  *sdkaction.Validator
 }
 
-// compileHostCall binds the handler of tool to what was compiled when its descriptor was admitted: its input schema here, and output, the validator that [toolInfo] made of the output
-// schema (nil for a tool that declares none). The output schema is compiled once.
-func compileHostCall(tool toolcatalog.HostTool, digest string, output *sdkaction.Validator) (hostCall, bool) {
-	var unavailable hostCall
+// bindHostCall binds the handler of tool to what was compiled when its descriptor was admitted as info: its input schema and
+// its output schema (nil for a tool that declares none). A tool with no handler runs nothing.
+func bindHostCall(tool toolcatalog.HostTool, info ToolInfo) (hostCall, bool) {
 	if tool.Handler == nil {
+		var unavailable hostCall
 		return unavailable, false
 	}
-	input, err := sdkaction.CompileSchema(*tool.ParamsSchema)
-	if err != nil {
-		return unavailable, false
-	}
-	return hostCall{handler: tool.Handler, digest: digest, input: input, output: output}, true
+	return hostCall{handler: tool.Handler, digest: info.descriptorDigest, input: info.inputValidator, output: info.outputValidator}, true
 }
 
 // hostCatalog is the tools of every host family, as relay tools, and what runs
@@ -63,11 +59,11 @@ func hostCatalog(families []toolcatalog.HostTools) ([]ToolInfo, map[string]hostC
 			if !toolcatalog.Eligible(&tool.Descriptor) {
 				continue
 			}
-			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, hostTool)
+			info := toolInfo(family.ID(), family.Name(), tool.Descriptor, toolcatalog.HostKind)
 			info.Host = true
 			info.nativeOperations = slices.Clone(tool.NativeOperations)
 			if info.Status == StatusOK {
-				if call, ok := compileHostCall(tool, info.descriptorDigest, info.outputValidator); ok {
+				if call, ok := bindHostCall(tool, info); ok {
 					calls[info.MCPName] = call
 				} else {
 					info.Status = StatusInvalidSchema

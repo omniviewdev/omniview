@@ -294,6 +294,8 @@ This changes host code. A plugin is not rebuilt for it. No SDK change goes with 
 | `actions.MCPEligible` | `toolcatalog.Eligible` |
 | `mcprelay.PluginGated` | `toolcatalog.PluginGated` |
 | `mcprelay.SessionEnder` | `toolcatalog.SessionEnder` |
+| `actions.MCPObjectSchema` | `toolcatalog.ObjectSchema` |
+| The relay's `validAgentTool`, `toolKind`, `pluginTool` and `hostTool` | `toolcatalog.Admit`, `toolcatalog.ToolKind`, `toolcatalog.PluginKind` and `toolcatalog.HostKind`. The relay and the tool catalog admit a tool by one rule. |
 
 Each graph tool and each development tool now declares `Keywords`, so its descriptor digest differs from the one an earlier build made. The host compares these digests only within one run. No tool name, description, schema or reply changes.
 

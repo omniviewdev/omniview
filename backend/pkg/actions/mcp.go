@@ -12,7 +12,7 @@ import (
 )
 
 // MCPConnectionID is the public argument for the advertised connection.
-const MCPConnectionID = "connection_id"
+const MCPConnectionID = toolcatalog.ConnectionIDArgument
 
 const mcpInputArgument = "input"
 
@@ -27,7 +27,7 @@ func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
 // stream and an open-ui action are never offered. Like toolcatalog.Eligible it authorizes nothing.
 func MCPConnectionActionEligible(d *sdkaction.Descriptor) bool {
 	return toolcatalog.Eligible(d) && (d.Scope == sdkaction.ScopeConnection || d.Scope == sdkaction.ScopePlugin) &&
-		d.Effect != sdkaction.EffectOpenUI && d.Presentation != nil && d.Presentation.Agent != nil && *d.Presentation.Agent
+		d.Effect != sdkaction.EffectOpenUI && toolcatalog.OptedIn(d)
 }
 
 func mcpResourceActionRequiresIncarnation(d *sdkaction.Descriptor) bool {

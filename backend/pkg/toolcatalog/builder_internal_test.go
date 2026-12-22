@@ -1,0 +1,568 @@
+package toolcatalog
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+)
+
+const (
+	fixturePlugin = "fixture-plugin"
+	otherPlugin   = "other-plugin"
+)
+
+// fakeSource is a source that a test changes between builds, and can hold in its inventory read.
+type fakeSource struct {
+	mu        sync.Mutex
+	plugins   map[string]string
+	inventory Inventory
+	// actions are the actions of a plugin by route: actions[plugin][connection].
+	actions map[string]map[string][]sdkaction.Descriptor
+	allowed map[string]bool
+	// hold, when set, keeps every inventory read until it is closed; entered is told of each read that is held.
+	hold    chan struct{}
+	entered chan struct{}
+
+	inventoryReads int
+	routes         []string
+}
+
+func newFakeSource() *fakeSource {
+	return &fakeSource{
+		plugins:   map[string]string{},
+		inventory: Inventory{Configured: map[string][]string{}, Connected: map[string][]string{}, Complete: true},
+		actions:   map[string]map[string][]sdkaction.Descriptor{},
+		allowed:   map[string]bool{},
+		entered:   make(chan struct{}, 1),
+	}
+}
+
+// add declares actions of a plugin with one connected connection, c1: the connection actions on c1 and the others on no route.
+func (s *fakeSource) add(plugin string, actions ...sdkaction.Descriptor) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plugins[plugin] = plugin
+	s.inventory.Configured[plugin] = []string{"c1"}
+	s.inventory.Connected[plugin] = []string{"c1"}
+	routes := map[string][]sdkaction.Descriptor{}
+	for _, d := range actions {
+		route := ""
+		if d.Scope == sdkaction.ScopeConnection {
+			route = "c1"
+		}
+		routes[route] = append(routes[route], d)
+	}
+	s.actions[plugin] = routes
+}
+
+func (s *fakeSource) Plugins(context.Context) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.plugins), nil
+}
+
+func (s *fakeSource) Inventory(context.Context) Inventory {
+	s.mu.Lock()
+	s.inventoryReads++
+	hold := s.hold
+	s.mu.Unlock()
+	if hold != nil {
+		select {
+		case s.entered <- struct{}{}:
+		default:
+		}
+		<-hold
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inventory
+}
+
+func (s *fakeSource) Actions(_ context.Context, plugin, connection string) ([]sdkaction.Descriptor, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if connection != "" {
+		s.routes = append(s.routes, plugin+"/"+connection)
+	}
+	return slices.Clone(s.actions[plugin][connection]), nil
+}
+
+func (s *fakeSource) BorrowAllowed(consumer, owner, connection string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.allowed[consumer+"/"+owner+"/"+connection]
+}
+
+func (s *fakeSource) holdReads() (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hold := make(chan struct{})
+	s.hold = hold
+	return func() {
+		s.mu.Lock()
+		s.hold = nil
+		s.mu.Unlock()
+		close(hold)
+	}
+}
+
+type fakeFamily struct {
+	mu      sync.Mutex
+	tools   []HostTool
+	changed func()
+}
+
+func (*fakeFamily) ID() string   { return "omniview" }
+func (*fakeFamily) Name() string { return "Omniview" }
+
+func (f *fakeFamily) Tools() []HostTool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.tools)
+}
+
+func (f *fakeFamily) Subscribe(changed func()) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changed = changed
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.changed = nil
+	}
+}
+
+func (f *fakeFamily) set(tools ...HostTool) {
+	f.mu.Lock()
+	f.tools = tools
+	changed := f.changed
+	f.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+}
+
+func closedSchema() *sdkaction.Schema {
+	return &sdkaction.Schema{AdditionalProperties: new(false)}
+}
+
+func pluginAction(id string) sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: id, Label: "Label " + id, Description: "Does " + id + ". More words.", Scope: sdkaction.ScopePlugin,
+		Effect: sdkaction.EffectRead, ParamsSchema: closedSchema(), Presentation: &sdkaction.Presentation{Agent: new(true)},
+	}
+}
+
+func connectionAction(id string) sdkaction.Descriptor {
+	d := pluginAction(id)
+	d.Scope = sdkaction.ScopeConnection
+	return d
+}
+
+func hostFixture(id string) HostTool {
+	return HostTool{
+		Descriptor: sdkaction.Descriptor{
+			ID: id, Label: "Host " + id, Description: "Host tool.", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+			ParamsSchema: closedSchema(), Keywords: []string{"find"},
+		},
+		Handler: func(context.Context, json.RawMessage) (HostResult, error) { return HostResult{}, nil },
+	}
+}
+
+func newBuilder(t *testing.T, source Source, families ...HostTools) *Builder {
+	t.Helper()
+	b := New(Options{Source: source, Families: families})
+	t.Cleanup(b.Close)
+	return b
+}
+
+func ids(entries []*Entry) []string {
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, entry.ID)
+	}
+	return out
+}
+
+func byID(t *testing.T, snapshot Snapshot, id string) *Entry {
+	t.Helper()
+	for _, entry := range snapshot.Entries {
+		if entry.ID == id {
+			return entry
+		}
+	}
+	require.FailNow(t, "no entry "+id, "%v", ids(snapshot.Entries))
+	return nil
+}
+
+func TestABuildIndexesTheThreeLanes(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"), connectionAction("drain"))
+	b := newBuilder(t, source, &fakeFamily{tools: []HostTool{hostFixture("omniview/graph.find.v1")}})
+	b.Build(t.Context())
+
+	snapshot := b.Snapshot()
+	require.Equal(t, []string{
+		"omniview/graph.find.v1", "fixture-plugin/connection-action/drain", "fixture-plugin/plugin-action/check",
+	}, ids(snapshot.Entries))
+	assert.Equal(t, uint64(1), snapshot.Generation)
+	assert.True(t, snapshot.Changed)
+	assert.Empty(t, snapshot.Omitted)
+	assert.Equal(t, map[string]string{fixturePlugin: fixturePlugin}, snapshot.Plugins)
+
+	drain := byID(t, snapshot, "fixture-plugin/connection-action/drain")
+	assert.Equal(t, LaneConnectionAction, drain.Lane)
+	assert.Equal(t, fixturePlugin, drain.Plugin)
+	assert.Equal(t, "drain", drain.Name)
+	assert.Equal(t, "Label drain", drain.Title)
+	assert.Equal(t, "Does drain.", drain.Summary)
+	assert.Equal(t, []string{"c1"}, drain.Connections)
+	assert.Equal(t, "fixture-plugin/drain", drain.PolicyKey)
+	assert.Equal(t, sdkaction.ScopeConnection, drain.Scope)
+	assert.Equal(t, uint64(1), drain.Generation)
+	assert.False(t, drain.TrustedRead, "an action that declares read is not a trusted read")
+	assert.True(t, drain.Hints.ReadOnly)
+	digest, err := sdkaction.DescriptorDigest(connectionAction("drain"))
+	require.NoError(t, err)
+	assert.Equal(t, digest, drain.Digest)
+
+	check := byID(t, snapshot, "fixture-plugin/plugin-action/check")
+	assert.Empty(t, check.Connections)
+	assert.False(t, check.TrustedRead)
+
+	find := byID(t, snapshot, "omniview/graph.find.v1")
+	assert.Equal(t, LaneHost, find.Lane)
+	assert.Equal(t, "omniview", find.Plugin)
+	assert.Equal(t, "graph.find.v1", find.Name)
+	assert.Equal(t, "omniview/graph.find.v1", find.PolicyKey)
+	assert.Equal(t, []string{"find"}, find.Keywords)
+	assert.True(t, find.TrustedRead)
+}
+
+func TestAnEntryGivesACopyOfItsDescriptor(t *testing.T) {
+	source := newFakeSource()
+	declared := pluginAction("check")
+	declared.Keywords = []string{"probe"}
+	source.add(fixturePlugin, declared)
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	entry := byID(t, b.Snapshot(), "fixture-plugin/plugin-action/check")
+	got, ok := entry.Descriptor()
+	require.True(t, ok)
+	require.Equal(t, declared, got)
+	got.Keywords[0] = "changed"
+	got.Presentation.Agent = new(false)
+	again, _ := entry.Descriptor()
+	require.Equal(t, []string{"probe"}, again.Keywords)
+	require.True(t, *again.Presentation.Agent)
+}
+
+func TestASignalDuringABuildCausesExactlyOneMoreBuild(t *testing.T) {
+	source := newFakeSource()
+	release := source.holdReads()
+	b := newBuilder(t, source)
+	var generations atomic.Int64
+	b.Subscribe(func(Snapshot) { generations.Add(1) })
+	b.Request()
+	<-source.entered
+	for range 100 {
+		b.Request()
+	}
+	release()
+	b.wg.Wait()
+	assert.Equal(t, 2, source.inventoryReads)
+	assert.Equal(t, int64(2), generations.Load())
+}
+
+func TestAChangeInOnePluginKeepsTheEntriesOfTheOthers(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"), pluginAction("keep"))
+	source.add(otherPlugin, pluginAction("check"))
+	b := newBuilder(t, source)
+	var changed []bool
+	b.Subscribe(func(s Snapshot) { changed = append(changed, s.Changed) })
+	b.Build(t.Context())
+	before := b.Snapshot()
+
+	b.Build(t.Context())
+	same := b.Snapshot()
+	require.Equal(t, uint64(2), same.Generation)
+	require.False(t, same.Changed)
+	require.Equal(t, before.Entries, same.Entries)
+	for i := range before.Entries {
+		require.Same(t, before.Entries[i], same.Entries[i])
+	}
+
+	moved := pluginAction("check")
+	moved.Label = "Moved"
+	source.add(fixturePlugin, moved, pluginAction("keep"))
+	b.Build(t.Context())
+	after := b.Snapshot()
+	require.True(t, after.Changed)
+	require.Same(t, byID(t, before, "other-plugin/plugin-action/check"), byID(t, after, "other-plugin/plugin-action/check"))
+	require.Same(t, byID(t, before, "fixture-plugin/plugin-action/keep"), byID(t, after, "fixture-plugin/plugin-action/keep"))
+	rebuilt := byID(t, after, "fixture-plugin/plugin-action/check")
+	require.Equal(t, "Moved", rebuilt.Title)
+	require.Equal(t, uint64(3), rebuilt.Generation)
+	require.Equal(t, []bool{true, false, true}, changed)
+}
+
+func TestAChangedConnectionSetReplacesTheEntryAndKeepsTheOld(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	before := byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain")
+	source.inventory.Connected = map[string][]string{fixturePlugin: {"c2", "c1"}}
+	b.Build(t.Context())
+	after := byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain")
+	require.Equal(t, []string{"c1", "c2"}, after.Connections)
+	require.Equal(t, []string{"c1"}, before.Connections, "a published entry does not change")
+	require.Equal(t, before.Title, after.Title)
+}
+
+func TestAHostChangeIsPublishedBeforeItsCallbackReturns(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"))
+	family := &fakeFamily{}
+	b := newBuilder(t, source, family)
+	b.Build(t.Context())
+	var seen []string
+	b.Subscribe(func(s Snapshot) { seen = ids(s.Entries) })
+
+	release := source.holdReads()
+	done := make(chan struct{})
+	go func() { defer close(done); b.Build(context.Background()) }()
+	<-source.entered
+
+	family.set(hostFixture("omniview/graph.find.v1"))
+	want := []string{"omniview/graph.find.v1", "fixture-plugin/plugin-action/check"}
+	assert.Equal(t, want, ids(b.Snapshot().Entries))
+	assert.Equal(t, want, seen)
+
+	family.set()
+	assert.Equal(t, want[1:], ids(b.Snapshot().Entries), "a removed host tool is gone while a read is held")
+	assert.Equal(t, want[1:], seen)
+
+	release()
+	<-done
+	b.wg.Wait()
+	assert.Equal(t, want[1:], ids(b.Snapshot().Entries))
+}
+
+func TestSubscribersSeeTheGenerationsInOrderOneAtATime(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"))
+	family := &fakeFamily{}
+	b := newBuilder(t, source, family)
+	var running atomic.Int32
+	var last uint64
+	b.Subscribe(func(s Snapshot) {
+		assert.Equal(t, int32(1), running.Add(1))
+		assert.Greater(t, s.Generation, last)
+		last = s.Generation
+		running.Add(-1)
+	})
+	var group sync.WaitGroup
+	for i := range 4 {
+		group.Add(3)
+		go func() { defer group.Done(); b.Build(context.Background()) }()
+		go func() { defer group.Done(); b.Request() }()
+		go func() { defer group.Done(); family.set(hostFixture("omniview/fixture.t" + strconv.Itoa(i) + ".v1")) }()
+	}
+	group.Wait()
+	b.wg.Wait()
+	require.Equal(t, last, b.Snapshot().Generation)
+}
+
+func TestAStoppedSubscriberIsNotCalled(t *testing.T) {
+	b := newBuilder(t, newFakeSource())
+	calls := 0
+	stop := b.Subscribe(func(Snapshot) { calls++ })
+	b.Build(t.Context())
+	stop()
+	b.Build(t.Context())
+	require.Equal(t, 1, calls)
+}
+
+func TestCloseReturnsOnlyAfterTheCallbacksEnded(t *testing.T) {
+	family := &fakeFamily{}
+	b := New(Options{Source: newFakeSource(), Families: []HostTools{family}})
+	entered, release := make(chan struct{}), make(chan struct{})
+	var ended atomic.Bool
+	b.Subscribe(func(Snapshot) {
+		close(entered)
+		<-release
+		ended.Store(true)
+	})
+	b.Request()
+	<-entered
+	closed := make(chan struct{})
+	go func() { defer close(closed); b.Close() }()
+	<-b.ctx.Done()
+	close(release)
+	<-closed
+	require.True(t, ended.Load())
+
+	generation := b.Snapshot().Generation
+	b.Request()
+	b.Build(t.Context())
+	family.set(hostFixture("omniview/graph.find.v1"))
+	b.wg.Wait()
+	require.Equal(t, generation, b.Snapshot().Generation, "a closed builder publishes nothing")
+	b.Close()
+}
+
+func TestABuildWhoseContextEndsPublishesNothing(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"))
+	b := newBuilder(t, source)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	b.Build(ctx)
+	require.Zero(t, b.Snapshot().Generation)
+}
+
+func TestAPartialInventoryKeepsTheLastReadinessOnce(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	source.inventory.Connected[fixturePlugin] = []string{"c1", "c2"}
+	source.inventory.Configured[fixturePlugin] = []string{"c1", "c2"}
+	b := newBuilder(t, source)
+	connections := func() []string {
+		b.Build(t.Context())
+		return byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain").Connections
+	}
+	require.Equal(t, []string{"c1", "c2"}, connections())
+
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}, Transient: true}
+	assert.Equal(t, []string{"c1"}, connections(), "only the profiles still listed")
+	assert.Empty(t, connections(), "readiness is reused once")
+
+	source.inventory = Inventory{
+		Configured: map[string][]string{fixturePlugin: {"c1"}}, Connected: map[string][]string{fixturePlugin: {"c1"}}, Complete: true,
+	}
+	assert.Equal(t, []string{"c1"}, connections())
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}}
+	assert.Empty(t, connections(), "a failure that does not pass keeps nothing")
+}
+
+func TestABorrowedRouteIsReadOnlyWhenTheHostAllowsIt(t *testing.T) {
+	source := newFakeSource()
+	borrowing := connectionAction("sync")
+	borrowing.ConnectionOwner = otherPlugin
+	source.plugins = map[string]string{fixturePlugin: fixturePlugin}
+	source.actions[fixturePlugin] = map[string][]sdkaction.Descriptor{"lent": {borrowing}, "stopped": {borrowing}, "blocked": {borrowing}}
+	source.inventory.Lent = []Loan{
+		{Consumer: fixturePlugin, Owner: otherPlugin, Connection: "stopped"},
+		{Consumer: fixturePlugin, Owner: otherPlugin, Connection: "blocked", Started: true},
+		{Consumer: fixturePlugin, Owner: otherPlugin, Connection: "lent", Started: true},
+		{Consumer: otherPlugin, Owner: fixturePlugin, Connection: "other", Started: true},
+	}
+	source.allowed[fixturePlugin+"/"+otherPlugin+"/stopped"] = true
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	require.Empty(t, source.routes, "no id that the host did not allow reaches a plugin")
+	require.Empty(t, b.Snapshot().Entries)
+
+	source.allowed[fixturePlugin+"/"+otherPlugin+"/lent"] = true
+	b.Build(t.Context())
+	require.Equal(t, []string{"fixture-plugin/lent"}, source.routes)
+	entry := byID(t, b.Snapshot(), "fixture-plugin/connection-action/sync")
+	assert.Equal(t, otherPlugin, entry.Owner)
+	assert.Equal(t, []string{"blocked", "lent", "stopped"}, entry.Connections, "not filtered by policy")
+}
+
+func TestARefusedToolHasNoEntry(t *testing.T) {
+	collides := connectionAction("target")
+	collides.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"connection_id": {Type: sdkaction.SchemaString}}}
+	badID := pluginAction("Bad-ID")
+	hidden := pluginAction("hidden")
+	hidden.Hidden = true
+	unasked := pluginAction("unasked")
+	unasked.Presentation = nil
+	refusing := connectionAction("refusing")
+	refusing.Presentation = &sdkaction.Presentation{Agent: new(false)}
+	twice := pluginAction("twice")
+	again := connectionAction("twice")
+	noHandler := hostFixture("omniview/fixture.silent.v1")
+	noHandler.Handler = nil
+
+	source := newFakeSource()
+	source.add(fixturePlugin, collides, badID, hidden, unasked, refusing, twice, again, pluginAction("fine"))
+	source.add("omniview", pluginAction("imposter"))
+	family := &fakeFamily{tools: []HostTool{
+		noHandler, hostFixture("plain_id"), hostFixture(HostDeleteID),
+		hostFixture("omniview/fixture.major.v1"), hostFixture("omniview/fixture.major.v2"),
+		hostFixture("omniview/fixture.same.v1"), hostFixture("omniview/fixture.same.v1"),
+		hostFixture("omniview/fixture.fine.v1"),
+	}}
+	b := newBuilder(t, source, family)
+	b.Build(t.Context())
+	require.Equal(t, []string{"omniview/fixture.fine.v1", "fixture-plugin/plugin-action/fine"}, ids(b.Snapshot().Entries))
+	require.Empty(t, b.Snapshot().Omitted, "a refusal is not a limit")
+}
+
+func TestARefusedToolStaysRefusedOnTheNextBuild(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("twice"), pluginAction("fine"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	require.Len(t, b.Snapshot().Entries, 2)
+	source.add(fixturePlugin, pluginAction("twice"), connectionAction("twice"), pluginAction("fine"))
+	b.Build(t.Context())
+	require.Equal(t, []string{"fixture-plugin/plugin-action/fine"}, ids(b.Snapshot().Entries))
+}
+
+func TestTheConnectionsOfAnEntryAreCut(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.limits.connections = 2
+	source.inventory.Connected[fixturePlugin] = []string{"c2", "c1"}
+	b.Build(t.Context())
+	entry := byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain")
+	require.Equal(t, []string{"c1", "c2"}, entry.Connections)
+	require.Zero(t, entry.MoreConnections)
+
+	source.inventory.Connected[fixturePlugin] = []string{"c3", "c2", "c1"}
+	b.Build(t.Context())
+	entry = byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain")
+	require.Equal(t, []string{"c1", "c2"}, entry.Connections)
+	require.Equal(t, 1, entry.MoreConnections)
+}
+
+func TestTheEntryLimitsAreCounted(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("a"), pluginAction("b"))
+	source.add(otherPlugin, pluginAction("a"), pluginAction("b"))
+	family := &fakeFamily{tools: []HostTool{hostFixture("omniview/fixture.host.v1")}}
+	b := newBuilder(t, source, family)
+	b.limits.perPlugin, b.limits.total = 2, 5
+	b.Build(t.Context())
+	require.Len(t, b.Snapshot().Entries, 5)
+	require.Empty(t, b.Snapshot().Omitted)
+
+	source.add(fixturePlugin, pluginAction("c"), pluginAction("b"), pluginAction("a"))
+	b.Build(t.Context())
+	require.Equal(t, map[string]int{fixturePlugin: 1}, b.Snapshot().Omitted)
+	require.Equal(t, []string{
+		"omniview/fixture.host.v1", "fixture-plugin/plugin-action/a", "fixture-plugin/plugin-action/b",
+		"other-plugin/plugin-action/a", "other-plugin/plugin-action/b",
+	}, ids(b.Snapshot().Entries))
+
+	b.limits.total = 3
+	b.Build(t.Context())
+	require.Equal(t, map[string]int{fixturePlugin: 1, otherPlugin: 2}, b.Snapshot().Omitted)
+	require.Len(t, b.Snapshot().Entries, 3)
+}
