@@ -15,7 +15,7 @@ import (
 // pageApply is a page's runAction of the host's apply, through the window's Wails service, the real hub and this controller.
 func (f *applyFixture) pageApply(window context.Context, t *testing.T, service *actions.Service, input actions.ApplyRequest) error {
 	t.Helper()
-	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: input.Input})
+	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: input.Input, OperationID: pageNonce})
 	require.NoError(t, err)
 	_, err = service.Run(window, "p1", "run", string(encoded))
 	return err
@@ -78,7 +78,15 @@ func TestAWithdrawnPageApplyWritesNothing(t *testing.T) {
 // withdrawn before the person's yes.
 func pageWithdraw(window context.Context, t *testing.T, service *actions.Service, input actions.ApplyRequest) (bool, error) {
 	t.Helper()
-	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: resourcev2.Value{Kind: "null"}})
+	return pageWithdrawNonce(window, t, service, input, pageNonce)
+}
+
+// The window's nonce for one page apply: it is sent with the apply and repeated on its withdrawal.
+const pageNonce = "nonce-1"
+
+func pageWithdrawNonce(window context.Context, t *testing.T, service *actions.Service, input actions.ApplyRequest, nonce string) (bool, error) {
+	t.Helper()
+	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: resourcev2.Value{Kind: "null"}, OperationID: nonce})
 	require.NoError(t, err)
 	result, err := service.Run(window, "p1", "run-withdraw", string(encoded))
 	if err != nil {
@@ -109,6 +117,23 @@ func TestAPageApplyWithdrawnWhileAskedIsDeniedAndWritesNothing(t *testing.T) {
 	again, err := pageWithdraw(window, t, service, input)
 	require.NoError(t, err)
 	require.False(t, again)
+}
+
+// A withdrawal names the apply it withdraws by the window's nonce: a stale one, for an earlier apply of the same record, or none, withdraws nothing, and
+// the apply that is waiting is asked and runs.
+func TestAStaleWithdrawalWithdrawsNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	service, window := pageApplyService(t, f)
+	input := f.request(t, "r1", nil)
+	f.onAsk = func() {
+		for _, nonce := range []string{"nonce-0", ""} {
+			withdrawn, err := pageWithdrawNonce(window, t, service, input, nonce)
+			require.NoError(t, err)
+			require.False(t, withdrawn, nonce)
+		}
+	}
+	require.NoError(t, f.pageApply(window, t, service, input))
+	require.Len(t, f.mutations, 1)
 }
 
 // A withdrawal that comes after the person's yes withdraws nothing: the host says so, and the run answers its own outcome.

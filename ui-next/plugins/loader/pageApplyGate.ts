@@ -272,6 +272,9 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
     return denied;
   }
 
+  // A fresh nonce names this apply: sent with it, and repeated on its withdrawal, so that a withdrawal meant for an earlier apply of the same record matches nothing.
+  const operationId = crypto.randomUUID();
+  const named: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, operationId });
   const beforeSend = new AbortController();
   let sent = false;
   let moved = false;
@@ -289,8 +292,8 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
 
     // Sent: only the host can say whether it was written. It is asked to withdraw what the person has not approved, and the apply answers what came of it.
     withdrawing = true;
-    const { route, action, reference } = admission.request;
-    void transport.withdraw(Object.freeze({ route, action, reference, input: Object.freeze({ kind: 'null' }) }) as ActionRequest).catch(() => false);
+    const withdrawal: ActionRequest & { readonly operationId: string } = Object.freeze({ ...admission.request, input: Object.freeze({ kind: 'null' }), operationId });
+    void transport.withdraw(withdrawal).catch(() => false);
   };
 
   const stop = () => {
@@ -305,7 +308,7 @@ export async function runPageRequest(pluginID: string, request: unknown, signal:
   }
 
   try {
-    const outcome = await transport.apply(admission.request, beforeSend.signal, {
+    const outcome = await transport.apply(named, beforeSend.signal, {
       current: () => {
         moved ||= !admission.current();
         return !moved;

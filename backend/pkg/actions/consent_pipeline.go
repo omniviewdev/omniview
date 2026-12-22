@@ -127,6 +127,9 @@ type pendingConsent struct {
 	done     sync.Once
 	// committed is set by commit, under the hub's consent lock: after it, the work was dispatched and nothing withdraws it.
 	committed bool
+	// refused is set, under the same lock, when the question was answered with anything but a yes (a decline, an expiry, a failure to ask): that answer
+	// stands, with its own class, and nothing withdraws it.
+	refused bool
 }
 
 type consentDispatchKey struct{}
@@ -199,7 +202,7 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.consentMu.Unlock()
 
 	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false}, nil
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false}, nil
 }
 
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
@@ -265,12 +268,20 @@ func (p *pendingConsent) commit() error {
 	return nil
 }
 
-// withdraw revokes the question and the work it gates, unless the work was already committed: it says whether it withdrew. It takes the lock that commit
-// takes, so the work is either committed or withdrawn, never both.
+// answered marks the question answered. Anything but a yes stands as the answer: a withdrawal after it withdraws nothing. A yes can still be withdrawn
+// until the work is committed (during the recheck and the fence), and nothing is written then.
+func (p *pendingConsent) answered(yes bool) {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	p.refused = p.refused || !yes
+}
+
+// withdraw revokes the question and the work it gates, unless the work was already committed or the question was answered with anything but a yes: it says
+// whether it withdrew. It takes the lock that commit takes, so the work is either committed or withdrawn, never both.
 func (p *pendingConsent) withdraw() bool {
 	p.hub.consentMu.Lock()
 	defer p.hub.consentMu.Unlock()
-	if p.committed {
+	if p.committed || p.refused {
 		return false
 	}
 	p.unlink()

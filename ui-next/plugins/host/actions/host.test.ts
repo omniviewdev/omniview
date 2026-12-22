@@ -819,18 +819,24 @@ function applyWindow() {
   return { ...harness, record, apply, sent, send, host, withdrawals };
 }
 
+/** The nonce the window sent with an apply (its operation id). */
+const nonceOf = (request: unknown): unknown => typeof request === 'object' && request !== null && 'operationId' in request ? request.operationId : undefined;
+
 it('sends a page\'s apply of the record on screen as the window built it, and refuses any other', async () => {
   const { actions, open, record, apply, send, sent } = applyWindow();
   const place = open('north');
   actions.publish({}, place, { instance: record('a'), current: () => true });
   await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toEqual({ status: 'ok', value: { kind: 'null' } });
-  expect(sent[0]).toEqual({ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: apply().input });
+  // The window names each apply with a fresh nonce of its own, which a withdrawal repeats.
+  expect(sent[0]).toEqual({ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: apply().input, operationId: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/) });
   expect(Object.isFrozen(sent[0])).toBe(true);
+  await expect(runPageRequest(owner.id, apply(), new AbortController().signal, send)).resolves.toMatchObject({ status: 'ok' });
+  expect(nonceOf(sent[1])).not.toBe(nonceOf(sent[0]));
   for (const [plugin, request] of [['other', apply()], [owner.id, apply('a', 'south')], [owner.id, apply('b')], [owner.id, apply('a', 'north', 'second')]] as const) {
     await expect(runPageRequest(plugin, request, new AbortController().signal, send)).resolves.toEqual({ status: 'denied' });
   }
 
-  expect(send.apply).toHaveBeenCalledOnce();
+  expect(send.apply).toHaveBeenCalledTimes(2);
 });
 
 it('uses the record as it was published: a page that changes its published object in place names nothing new', async () => {
@@ -913,8 +919,8 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
     const outcome = runPageRequest(owner.id, apply(), new AbortController().signal, send);
     await asked;
     open('south');
-    // The window asks the host to withdraw what it has not been told yes to, naming the record and no document.
-    expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' } }]);
+    // The window asks the host to withdraw what it has not been told yes to, naming the record, no document, and the nonce of this apply.
+    expect(withdrawals).toEqual([{ route: { connection: 'north' }, action: APPLY_ACTION, reference: record('a').reference, input: { kind: 'null' }, operationId: nonceOf(sent[0]) }]);
     answer(hostSays);
     await expect(outcome).resolves.toEqual(expected);
     for (const stop of stops.splice(0).reverse()) {

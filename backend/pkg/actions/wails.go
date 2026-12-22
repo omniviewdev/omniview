@@ -57,7 +57,7 @@ type wailsController interface {
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
-	WithdrawPageApply(context.Context, string, ApplyRequest) (bool, error)
+	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error

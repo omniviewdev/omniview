@@ -274,7 +274,7 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	defer consent.pending.end()
 	// The question lists what the preview lists. What the diff or the preview's bound left out is counted.
 	omitted := diff.omitted + diff.unshown + len(diff.changes) - len(preview.Changes)
-	err = h.askApply(consent.pending.ctx, plan, request, preview.Changes, omitted)
+	err = h.askApply(consent.pending, plan, request, preview.Changes, omitted)
 	if err == nil {
 		err = plan.Recheck(consent.pending.ctx)
 	}
@@ -380,7 +380,7 @@ func applyPageOf(ctx context.Context, target invocation.Target) string {
 }
 
 // askApply puts the question to the person. It always carries the change list, host-built and bounded, marked as not checked by the server.
-func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.MutationRequest, changes []sdkaction.Change, omitted int) error {
+func (h *Hub) askApply(pending *pendingConsent, plan ApplyPlan, request resourcev2.MutationRequest, changes []sdkaction.Change, omitted int) error {
 	caller, _ := invocation.FromContext(plan.Context)
 	target := caller.Target()
 	encoded, err := request.Input.MarshalJSON()
@@ -410,7 +410,9 @@ func (h *Hub) askApply(ctx context.Context, plan ApplyPlan, request resourcev2.M
 	reason.Changes, reason.OmittedChanges = applyConsentChanges(changes)
 	reason.OmittedChanges += omitted
 	confirmation.Context = &reason
-	return h.askApprover(ctx, confirmation)
+	err = h.askApprover(pending.ctx, confirmation)
+	pending.answered(err == nil)
+	return err
 }
 
 // PreviewNativeApply answers what an apply would change, for an admitted window, without asking, recording or writing: the host's own diff of the stored

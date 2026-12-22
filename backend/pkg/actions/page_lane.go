@@ -102,7 +102,7 @@ func readLaneRefusal() error {
 // the page reads it as it reads every other refusal.
 func requirePageRequest(lane string, request resourcev2.ActionRequest) error {
 	if lane == laneRun && request.Action == ApplyActionID {
-		if request.Scope() != sdkaction.ScopeInstance || request.OperationID != "" || request.ExpectedDescriptor != nil || request.DelegationToken != nil {
+		if request.Scope() != sdkaction.ScopeInstance || request.ExpectedDescriptor != nil || request.DelegationToken != nil {
 			return resourcev2.NewError(actionForbiddenCode, pageApplyRefusal)
 		}
 		return nil
@@ -192,7 +192,7 @@ func (s *Service) runPageWithdraw(ctx context.Context, principal invocation.Prin
 	if err := requirePageRequest(laneRun, request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	withdrawn, err := s.controller.WithdrawPageApply(withPageLane(ctx, laneRun, principal), pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input})
+	withdrawn, err := s.controller.WithdrawPageApply(withPageLane(ctx, laneRun, principal), pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}, request.OperationID)
 	if err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
@@ -207,6 +207,7 @@ func (s *Service) runPageApply(ctx context.Context, principal invocation.Princip
 	if err := s.requireHostWindow(ctx, principal); err != nil {
 		return RunResult{}, err
 	}
+	ctx = context.WithValue(ctx, pageApplyNonceKey{}, request.OperationID)
 	if _, err := s.controller.RunApply(ctx, pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}); err != nil {
 		return RunResult{}, classifyRunError(err, false)
 	}
@@ -291,14 +292,18 @@ func pageDenied(text string) error {
 	return denied
 }
 
-// pageApplyFlight is a page's apply in flight: the question it waits on, once it is asked, and whether the window withdrew it.
+// pageApplyFlight is a page's apply in flight: the window's nonce for it, the question it waits on once it is asked, and whether the window withdrew it.
 type pageApplyFlight struct {
 	mu        sync.Mutex
+	nonce     string
 	pending   *pendingConsent
 	withdrawn bool
 }
 
 type pageApplyFlightKey struct{}
+
+// pageApplyNonceKey holds the window's nonce for a page's apply (its operation id): a withdrawal names the apply by it.
+type pageApplyNonceKey struct{}
 
 // attach gives the flight its question. A flight the window withdrew before the question was asked withdraws it at once.
 func (f *pageApplyFlight) attach(pending *pendingConsent) {
@@ -334,7 +339,7 @@ type pageApplyFlights struct {
 }
 
 // begin holds the place of a page's apply of a resource, or says that one is already waiting.
-func (a *pageApplyFlights) begin(key pageDeclineKey) (*pageApplyFlight, func(), bool) {
+func (a *pageApplyFlights) begin(key pageDeclineKey, nonce string) (*pageApplyFlight, func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if _, waiting := a.flights[key]; waiting {
@@ -343,7 +348,7 @@ func (a *pageApplyFlights) begin(key pageDeclineKey) (*pageApplyFlight, func(), 
 	if a.flights == nil {
 		a.flights = map[pageDeclineKey]*pageApplyFlight{}
 	}
-	flight := &pageApplyFlight{mu: sync.Mutex{}, pending: nil, withdrawn: false}
+	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false}
 	a.flights[key] = flight
 	return flight, func() {
 		a.mu.Lock()
@@ -352,21 +357,22 @@ func (a *pageApplyFlights) begin(key pageDeclineKey) (*pageApplyFlight, func(), 
 	}, true
 }
 
-func (a *pageApplyFlights) withdraw(key pageDeclineKey) bool {
+// withdraw withdraws the apply of the key that the window named by its nonce. A stale nonce (of an earlier apply of the same record) or none matches nothing.
+func (a *pageApplyFlights) withdraw(key pageDeclineKey, nonce string) bool {
 	a.mu.Lock()
 	flight := a.flights[key]
 	a.mu.Unlock()
-	return flight != nil && flight.withdraw()
+	return flight != nil && nonce != "" && flight.nonce == nonce && flight.withdraw()
 }
 
-// WithdrawPageApply withdraws the calling window's page apply of one resource, unless the person already approved it, and says whether it did. Nothing in
-// flight is a withdrawal of nothing.
-func (h *Hub) WithdrawPageApply(ctx context.Context, pluginID string, input ApplyRequest) (bool, error) {
+// WithdrawPageApply withdraws the calling window's page apply of one resource, named by the window's nonce for it, unless the person's answer already
+// stands (anything but a yes) or the work was committed, and says whether it did. Nothing in flight, or another apply, is a withdrawal of nothing.
+func (h *Hub) WithdrawPageApply(ctx context.Context, pluginID string, input ApplyRequest, nonce string) (bool, error) {
 	key, named := pageDeclineKeyOf(ctx, pluginID, resourcev2.ActionRequest{
 		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: ApplyActionID, Input: input.Input, OperationID: "", ExpectedDescriptor: nil,
 		DelegationToken: nil,
 	})
-	return named && h.pageApplies.withdraw(key), nil
+	return named && h.pageApplies.withdraw(key, nonce), nil
 }
 
 // pageApply is RunNativeApply for a page's run: a decline is remembered and the same apply is denied without a question for a while, and an expired question is a
@@ -385,7 +391,8 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	if named {
 		var release func()
 		var ok bool
-		if flight, release, ok = h.pageApplies.begin(key); !ok {
+		nonce, _ := ctx.Value(pageApplyNonceKey{}).(string)
+		if flight, release, ok = h.pageApplies.begin(key, nonce); !ok {
 			return none, resourcev2.NewError("RESOURCE_LIMIT", pageApplyWaiting)
 		}
 		defer release()

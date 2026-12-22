@@ -214,12 +214,17 @@ func TestRunLaneDoesNotAskAgainAfterADeclineForAWhile(t *testing.T) {
 
 type pageLaneController struct {
 	wailsController
-	action func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
-	apply  func(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	action   func(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	apply    func(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	withdraw func(context.Context, string, ApplyRequest, string) (bool, error)
 }
 
 func (c pageLaneController) RunApply(ctx context.Context, pluginID string, request ApplyRequest) (sdkactivity.Record, error) {
 	return c.apply(ctx, pluginID, request)
+}
+
+func (c pageLaneController) WithdrawPageApply(ctx context.Context, pluginID string, request ApplyRequest, nonce string) (bool, error) {
+	return c.withdraw(ctx, pluginID, request, nonce)
 }
 
 func (c pageLaneController) Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -321,8 +326,12 @@ func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
 			reached = append(reached, "apply "+triple)
 			return sdkactivity.Record{ID: "run-1"}, nil
 		},
+		withdraw: func(context.Context, string, ApplyRequest, string) (bool, error) {
+			reached = append(reached, "withdraw "+triple)
+			return false, nil
+		},
 	})
-	for _, lane := range []string{laneRun, laneRead} {
+	for _, lane := range []string{laneRun, laneRead, laneRunWithdraw} {
 		for _, action := range []string{"restart", ApplyActionID, DeleteActionID, "omniview/anything.at.all"} {
 			for target, mutate := range pageLaneTargets(t) {
 				triple = lane + " " + action + " " + target
@@ -340,12 +349,45 @@ func TestPageLanesAdmitExactlyOneHostTriple(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{
 		"action run restart instance", "action run restart type", "action read restart instance", "action read restart type",
-		"apply run " + ApplyActionID + " instance",
+		"apply run " + ApplyActionID + " instance", "withdraw run-withdraw " + ApplyActionID + " instance",
 	}, reached)
 }
 
-// A page's apply names the resource, its route and its input, and nothing else: an operation id, a descriptor it expects or a delegation is refused, not
-// dropped, before the controller (as the window's preview does).
+// A page's apply can be withdrawn until the person answers it: a decline or an expiry keeps its own class (and the decline memory), and after the work
+// is committed nothing withdraws it. A yes that is not yet committed can still be withdrawn: the recheck and the fence come after it, and nothing is written.
+func TestAWithdrawalAfterTheAnswerWithdrawsNothing(t *testing.T) {
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: Source{}}, nil)
+	t.Cleanup(func() { stopBulkTestHub(hub) })
+	flightOf := func() (*pageApplyFlight, *pendingConsent) {
+		pending, err := hub.beginConsent(t.Context(), t.Context())
+		require.NoError(t, err)
+		t.Cleanup(pending.end)
+		flight := &pageApplyFlight{}
+		flight.attach(pending)
+		return flight, pending
+	}
+
+	asked, pending := flightOf()
+	require.True(t, asked.withdraw(), "a question not yet answered is withdrawn")
+	require.Error(t, pending.ctx.Err())
+
+	declined, pending := flightOf()
+	pending.answered(false)
+	require.False(t, declined.withdraw(), "a decline or an expiry stays the person's answer")
+	require.NoError(t, pending.ctx.Err())
+
+	approved, pending := flightOf()
+	pending.answered(true)
+	require.True(t, approved.withdraw(), "a yes is withdrawn until the work is committed")
+
+	committed, pending := flightOf()
+	pending.answered(true)
+	require.NoError(t, pending.commit())
+	require.False(t, committed.withdraw())
+}
+
+// A page's apply names the resource, its route, its input and the window's nonce for it (its operation id), and nothing else: a descriptor it expects or a
+// delegation is refused, not dropped, before the controller (as the window's preview does).
 func TestRunLaneRefusesAnApplyThatCarriesMore(t *testing.T) {
 	var calls atomic.Int32
 	service, ctx, _ := newWailsLaneFixture(t, pageLaneController{apply: func(context.Context, string, ApplyRequest) (sdkactivity.Record, error) {
@@ -353,7 +395,6 @@ func TestRunLaneRefusesAnApplyThatCarriesMore(t *testing.T) {
 		return sdkactivity.Record{ID: "run-1"}, nil
 	}})
 	for name, mutate := range map[string]func(*resourcev2.ActionRequest){
-		"operation": func(r *resourcev2.ActionRequest) { r.OperationID = "op-1" },
 		"descriptor": func(r *resourcev2.ActionRequest) {
 			r.ExpectedDescriptor = &sdkaction.Descriptor{ID: ApplyActionID, Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
 		},
