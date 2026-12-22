@@ -75,7 +75,7 @@ export type GraphSceneNode = {
   readonly findings?: CanvasNode['findings'];
   /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
   /**
-   * The members of a stack or summary: how many need attention or failed (`affected`), and how many are `present` (`observed`), of `total`. `role` is the worst of their roles; it is absent when no member has a role, and when
+   * The members of a stack or summary: how many need attention or failed (`affected`), and how many are `present` (`observed`), of `total`. There is none unless a member carries a status. `role` is the worst of their roles; it is absent when no member has a role, and when
    * the worst is healthy, running, stopped or info but not every member has a role.
    */
   readonly rollup?: { readonly role?: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };

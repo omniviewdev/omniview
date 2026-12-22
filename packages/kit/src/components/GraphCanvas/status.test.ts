@@ -62,10 +62,17 @@ describe('status observations', () => {
     expect(graphStatus(model(whole), shape)!.rollups.get(shape.holder.get('app')!)).toEqual({ role: 'healthy', affected: 0, observed: 5, total: 5 });
   });
 
-  it('says that a fold was only partly observed even where no member has a verdict', () => {
-    const nodes = Array.from({ length: 12 }, (_, i) => node(`m${String(i).padStart(2, '0')}`, { groupId: 'g', state: i < 6 ? 'present' : 'last-seen' }));
+  it('says that a fold was only partly observed where a member has a status word, and says nothing of a fold without any status', () => {
+    const states = (i: number) => (i < 4 ? 'present' : i < 8 ? 'removed' : 'last-seen');
+    const nodes = Array.from({ length: 12 }, (_, i) => node(`m${String(i).padStart(2, '0')}`, { groupId: 'g', state: states(i) }));
     const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
-    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('m00')!)).toEqual({ affected: 0, observed: 6, total: 12 });
+    expect(graphStatus(model(nodes), shape)).toBeUndefined();
+    // Another part of the graph having a status says nothing of this fold.
+    const beside = [...nodes, observed('other', 'error')];
+    const shaped = shapeGraph({ nodes: beside, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
+    expect(graphStatus(model(beside), shaped)!.rollups.size).toBe(0);
+    const worded = nodes.map((item, i) => (i === 0 ? { ...item, status: { label: 'Waiting' } } : item));
+    expect(graphStatus(model(worded), shape)?.rollups.get(shape.holder.get('m00')!)).toEqual({ affected: 0, observed: 4, total: 12 });
   });
 
   it('counts only siblings in a stack, all originals in a closed frame and reads replacements through the same fold', () => {

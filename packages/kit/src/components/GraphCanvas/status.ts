@@ -59,6 +59,7 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     let affected = 0;
     let observed = 0;
     let judged = 0;
+    let worded = false;
     let role: StatusRole | undefined;
     for (const member of members) {
       if (stack && leaves?.has(member)) {
@@ -72,7 +73,9 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
         observed += 1;
       }
 
-      const known = nodeStatus(node)?.role;
+      const status = nodeStatus(node);
+      worded ||= status !== undefined;
+      const known = status?.role;
       if (known !== undefined) {
         judged += 1;
         role = worse(role, known);
@@ -83,7 +86,8 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       }
     }
 
-    if (role !== undefined || observed < total) {
+    // With no status at all, as with live status off, the fold has nothing to say of its members.
+    if (worded && (role !== undefined || observed < total)) {
       // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
       const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
       rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, observed, total });
@@ -373,18 +377,13 @@ export function graphStatus(originals: GraphModel, shaped?: ShapedGraph, spine: 
     }
   }
 
-  const folded = shaped !== undefined && shaped.members.size > 0;
-  if (!hasNode && facts === undefined && !folded) {
+  if (!hasNode && facts === undefined) {
     return undefined;
   }
 
   const originalEdges = facts ?? new Map<string, EdgeStatus>();
   const leaves = stackLeaves(shaped);
-  // A fold that was only partly observed says so even where nothing has a verdict.
-  const rollups = folded ? rollupsOf(originals, shaped, leaves) : new Map<string, Rollup>();
-  if (!hasNode && facts === undefined && rollups.size === 0) {
-    return undefined;
-  }
+  const rollups = hasNode && shaped !== undefined && shaped.members.size > 0 ? rollupsOf(originals, shaped, leaves) : new Map<string, Rollup>();
 
   const failures = hasFailure && originals.edges.length > 0 && spine.length > 0 ? failuresOf(originals, shaped, spine, ink, originalEdges) : new Map<string, Failures>();
   return { rollups, failures, originalEdges, edges: bundleStatuses(originals, shaped, originalEdges), stackLeaves: leaves };
