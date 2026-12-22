@@ -151,8 +151,8 @@ github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b h1:HxSRMZlGZ
 github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b/go.mod h1:DnVip7tpJSsgZymwfT+m1tnEVy3ivAjSMXPx12YrMkU=
 github.com/omniviewdev/grpc-go v1.85.1-0.20261221020036-f971715c210a h1:pWyS42wjyQb7CopZR4akWlROklcuMgbZlG9csg/vWbA=
 github.com/omniviewdev/grpc-go v1.85.1-0.20261221020036-f971715c210a/go.mod h1:0rQrOD58yjal/0EaVbGBANindixsCZNQPDV3VKtaKuQ=
-github.com/omniviewdev/plugin-sdk v0.61.0 h1:dffpq09fGDbx7/VqQ41rV+iCCYbSRq2aAA2OqSvlYpw=
-github.com/omniviewdev/plugin-sdk v0.61.0/go.mod h1:M7n6xmd4pS7kjn1dmodu5vZ6Tl9EdS6E7jzE9Ur6E7U=
+github.com/omniviewdev/plugin-sdk v0.62.0 h1:6sCoNiZZM0KalRYoKNwhBpWDeML9FgRxU31yqvSYGfw=
+github.com/omniviewdev/plugin-sdk v0.62.0/go.mod h1:tq6QQtWjus4rd5IcxbsT7R12qGipatYPsKlNDnHlrrQ=
 github.com/omniviewdev/registry v0.3.2-0.20261203214028-3cf677906ee9 h1:3d58HOq3jBIT9EXJnd/pxo8+9MgDJPF2hwt477Wj5qE=
 github.com/omniviewdev/registry v0.3.2-0.20261203214028-3cf677906ee9/go.mod h1:nbPuSHCJoj8dSr/vxBArvFQ0hKjM/7Hr5EV2RocKFd0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=

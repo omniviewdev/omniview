@@ -5,6 +5,7 @@
   "folders": {
     "host.tab": "Tabs",
     "host.panel": "Panels",
+    "host.sidebar": "Sidebar",
     "host.terminal": "Terminal",
     "host.search": "Command Palette",
     "host.settings": "Settings",
@@ -28,6 +29,7 @@
     "host.tab.jump.7": "Go to tab 7",
     "host.tab.jump.8": "Go to tab 8",
     "host.panel.toggle": "Toggle panel",
+    "host.sidebar.toggle": "Toggle sidebar",
     "host.panel.maximize": "Toggle maximized panel",
     "host.panel.session.close": "Close panel session",
     "host.panel.pane.left": "Focus pane to the left",
@@ -86,6 +88,7 @@
 
     { "command": "host.panel.toggle", "context": "global", "chord": "Mod+J", "menu": { "mac": "accelerator", "windows": "text" } },
     { "command": "host.panel.toggle", "context": "global", "chord": "Control+Alt+J", "alternate": true },
+    { "command": "host.sidebar.toggle", "context": "global", "chord": "Mod+B", "menu": { "mac": "accelerator", "windows": "text" } },
     { "command": "host.panel.maximize", "context": "global", "chord": "Mod+Shift+J", "platform": "mac", "menu": { "mac": "accelerator" } },
     { "command": "host.panel.maximize", "context": "global", "chord": "Control+Alt+Shift+J", "alternate": true, "menu": { "windows": "accelerator", "linux": "accelerator" } },
     { "command": "host.panel.session.close", "context": "panel", "chord": "Mod+W", "platform": "mac" },

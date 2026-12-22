@@ -1648,7 +1648,7 @@ describe('the commands', () => {
     expect(rows.filter((row) => row.context !== 'Tabs')).toEqual([
       { title: 'Toggle maximized panel', context: 'Panel', icon: 'external-link', shortcut: '⌘⇧J', command: 'host.panel.maximize', kind: 'command', state: 'available' },
       { title: 'Toggle panel', context: 'Panel', icon: 'panel-bottom', shortcut: '⌘J', command: 'host.panel.toggle', kind: 'command', state: 'available' },
-      { title: 'Toggle sidebar', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.toggle', kind: 'command', state: 'available' },
+      { title: 'Toggle sidebar', context: 'Sidebar', icon: 'panel-left', shortcut: '⌘B', command: 'host.sidebar.toggle', kind: 'command', state: 'available' },
       { title: 'Reset sidebar width', context: 'Sidebar', icon: 'panel-left', shortcut: undefined, command: 'host.sidebar.resetWidth', kind: 'command', state: 'available' },
       { title: 'Close window', context: 'Window', icon: 'close', shortcut: '⌘⇧W', command: 'host.window.close', kind: 'command', state: 'available' },
     ]);

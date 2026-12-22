@@ -39,13 +39,20 @@ describe('user action chords', () => {
 
 describe('the two lists of chords the host keeps', () => {
   it('reserves the host\'s own shell and menu keys against a plugin, and leaves them to a person: they are not the owners\'', () => {
-    for (const chord of ['Mod+W', 'Mod+K', 'Mod+J', 'Mod+Shift+J', 'Mod+,', 'Mod+Shift+E', 'Control+Alt+W', 'Mod+Alt+ArrowLeft', 'Mod+9', 'Mod+Plus']) {
+    for (const chord of ['Mod+W', 'Mod+K', 'Mod+J', 'Mod+B', 'Mod+Shift+J', 'Mod+,', 'Mod+Shift+E', 'Control+Alt+W', 'Mod+Alt+ArrowLeft', 'Mod+9', 'Mod+Plus']) {
       expect(isHostChord(chord), chord).toBe(true);
       expect(isOwnersChord(chord, 'mac'), chord).toBe(false);
       // The one exception is Control Shift J, a browser's console, which the other platforms' people may not take.
       expect(isOwnersChord(chord, 'other'), chord).toBe(chord === 'Mod+Shift+J');
       expect(isReservedChord(chord), chord).toBe(true);
     }
+  });
+
+  it('reserves B with Control or Command alone', () => {
+    expect(isHostChord('Control+B')).toBe(true);
+    expect(isHostChord('Meta+B')).toBe(true);
+    expect(isHostChord('Mod+Shift+B')).toBe(false);
+    expect(isHostChord('Alt+B')).toBe(false);
   });
 
   it('keeps Tab, Escape and F6 for their owners too, though the host binds them', () => {

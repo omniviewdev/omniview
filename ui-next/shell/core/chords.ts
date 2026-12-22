@@ -178,7 +178,7 @@ function hostPhysicalChord(modifiers: number, key: string): boolean {
       }
 
       switch (key) {
-        case 'Tab': case 'W': case 'K': case 'J': case ',': case 'R': case 'Plus': case '=': case '-':
+        case 'Tab': case 'W': case 'K': case 'J': case 'B': case ',': case 'R': case 'Plus': case '=': case '-':
           return true;
         case 'A': case 'C': case 'H': case 'M': case 'Q': case 'V': case 'X': case 'Z':
           return modifiers === META;

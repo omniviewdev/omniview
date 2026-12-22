@@ -46,6 +46,8 @@ const SPEC: readonly Spec[] = [
   { route: 'panel', command: 'host.panel.toggle', chords: ['Meta+J'], platform: 'mac' },
   { route: 'panel', command: 'host.panel.toggle', chords: ['Control+J'], platform: 'other' },
   { route: 'panel', command: 'host.panel.toggle', chords: ['Control+Alt+J'] },
+  { route: 'panel', command: 'host.sidebar.toggle', chords: ['Meta+B'], platform: 'mac' },
+  { route: 'panel', command: 'host.sidebar.toggle', chords: ['Control+B'], platform: 'other' },
   { route: 'panel', command: 'host.panel.maximize', chords: ['Shift+Meta+J'], platform: 'mac' },
   { route: 'panel', command: 'host.panel.maximize', chords: ['Control+Alt+Shift+J'] },
   { route: 'panel', command: 'host.panel.session.close', chords: ['Meta+W'], platform: 'mac', focus: 'panel' },
@@ -97,7 +99,7 @@ function expected(chord: string, window: GoldenWindow): GoldenAnswer {
 type KeySpec = { readonly name: string; readonly code: string; readonly key: string };
 
 const KEYS: readonly KeySpec[] = [
-  ...['W', 'T', 'J', 'K', 'E', 'R', 'H', 'A', 'Q', 'Z'].map((letter): KeySpec => ({ name: letter, code: `Key${letter}`, key: letter.toLowerCase() })),
+  ...['W', 'T', 'J', 'B', 'K', 'E', 'R', 'H', 'A', 'Q', 'Z'].map((letter): KeySpec => ({ name: letter, code: `Key${letter}`, key: letter.toLowerCase() })),
   ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit): KeySpec => ({ name: digit, code: `Digit${digit}`, key: digit })),
   ...['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 'F6', 'F2', 'Enter'].map((name): KeySpec => ({ name, code: name, key: name })),
   { name: ']', code: 'BracketRight', key: ']' },
@@ -141,7 +143,7 @@ function grid(window: GoldenWindow): Array<{ readonly name: string; readonly eve
       const chord = [...mods, key.name].join('+');
       const want = expected(chord, window);
       const modal = expected(chord, { ...window, inPanel: false });
-      const wantBlocks = modal.tabs !== undefined || modal.panel === 'host.panel.toggle' || modal.panel === 'host.panel.maximize';
+      const wantBlocks = modal.tabs !== undefined || modal.panel === 'host.panel.toggle' || modal.panel === 'host.panel.maximize' || modal.panel === 'host.sidebar.toggle';
       cells.push({ name: chord, event: keyOf(mods, key), want, wantBlocks });
     }
   }
@@ -160,7 +162,7 @@ describe('every chord of the window', () => {
     expect(wrong).toEqual([]);
   });
 
-  it.each(WINDOWS.map(window => [describeWindow(window), window] as const))('keeps from an open palette the tab chords and the panel toggle and maximize: %s', (_name, window) => {
+  it.each(WINDOWS.map(window => [describeWindow(window), window] as const))('keeps from an open palette the tab chords, the panel toggle and maximize and the sidebar toggle: %s', (_name, window) => {
     const wrong = grid(window).flatMap(({ name, event, wantBlocks }) => blocks(event, window) === wantBlocks ? [] : [`${name}: ${wantBlocks ? 'blocks' : 'passes'}`]);
     expect(wrong).toEqual([]);
   });
