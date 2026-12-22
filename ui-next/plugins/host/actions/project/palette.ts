@@ -1,6 +1,7 @@
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
+import { kindOfPrefix } from '../../../../shell/core/palette';
 import { needsParameters } from '../parameters';
-import { canPreview, type ActionItemV1 } from '../types';
+import { canPreview, isHostActionID, type ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
 /** Opens the parameters dialog of an action that declares a dry run, with its preview started. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
@@ -57,6 +58,24 @@ function qualifiedId({ ref: { action, target }, descriptor: { scope } }: ActionI
   return `action:${JSON.stringify(parts)}`;
 }
 
+/**
+ * The host's actions first, then each plugin's together, in the order the plugin first appears. An `order` is a plugin's own, so it places an action only among those of
+ * the same owner; a row carries none, and rows of equal score keep this order, after the host's commands.
+ */
+function byOwner(items: readonly ActionItemV1[]): ActionItemV1[] {
+  const owners = new Map<string, number>();
+  return items.map((item) => {
+    const { action, target: { pluginID } } = item.ref;
+    let owner = isHostActionID(action) ? 0 : owners.get(pluginID);
+    if (owner === undefined) {
+      owner = owners.size + 1;
+      owners.set(pluginID, owner);
+    }
+
+    return { item, owner };
+  }).sort((a, b) => a.owner - b.owner || (a.item.descriptor.order ?? 0) - (b.item.descriptor.order ?? 0)).map(({ item }) => item);
+}
+
 /** Project only currently eligible host items. Descriptor keybinding suggestions are not active shortcuts. */
 export function projectPalette(
   items: readonly ActionItemV1[], scope: PaletteScope, receipts: Pick<WeakMap<ActionItemV1, number>, 'get'>,
@@ -64,23 +83,21 @@ export function projectPalette(
   suggestions?: ReadonlyMap<ActionItemV1, string>,
 ): PaletteCandidate[] {
   const rows: PaletteCandidate[] = [];
-  for (const item of items) {
-    if (!offered(item, scope)) {
-      continue;
-    }
-
+  for (const item of byOwner(items.filter(one => offered(one, scope)))) {
     const receipt = receipts.get(item);
     if (receipt === undefined) {
       continue;
     }
 
     const id = qualifiedId(item);
-    const { label, scope: level, description, keywords, icon, effect, order } = item.descriptor;
-    // A keyword is one word (the host admits no other), so a space keeps each apart: the matcher ranks a whole one as a name of the row, and draws none.
-    const named = keywords === undefined ? undefined : { aliases: keywords.join(' ') };
+    const { label, scope: level, description, keywords, icon, effect } = item.descriptor;
+    // A keyword is one word (the host admits no other), so a space keeps each apart: the matcher ranks a whole one as a name of the row, below an exact title, and
+    // draws none. A word that starts as a prefix the palette reads names nothing.
+    const words = keywords?.filter(word => kindOfPrefix(word.charAt(0)) === undefined);
+    const named = words === undefined || words.length === 0 ? undefined : { aliases: words.join(' '), aliasesYield: true };
     rows.push({
       id, kind: 'command', noun: 'Action', title: label, context: contexts[level], keywords: description, ...named,
-      icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, order, shortcut: shortcuts?.get(item),
+      icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, shortcut: shortcuts?.get(item),
       suggestion: suggestions?.has(item) === true ? { chord: suggestions.get(item) ?? '', accept: { id: ACCEPT_PALETTE_ACTION, arg: [id, receipt] } } : undefined,
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
     });
@@ -88,7 +105,7 @@ export function projectPalette(
     if (canPreview(item) && !needsParameters(item.descriptor)) {
       rows.push({
         id: `${id}:preview`, kind: 'command', noun: 'Action', title: `Preview ${label}`, context: contexts[level], keywords: description, ...named,
-        icon, unavailable: item.disabledReason, order,
+        icon, unavailable: item.disabledReason,
         command: { id: PREVIEW_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
       });
     }

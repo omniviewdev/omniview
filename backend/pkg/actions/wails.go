@@ -248,10 +248,16 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead)
 	}
+	// A provider's field map is asked for here and in Preview, and nowhere else: a finite run of the window and a page's run
+	// (its apply included) answer the person who gave the input.
 	switch lane {
-	case laneUnary, laneStream:
+	case laneUnary:
+		return withFields(s.runAction(ctx, pluginID, lane, encoded))
+	case laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
-	case laneRun, laneRead:
+	case laneRun:
+		return withFields(s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded))
+	case laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
 		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
@@ -274,6 +280,11 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	default:
 		return RunResult{}, invalidRun("Unknown resource action lane.")
 	}
+}
+
+// withFields answers a run with the provider's field map on its refusal ([apperror.WithFields]).
+func withFields(result RunResult, err error) (RunResult, error) {
+	return result, apperror.WithFields(err)
 }
 
 // Preview asks what an action would change and carries the answer as JSON text:
@@ -301,7 +312,7 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 	}
 	preview, _, err := s.controller.Preview(ctx, pluginID, request)
 	if err != nil {
-		return "", classifyRunError(err, false)
+		return "", apperror.WithFields(classifyRunError(err, false))
 	}
 	return encodeActionDescriptors(preview)
 }

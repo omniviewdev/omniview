@@ -1,4 +1,3 @@
-import { scoreExactTextMatch, scoreTextMatch } from '@omniviewdev/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import type { PaletteScope } from '../../../../shell';
@@ -91,20 +90,14 @@ describe('action palette projection', () => {
     expect(projectPalette(many, everywhere, firstReceipt)).toEqual([]);
   });
 
-  it('finds an action, and its preview row, by a keyword, which ranks as a name of it and is never drawn', () => {
+  it('gives an action, and its preview row, its keywords as names of the row, which are never drawn', () => {
     const closed = { type: 'object', additionalProperties: false } as const;
     const rows = projectPalette([
       item('connection', connection, { id: 'resize', label: 'Resize', description: 'Sets how many copies of the widget run.', keywords: ['copies', 'widen'], preview: 'dryRun', paramsSchema: closed, effect: 'write' }),
-      item('connection', connection, { id: 'report', label: 'Report on copies held', description: '' }),
     ], everywhere, firstReceipt);
-    const scored = rows.map(row => [row.title, scoreTextMatch(['widen'], row), scoreTextMatch(['copies'], row)] as const);
-    const exact = scoreExactTextMatch(1);
 
-    expect(scored.filter(([title]) => title !== 'Report on copies held')).toEqual([['Resize', exact, exact], ['Preview Resize', exact, exact]]);
-    // A whole keyword ranks as an exact title does, above a title that only holds the word.
-    expect(scoreTextMatch(['copies'], rows[2])).toBeLessThan(exact);
-    expect(rows.map(row => [row.title, row.context])).toEqual([['Resize', 'Connection'], ['Preview Resize', 'Connection'], ['Report on copies held', 'Connection']]);
-    expect(rows[0]).toMatchObject({ aliases: 'copies widen', keywords: 'Sets how many copies of the widget run.' });
+    const named = { context: 'Connection', aliases: 'copies widen', keywords: 'Sets how many copies of the widget run.' };
+    expect(rows).toEqual([expect.objectContaining({ title: 'Resize', ...named }), expect.objectContaining({ title: 'Preview Resize', ...named })]);
   });
 
   it('projects the row of an action without keywords as before', () => {

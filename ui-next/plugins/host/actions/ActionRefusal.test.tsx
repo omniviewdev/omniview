@@ -34,8 +34,8 @@ const lookup: ActionDescriptor = {
 };
 
 /** What the host's binding sends for a refused input: the public problem as the error's JSON. */
-const refused = (fields: Record<string, string>) => new Error(JSON.stringify({
-  type: 'omniview:validation', title: 'Invalid request', status: 400, code: 'INVALID_REQUEST', detail: 'The request is invalid.', fields,
+const refused = (fields: Record<string, string>, code = 'INVALID_REQUEST') => new Error(JSON.stringify({
+  type: 'omniview:validation', title: 'Invalid request', status: 400, code, detail: 'The request is invalid.', fields,
 }));
 
 async function open(descriptor: ActionDescriptor) {
@@ -54,7 +54,7 @@ async function open(descriptor: ActionDescriptor) {
   await act(async () => {
     triggerAction(runner, item);
   });
-  return { user: userEvent.setup(), form: () => screen.getByRole('dialog', { name: descriptor.label }) };
+  return { store, user: userEvent.setup(), form: () => screen.getByRole('dialog', { name: descriptor.label }) };
 }
 
 it('marks the drawn fields a refused preview names, counts the places it does not draw, and moves neither a value nor the focus', async () => {
@@ -102,6 +102,49 @@ it('opens the form again with what was typed when a run that answers the window 
   expect(native.callHostAction).toHaveBeenCalledTimes(2);
   expect(native.callHostAction.mock.lastCall?.[0].request.input).toEqual({ kind: 'map', value: { name: { kind: 'string', value: 'quiet' } } });
   expect(screen.getByRole('dialog', { name: 'Action result' })).toBeInTheDocument();
+});
+
+it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {
+  // As the real call does, the host is told of the send before it refuses.
+  native.callHostAction.mockImplementationOnce(async ({ current }: { current: () => boolean }) => {
+    current();
+    throw refused({ '/name': 'Gone.' }, 'RESET_REQUIRED');
+  });
+  const { user, form, store } = await open(lookup);
+  await user.type(within(form()).getByRole('textbox', { name: 'name' }), 'x');
+
+  await user.click(within(form()).getByRole('button', { name: 'Continue' }));
+
+  expect(screen.queryByRole('dialog', { name: 'Look up' })).toBeNull();
+  expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('The available actions changed.');
+  expect(store.refreshAfterReset).toHaveBeenCalledOnce();
+});
+
+it('marks no field of a preview that says the actions changed', async () => {
+  native.previewAction.mockRejectedValue(refused({ '/copies': 'Gone.' }, 'RESET_REQUIRED'));
+  const { user, form, store } = await open(resize);
+  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+
+  await user.click(within(form()).getByRole('button', { name: 'Preview' }));
+
+  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).queryByText(/was not accepted/)).toBeNull();
+  expect(store.refreshAfterReset).toHaveBeenCalledOnce();
+});
+
+it('takes the marks of an earlier preview away when the same input is previewed again and answered', async () => {
+  native.previewAction.mockRejectedValueOnce(refused({ '/copies': 'Busy.', '/gone': 'x' })).mockResolvedValueOnce({ changes: [], warnings: [], blockers: [] });
+  const { user, form } = await open(resize);
+  await user.type(within(form()).getByRole('textbox', { name: 'copies' }), '4');
+  await user.click(within(form()).getByRole('button', { name: 'Preview' }));
+  expect(within(form()).getByRole('textbox', { name: 'copies' })).toHaveAttribute('aria-invalid', 'true');
+
+  await user.click(within(form()).getByRole('button', { name: 'Preview' }));
+
+  expect(native.previewAction).toHaveBeenCalledTimes(2);
+  expect(within(form()).getByRole('textbox', { name: 'copies' })).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(form()).queryByText(/was not accepted/)).toBeNull();
+  expect(within(form()).getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 it('says the run failed, as before, when the refusal names no field', async () => {

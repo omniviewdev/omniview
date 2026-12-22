@@ -19,19 +19,31 @@ const (
 // fieldRefused stands for a sentence that [PublicText] refuses: the place is still named, in the host's words.
 const fieldRefused = "This value was not accepted."
 
-// carriedFields returns the field map of a provider's error, or the one an AppError in its chain already holds, with each
-// sentence cleaned by [PublicText]. A map over a bound, or with a key that is not a plain JSON Pointer, is dropped whole. It
-// is nil for an error that carries none.
-func carriedFields(err error) map[string]string {
-	var carried map[string]string
+// WithFields is the one way an [AppError] gets the field map of a provider's error: [ForResource] sets none, so that a failure
+// goes without it wherever it goes (a status broadcast to every window, activity, a kept reason). A boundary that answers the
+// person who gave the input asks for it here. It returns a copy of the problem with the map of the provider's error in its
+// chain, when the problem is of that error's own classification and the class shows provider text, and err otherwise.
+func WithFields(err error) error {
+	var problem *AppError
 	var roe *resource.ResourceOperationError
-	var prior *AppError
-	switch {
-	case errors.As(err, &roe):
-		carried = roe.Fields
-	case errors.As(err, &prior):
-		carried = prior.Fields
+	if !errors.As(err, &problem) || classTextOnly(problem.Code) || !errors.As(err, &roe) {
+		return err
 	}
+	if code, _ := classifyResource(roe.Code); code != problem.Code {
+		return err
+	}
+	fields := cleanFields(roe.Fields)
+	if fields == nil {
+		return err
+	}
+	asked := *problem
+	asked.Fields = fields
+	return &asked
+}
+
+// cleanFields returns a provider's field map with each sentence cleaned by [PublicText]. A map over a bound, or with a key that
+// is not a plain JSON Pointer, is dropped whole. It is nil for an empty one.
+func cleanFields(carried map[string]string) map[string]string {
 	if len(carried) == 0 || len(carried) > maxFields {
 		return nil
 	}

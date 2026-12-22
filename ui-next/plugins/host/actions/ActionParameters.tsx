@@ -225,12 +225,15 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
         if (code === 'UNSUPPORTED' && !autoPreview) {
           // Dropping an optional step must not erase an earlier blocker.
           setPreviewable(false);
-          setStep(stopped.current?.get(key)?.step ?? { status: 'idle' });
+          const earlier = stopped.current?.get(key);
+          setStep(earlier?.step ?? { status: 'idle' });
+          setProblem(earlier?.problem);
           return;
         }
 
         const message = previewFailure(code);
-        const marked = parsed.fields === undefined ? undefined : refusalOf(parsed.fields, value);
+        // Changed actions leave no field to mark: this form is the old action's.
+        const marked = parsed.fields === undefined || code === 'RESET_REQUIRED' ? undefined : refusalOf(parsed.fields, value);
         (stopped.current ??= new Map()).set(key, { step: { status: 'failed', message, restored: true }, problem: marked });
         setStep({ status: 'failed', message });
         setProblem(marked);
@@ -259,7 +262,9 @@ export function ActionParameters({ item, pluginName, validateInput, preview, aut
 
     if (mode === 'preview') {
       if (preview !== undefined) {
+        // The next answer replaces the last, and with it the fields the last one marked.
         setStep({ status: 'loading' });
+        setProblem(undefined);
         ask(input, value, preview);
       }
 

@@ -787,8 +787,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
               return !signal.aborted;
             } });
         } catch (error) {
-          const { fields } = parseAppError(error);
-          if (!asks || fields === undefined) {
+          const { code, fields } = parseAppError(error);
+          // Changed actions come first: the catalog is read again, and what was typed is not for the form of the new action.
+          if (!asks || fields === undefined || code === 'RESET_REQUIRED') {
             throw error;
           }
 

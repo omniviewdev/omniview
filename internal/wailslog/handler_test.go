@@ -70,19 +70,41 @@ func TestDowngradedRecordRespectsTheWrappedLevel(t *testing.T) {
 	}
 }
 
-// Wails logs the whole problem that a bound method returned. The field map of a problem is a plugin's sentences about what a
-// person typed, and is never logged; the rest of the record is unchanged.
-func TestAFieldMapIsNotLogged(t *testing.T) {
-	problem := apperror.New(apperror.TypeValidation, 400, "Invalid request", "The request is invalid.")
-	problem.Fields = map[string]string{"/passphrase": "SENTINEL-4c1f is too short."}
+// Wails logs the whole problem that a bound method returned, and a problem holds words that a plugin wrote: its title and sentence,
+// suggestions, a denial's reason, a field map. Only the host's classification, code and correlation ids are logged.
+func TestOnlyTheHostsClassificationOfAProblemIsLogged(t *testing.T) {
+	problem := apperror.New(apperror.TypeValidation, 400, "SENTINEL-title", "SENTINEL-detail")
+	problem.Code, problem.RequestID, problem.Instance = "INVALID_REQUEST", "request-7", "SENTINEL-instance"
+	problem.Suggestions = []string{"SENTINEL-suggestion"}
+	problem.ProviderAccess = &apperror.ProviderAccessDenial{Reason: "SENTINEL-reason", Denied: 1, Targets: 1}
+	problem.Fields = map[string]string{"/passphrase": "SENTINEL-field"}
+	nested := apperror.New(apperror.TypeInternal, 500, "Internal", `{"cause":{"fields":{"/a":"SENTINEL-nested"}}}`)
+	nested.Code = "INTERNAL"
+
+	for name, message := range map[string]string{
+		"one problem":       bindingFailure(problem),
+		"a wrapped problem": bindingFailure(fmt.Errorf("apply: %w", problem)),
+		"two problems":      bindingFailure(errors.Join(problem, nested)),
+		"a nested map":      bindingFailure(nested),
+		"a provider's error": bindingFailure(errors.New(
+			`{"code":"INVALID_INPUT","title":"SENTINEL-title","message":"SENTINEL-message","suggestions":["SENTINEL-hint"]}`)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := levelOf(t, slog.LevelInfo, message)
+			if strings.Contains(got, "SENTINEL") || strings.Contains(got, "passphrase") {
+				t.Fatalf("a plugin's words were logged: %q", got)
+			}
+			if !strings.Contains(got, "level=ERROR") || !strings.Contains(got, "Bound method returned an error") || !strings.Contains(got, "code") {
+				t.Fatalf("the failure lost its classification: %q", got)
+			}
+		})
+	}
 
 	got := levelOf(t, slog.LevelInfo, bindingFailure(problem))
-
-	if strings.Contains(got, "SENTINEL-4c1f") || strings.Contains(got, "passphrase") {
-		t.Fatalf("the field map was logged: %q", got)
-	}
-	if !strings.Contains(got, "level=ERROR") || !strings.Contains(got, "Bound method returned an error") || !strings.Contains(got, "The request is invalid.") {
-		t.Fatalf("more than the field map was lost: %q", got)
+	for _, kept := range []string{"omniview:validation", "INVALID_REQUEST", "request-7", "400"} {
+		if !strings.Contains(got, kept) {
+			t.Fatalf("%s was not logged: %q", kept, got)
+		}
 	}
 }
 
@@ -122,9 +144,10 @@ func attrsOf(record slog.Record) []slog.Attr {
 }
 
 // The wrapper only ever lowers Error records of user outcomes. No record is raised, whatever its message, and no attribute is
-// added to, removed from or changed in any record.
+// added to, removed from or changed in any record. A problem that holds nothing but what is logged keeps its message.
 func TestNoRecordIsRaisedAndNoAttributeIsAdded(t *testing.T) {
-	messages := map[string]string{"a user outcome": bindingFailure(apperror.Cancelled()), "another message": "Binding call complete"}
+	outcome := bindingFailure(errors.New(`{"type":"omniview:cancelled","status":499}`))
+	messages := map[string]string{"a user outcome": outcome, "another message": "Binding call complete"}
 	for _, level := range []slog.Level{slog.LevelDebug - 4, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slog.LevelError + 4} {
 		for name, message := range messages {
 			t.Run(name+" at "+level.String(), func(t *testing.T) {

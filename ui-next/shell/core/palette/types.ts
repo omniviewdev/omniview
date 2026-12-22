@@ -149,6 +149,8 @@ export type Candidate = TextMatchFields & {
   readonly openRef?: string | undefined;
   /** A host-only match score on the palette's scale, for a local index that does its own matching. */
   readonly rank?: number | undefined;
+  /** Host-only: the aliases are words a plugin wrote, so a match by them never reaches the score of an exact title. */
+  readonly aliasesYield?: boolean | undefined;
   readonly command?: CommandRef | undefined;
   readonly tab?: TabId | undefined;
   readonly into?: Into | undefined;
