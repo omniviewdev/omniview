@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1129,20 +1130,26 @@ func (v *sourceView) failChangesLocked(event viewdata.Event, message string) {
 	v.failSnapshotLocked(message)
 }
 
-func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMember) (int, bool) {
+// viewChangeEvents is how many events of several changes a reader's scratch holds at least, so that a few of large objects can wait for a slow reader.
+const viewChangeEvents = 8
+
+// changeOutputSize is the size of the event with the members that go in it, and how many those are: as many, in order, as one batch and a share of the scratch hold.
+// It is false when the event alone is over a batch.
+func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMember) (int, int, bool) {
 	size, ok := sourceViewSize(event, viewdata.BatchBytes)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
-	for _, member := range members {
+	scratch := v.transientLedger.limit() / viewChangeEvents
+	for held, member := range members {
 		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1, false)
-		if !fits {
-			return 0, false
+		if scratch -= member.transient; !fits || held > 0 && scratch < 0 {
+			return size, held, true
 		}
 		size += record + 1
 	}
-	return size, true
+	return size, len(members), true
 }
 
 func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []resourcev2.ResourceReference, input int) (int, bool) {
@@ -1190,84 +1197,107 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 	return size, true
 }
 
+// changesLocked tells the reader of a batch of changes, in as many events as their bytes need. The removals go with the first.
 func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.ResourceReference) {
 	if !v.session.admitsLocked(v.owner) {
 		return
 	}
-	overflow := func() bool {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
-			v.cancelRootReadLocked()
+	for {
+		told, overflow := v.queueChangesLocked(members, refs)
+		if overflow {
+			v.resetLocked("overflow", "Source view queue overflowed.")
+			v.syncLocked("")
+			return
 		}
-		if v.closed || !v.synced {
-			return false
+		if members, refs = members[told:], nil; len(members) == 0 {
+			return
 		}
-		event := v.nextLocked("changes")
-		if v.session.object != nil {
-			status := v.session.status
-			status.Degraded = v.degraded()
-			event.State = v.objectStateLocked(status)
-		}
-		input, ok := v.changeOutputSize(event, members)
-		if !ok {
-			return true
-		}
-		referenceBytes, ok := sourceViewSize(refs, sourceViewQueueBytes-input)
-		if !ok {
-			return true
-		}
-		transient, ok := v.changeTransientEstimate(members, refs, input+referenceBytes)
-		if !ok {
-			v.failChangesLocked(event, "Source view transient exceeds host limits.")
-			return false
-		}
-		if !v.transientLedger.reserve(transient) {
-			return true
-		}
-		defer func() {
-			if transient > 0 {
-				v.transientLedger.release(transient)
-			}
-		}()
-		for _, ref := range refs {
-			key, address, err := rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
-			if err != nil {
-				v.logError("removal_identity", err)
-				v.failChangesLocked(event, "Source view removal could not be enveloped.")
-				return false
-			}
-			event.Removes = append(event.Removes, viewdata.HostRecordRemoval{Key: key, AddressKey: address})
-		}
-		size := input
-		if len(refs) > 0 {
-			size, ok = v.changeOutputSize(event, members)
-		}
-		if !ok || len(v.queue) >= sourceViewQueueItems || size > sourceViewQueueBytes-v.bytes {
-			return true
-		}
-		owned := append([]sourceMember(nil), members...)
-		for _, member := range owned {
-			member.retain()
-		}
-		v.queue = append(v.queue, queuedSourceViewEvent{
-			event: event, bytes: size, transient: transient, members: owned, sensitive: v.session.searchSensitive,
-			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
-			generation: v.session.pluginGeneration.generationID,
-		})
-		v.bytes += size
-		if len(v.snapshotChunks) > 0 {
-			v.pinSnapshotLocked(transient)
-		}
-		transient = 0
-		v.signal()
-		return false
-	}()
-	if overflow {
-		v.resetLocked("overflow", "Source view queue overflowed.")
-		v.syncLocked("")
 	}
 }
+
+// removals names the rows of the view that the references are of.
+func (v *sourceView) removals(refs []resourcev2.ResourceReference) ([]viewdata.HostRecordRemoval, error) {
+	removes := make([]viewdata.HostRecordRemoval, len(refs))
+	for i, ref := range refs {
+		key, address, err := rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
+		if err != nil {
+			return nil, err
+		}
+		removes[i] = viewdata.HostRecordRemoval{Key: key, AddressKey: address}
+	}
+	return removes, nil
+}
+
+// queueChangesLocked queues one event with the removals and the members that fit beside them, and says how many those are. An overflow says that the queue cannot
+// hold the event, or that no event can hold the first member.
+func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev2.ResourceReference) (int, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
+		v.cancelRootReadLocked()
+	}
+	if v.closed || !v.synced {
+		return len(members), false
+	}
+	event := v.nextLocked("changes")
+	if v.session.object != nil {
+		status := v.session.status
+		status.Degraded = v.degraded()
+		event.State = v.objectStateLocked(status)
+	}
+	size, told, ok := v.changeOutputSize(event, members)
+	if !ok {
+		return 0, true
+	}
+	referenceBytes, ok := sourceViewSize(refs, sourceViewQueueBytes-size)
+	if !ok {
+		return 0, true
+	}
+	transient, ok := v.changeTransientEstimate(members[:told], refs, size+referenceBytes)
+	if !ok {
+		v.failChangesLocked(event, "Source view transient exceeds host limits.")
+		return len(members), false
+	}
+	if !v.transientLedger.reserve(transient) {
+		return 0, true
+	}
+	defer func() {
+		if transient > 0 {
+			v.transientLedger.release(transient)
+		}
+	}()
+	if len(refs) > 0 {
+		removes, err := v.removals(refs)
+		if err != nil {
+			v.logError("removal_identity", err)
+			v.failChangesLocked(event, "Source view removal could not be enveloped.")
+			return len(members), false
+		}
+		event.Removes = removes
+		// The removals take room: what no longer fits beside them goes in the next event.
+		size, told, ok = v.changeOutputSize(event, members[:told])
+	}
+	if !ok || told == 0 && len(refs) == 0 && len(members) > 0 || len(v.queue) >= sourceViewQueueItems || size > sourceViewQueueBytes-v.bytes {
+		return 0, true
+	}
+	for _, member := range members[:told] {
+		member.retain()
+	}
+	binding, _ := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	var queued queuedSourceViewEvent
+	queued.event, queued.bytes, queued.transient, queued.members = event, size, transient, slices.Clone(members[:told])
+	queued.sensitive, queued.generation = v.session.searchSensitive, v.session.pluginGeneration.generationID
+	queued.target, queued.binding = v.session.target, binding.Representation
+	v.queue = append(v.queue, queued)
+	v.bytes += size
+	if len(v.snapshotChunks) > 0 {
+		v.pinSnapshotLocked(transient)
+	}
+	transient = 0
+	v.signal()
+	return told, false
+}
+
 func (v *sourceView) close() {
 	v.stop(false)
 }
