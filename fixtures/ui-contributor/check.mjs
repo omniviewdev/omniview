@@ -95,13 +95,13 @@ try {
   const assets = path.join(output, 'assets');
   assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v1.json', 'views.js']);
   const require = createRequire(path.join(ui, 'package.json'));
+  const { readDependencies } = require('@omniviewdev/runtime/internal/bundle-v1');
   const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v1');
   const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v1.json'), 'utf8'));
   assert.deepEqual(manifest.offers.map((offer) => offer.id).sort(), ['describe', 'facts']);
   for (const file of ['extensions.js', 'views.js']) {
-    const registration = /System\.register\(\s*(?:(['"])(?:(?!\1).)*\1\s*,\s*)?\[([^\]]*)\]/.exec(readFileSync(path.join(assets, file), 'utf8'));
-    assert.ok(registration !== null, `${file} is not a System.register bundle`);
-    const imports = [...registration[2].matchAll(/(['"])((?:(?!\1).)*)\1/g)].map((match) => match[2]);
+    const imports = readDependencies(readFileSync(path.join(assets, file), 'utf8'));
+    assert.ok(imports !== undefined, `${file} is not a System.register bundle`);
     const stray = imports.filter((name) => !SHARED.has(name));
     assert.deepEqual(stray, [], `${file} imports names the host does not share`);
   }

@@ -484,6 +484,56 @@ describe('importBundle', () => {
     expect(classify(failure).kind).toBe('incompatible');
   });
 
+  it('refuses a bundle whose dependency list cannot be read, before it runs, and says nothing of its text', async () => {
+    files[entryUrl('unread')] = { body: 'window.__ran=true;System.register(["canary\\u202e"],function(){return{execute:function(){}}});' };
+
+    const failure = await importBundle('unread').catch((error: unknown) => error);
+
+    expect(classify(failure)).toMatchObject({ kind: 'broken', detail: 'The bundle\'s dependency list cannot be read.' });
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+  });
+
+  it.each([
+    ['banner', '/* System.register(["@omniviewdev/base-ui"], fn) */\nSystem.register(["react"],function(e){return{execute:function(){e("answer","ok")}}});', {}],
+    ['ascii-chunk', 'System.register(["./\\xDCbersicht.js"],function(e){return{setters:[function(m){e("answer",m.answer)}],execute:function(){}}});', { 'assets/%C3%9Cbersicht.js': 'System.register([],function(e){return{execute:function(){e("answer","ok")}}});' }],
+    ['quoted-chunk', 'System.register([\'./it\\\'s.js\'],function(e){return{setters:[function(m){e("answer",m.answer)}],execute:function(){}}});', { 'assets/it\'s.js': 'System.register([],function(e){return{execute:function(){e("answer","ok")}}});' }],
+    ['template', 'System.register([`react`],function(e){return{execute:function(){e("answer","ok")}}});', {}],
+    ['identifier', 'var dependency="react";System.register([dependency],function(e){return{execute:function(){e("answer","ok")}}});', {}],
+  ])('loads a bundle that loaded before: %s', async (id, body, chunks) => {
+    files[entryUrl(id)] = { body };
+    for (const [file, chunk] of Object.entries<string>(chunks)) {
+      files[`${window.location.origin}/_/plugins/${id}/${file}`] = { body: chunk };
+    }
+
+    await expect(importBundle(id)).resolves.toMatchObject({ answer: 'ok' });
+  });
+
+  it('refuses the list SystemJS links, not an empty one that a string shows before it', async () => {
+    files[entryUrl('hidden')] = { body: 'window.__ran=true;var note="System.register([])";System.register(["@omniviewdev/base-ui"],function(){return{}});' };
+
+    const failure = await importBundle('hidden').catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({ names: ['@omniviewdev/base-ui'] });
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+  });
+
+  // A name that is not written in the list is seen only when SystemJS resolves it, so what SystemJS says of it is cut and escaped there.
+  it('cuts and escapes a name that only SystemJS sees', async () => {
+    files[entryUrl('computed')] = { body: 'var name="a\\u202e"+"x".repeat(5000);System.register([name],function(){return{}});' };
+
+    const failure = await importBundle('computed').catch((error: unknown) => error);
+
+    expect(classify(failure)).toMatchObject({ kind: 'incompatible', detail: `It imports a\\u{202e}${'x'.repeat(126)}…, which this version does not serve` });
+  });
+
+  it('cuts and escapes a computed name that begins with an apostrophe', async () => {
+    files[entryUrl('quoted-name')] = { body: 'var name="\'a"+"\\u202e";System.register([name],function(){return{}});' };
+
+    const failure = await importBundle('quoted-name').catch((error: unknown) => error);
+
+    expect(classify(failure)).toMatchObject({ kind: 'incompatible', detail: 'It imports \'a\\u{202e}, which this version does not serve' });
+  });
+
   it('reports a file the host could not read as the status it answered', async () => {
     const failure = await importBundle('absent').catch((error: unknown) => error);
 

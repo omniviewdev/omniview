@@ -43,6 +43,11 @@
       "types": "./dist/ui-v2/ui/testing.d.ts",
       "import": "./dist/ui/testing.js"
     },
+    "./internal/bundle-v1": {
+      "types": "./dist/ui-v2/ui/bundle/imports.d.ts",
+      "import": "./dist/internal/bundle-v1.js",
+      "require": "./dist/internal/bundle-v1.cjs"
+    },
     "./internal/extensions-v1": {
       "types": "./dist/ui-v2/ui/extensions/wire.d.ts",
       "import": "./dist/internal/extensions-v1.js",

@@ -69,6 +69,7 @@ export default defineConfig({
         "ui/v2": resolve(__dirname, "src/ui/v2.ts"),
         "ui/extensions/v1": resolve(__dirname, "src/ui/extensions/v1.ts"),
         "ui/testing": resolve(__dirname, "src/ui/testing.ts"),
+        "internal/bundle-v1": resolve(__dirname, "src/ui/bundle/imports.ts"),
         "internal/extensions-v1": resolve(__dirname, "src/ui/extensions/wire.ts"),
       },
       name: "@omniview/runtime",

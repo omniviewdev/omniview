@@ -9,6 +9,6 @@
     "rootDir": "src",
     "outDir": "dist/ui-v2"
   },
-  "include": ["src/ui/v2.ts", "src/ui/extensions/v1.ts", "src/ui/extensions/wire.ts", "src/ui/testing.ts"],
+  "include": ["src/ui/v2.ts", "src/ui/extensions/v1.ts", "src/ui/extensions/wire.ts", "src/ui/bundle/imports.ts", "src/ui/testing.ts"],
   "exclude": []
 }
