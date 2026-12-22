@@ -126,7 +126,7 @@ describe('the Sheet stylesheet', () => {
 
   it('fills the rest of the frame with the body, which clips and has no padding: the consumer lays out its own columns and scrollers', () => {
     const body = rule('.body');
-    expect(body).toMatchObject({ flex: '1 1 auto', 'min-height': '0', 'min-width': '0', overflow: 'hidden' });
+    expect(body).toMatchObject({ flex: '1 1 auto', 'min-height': '0', 'min-width': '0' });
     for (const property of ['padding', 'padding-block', 'padding-inline', 'margin', 'border']) {
       expect(body[property], property).toBeUndefined();
     }

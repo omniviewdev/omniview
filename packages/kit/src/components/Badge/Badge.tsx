@@ -122,6 +122,7 @@ function renderBadge({ label, detail, description, icon, status, severity, range
         aria-label={name}
         aria-describedby={described === '' ? undefined : descriptionId}
         tabIndex={focusable ? 0 : undefined}
+        data-ov-tip-target={focusable ? '' : undefined}
         data-ov-part="badge"
         data-ov-tone={tone}
         data-ov-severity={severity}

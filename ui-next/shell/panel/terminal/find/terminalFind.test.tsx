@@ -134,7 +134,7 @@ describe('the toolbar\'s Find button', () => {
     const screenElement = document.querySelector('[data-shell-part="terminalScreen"]');
     const laneElement = document.querySelector('[data-shell-part="terminalLane"]');
     expect(screenElement?.contains(bar())).toBe(false);
-    expect([...(screenElement?.parentElement?.children ?? [])]).toEqual([screenElement, bar(), laneElement]);
+    expect([...(screenElement?.parentElement?.children ?? [])]).toEqual([screenElement, bar()?.parentElement, laneElement]);
   });
 });
 

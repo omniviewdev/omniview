@@ -208,6 +208,8 @@ describe('which pages are drawn', () => {
     expect(slots()).toHaveLength(1);
     expect(slotOf(background)).toBeUndefined();
     expect(screen.getByRole('tabpanel')).toContainElement(slots()[0]);
+    // The page region is keyboard-scrollable and draws no ring around the island's content (the kit's scroll-region contract).
+    expect(screen.getByRole('tabpanel').hasAttribute('data-ov-scroll-region')).toBe(true);
     expect(screen.getByRole('button', { name: 'alpha 0' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^beta/ })).toBeNull();
   });

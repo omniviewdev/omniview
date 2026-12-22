@@ -62,7 +62,7 @@
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-4);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), not a step of the spacing scale: the kit's own `.identifier > button` gives it back the same way */
-    margin-block: calc(-1 * var(--ov-row-pad));
+    /* The box takes the cell's line (the row target less the two row paddings, 16 px in both densities); the taller buttons are centred and reach into the padding equally. */
+    block-size: var(--ov-lh-16);
   }
 }

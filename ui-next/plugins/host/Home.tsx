@@ -142,7 +142,7 @@ const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsPro
       <Text as="h2" variant="title">
         Plugins you can open
       </Text>
-      <div className={styles.rows}>
+      <Stack bleed={12}>
         <RovingGroup label="Plugins you can open" kind="column" gap={2}>
           {entries.map((entry, index) => (
             <button
@@ -168,7 +168,7 @@ const Plugins = memo(function Plugins({ entries, pageEntry, onOpen }: PluginsPro
             </button>
           ))}
         </RovingGroup>
-      </div>
+      </Stack>
     </section>
   );
 });
@@ -236,13 +236,13 @@ type RowsProps = {
 /** A list of connection rows: one roving group, so one Tab stop whatever it holds. */
 function Rows({ label, rows, menu, onOpen }: RowsProps) {
   return (
-    <div className={styles.rows}>
+    <Stack bleed={12}>
       <RovingGroup label={label} kind="column" gap={2}>
         {rows.map((row) => (
           <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} />
         ))}
       </RovingGroup>
-    </div>
+    </Stack>
   );
 }
 

@@ -116,8 +116,6 @@
     place-items: center;
     inline-size: 16px;
     block-size: 16px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's 2 px between the glyph and the cue: the scale has no negative step */
-    margin-inline-start: -2px;
     color: var(--ov-icon);
   }
 
@@ -132,7 +130,8 @@
     flex: 1 1 auto;
     align-items: center;
     justify-content: flex-start;
-    gap: var(--ov-spacing-4);
+    /* The mock's 2 px between the glyph and the pin or eye cue; the content takes the other 2 of its 4. */
+    gap: var(--ov-spacing-2);
     min-inline-size: 0;
     min-block-size: 0;
     margin: 0;
@@ -150,7 +149,7 @@
 
   .tab:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -3px;
+    outline-offset: -2px;
   }
 
   .lead {
@@ -170,6 +169,7 @@
     justify-content: flex-start;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
+    margin-inline-start: var(--ov-spacing-2);
     padding-inline-end: var(--ov-spacing-24);
     container-type: inline-size;
   }
@@ -263,7 +263,7 @@
 
   .item[data-labels='icon'] .tab {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the close control's 24 px with 4 px each side of it: the scale has no 32 */
-    padding-inline-end: calc(var(--ov-spacing-4) + 24px + var(--ov-spacing-4));
+    padding-inline-end: calc(var(--ov-spacing-4) + var(--ov-spacing-24) + var(--ov-spacing-4));
   }
 
   .item[data-labels='icon'] .close {

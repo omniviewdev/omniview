@@ -1,5 +1,9 @@
 /** The attribute a trigger carries for the host: the plain text of its tip. */
 export const TIP_ATTRIBUTE = 'data-ov-tip';
+/*
+ * A focusable tooltip target: text or a mark that is no control, made a Tab stop so that a keyboard reads its tip, carries `data-ov-tip-target` beside
+ * `tabIndex={0}` and its tip, and draws the focus ring as a control does. The layout lint accepts no other Tab stop of this kind.
+ */
 /** `"0"` on a trigger that opens at once, with no delay (the mock's `data-tooltip-delay`). */
 export const TIP_DELAY_ATTRIBUTE = 'data-ov-tip-delay';
 /** The chord of a trigger whose tip has a shortcut line, as displayed (`⌘↵`): the tip's second and last line. The tooltip draws it as a key, and it is the one second line a tip may have. */

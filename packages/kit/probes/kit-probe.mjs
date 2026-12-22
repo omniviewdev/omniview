@@ -1083,7 +1083,7 @@ async function matrixWindowTracks(page, list, where) {
 }
 
 // Sample the actual rendered perimeter, including the pixels beside the sticky heading and the platform scrollbar.
-// A computed focus outline alone cannot show whether an opaque table cell painted over it.
+// The hairline is the same with and without the focus: a scroll region draws no ring.
 async function matrixFramePaint(region, focused, where) {
   const shot = await region.screenshot({ scale: 'device', animations: 'disabled' });
   const result = await region.evaluate(async (el, { focused, base64 }) => {
@@ -1100,7 +1100,7 @@ async function matrixFramePaint(region, focused, where) {
     const scale = window.devicePixelRatio;
     ctx.fillStyle = style.backgroundColor;
     ctx.fillRect(0, 0, 1, 1);
-    ctx.fillStyle = style.getPropertyValue(focused ? '--ov-focus-ring' : '--ov-border-subtle').trim();
+    ctx.fillStyle = style.getPropertyValue('--ov-border-subtle').trim();
     ctx.fillRect(0, 0, 1, 1);
     const wanted = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
     const rgb = (x, y) => {
@@ -1114,7 +1114,7 @@ async function matrixFramePaint(region, focused, where) {
     // The diagonal crosses the circular perimeter, while the screenshot's extreme corner lies outside the curve.
     // One device pixel of slack covers a fractional screenshot origin and antialiasing at the boundary.
     const diagonal = radius * (1 - Math.SQRT1_2) * scale;
-    const stroke = (focused ? 2 : 1) * Math.SQRT2 * scale;
+    const stroke = Math.SQRT2 * scale;
     const corners = [
       ['top left', 0, 0, 1, 1, style.borderTopLeftRadius],
       ['top right', w - 1, 0, -1, 1, style.borderTopRightRadius],
@@ -1143,9 +1143,9 @@ async function matrixFramePaint(region, focused, where) {
   const label = await region.getAttribute('aria-label');
   report.matrixFrames.push({ engine: where, label, focused, ...result });
   if (SHOTS) writeFileSync(path.join(SHOTS, `matrix-${where}-${report.matrixFrames.length}.png`), shot);
-  if (result.focusVisible !== focused || Object.values(result.missing).some((pixels) => pixels > 0)) fail(where, `Matrix: ${focused ? 'focus' : 'neutral'} perimeter not continuous: ${JSON.stringify(result)}`);
+  if (result.focusVisible !== focused || Object.values(result.missing).some((pixels) => pixels > 0)) fail(where, `Matrix: ${focused ? 'focused' : 'neutral'} perimeter not continuous: ${JSON.stringify(result)}`);
   if (!(result.radius > 0) || result.corners.some((corner) => corner.radius !== result.radius || corner.paintedApex || corner.arc === null)) {
-    fail(where, `Matrix: ${focused ? 'focus' : 'neutral'} perimeter did not round all four ${result.radius}px corners: ${JSON.stringify(result.corners)}`);
+    fail(where, `Matrix: ${focused ? 'focused' : 'neutral'} perimeter did not round all four ${result.radius}px corners: ${JSON.stringify(result.corners)}`);
   }
 }
 

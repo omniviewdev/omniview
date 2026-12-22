@@ -13,6 +13,11 @@ export type StackProps = {
   readonly gap?: SpacingStep;
   /** Space inside the stack on every side, one step of the closed spacing scale. */
   readonly pad?: SpacingStep;
+  /**
+   * How far the stack reaches past its container's content edge on both inline sides, one step of the closed spacing scale. For rows whose own padding carries
+   * the content edge: with their padding equal to the step, their text stands on the edge and their hover fill reaches past it.
+   */
+  readonly bleed?: SpacingStep;
   /** Alignment on the cross axis. */
   readonly align?: StackAlign;
   /** Distribution on the main axis. */
@@ -25,7 +30,7 @@ export type StackProps = {
  * @category Layout
  * @icon square-stack
  */
-export function Stack({ direction = 'column', gap, pad, align, justify, children, ...rest }: StackProps) {
+export function Stack({ direction = 'column', gap, pad, bleed, align, justify, children, ...rest }: StackProps) {
   return (
     <div
       {...dataAttributes(rest)}
@@ -33,6 +38,7 @@ export function Stack({ direction = 'column', gap, pad, align, justify, children
       data-ov-direction={direction}
       data-ov-gap={gap}
       data-ov-pad={pad}
+      data-ov-bleed={bleed}
       data-ov-align={align}
       data-ov-justify={justify}
     >

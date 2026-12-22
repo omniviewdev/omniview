@@ -122,7 +122,7 @@ export const WithError = () => (
 
 /** Without a subject the dialog is a message and a verb, for a question that is not about one object. */
 export const WithoutSubject = () => (
-  <Demo label="Open confirmation without a subject">
+  <Demo label="Open without subject">
     {(close) => (
       <ConfirmDialog
         title="Discard changes"

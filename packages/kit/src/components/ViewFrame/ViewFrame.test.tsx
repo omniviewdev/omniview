@@ -10,6 +10,8 @@ describe('ViewFrame', () => {
     expect(body.contains(screen.getByText('Body'))).toBe(true);
     expect(body.contains(screen.getByRole('heading', { name: 'Title' }))).toBe(false);
     expect(body.getAttribute('tabindex')).toBe('0');
+    // A keyboard-scrollable region that draws no ring (base.css, the scroll-region contract).
+    expect(body.hasAttribute('data-ov-scroll-region')).toBe(true);
   });
 
   it('keeps the strip outside the scroll region and leaves the tab stop to the panel', () => {

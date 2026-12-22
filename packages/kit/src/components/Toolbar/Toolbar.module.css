@@ -24,6 +24,13 @@
     margin-inline-start: auto;
   }
 
+  /* The focused control is above its neighbours, 2 px away, whose fill would paint over its ring. */
+  .root > :focus-visible,
+  .end > :focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+
   /* Between two groups: a 1 px rule as high as the glyph slot, with 4 px of air on each side. */
   .separator {
     flex: none;

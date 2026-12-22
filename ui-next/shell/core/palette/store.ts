@@ -43,7 +43,6 @@ import {
   type SearchScope,
   type Section,
   type SectionRef,
-  type TabResult,
 } from './types';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. The
@@ -131,7 +130,6 @@ export type PaletteStore = {
 
 type Core = {
   open: boolean;
-  reusedTab: boolean;
   query: string;
   /** The last query that was typed or composed, not a composition in progress: the prefix rule asks if it was empty. */
   applied: string;
@@ -159,7 +157,7 @@ type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number
 
 const EMPTY = Object.freeze([]);
 
-const fresh = (recents: readonly Recent[], reusedTab = false): Core => ({ open: false, reusedTab, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
+const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
 
 function guardsCommand(row: Row | undefined): boolean {
   return row?.action.type === 'run' && row.action.command.requireReselection === true;
@@ -168,9 +166,6 @@ function guardsCommand(row: Row | undefined): boolean {
 function selectionOf(row: Row | undefined): Selection {
   return { active: row?.id ?? '', guardedFocus: row?.action.type === 'resolve' || guardsCommand(row) };
 }
-
-const isTabReuse = (result: OpenResult | TabResult): boolean =>
-  result.status === 'done' && (!('change' in result) || (result.change === 'activated' && result.focused));
 
 const ASYNC_KINDS: readonly PaletteKind[] = ['all', 'goto', 'commands'];
 const BUILTIN_SECTIONS: readonly string[] = ['tabs', 'goto', 'commands', 'settings'];
@@ -194,7 +189,7 @@ const BLANK_FRAME: Frame = Object.freeze({
 });
 
 const closedState = (recents: readonly Recent[]): PaletteState => Object.freeze({
-  ...BLANK_FRAME, version: PALETTE_VERSION, open: false, reusedTab: false, query: '', kind: 'all', view: 'results',
+  ...BLANK_FRAME, version: PALETTE_VERSION, open: false, query: '', kind: 'all', view: 'results',
   chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, searching: false, running: '', recents,
 });
 
@@ -511,7 +506,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const frameCurrent = core.open && !core.composing && opening === undefined && (core.view === 'sources' || resultsCurrent);
     if (frame === displayed && core.open === state.open && pickerLabels === state.picker && core.query === state.query && core.kind === state.kind
       && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
-      && core.composing === state.composing && core.running === state.running && core.recents === state.recents && core.reusedTab === state.reusedTab
+      && core.composing === state.composing && core.running === state.running && core.recents === state.recents
       && frameCurrent === state.frameCurrent && searching === state.searching) {
       return state;
     }
@@ -520,7 +515,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     displayed = frame;
     return Object.freeze({
       ...frame, version: PALETTE_VERSION,
-      open: core.open, reusedTab: core.reusedTab, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
+      open: core.open, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
       query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
       composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, searching, running: core.running, recents: core.recents,
     });
@@ -767,7 +762,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return true;
     });
 
-  const close = (reusedTab = false): boolean =>
+  const close = (): boolean =>
     act(() => {
       if (!core.open) {
         return false;
@@ -779,7 +774,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       scheduler.clearTimeout(settle);
       settle = undefined;
       memo = undefined;
-      core = fresh(core.recents, reusedTab);
+      core = fresh(core.recents);
       picker = undefined;
       pickerLabels = undefined;
       detailChoice = selectionOf(undefined);
@@ -1140,7 +1135,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       if (result !== undefined && result.status !== 'refused') {
         if (session === mine) {
-          close(isTabReuse(result));
+          close();
         }
 
         return result;
@@ -1271,8 +1266,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         rememberRow(row);
       }
 
-      const currentTab = result.status === 'noop' && action.type === 'activate' && (disposition === 'smart' || action.destination === undefined);
-      close(disposition !== 'background' && (currentTab || isTabReuse(result)));
+      close();
       return { status: 'opened', result };
     });
 

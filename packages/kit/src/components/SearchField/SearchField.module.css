@@ -272,7 +272,10 @@
     color: var(--ov-fg);
   }
 
+  /* Above the toggle after it, whose fill would paint over the ring. */
   .mode:focus-visible {
+    position: relative;
+    z-index: 1;
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
   }

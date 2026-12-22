@@ -16,11 +16,6 @@
     line-height: var(--ov-lh-16);
   }
 
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   .table {
     inline-size: max-content;
     border-collapse: separate;
@@ -57,24 +52,12 @@
     scroll-padding-block-start: var(--_head-height);
   }
 
-  /* Reserve the perimeter outside the scrollport. Opaque sticky cells and platform scrollbars cannot paint over
-     it; focus recolours those same two pixels without moving a single row. The resting perimeter is one hairline. */
-  .root[data-ov-windowed]:focus-visible {
-    border-color: var(--ov-focus-ring);
-    outline: none;
-  }
-
+  /* The perimeter is reserved outside the scrollport: opaque sticky cells and platform scrollbars cannot paint
+     over it. It is one hairline, the same with and without the focus (a scroll region draws no ring). */
   .root[data-ov-height='fill'] {
     block-size: 100%;
     min-block-size: 0;
     max-block-size: none;
-  }
-
-  @media (forced-colors: active) {
-    .root[data-ov-windowed]:focus-visible {
-      outline: var(--_frame) solid Highlight;
-      outline-offset: -2px;
-    }
   }
 
   .root[data-ov-windowed]:not([data-ov-controls]) {
@@ -138,8 +121,13 @@
     flex: none;
   }
 
-  .windowFace:focus-visible {
+  .cell:has(> .windowFace:focus-visible) {
     outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The face scrolls, so it clips: the one control it holds draws its ring inside itself. */
+  .windowFace .mark[data-ov-detail-trigger]:focus-visible {
     outline-offset: -2px;
   }
 
@@ -349,7 +337,6 @@
 
   .table[data-ov-vertical='true'] .headingText {
     max-inline-size: 96px;
-    overflow: hidden;
     transform: rotate(180deg);
     writing-mode: vertical-rl;
   }

@@ -220,7 +220,7 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
           />
         )}
       </div>
-      <div ref={body} className={styles.body} data-ov-part="body" role={scrolls ? 'group' : undefined} aria-labelledby={scrolls ? titleId : undefined} tabIndex={scrolls ? 0 : undefined}>
+      <div ref={body} className={styles.body} data-ov-part="body" role={scrolls ? 'group' : undefined} aria-labelledby={scrolls ? titleId : undefined} data-ov-scroll-region={scrolls ? '' : undefined} tabIndex={scrolls ? 0 : undefined}>
         {rows === undefined ? null : <KeyValue rows={factRows(rows, onCopy)} />}
         {notice === undefined ? null : (
           <Notice tone={notice.tone} title={notice.title}>

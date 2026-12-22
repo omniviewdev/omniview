@@ -206,7 +206,7 @@
     margin: 0;
     padding-block: var(--ov-spacing-4);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row reserves the 44 px on its inline end that the dismiss control takes when it shows (24 px, an 8 px gap, the 12 px inset), so the time and the mark are never covered and never move (the mock's `padding-inline: 12px 44px`) */
-    padding-inline: var(--ov-spacing-12) 44px;
+    padding-inline: var(--ov-spacing-12) calc(var(--ov-spacing-12) + var(--ov-spacing-24) + var(--ov-spacing-8));
     border: 0;
     border-radius: var(--ov-radius-control);
     background-color: transparent;

@@ -61,6 +61,7 @@ describe('DataView, the composition (design 12 section 5)', () => {
     rerender(view({ toolbar: <input aria-label="Rename" /> }));
     focusEntry(container);
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Items' }));
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-scroll-region')).toBe(true);
   });
 
   it('keeps the header, quick filters, toolbar, table and footer in reading and keyboard order', () => {
@@ -873,7 +874,7 @@ describe('the DataView stylesheet', () => {
   });
 
   it('is 12 px shorter without a footer: the inset a footer-less pane keeps at the bottom (the mock\'s `padding-block-end` of its content)', () => {
-    expect(rule('.root[data-ov-footless]')).toMatchObject({ height: 'calc(100% - var(--ov-spacing-12))' });
+    expect(rule('.root[data-ov-footless]')).toMatchObject({ 'padding-block-end': 'var(--ov-spacing-12)' });
   });
 
   it('fits the controls in one wrapping line below the full-width title, leaving 8 px before the table', () => {

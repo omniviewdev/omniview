@@ -36,4 +36,16 @@
     -webkit-user-select: text;
     user-select: text;
   }
+
+  /*
+   * The scroll-region contract (docs/ui-next/status/ux-layout.md). An element that scrolls and is a Tab stop of its own (a
+   * view's body, a table's region, the page host) carries `data-ov-scroll-region` with `role="region"` (or `tabpanel`), a label and
+   * `tabIndex={0}`: the keyboard reaches it and scrolls it with the arrow and page keys, and it draws no focus ring, as VS Code's and
+   * JetBrains' panes draw none. A ring is for a control or a row; a ring around a whole pane does not follow the window's rounded
+   * geometry. The box that owns the overflow keeps the 4 px focus gutter inside its clip
+   * (`var(--ov-spacing-4)`: a 2 px ring, offset at most 2 px), so a control's ring inside it is never cut.
+   */
+  [data-ov-scroll-region]:focus-visible {
+    outline: 0;
+  }
 }

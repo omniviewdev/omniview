@@ -234,7 +234,7 @@ function structureOf(element: Element, depth = 0): string {
 
 /** The list of `recorded`, as the view drew it before wrap existed (the pixels, the hashes of the names of the classes, the ids and the zone of the clock are not in it). */
 const GOLDEN_PLAIN = [
-  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" data-ov-part="log-list" role="grid" tabindex="0">',
+  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
@@ -275,7 +275,7 @@ const GOLDEN_PLAIN = [
 ].join('\n');
 
 const GOLDEN_SOURCES = [
-  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" data-ov-part="log-list" role="grid" tabindex="0">',
+  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',

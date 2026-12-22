@@ -59,7 +59,7 @@ function FileBody({ file }: { readonly file: PreviewFile }) {
   }
 
   return (
-    <pre className={styles.text} tabIndex={0}>
+    <pre className={styles.text} role="region" aria-label={`${file.name} contents`} tabIndex={0} data-ov-scroll-region="">
       <Highlight text={file.text} />
     </pre>
   );

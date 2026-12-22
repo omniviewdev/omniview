@@ -24,6 +24,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
+    padding-block: var(--ov-spacing-4);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -135,9 +136,10 @@
     min-block-size: 26px;
     margin: 0;
     padding-block: var(--ov-spacing-4);
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the face is the capsule's 1 px border and 7 px of padding (the mock's `padding-inline: 7px 0`): the lead sits 8 px in, where a document tab's does; the scale has no 7 */
-    padding-inline: calc(var(--ov-spacing-8) - 1px) 0;
+    /* The lead sits 8 px in from the capsule's edge, where a document tab's does: the capsule's 1 px border, this 1 px and 6 of padding (the mock's 7). */
+    padding-inline: var(--ov-spacing-6) 0;
     border: 0;
+    border-inline-start: 1px solid transparent;
     border-start-start-radius: var(--ov-radius-tab);
     border-end-start-radius: var(--ov-radius-tab);
     border-start-end-radius: 0;

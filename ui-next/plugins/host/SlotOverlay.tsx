@@ -115,17 +115,19 @@ function LegendRow({ n, labels, active, onActive }: { readonly n: number | undef
   };
 
   return (
-    <li className={styles.row} data-ext-row={n} data-ext-active={active ? '' : undefined} tabIndex={0} onFocus={light(true)} onBlur={light(false)} onPointerEnter={light(true)} onPointerLeave={light(false)}>
-      <span className={styles.number}>{n ?? '–'}</span>
-      <div className={styles.what}>
-        {labels.map((label) => (
-          <div key={label.point} className={styles.slot} data-ext-state={label.state}>
-            <span className={styles.point}>{label.point}</span>
-            <span className={styles.kind}>{label.what}</span>
-            <span className={styles.fill}>{label.fill}</span>
-          </div>
-        ))}
-      </div>
+    <li>
+      <button type="button" className={styles.row} data-ext-row={n} data-ext-active={active ? '' : undefined} onClick={light(true)} onFocus={light(true)} onBlur={light(false)} onPointerEnter={light(true)} onPointerLeave={light(false)}>
+        <span className={styles.number}>{n ?? '–'}</span>
+        <span className={styles.what}>
+          {labels.map((label) => (
+            <span key={label.point} className={styles.slot} data-ext-state={label.state}>
+              <span className={styles.point}>{label.point}</span>
+              <span className={styles.kind}>{label.what}</span>
+              <span className={styles.fill}>{label.fill}</span>
+            </span>
+          ))}
+        </span>
+      </button>
     </li>
   );
 }
@@ -187,7 +189,7 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
               Turn off
             </Button>
           </div>
-          <div className={styles.scroll} ref={scroller} role="region" aria-label="Places plugins may extend" tabIndex={0}>
+          <div className={styles.scroll} ref={scroller} role="region" data-ov-scroll-region="" aria-label="Places plugins may extend" tabIndex={0}>
             {total === 0 ? (
               <p className={styles.note}>No page on this window has a place plugins may extend.</p>
             ) : (

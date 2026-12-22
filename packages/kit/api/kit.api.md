@@ -4984,6 +4984,7 @@ export type StackProps = {
     readonly direction?: StackDirection;
     readonly gap?: SpacingStep;
     readonly pad?: SpacingStep;
+    readonly bleed?: SpacingStep;
     readonly align?: StackAlign;
     readonly justify?: StackJustify;
     readonly children?: ReactNode;

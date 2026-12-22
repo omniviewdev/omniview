@@ -18,7 +18,7 @@
     box-sizing: border-box;
     inline-size: 40px;
     min-block-size: 0;
-    padding-block: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
     overflow: hidden;
   }
 

@@ -17,6 +17,8 @@
   .list {
     min-height: 0;
     max-block-size: min(348px, 50vh);
+    margin-block: calc(-1 * var(--ov-spacing-4));
+    padding-block: var(--ov-spacing-4);
     overflow-y: auto;
   }
 

@@ -1,0 +1,4358 @@
+{
+ "generatedBy": "packages/kit/probes/ring-clip-probe.mjs on a running dev instance: WebKit and Chromium, 1440x900 and 1280x800; `slice` and `owner` added by kit part (the part whose box clips or covers)",
+ "focused": 14207,
+ "instanceFailures": 1381,
+ "rows": [
+  {
+   "slice": "G1",
+   "owner": "CollectionFooter",
+   "kind": "ring-clip",
+   "part": "selection-actions",
+   "example": "CollectionFooter/SelectedWithActions",
+   "path": "div.CollectionFooter-examples-module_frame > div.CollectionFooter-module_root > span.CollectionFooter-module_cluster > span[selection-actions] > button.command-module_root",
+   "label": "Actions",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.CollectionFooter-examples-module_frame",
+   "side": "right",
+   "overflowPx": 4.1,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "CollectionFooter",
+   "kind": "ring-clip",
+   "part": "selection-actions",
+   "example": "CollectionFooter/SelectedWithActionsAndStatus",
+   "path": "div.CollectionFooter-examples-module_frame > div.CollectionFooter-module_root > span.CollectionFooter-module_cluster > span[selection-actions] > button.command-module_root",
+   "label": "Actions",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.CollectionFooter-examples-module_frame",
+   "side": "right",
+   "overflowPx": 4.1,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "CollectionFooter",
+   "kind": "ring-clip",
+   "part": "selection-actions",
+   "example": "CollectionFooter/SelectedWithManyActions",
+   "path": "div.CollectionFooter-examples-module_frame > div.CollectionFooter-module_root > span.CollectionFooter-module_cluster > span[selection-actions] > button.command-module_root",
+   "label": "Actions",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.CollectionFooter-examples-module_frame",
+   "side": "right",
+   "overflowPx": 4.1,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "CollectionFooter",
+   "kind": "ring-clip",
+   "part": "selection-actions",
+   "example": "CollectionFooter/SelectedWithoutCount",
+   "path": "div.CollectionFooter-examples-module_frame > div.CollectionFooter-module_root > span.CollectionFooter-module_cluster > span[selection-actions] > button.command-module_root",
+   "label": "Actions",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.CollectionFooter-examples-module_frame",
+   "side": "right",
+   "overflowPx": 3.5,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "CollectionFooter",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "CollectionFooter/Selected",
+   "path": "div.CollectionFooter-examples-module_frame > div.CollectionFooter-module_root > span.CollectionFooter-module_start > span.CollectionFooter-module_clear > button.command-module_root",
+   "label": "Clear selection",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.CollectionFooter-examples-module_frame",
+   "side": "right",
+   "overflowPx": 3.8,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ConfirmDialog",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ConfirmDialog/WithoutSubject",
+   "path": "div.Stack-module_root > div.examples > figure.example > div.stage > button.command-module_root",
+   "label": "Open confirmation without a subject",
+   "cause": "body",
+   "side": "right",
+   "overflowPx": 4.3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Customised",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Default",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/InToolColumn",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Locked",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Offered",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Required",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "ColumnChooser/Unavailable",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-71271",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-0-x0q2z",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "top",
+   "overflowPx": 2,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-0-x0q2z",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "bottom",
+   "overflowPx": 2,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-0-x0q2z",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0-x0q2z",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "right",
+   "overflowPx": 9,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-87109-xbq2z",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/LineInspect",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Inspect web-frontend",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/ColumnLayout",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/Default",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/Large",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTable/TwoLines",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/LineBounded",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/LineInspect",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/LinePlain",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/LineSelection",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/TwoLineList",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/TwoLineListCompact",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/IdentifierCell",
+   "path": "tbody > tr.DataTable-module_row > td.DataTable-module_cell > span.DataTable-parity-module_identifier > button.command-module_root",
+   "label": "Copy identifier",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/IdentifierCell",
+   "path": "tbody > tr.DataTable-module_row > td.DataTable-module_cell > span.DataTable-parity-module_identifier > button.command-module_root",
+   "label": "Copy identifier",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "DataTableParity/IdentifierCell",
+   "path": "tbody > tr.DataTable-module_row > td.DataTable-module_cell > span.DataTable-parity-module_identifier > button.command-module_root",
+   "label": "Copy identifier",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/ColumnLayout",
+   "path": "div.examples > figure.example > div.stage > div.Stack-module_root > button.command-module_root",
+   "label": "State column",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/ColumnLayout",
+   "path": "div.examples > figure.example > div.stage > div.Stack-module_root > button.command-module_root",
+   "label": "Wide group column",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/ColumnLayout",
+   "path": "div.examples > figure.example > div.stage > div.Stack-module_root > button.command-module_root",
+   "label": "Wide group column",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": "popover-trigger",
+   "example": "ColumnChooser/InToolColumn",
+   "path": "figure.example > div.stage > div.Stack-module_root > div.RovingGroup-module_root > button[popover-trigger]",
+   "label": "Columns",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Customised",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Customised",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Default",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Default",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/InToolColumn",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/InToolColumn",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Locked",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Locked",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Offered",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Offered",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Required",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Required",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Unavailable",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "ColumnChooser/Unavailable",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-0-x0q2z",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0-x0q2z",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Actions for render-0-x0q2z",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTable/RowMenu",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "render-0-x0q2z",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800",
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTableParity/LineInspect",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Inspect api-gateway",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "DataTableParity/LineInspect",
+   "path": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "label": "Inspect api-gateway",
+   "cause": "table.DataTable-module_table > tbody > tr.DataTable-module_row > td.DataTable-module_cell > button.command-module_root",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataTable",
+   "kind": "ring-covered",
+   "part": "sensitive-value",
+   "example": "SensitiveValue/InTable",
+   "path": "tbody > tr.DataTable-module_row > td.DataTable-module_cell > span[sensitive-value] > button.command-module_root",
+   "label": "Reveal SECRET_00",
+   "cause": "div.DataTable-module_region > table.DataTable-module_table > thead > tr > th.DataTable-module_head",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/AppliedFilters",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/AppliedFilters",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/AppliedFiltersNoToolbar",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/AppliedFiltersNoToolbar",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Empty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Empty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Empty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/EmptyWithAction",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/EmptyWithAction",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/EmptyWithAction",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/FilteredEmpty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/FilteredEmpty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataView-module_tableState > div.DataTable-module_region",
+   "side": "bottom",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/FilteredEmpty",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Headerless",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Headerless",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Loaded",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Loaded",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Loading",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Loading",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Ready",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/Ready",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/SelectedRows",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/SelectedRows",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/SwitchingViews",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/SwitchingViews",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/ToolbarLane",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body] > div.DataTable-module_region",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-clip",
+   "part": "body",
+   "example": "DataView/ToolbarLane",
+   "path": "table.DataTable-module_table > thead > tr > th.DataTable-module_head > button.DataTable-module_sort",
+   "label": "Name",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[body]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-covered",
+   "part": "footer",
+   "example": "DataView/SelectedRows",
+   "path": "div.DataView-module_root > div[footer] > span.CollectionFooter-module_start > span.CollectionFooter-module_clear > button.command-module_root",
+   "label": "Clear selection",
+   "cause": "figure.example > div.stage > div.DataView-examples-module_pane > div.DataView-module_root > div[footer]",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "DataView",
+   "kind": "ring-covered",
+   "part": "footer",
+   "example": "DataView/SelectedRows",
+   "path": "div.DataView-module_root > div[footer] > span.CollectionFooter-module_start > span.CollectionFooter-module_clear > button.command-module_root",
+   "label": "Clear selection",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.DataView-examples-module_pane",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowApplyFailed",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowChecking",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowCouldNotCheck",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowHint",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowInvalid",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowLongDescription",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowModified",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowReadOnly",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowWarning",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "div.stage > div.Field-module_root > div[control] > span[stepper] > input.NumberInput-module_field",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowDefault",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowRestartRequired",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "control",
+   "example": "Field/RowWarning",
+   "path": "figure.example > div.stage > div.Field-module_root > div[control] > input.control-module_face",
+   "label": "",
+   "cause": "div.stage > div.Field-module_root > div[control] > span[stepper] > button.command-module_root",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "Field",
+   "kind": "ring-covered",
+   "part": "lane",
+   "example": "Select/CouldNotCheck",
+   "path": "figure.example > div.stage > div.Field-module_root > div[lane] > button.Field-module_retry",
+   "label": "Retry",
+   "cause": "figure.example > div.stage > div.Field-module_root > span[select] > select.control-module_face",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "GraphCanvas",
+   "kind": "ring-size",
+   "part": "graph-canvas",
+   "example": "GraphCanvas/AllStates",
+   "path": "figure.example > div.stage > div.GraphCanvas-examples-module_stage > div[graph-canvas] > div.GraphCanvas-module_viewport",
+   "label": "Graph with every state of a node and a connection.",
+   "cause": "",
+   "side": null,
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "GraphCanvas",
+   "kind": "ring-size",
+   "part": "graph-canvas",
+   "example": "GraphCanvas/Compare",
+   "path": "figure.example > div.stage > div.GraphCanvas-examples-module_stage > div[graph-canvas] > div.GraphCanvas-module_viewport",
+   "label": "Graph comparing two moments: 1 added, 1 removed, 2 changed.",
+   "cause": "",
+   "side": null,
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "HoverCard",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "HoverCard/TabsWithCards",
+   "path": "figure.example > div.stage > div.Stack-module_root > div.Stack-module_root > button.command-module_root",
+   "label": "Close Logs \u00b7 orders-api",
+   "cause": "figure.example > div.stage > div.Stack-module_root > div.Stack-module_root > button.command-module_root",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "KeyValue",
+   "kind": "ring-covered",
+   "part": "link",
+   "example": "KeyValue/LinkValue",
+   "path": "div[key-value] > dl.KeyValue-module_list > div[row] > dd[value] > a[link]",
+   "label": "checkout",
+   "cause": "figure.example > div.stage > div[key-value] > dl.KeyValue-module_list > div[row]",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListFilterBar",
+   "kind": "ring-clip",
+   "part": "filter-inspector",
+   "example": "ListFilterBar/Inspector",
+   "path": "aside.ListFilterBar-examples-module_dock > div[filter-inspector] > div.ListFilterInspector-module_body > h3.ListFilterInspector-module_group > button.command-module_root",
+   "label": "Customize",
+   "cause": "div.stage > div.ListFilterBar-examples-module_split > aside.ListFilterBar-examples-module_dock > div[filter-inspector] > div.ListFilterInspector-module_body",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "div.stage > ul[list-rows] > li[list-row] > div[text] > div[title]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "div.stage > ul[list-rows] > li[list-row] > div[text] > div[title]",
+   "side": "right",
+   "overflowPx": 4.2,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "div.stage > ul[list-rows] > li[list-row] > div[text] > div[title]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "div.stage > ul[list-rows] > li[list-row] > div[text] > div[title]",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "figure.example > div.stage > ul[list-rows] > li[list-row] > div[text]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "figure.example > div.stage > ul[list-rows] > li[list-row] > div[text]",
+   "side": "right",
+   "overflowPx": 4.2,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "ListRows",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "ListRows/WithLink",
+   "path": "ul[list-rows] > li[list-row] > div[text] > div[title] > a[link]",
+   "label": "north-yard",
+   "cause": "figure.example > div.stage > ul[list-rows] > li[list-row] > div[text]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Paused",
+   "path": "div.LogView-examples-module_stage > div.LogView-module_root > div.LogView-module_strip > span.LogView-module_actions > button.command-module_root",
+   "label": "Resume",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "bottom",
+   "overflowPx": 2.5,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/AllLevels",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/AllLevels",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/DroppedLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/DroppedLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Ended",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Ended",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Failed",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Failed",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/FailedBeforeAnyLine",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/FailedBeforeAnyLine",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/HiddenSources",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/HiddenSources",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/LongLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/LongLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/ManyLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/ManyLines",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/OpeningHold",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/OpeningHold",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Paused",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Paused",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/PushedOutput",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/PushedOutput",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Search",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogView/Search",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-examples-module_stage",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Find",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "left",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Find",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "right",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Keys",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "left",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Keys",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "right",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/List",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "left",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/List",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "right",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Sources",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "left",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G1",
+   "owner": "LogView",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "LogViewParity/Sources",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.LogView-parity-module_stage",
+   "side": "right",
+   "overflowPx": 3,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Matrix",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "Matrix/UprightLinks",
+   "path": "tr > th[column] > span[heading] > span[heading-text] > a[link]",
+   "label": "nightly-report-templates",
+   "cause": "thead > tr > th[column] > span[heading] > span[heading-text]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Matrix",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "Matrix/UprightLinks",
+   "path": "tr > th[column] > span[heading] > span[heading-text] > a[link]",
+   "label": "nightly-report-templates",
+   "cause": "thead > tr > th[column] > span[heading] > span[heading-text]",
+   "side": "right",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Matrix",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "Matrix/UprightLinks",
+   "path": "tr > th[column] > span[heading] > span[heading-text] > a[link]",
+   "label": "nightly-report-templates",
+   "cause": "thead > tr > th[column] > span[heading] > span[heading-text]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Matrix",
+   "kind": "ring-clip",
+   "part": "link",
+   "example": "Matrix/UprightLinks",
+   "path": "tr > th[column] > span[heading] > span[heading-text] > a[link]",
+   "label": "nightly-report-templates",
+   "cause": "thead > tr > th[column] > span[heading] > span[heading-text]",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SearchField",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "SearchField/InvalidRegex",
+   "path": "figure.example > div.stage > div.SearchField-module_root > span.SearchField-module_modes > button.SearchField-module_mode",
+   "label": "Whole words",
+   "cause": "figure.example > div.stage > div.SearchField-module_root > span.SearchField-module_modes > button.SearchField-module_mode",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SearchField",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "SearchField/MatchModes",
+   "path": "figure.example > div.stage > div.SearchField-module_root > span.SearchField-module_modes > button.SearchField-module_mode",
+   "label": "Match case",
+   "cause": "figure.example > div.stage > div.SearchField-module_root > span.SearchField-module_modes > button.SearchField-module_mode",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "SourceChips/InLogView",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.SourceChips-examples-module_scroller",
+   "side": "left",
+   "overflowPx": 43,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "SourceChips/InLogView",
+   "path": "div.LogView-module_filters > div.LogView-module_find > div.LogView-module_field > div.SearchField-module_root > input.SearchField-module_input",
+   "label": "Search logs",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.SourceChips-examples-module_scroller",
+   "side": "right",
+   "overflowPx": 43,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/ManySources",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "20 of 40 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/ManySources",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "20 of 40 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/ManySources",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "20 of 40 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/Narrow",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "1 of 3 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/Narrow",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "1 of 3 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/Narrow",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "1 of 3 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/PartOfTheCatalog",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "3 of 340 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/PartOfTheCatalog",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "3 of 340 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "paged-picker",
+   "example": "SourceChips/PartOfTheCatalog",
+   "path": "div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips] > span[paged-picker] > button.command-module_root",
+   "label": "3 of 340 sources",
+   "cause": "figure.example > div.stage > div.SourceChips-examples-module_scene > div.SourceChips-examples-module_row > div[source-chips]",
+   "side": "bottom",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "log-list",
+   "example": "SourceChips/InLogView",
+   "path": "div.SourceChips-examples-module_scroller > div.SourceChips-examples-module_view > div.LogView-module_root > div.LogView-module_main > div[log-list]",
+   "label": "Log lines, web \u00b7 all processes",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.SourceChips-examples-module_scroller",
+   "side": "left",
+   "overflowPx": 540,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "log-list",
+   "example": "SourceChips/InLogView",
+   "path": "div.SourceChips-examples-module_scroller > div.SourceChips-examples-module_view > div.LogView-module_root > div.LogView-module_main > div[log-list]",
+   "label": "Log lines, web \u00b7 all processes",
+   "cause": "div.Stack-module_root > div.examples > figure.example > div.stage > div.SourceChips-examples-module_scroller",
+   "side": "right",
+   "overflowPx": 540,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  },
+  {
+   "slice": "G2",
+   "owner": "SourceChips",
+   "kind": "ring-clip",
+   "part": "log-list",
+   "example": "SourceChips/InLogView",
+   "path": "div.SourceChips-examples-module_scroller > div.SourceChips-examples-module_view > div.LogView-module_root > div.LogView-module_main > div[log-list]",
+   "label": "Log lines, web \u00b7 all processes",
+   "cause": "body",
+   "side": "left",
+   "overflowPx": 35,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Tabs",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "Tabs/SegmentedBesideControls",
+   "path": "figure.example > div.stage > div.Stack-module_root > div.SegmentedControl-module_root > button.SegmentedControl-module_option",
+   "label": "Comfortable",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.SegmentedControl-module_root",
+   "side": "left",
+   "overflowPx": 22,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Tabs",
+   "kind": "ring-clip",
+   "part": null,
+   "example": "Tabs/SegmentedBesideControls",
+   "path": "figure.example > div.stage > div.Stack-module_root > div.SegmentedControl-module_root > button.SegmentedControl-module_option",
+   "label": "Comfortable",
+   "cause": "div.examples > figure.example > div.stage > div.Stack-module_root > div.SegmentedControl-module_root",
+   "side": "right",
+   "overflowPx": 22.7,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/ContrastFailure",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 44.6,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/ContrastFailure",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 44,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/Dark",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 44.6,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/Dark",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 44,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/HighContrastDark",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 44.6,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/HighContrastDark",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 44,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/HighContrastLight",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 44.6,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/HighContrastLight",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 44,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/Light",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 44.6,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ThemeGallery",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ThemeGallery/Light",
+   "path": "figure.example > div.stage > section[theme-gallery] > div.ThemeGallery-module_workspace > div[tab-panel]",
+   "label": "Resource tableResourceStatusGatewayHealthyWorkerRunningSched",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 44,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "controls",
+   "example": "TimeAxis/TimeRangeWholeLife",
+   "path": "div.TimeAxis-examples-module_stage > div[time-range] > div[controls] > span.TimeAxis-module_end > button.command-module_root",
+   "label": "Show as a list",
+   "cause": "div.TimeAxis-examples-module_stage > div[time-range] > div[scrub] > div[time-strip] > svg",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/FollowingNow",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[scrub] > div[time-strip] > svg > g[coverage-track] > path",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/FollowingNow",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[time-axis] > div[scrub] > div[time-strip] > svg > rect",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/FollowingNow",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[scrub] > div[time-strip] > svg > g[coverage-track] > path",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/Loading",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[scrub] > div[time-strip] > svg > g[coverage-track] > path",
+   "side": "top",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/Loading",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[scrub] > div[time-strip] > svg > g[coverage-track] > rect",
+   "side": "bottom",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "TimeAxis",
+   "kind": "ring-covered",
+   "part": "overlay",
+   "example": "TimeAxis/Loading",
+   "path": "div[scrub] > div[time-strip] > div[overlay] > div.TimeAxis-module_handle > div.TimeAxis-module_thumb",
+   "label": "Time",
+   "cause": "div[scrub] > div[time-strip] > svg > g[coverage-track] > path",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "Toolbar",
+   "kind": "ring-covered",
+   "part": null,
+   "example": "Toolbar/WithActiveDot",
+   "path": "div.examples > figure.example > div.stage > div.Toolbar-module_root > button.command-module_root",
+   "label": "Show conflicts",
+   "cause": "figure.example > div.stage > div.Toolbar-module_root > div[end] > button.command-module_root",
+   "side": "right",
+   "overflowPx": 0,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "view-frame-body",
+   "example": "ViewFrame/FillBody",
+   "path": "div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div > button.command-module_root",
+   "label": "Its own toolbar",
+   "cause": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div",
+   "side": "left",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "view-frame-body",
+   "example": "ViewFrame/FillBody",
+   "path": "div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div > button.command-module_root",
+   "label": "Its own toolbar",
+   "cause": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div",
+   "side": "right",
+   "overflowPx": 4.4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "view-frame-body",
+   "example": "ViewFrame/FillBody",
+   "path": "div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div > button.command-module_root",
+   "label": "Its own toolbar",
+   "cause": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div",
+   "side": "top",
+   "overflowPx": 4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ]
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ViewFrame/WithTabs",
+   "path": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div[tab-panel]",
+   "label": "Line 1 of a section longer than its viewportLine 2 of a sect",
+   "cause": "figure.example > div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body]",
+   "side": "top",
+   "overflowPx": 1078,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ViewFrame/WithTabs",
+   "path": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div[tab-panel]",
+   "label": "Line 1 of a section longer than its viewportLine 2 of a sect",
+   "cause": "figure.example > div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body]",
+   "side": "bottom",
+   "overflowPx": 1078,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ViewFrame/WithTabs",
+   "path": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div[tab-panel]",
+   "label": "Line 1 of a section longer than its viewportLine 2 of a sect",
+   "cause": "body",
+   "side": "top",
+   "overflowPx": 564,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  },
+  {
+   "slice": "G2",
+   "owner": "ViewFrame",
+   "kind": "ring-clip",
+   "part": "tab-panel",
+   "example": "ViewFrame/WithTabs",
+   "path": "div.stage > div.ViewFrame-examples-module_box > div[view-frame] > div[view-frame-body] > div[tab-panel]",
+   "label": "Line 1 of a section longer than its viewportLine 2 of a sect",
+   "cause": "body",
+   "side": "bottom",
+   "overflowPx": 1040.4,
+   "pages": [
+    "parts"
+   ],
+   "engines": [
+    "webkit",
+    "chromium"
+   ],
+   "viewports": [
+    "1440x900",
+    "1280x800"
+   ],
+   "note": "element larger than its scroller: no scroll position shows the whole ring"
+  }
+ ],
+ "noVisibleFocus": 205,
+ "unreachable": 28
+}

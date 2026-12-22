@@ -13,50 +13,17 @@ export function rememberFocus(): Remembered {
   return { element: activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement ? activeElement : null };
 }
 
-const ARRIVAL_FOCUS = 'data-shell-arrival-focus';
-
-function clearArrivalFocus(this: HTMLElement): void {
-  this.removeAttribute(ARRIVAL_FOCUS);
-  this.removeEventListener('blur', clearArrivalFocus);
-  this.removeEventListener('focus', clearArrivalFocus);
-}
-
-/**
- * Gives lost focus back to the remembered element, or to the page when that element cannot take focus. It leaves an intentional transfer to another element alone.
- * When the palette reuses an open tab, restore its tabpanel without the arrival outline, keeping the next Tab in the same keyboard order.
- */
-export function restoreFocus({ element }: Remembered, reusedTab = false): void {
+/** Gives lost focus back to the remembered element, or to the page when that element cannot take focus. It leaves an intentional transfer to another element alone. */
+export function restoreFocus({ element }: Remembered): void {
   const { activeElement } = document;
-  const quietArrival = reusedTab && element?.matches('[data-shell-region="island"] [role="tabpanel"]') === true;
-  if (activeElement !== null && activeElement !== document.body && activeElement !== document.documentElement && !(quietArrival && activeElement === element)) {
+  if (activeElement !== null && activeElement !== document.body && activeElement !== document.documentElement) {
     return;
   }
 
   if (element?.isConnected === true) {
-    if (quietArrival) {
-      if (element.hasAttribute(ARRIVAL_FOCUS)) {
-        clearArrivalFocus.call(element);
-      }
-
-      element.setAttribute(ARRIVAL_FOCUS, '');
-    }
-
-    if (activeElement !== element) {
-      element.focus({ preventScroll: true });
-    }
-
+    element.focus({ preventScroll: true });
     if (document.activeElement === element) {
-      if (quietArrival) {
-        element.addEventListener('blur', clearArrivalFocus);
-        // A kept panel can be hidden without a blur. Its next focus must show the regular indicator.
-        element.addEventListener('focus', clearArrivalFocus);
-      }
-
       return;
-    }
-
-    if (quietArrival) {
-      element.removeAttribute(ARRIVAL_FOCUS);
     }
   }
 

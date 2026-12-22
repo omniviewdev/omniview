@@ -95,6 +95,7 @@ export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, .
         aria-describedby={explanation === '' ? undefined : descriptionId}
         data-ov-tip={label}
         tabIndex={0}
+        data-ov-tip-target=""
       >
         <StatusGlyph role="attention" />
       </span>
