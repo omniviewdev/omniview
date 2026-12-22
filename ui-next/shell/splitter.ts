@@ -6,6 +6,7 @@
 //     renders itself (not its rows) to plan its columns again, once a frame.
 //   - nothing is measured per frame: the size and the limits are read once, when the pointer goes down, and the size is arithmetic on the pointer.
 //   - the model is committed once, on release; the inline size is given back to the stylesheet once React has drawn the committed size (`release`, from a layout effect).
+//   - a region whose collapsed form is other content (the sidebar) is told when the drag crosses the collapse line (`onPreview`): once a crossing, never once a move or a frame. That render is the owner's.
 //   - Escape and a cancelled pointer put the size back as it was.
 // Framework-free apart from the DOM it writes, so it is tested without React.
 
@@ -22,7 +23,8 @@ export type SplitterModel = {
   readonly measure: () => SplitterMeasure;
   /** Whether a release at this raw size (not yet clamped) collapses the region. Absent: nothing collapses it. */
   readonly collapses?: ((raw: number) => boolean) | undefined;
-  /** The size drawn while the pointer is below the collapse line, so that the region snaps to its collapsed form as the drag goes (the sidebar's column). Absent: the minimum is drawn, and the release collapses. */
+  /** The size drawn while the pointer is below the collapse line, so that the region snaps to its collapsed form as the drag goes (the sidebar's column). Absent: the minimum is drawn, and the release collapses.
+   * With it, a drag that went below the line comes back above it only `COLLAPSE_BAND` px past it, so a pointer resting on the line does not swap the form each frame. */
   readonly collapsedSize?: number | undefined;
   /** The release: whether the model changed. When it did, React draws the new size and the inline size is given back then (`release`); when it did not, at once. */
   readonly commit: (change: SplitterChange) => boolean;
@@ -44,6 +46,11 @@ export type SplitterOptions = {
   readonly model: SplitterModel;
   /** Called once a release has collapsed the region, while the separator that was pressed is still drawn. */
   readonly onCollapse?: (() => void) | undefined;
+  /**
+   * Which form a drag draws, told each time it crosses the collapse line, BEFORE that frame's size is written, so the owner can still read the old form's layout without forcing it at the new size: `true` the collapsed one, `false` the expanded one. `null` drops the form told: at once when the drag
+   * ends without changing the model, else from `release`, which the owner calls once it has drawn the model.
+   */
+  readonly onPreview?: ((collapsed: boolean | null) => void) | undefined;
 };
 
 /** What the handle's element listens to. A pointer event of the DOM or of React: only these members are read. */
@@ -83,7 +90,7 @@ export type Splitter = {
   readonly reset: () => void;
   /** Whether a drag is running: while it is, the inline size is the drag's. */
   readonly dragging: () => boolean;
-  /** Hands the size back to the stylesheet: removes the inline size a drag wrote, unless a drag is running (the inline size is the drag's then). */
+  /** Hands the size back to the stylesheet: removes the inline size a drag wrote, and drops the form it told (`onPreview`), unless a drag is running (both are the drag's then). */
   readonly release: () => void;
   /** Ends a drag that is still running, as a cancel, and drops the listener it holds. */
   readonly dispose: () => void;
@@ -97,11 +104,10 @@ type Drag = {
   readonly size: number;
   readonly min: number;
   readonly max: number;
-  /** Whether the region was collapsed when the drag began (its size below the collapse line): crossing the line is what the preview attribute marks. */
-  readonly startCollapsed: boolean;
   raw: number;
   applied: number;
-  collapsing: boolean;
+  /** Whether what is drawn is below the collapse line: at first, whether the region was collapsed. */
+  below: boolean;
   dirty: boolean;
   frame: number;
 };
@@ -109,16 +115,19 @@ type Drag = {
 /** The element the drag's attribute is written on: the shell's window, found from the region. Never `<html>`, where an attribute restyles the page. */
 const windowOf = (element: HTMLElement): HTMLElement | null => element.closest<HTMLElement>('[data-shell-part="window"]');
 
-/** The attribute a region carries while a drag holds it below the collapse line it started above: its stylesheet may hide what the collapsed size cannot show. */
-const COLLAPSING = 'data-collapsing';
+/** How far past the collapse line a drag that is below it must go to come back above it, where the collapsed form is drawn as the drag goes (`collapsedSize`). */
+const COLLAPSE_BAND = 8;
 const DRAGGING = 'data-dragging';
 
-export function createSplitter({ axis, grow, target, model, onCollapse }: SplitterOptions): Splitter {
+export function createSplitter({ axis, grow, target, model, onCollapse, onPreview }: SplitterOptions): Splitter {
   let drag: Drag | null = null;
+  /** Whether the owner holds a form `onPreview` told it. */
+  let previewing = false;
   const property = axis === 'y' ? 'blockSize' : 'inlineSize';
   const at = (event: PointerMoveLike): number => (axis === 'y' ? event.clientY : event.clientX);
   const rawOf = (session: Drag, event: PointerMoveLike): number => session.size + grow * (at(event) - session.start);
   const collapses = (raw: number): boolean => model.collapses?.(raw) === true;
+  const belowLine = (session: Drag, raw: number): boolean => collapses(session.below && model.collapsedSize !== undefined ? raw - COLLAPSE_BAND : raw);
 
   const onEscape = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && drag !== null) {
@@ -135,22 +144,30 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
     }
 
     session.dirty = false;
-    const below = collapses(session.raw);
+    const below = belowLine(session, session.raw);
     const size = below && model.collapsedSize !== undefined ? model.collapsedSize : Math.min(session.max, Math.max(session.min, session.raw));
     const element = target();
     if (element === null) {
       return;
     }
 
+    // Told first: the owner reads the old form before the new size dirties its layout. It draws the new form at once, and the size follows in the same frame.
+    if (below !== session.below) {
+      session.below = below;
+      previewing = true;
+      onPreview?.(below);
+    }
+
     if (size !== session.applied) {
       session.applied = size;
       element.style[property] = `${String(size)}px`;
     }
+  };
 
-    const collapsing = below && !session.startCollapsed;
-    if (collapsing !== session.collapsing) {
-      session.collapsing = collapsing;
-      element.toggleAttribute(COLLAPSING, collapsing);
+  const dropPreview = (): void => {
+    if (previewing) {
+      previewing = false;
+      onPreview?.(null);
     }
   };
 
@@ -167,14 +184,11 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
     const element = target();
     if (element !== null) {
       windowOf(element)?.removeAttribute('data-resizing');
-      if (session.collapsing) {
-        element.removeAttribute(COLLAPSING);
-      }
     }
 
     const final = raw ?? session.raw;
     const moved = commit && final !== session.size;
-    const collapsing = moved && collapses(final);
+    const collapsing = moved && belowLine(session, final);
     // The window may have changed while the pointer was down: the size committed is within the limits of the window it is released in, not of the one the drag began in.
     let changed = false;
     if (moved) {
@@ -194,6 +208,10 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
     if (element !== null && !changed) {
       element.style[property] = '';
     }
+
+    if (!changed) {
+      dropPreview();
+    }
   }
 
   return {
@@ -204,7 +222,7 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
       }
 
       const { size, min, max } = model.measure();
-      drag = { pointerId: event.pointerId, handle: event.currentTarget, start: at(event), size, min, max, startCollapsed: collapses(size), raw: size, applied: size, collapsing: false, dirty: false, frame: 0 };
+      drag = { pointerId: event.pointerId, handle: event.currentTarget, start: at(event), size, min, max, raw: size, applied: size, below: collapses(size), dirty: false, frame: 0 };
       // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -256,9 +274,15 @@ export function createSplitter({ axis, grow, target, model, onCollapse }: Splitt
     dragging: () => drag !== null,
     release: () => {
       const element = target();
-      if (drag === null && element !== null) {
+      if (drag !== null) {
+        return;
+      }
+
+      if (element !== null) {
         element.style[property] = '';
       }
+
+      dropPreview();
     },
     dispose: () => {
       end(false, undefined);

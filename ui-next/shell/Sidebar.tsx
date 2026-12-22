@@ -50,7 +50,7 @@ export function Sidebar(props: SidebarProps) {
   return panel === null ? <SidebarRegion {...props} /> : <SizedSidebar {...props} store={panel.store} />;
 }
 
-/** The sidebar of a window that sizes it: its layout from the model, fitted to the window, and its separator. A drag costs what `../splitter.ts` says: one inline width a frame and no render. */
+/** The sidebar of a window that sizes it: its layout from the model, fitted to the window, and its separator. A drag costs what `./splitter.ts` says: one inline width a frame, and a render only when it crosses the collapse line, which changes the form drawn. */
 function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly store: PanelStore }) {
   const layout = useSyncExternalStore(store.subscribe, () => store.getSnapshot().sidebar);
   const viewport = useViewportWidth();
@@ -59,36 +59,39 @@ function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly s
     store.fitSidebar(viewport);
   }, [store, viewport]);
   const element = useRef<HTMLElement>(null);
-  const splitter = useSidebarSplitter(element, store, layout);
+  const { splitter, collapsed: drawnCollapsed, previewing } = useSidebarSplitter(element, store, layout);
+  // What is on screen: the model's layout, in the form a drag shows while it has crossed the collapse line.
+  const drawn = drawnCollapsed === layout.collapsed ? layout : { ...layout, collapsed: drawnCollapsed };
   // The focus was inside the sidebar when it collapsed or expanded (by its toggle or its chord): the control that held it is gone with the form it was in, so the toggle of the new form takes it. The palette
   // took the focus before its command ran and gives it back itself (`palette/focus.ts`): to the page when the toggle removed what had it.
   const inside = useRef(false);
-  const collapsed = layout.collapsed;
   useLayoutEffect(() => {
     const doc = element.current?.ownerDocument;
     if (inside.current && (doc?.activeElement === doc?.body || doc?.activeElement === null)) {
       element.current?.querySelector<HTMLElement>('[data-shell-part="sidebarToggle"]')?.focus();
     }
-  }, [collapsed]);
+  }, [drawnCollapsed]);
   const chord = useCommandChord('host.sidebar.toggle', { platform });
   const id = useId();
   const { min, max } = sidebarLimits(viewport);
-  const size = Math.round(sidebarWidth(layout, viewport));
+  const size = Math.round(sidebarWidth(drawn, viewport));
   const toggle = (
     <IconButton
       icon="panel-left"
-      label={layout.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      label={drawn.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
       variant="ghost"
       data-shell-part="sidebarToggle"
-      {...tip(layout.collapsed ? 'Expand sidebar' : 'Collapse sidebar', chord === undefined ? {} : { shortcut: chord.text })}
+      {...tip(drawn.collapsed ? 'Expand sidebar' : 'Collapse sidebar', chord === undefined ? {} : { shortcut: chord.text })}
       onClick={() => {
         store.toggleSidebar();
       }}
     />
   );
+  // A drag that has crossed the collapse line draws a width the model does not hold: an expanded form then claims no pixels.
+  const unmeasured = previewing && !drawn.collapsed;
   return (
     <>
-      <SidebarRegion {...props} platform={platform} id={id} element={element} layout={layout} toggle={toggle} onFocusWithin={(within) => {
+      <SidebarRegion {...props} platform={platform} id={id} element={element} layout={drawn} toggle={toggle} onFocusWithin={(within) => {
         inside.current = within;
       }} />
       <div
@@ -97,10 +100,10 @@ function SizedSidebar({ store, platform, ...props }: SidebarProps & { readonly s
         aria-orientation="vertical"
         aria-label="Resize sidebar"
         aria-controls={id}
-        aria-valuemin={layout.collapsed ? SIDEBAR_COLLAPSED : min}
+        aria-valuemin={drawn.collapsed ? SIDEBAR_COLLAPSED : min}
         aria-valuemax={max}
-        aria-valuenow={size}
-        aria-valuetext={layout.collapsed ? 'Sidebar collapsed' : `Sidebar ${String(size)} pixels`}
+        aria-valuenow={unmeasured ? undefined : size}
+        aria-valuetext={drawn.collapsed ? 'Sidebar collapsed' : unmeasured ? 'Sidebar expanded' : `Sidebar ${String(size)} pixels`}
         tabIndex={0}
         data-shell-part="sidebarHandle"
         onPointerDown={splitter.pointerDown}
@@ -259,6 +262,7 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
       {sidebar === undefined || nodes === undefined ? null : (
         <div
           className={styles.column}
+          data-shell-part="sidebarColumn"
           onFocus={(event) => {
             const entry = event.target.getAttribute('data-sidebar-entry');
             if (entry !== null) {
