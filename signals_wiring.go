@@ -54,10 +54,17 @@ func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, beg
 	}
 }
 
+// scopeRetirements tells what was registered with it of the scope of each window that the realm retires.
+func scopeRetirements(realm *invocation.WindowRealm) func(func(*invocation.Scope)) {
+	return func(told func(*invocation.Scope)) {
+		realm.OnScopeRetire(func(_ invocation.WindowIdentity, scope *invocation.Scope) { told(scope) })
+	}
+}
+
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 func newHostSignals(
 	log logging.Logger, policy hubsignals.Policy, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
-	current func(admitted context.Context) error,
+	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 ) (hostSignals, error) {
 	providers := signalsprovider.NewController(log)
 	hub, err := hubsignals.New(hubsignals.Config{Providers: providers, Policy: policy, Sources: nil, Preferences: nil})
@@ -65,7 +72,8 @@ func newHostSignals(
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
-		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithAdmissionBatch, Current: current,
+		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
+		Emit: emit, Retired: retired,
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals service: %w", err)

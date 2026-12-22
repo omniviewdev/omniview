@@ -63,6 +63,23 @@ func classError(class hub.Class) error {
 	return out
 }
 
+// The sentences of what a window is refused of its sessions.
+const (
+	sentenceNoSession       = "The session was not found."
+	sentenceSessionTaken    = "The session id is taken."
+	sentenceTooManySessions = "The window has too many sessions."
+)
+
+// sessionError is a refusal of a class with its own sentence.
+func sessionError(class hub.Class, sentence string) error {
+	out := classError(class)
+	var refused *apperror.AppError
+	if errors.As(out, &refused) {
+		refused.Detail = sentence
+	}
+	return out
+}
+
 // admissionError is the refusal of a reference by the route's catalog. The resource controller's error can carry a
 // plugin's sentence, so only its code is read.
 func admissionError(err error) error {

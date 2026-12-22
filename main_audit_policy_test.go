@@ -507,8 +507,8 @@ func TestRecordingChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, auditgate.Allow, rule.Decision, "the page reads the settings that say which connections are recorded")
 }
 
-// TestSignalReadsStayDeniedToARemoteWindow pins that the audit gateway serves no signals: an answer can hold log lines, and the reads reach plugins. A method that the service binds
-// later must be denied here as well until the owner decides otherwise.
+// TestSignalReadsStayDeniedToARemoteWindow pins that the audit gateway serves no signals: an answer can hold log lines, the reads reach plugins, and a session's payloads are sent
+// to it as events. A method that the service binds later must be denied here as well until the owner decides otherwise.
 func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service."
@@ -526,7 +526,11 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.False(t, verdict.Allowed, fqn)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
-	require.Equal(t, []string{"Catalog", "Query", "Read"}, pinned)
+	require.Equal(t, []string{"Ack", "Catalog", "Close", "ListSessions", "Query", "Read", "Watch"}, pinned)
+	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
+	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
+	require.Equal(t, auditgate.Deny, decision)
+	require.Equal(t, auditgate.Deny, rule.Decision)
 }
 
 var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)

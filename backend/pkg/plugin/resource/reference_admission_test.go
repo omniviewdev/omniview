@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -94,6 +95,40 @@ func TestAdmitReferenceAdmitsASignalRead(t *testing.T) {
 }
 
 // A caller that reads after it admitted asks whether what admitted the reference is still there: the same run of the plugin, with the same source behind the route.
+// A caller that keeps an admitted context lets go of what its batch read, since the context holds the batch for as long as it lives.
+func TestAReleasedAdmissionBatchKeepsNoCatalog(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	var reads atomic.Int32
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		reads.Add(1)
+		return canonicalTestCatalog("p1", "box"), nil
+	})
+	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+	// admit says how often the catalog was read for an admission in the batch.
+	admit := func(batch context.Context) int32 {
+		t.Helper()
+		before := reads.Load()
+		admitted, err := ctrl.AdmitReference(batch, "signals.Read", "p1", input.Route, input.Reference)
+		require.NoError(t, err)
+		require.NoError(t, ctrl.ReferenceCurrent(admitted))
+		return reads.Load() - before
+	}
+
+	batch, release := WithReleasableAdmissionBatch(testInvocationContext())
+	require.Positive(t, admit(batch))
+	require.Zero(t, admit(batch), "the batch shares what it read")
+	release()
+	require.Positive(t, admit(batch), "the batch still holds the catalog")
+
+	others := WithAdmissionBatch(testInvocationContext())
+	within, releaseWithin := WithReleasableAdmissionBatch(others)
+	require.Positive(t, admit(within))
+	releaseWithin()
+	require.Zero(t, admit(others), "a batch that another made is that one's to let go")
+}
+
 func TestAnAdmittedReferenceStopsBeingCurrent(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	// start is a run of the plugin.
