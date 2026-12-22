@@ -266,3 +266,11 @@ it('sits on a docked row before it sits on a header, when both edges are taken',
   const [run] = boundaryRuns(layout, [boundary('team', ['a'], 'A name as wide as the card is, and wider')], { model, docked }).runs;
   expect(run!.tag.y0).toBeGreaterThanOrEqual(card.y1);
 });
+
+it('takes a free edge before one with a docked row on it', () => {
+  const { layout, model } = draw([node('a'), node('b')], 'right');
+  const [above, below] = [...layout.nodes].sort((one, other) => one.box.y0 - other.box.y0);
+  const docked = new Map([[above!.id, ['one', 'two', 'three', 'four']]]);
+  const [run] = boundaryRuns(layout, [boundary('team', [below!.id])], { model, docked }).runs;
+  expect(run!.tag.y0).toBeGreaterThanOrEqual(below!.box.y1);
+});
