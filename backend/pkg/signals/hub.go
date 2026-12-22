@@ -228,11 +228,7 @@ func (h *Hub) retire(plugin, connection string, cause EndCause, writing *configO
 			h.cache.remove(key)
 		}
 	}
-	for _, op := range h.configuring {
-		if op != writing && matches(op.key) {
-			op.retire()
-		}
-	}
+	h.retireConfigsLocked(matches, writing)
 	told := h.endMatchingLocked(matches, cause)
 	h.scheduleLocked()
 	return told

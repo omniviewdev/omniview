@@ -109,7 +109,7 @@ func sent(fake *hubtest.ConfigFake) []signals.ConfigureRequest {
 
 // pointers are the addresses that a value holds its mutable parts at.
 func pointers(value reflect.Value, out map[uintptr]bool) map[uintptr]bool {
-	switch value.Kind() {
+	switch value.Kind() { //nolint:exhaustive // Only the kinds that hold other values.
 	case reflect.Pointer:
 		if !value.IsNil() && value.Elem().Type().Size() != 0 {
 			out[value.Pointer()] = true
@@ -609,7 +609,9 @@ func TestAPanicOfAPortEndsTheSpans(t *testing.T) {
 
 	recorder.Reset()
 	b.person.during = nil
-	b.alpha.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) { panic("the provider") })
+	b.alpha.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		panic("the provider")
+	})
 	require.Panics(t, func() { _, _ = b.do(t, signals.ConfigureRequest{List: &signals.ListDatasources{}}) })
 	require.Contains(t, ended(), "signals.configure.call")
 }

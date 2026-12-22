@@ -97,11 +97,7 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	if asked {
-		question, prepareErr := h.question(target, request, fresh)
-		if prepareErr != nil {
-			return none, prepareErr
-		}
-		if err = h.confirm(target, question); err != nil {
+		if err = h.askFirst(target, request, fresh); err != nil {
 			return none, err
 		}
 	}
@@ -116,6 +112,24 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 		return none, err
 	}
 	return response, nil
+}
+
+// retireConfigsLocked ends the operations on the settings of what is retired, the write that retires it aside.
+func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *configOp) {
+	for _, op := range h.configuring {
+		if op != writing && matches(op.key) {
+			op.retire()
+		}
+	}
+}
+
+// askFirst puts an operation that is not a read to a person.
+func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool) error {
+	question, err := h.question(target, request, fresh)
+	if err != nil {
+		return err
+	}
+	return h.confirm(target, question)
 }
 
 // refusedUnrun reports whether a failure says that the operation was refused before anything was done: the SDK answers InvalidArgument for a request that it or the
@@ -336,7 +350,9 @@ func looksSecret(text string) bool {
 	return false
 }
 
-func betweenWords(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'`()[]{},;|=:/&", r) }
+func betweenWords(r rune) bool {
+	return unicode.IsSpace(r) || strings.ContainsRune("\"'`()[]{},;|=:/&", r)
+}
 
 // readsAsSecret asks the SDK's own rule, which it applies to a name of an answer.
 func readsAsSecret(text string) bool {
