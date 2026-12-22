@@ -42,7 +42,8 @@ func TestPluginActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) {
 	})
 	schema.Description = hostile
 	descriptor := sdkaction.Descriptor{
-		ID: "mark", Label: "Mark\u202e\x1b[31m\nit " + strings.Repeat("l", 1<<10), Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: schema,
+		// Over the bound of a title and within what is read of one.
+		ID: "mark", Label: "Mark\u202e\x1b[31m\nit " + strings.Repeat("l", 512), Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: schema,
 	}
 	info := toolInfo("fixture-plugin", "Fixture", descriptor, toolcatalog.PluginKind)
 	require.Equal(t, StatusOK, info.Status)
@@ -153,6 +154,20 @@ func TestAMetricLeftOutIsSaidInTheSingular(t *testing.T) {
 	}
 	description := metricTool(t, "Items", metrics).Description
 	require.True(t, strings.HasSuffix(description, ". 1 more metric is not listed. 1 metric has an id this tool cannot offer."), description)
+}
+
+// A provider's resources and prompts, described plainly, are listed as they are described.
+func TestANormalDescriptionOfAProviderIsUnchanged(t *testing.T) {
+	const description = "First line.\nSecond  line: é 中 ✓ https://example.test/docs."
+	spec := ResourceSpec{Area: AreaSkills, Plugin: "fixture-plugin", URI: "omniview://skills/fixture-plugin/x", Name: "x", Title: "Guide", Description: description}
+	require.Equal(t, description, mcpResource(spec).Description)
+	require.Equal(t, description, mcpResourceTemplate(spec).Description)
+	prompt := mcpPrompt(listedPrompt{name: "fixture-plugin_x", spec: PromptSpec{
+		Plugin: "fixture-plugin", Name: "x", Title: "Guide", Description: description, Arguments: []PromptArgument{{Name: "a", Description: description}},
+	}})
+	require.Equal(t, description, prompt.Description)
+	require.Equal(t, description, prompt.Arguments[0].Description)
+	require.Equal(t, "Guide", prompt.Title)
 }
 
 // Text with nothing to clean reaches an agent byte for byte, so no listing changes for a plugin that writes plainly.

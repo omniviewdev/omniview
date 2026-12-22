@@ -14,7 +14,10 @@ const cleanReach = 4
 // line of the host's. It is bounded before it is read, what hides or moves other text is left out (the control characters,
 // as [Canonical] says, and every format character, so the invisible ones too), its credentials are removed, the tags of the
 // envelope are defused as [Plain] says, and it is cut to limit bytes. Text with nothing to clean comes back byte for byte.
-// A document that is longer than what is read of it is not shown: cut short, its keys could not hide their values.
+//
+// An overlong text is read up to its last space, so that no credential is cut away from what names it, and a document that
+// is longer than what is read of it is not shown: cut short, its keys could not hide their values. What is shown is read
+// once more as flat text, so that a credential in a key of a document goes too.
 //
 // The text is cleaned on its own. A caller that adds a sentence of the host adds it afterwards, on a line of its own: a
 // pattern that reads the end of the plugin's text as the start of a credential then has nothing of the host's to take, here
@@ -27,9 +30,9 @@ func Clean(text string, limit int) string {
 		if opensDocument(text) {
 			return ""
 		}
-		text = cutBytes(text, reach)
+		text = wholeTokens(text, reach)
 	}
-	return cutBytes(Plain(redactNormalised(text)), limit)
+	return cutBytes(Plain(Redact(redactNormalised(text))), limit)
 }
 
 // Inline is [Clean] for text that stands inside a line that the host writes, a title or a name in a sentence: what would
@@ -71,6 +74,14 @@ func redactNormalised(text string) string {
 
 // normalise is text without its control and format characters.
 func normalise(text string) string { return strings.Map(dropFormat, Canonical(text)) }
+
+// wholeTokens is the start of text within n bytes up to its last space, line break or tab: the token that the cut would
+// split is left out. No other character ends one: a pattern takes another space as part of a token, and what normalising
+// leaves out joins what stands on its two sides.
+func wholeTokens(text string, n int) string {
+	head := cutBytes(text, n)
+	return head[:max(strings.LastIndexAny(head, " \n\t"), 0)]
+}
 
 // opensDocument says whether text begins as a JSON object or array does.
 func opensDocument(text string) bool {
