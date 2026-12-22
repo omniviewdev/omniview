@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -56,13 +58,32 @@ type Publication struct {
 // of the resolution has its answer.
 type Resolved func(Publication)
 
+// reclaimStale releases the documents that entries hold, are no longer fresh and are not being read: nothing answers
+// from them again without reading anew.
+func (c *Catalog) reclaimStale() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.connections {
+		for _, entries := range []iter.Seq[*Entry]{maps.Values(s.entries), maps.Values(s.aux)} {
+			for e := range entries {
+				if e.held != nil && e.flight == nil && time.Since(e.latestAt) >= Freshness {
+					c.store.release(e.held)
+					e.held, e.outcome = nil, nil
+				}
+			}
+		}
+	}
+}
+
 // OnResolved sets who is told. It is set before the catalog is used.
 func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
 
 type connectionSlot struct{ pluginID, connection string }
 
 func NewCatalog(policy Policy) *Catalog {
-	return &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy}
+	c := &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy}
+	c.store.reclaim = c.reclaimStale
+	return c
 }
 
 // ConnectionKey carries authenticated lifecycle identity, not support revisions.

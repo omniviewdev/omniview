@@ -387,6 +387,37 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
+// A full store takes another document by letting go of those that entries hold, are no longer fresh and are not being
+// read.
+func TestAFullStoreReclaimsDocumentsThatAreStaleAndUnused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := DefaultPolicy()
+		policy.MaxRetainedDocuments = 2
+		c := NewCatalog(policy)
+		s := c.Observe(key("a"), catalogOf("c1", typeOf("one", "r0"), typeOf("two", "r0"), typeOf("three", "r0")))
+		read := func(typ string) error {
+			document := `{"type":"object","title":"` + typ + `"}`
+			_, err := entry(t, s, typ, "r0").Resolve(context.Background(), bindingFor(typ, inlineBinding(d2020, document, "")), nil)
+			return err
+		}
+		if err := errors.Join(read("one"), read("two")); err != nil {
+			t.Fatal(err)
+		}
+		if read("three") == nil {
+			t.Fatal("fresh documents are kept: the store is full")
+		}
+
+		time.Sleep(Freshness)
+
+		if err := read("three"); err != nil {
+			t.Fatal(err)
+		}
+		if err := read("one"); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
 	document := `{"type":"object","properties":{
 		"tuple":{"type":"array","prefixItems":[{"type":"string","writeOnly":true}],"items":{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}}},

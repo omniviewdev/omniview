@@ -82,6 +82,65 @@ func TestAListOpenStartsOneSchemaReadThatHoldsNoRow(t *testing.T) {
 	})
 }
 
+// opensOf opens a list of a type with that presentation five times while its schema read is held, and counts what the
+// plugin was asked for its catalog meanwhile.
+func opensOf(t *testing.T, presentation *resource.TypePresentation) (catalogs int64) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider, target, _, release := hintedSource(t, presentation)
+		var reads atomic.Int64
+		catalog := provider.CatalogFunc
+		servedTo(t, ctrl)
+		provider.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+			reads.Add(1)
+			return catalog(ctx, request)
+		}
+		first := sourceTestOpen(t, ctrl, target)
+		defer ctrl.RetireSourceOwner(ctrl.sources.views[first.ViewID].owner)
+		sourceNextOpen(t, provider)
+		for range 4 {
+			sourceTestOpen(t, ctrl, target)
+		}
+		synctest.Wait()
+		catalogs = reads.Load()
+		close(release)
+		synctest.Wait()
+	})
+	return catalogs
+}
+
+func TestTheReadBesideAListOpenAsksForNoCatalogOfItsOwn(t *testing.T) {
+	plain := opensOf(t, nil)
+	hinted := opensOf(t, declaredPresentation(column("size", "spec", "size")))
+
+	assert.Equal(t, plain, hinted)
+}
+
+func TestTheReadBesideAListOpenEndsWithItsRoute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider, target, _, _ := hintedSource(t, declaredPresentation(column("size", "spec", "size")))
+		ended := make(chan struct{})
+		provider.ResolveSchemaFunc = func(ctx context.Context, _ resource.SchemaRequest) (resource.SchemaBinding, error) {
+			<-ctx.Done()
+			close(ended)
+			return resource.SchemaBinding{}, ctx.Err()
+		}
+		servedTo(t, ctrl)
+		first := sourceTestOpen(t, ctrl, target)
+		defer ctrl.RetireSourceOwner(ctrl.sources.views[first.ViewID].owner)
+		sourceNextOpen(t, provider)
+		synctest.Wait()
+
+		ctrl.forgetPresentations("p1", "conn-1")
+		synctest.Wait()
+
+		select {
+		case <-ended:
+		default:
+			t.Fatal("the schema read outlives the route it was made for")
+		}
+	})
+}
+
 func TestTheVerdictIsServedAfterTheSchemaIsStale(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		declared := declaredPresentation(column("size", "spec", "size"))
