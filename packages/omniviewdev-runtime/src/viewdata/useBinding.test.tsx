@@ -408,6 +408,43 @@ describe('a collection', () => {
   });
 });
 
+describe('the publication of the rows', () => {
+  it('is one name for a snapshot and the changes that follow it, the same for every reader, and another for the next snapshot, also one that repeats the rows', async () => {
+    const view = await ready(() => [useBinding(binding), useBinding(binding)] as const);
+    const [{ publication }] = view.result.current;
+    expect(publication).toEqual(expect.any(String));
+    expect(view.result.current[1].publication).toBe(publication);
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('b')] });
+    expect(view.result.current[0].data).toHaveLength(2);
+    expect(view.result.current[0].publication).toBe(publication);
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'changes' });
+    await snapshot('two', [row('a'), row('b')]);
+    expect(view.result.current[0].publication).toEqual(expect.any(String));
+    expect(view.result.current[0].publication).not.toBe(publication);
+  });
+
+  it('is absent before a snapshot, for an early first page, while a snapshot is awaited again, and once access lapsed', async () => {
+    const view = renderHook(() => useBinding({ ...binding, first: 'page' }), { wrapper });
+    expect(view.result.current.publication).toBeUndefined();
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await tell({ viewGeneration: 'page', sequence: '1', kind: 'page', records: [row('a')], status: { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } }, state: { phase: 'loading', freshness: 'stale', coverage: 'partial', source: live.source } });
+    expect(view.result.current.data).toHaveLength(1);
+    expect(view.result.current.publication).toBeUndefined();
+    await snapshot('one', [row('a')]);
+    expect(view.result.current.publication).toEqual(expect.any(String));
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'changes' });
+    expect(view.result.current.publication).toBeUndefined();
+    await snapshot('two', [row('a')]);
+    expect(view.result.current.publication).toEqual(expect.any(String));
+    await tell({
+      viewGeneration: 'two', sequence: '3', kind: 'status',
+      status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'unknown' }, error: { code: 'FORBIDDEN', title: 'Forbidden', message: 'private text' } },
+      state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'FORBIDDEN', message: 'Access to this data was refused.' } },
+    });
+    expect(view.result.current.publication).toBeUndefined();
+  });
+});
+
 describe('an object', () => {
   it('is the one record, or none', async () => {
     const view = await ready(() => useBinding(object), [row('x')]);

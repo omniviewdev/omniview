@@ -596,6 +596,78 @@ describe('a page that draws its scroller anew when it comes back', () => {
   });
 });
 
+describe('two pages of a tab whose scrollers look alike', () => {
+  it('opens the next page at its start inside the restore window, and leaves the page the tab left out of what it keeps', async () => {
+    const h = boot({ home: false });
+    const [one = '', two = ''] = h.openAll(['alpha', 'other']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <div role="region" aria-label="List" data-page={pageName(location.route)} />} empty={null} />);
+    const list = (name: string, layer: string) => document.querySelector<HTMLElement>(`[data-page-layer="${layer}"] [data-page="${name}"]`);
+    const scroll = (element: HTMLElement, top: number) => {
+      element.scrollTop = top;
+      fireEvent.scroll(element);
+    };
+
+    const activate = async (id: string) => {
+      await act(async () => {
+        h.store.activate(id);
+      });
+    };
+
+    await activate(one);
+    scroll(list('alpha', 'shown')!, 120);
+    // The tab comes back, so what it was at is looked for while the next page is drawn.
+    await activate(two);
+    await activate(one);
+    await act(async () => {
+      h.store.navigate(one, cloudPage('beta'));
+    });
+    scroll(list('alpha', 'held')!, 130);
+    await vi.waitFor(() => {
+      expect(list('beta', 'shown')).not.toBeNull();
+    });
+    await act(async () => {
+      list('beta', 'shown')!.append(document.createElement('p'));
+    });
+    expect(list('beta', 'shown')!.scrollTop).toBe(0);
+
+    await activate(two);
+    await activate(one);
+    expect(list('beta', 'shown')!.scrollTop).toBe(0);
+  });
+
+  it('puts back the offset of the page that Back returns to, and opens the same page anew at its start', async () => {
+    const h = boot({ home: false });
+    const [one = ''] = h.openAll(['alpha']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <div role="region" aria-label="List" data-page={pageName(location.route)} />} empty={null} />);
+    const shown = async (name: string) => vi.waitFor(() => {
+      const list = document.querySelector<HTMLElement>(`[data-page-layer="shown"] [data-page="${name}"]`);
+      expect(list).not.toBeNull();
+      return list!;
+    });
+
+    const list = await shown('alpha');
+    list.scrollTop = 120;
+    fireEvent.scroll(list);
+    act(() => {
+      h.store.navigate(one, cloudPage('beta'));
+    });
+    await shown('beta');
+    act(() => {
+      h.store.back();
+    });
+    expect((await shown('alpha')).scrollTop).toBe(120);
+
+    act(() => {
+      h.store.navigate(one, cloudPage('beta'));
+    });
+    await shown('beta');
+    act(() => {
+      h.store.navigate(one, cloudPage('alpha'));
+    });
+    expect((await shown('alpha')).scrollTop).toBe(0);
+  });
+});
+
 describe('holding the page a tab leaves while the page it moves to loads', () => {
   const marks: string[] = [];
 
