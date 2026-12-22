@@ -35,7 +35,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, channels, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
 
 /** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
@@ -420,7 +420,7 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
   check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - 28) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
   check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
-  check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && d.layer?.ghostFill === (await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
+  check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
   await page.mouse.up();
   d = await drawn();

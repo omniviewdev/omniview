@@ -46,7 +46,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandCase } from './mock-table-measure.mjs';
-import { ENGINES, VIEWPORTS, awaitFonts, buttonStates, installRecordLib, launch, measure, setContext, settle, sleep } from './probe-lib.mjs';
+import { ENGINES, VIEWPORTS, awaitFonts, buttonStates, channels, installRecordLib, launch, measure, setContext, settle, sleep } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -450,13 +450,8 @@ function resolveStyles(v) {
 }
 const mockRecord = (id, viewport, engine) => resolveStyles(expandCase(data, id, viewport, engine));
 
-// Colours: the computed colour of both sides, named by the roles that resolve to it. A `color-mix()` computes to `color(srgb r g b)`, which is
-// the same paint as the `rgb()` of its channels: every value that may hold one is read as channels.
-const channels = (css) => css?.replace(/color\(srgb ([^)]*)\)/g, (_, body) => {
-  const [r, g, b, a = 1] = body.split(/[\s/]+/).map(Number);
-  const rgb = [r, g, b].map((value) => Math.round(value * 255)).join(', ');
-  return a === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${a})`;
-});
+// Colours: the computed colour of both sides, named by the roles that resolve to it. Every value that may hold a
+// `color(srgb ...)` is read as channels (probe-lib).
 const colorOf = (css) => {
   const m = /rgba?\(([^)]+)\)/.exec(channels(css) ?? '');
   if (!m) return null;

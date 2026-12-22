@@ -9,7 +9,7 @@ const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
 const alternatives = (values) => values.join('|');
 
 // A plane that has a material surface (`SURFACE_FILLS`) is opaque as a `--ov-bg-*` colour, so a background painted with it stays solid when the
-// window is translucent while everything around it fades (docs/ui-next/status/ux-table-surfaces.md). A surface paints its
+// window is translucent while everything around it fades. A surface paints its
 // `--ov-surface-<role>`; a part that content scrolls under (a sticky header or column) paints `--ov-surface-<role>-cover`. A root surface that
 // is meant to stay opaque says so with a disable comment and its reason.
 const PLANES = [...new Set(Object.values(SURFACE_FILLS).map(({ colour }) => colour))];

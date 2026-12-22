@@ -65,7 +65,7 @@ export function renderThemeRule<Colour extends string>(
     const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
     const rgb = channels.join(' ');
     let solid = rgb;
-    // A surface's cover is the opaque colour its fill composites to (`docs/ui-next/status/ux-table-surfaces.md`): what a sticky part paints
+    // A surface's cover is the opaque colour its fill composites to: what a sticky part paints
     // so that the content passing under it stays hidden. Chrome lies on the window backdrop; every other surface lies on chrome. Where the
     // backdrop is the desktop (glass, translucent) it is unknowable, and the opaque window colour stands in for it.
     const base = role === 'chrome' ? 'var(--_cover-backdrop, var(--_opaque-window))' : `var(${prefix}surface-chrome-cover)`;

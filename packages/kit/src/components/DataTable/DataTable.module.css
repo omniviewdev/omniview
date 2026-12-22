@@ -117,7 +117,7 @@
      scrolls off the main thread), so the cover may not wait for it. Only on glass and translucent, where the window colour stands in for the desktop and no
      cover is exact, does the token sheet clear it at rest (`--_cover-at-rest`); it is back once the header's region has scrolled down, a start pin's
      sideways, and an end pin keeps it (the planner pins the end only when the table overflows). The region names its scrolled axes only when they change, so
-     no scroll frame restyles. These rules stay below the drag and selection paints (docs/ui-next/status/ux-table-surfaces.md). */
+     no scroll frame restyles. These rules stay below the drag and selection paints. */
   .head,
   .cell[data-ov-pin] {
     --_rest: var(--_cover-at-rest, var(--ov-surface-content-cover));

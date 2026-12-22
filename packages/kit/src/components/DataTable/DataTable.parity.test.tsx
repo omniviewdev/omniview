@@ -66,7 +66,7 @@ describe('which cells clip their text (base.css 1262-1276: only the cells of the
   });
 });
 
-describe('the sticky cells: one surface with the cells beside them (docs/ui-next/status/ux-table-surfaces.md)', () => {
+describe('the sticky cells: one surface with the cells beside them', () => {
   const paint = (selector: string) => cssRules(css).filter((entry) => entry.selector.split(/,\s*/).includes(selector)).map((entry) => entry.declarations['background-color']).filter(Boolean);
 
   it('paints the header and the pins the cover at rest too, so the first scrolled frame hides what passes under them; only a material whose backdrop is unknown may clear it', () => {
