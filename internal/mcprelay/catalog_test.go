@@ -147,9 +147,13 @@ func TestCustomCatalogReservesConnectionID(t *testing.T) {
 	} {
 		info := toolInfo("alpha", "Alpha", sdkaction.Descriptor{
 			ID: "unsafe", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: params,
+			OutputSchema: closedFixtureSchema(nil),
 		}, toolcatalog.PluginKind)
 		require.Equal(t, StatusInvalidSchema, info.Status)
 		require.Nil(t, info.InputSchema)
+		// The output is projected before the connection id is judged: two such tools that differ in it are not the same tool.
+		require.NotNil(t, info.OutputSchema)
+		require.NotNil(t, info.outputValidator)
 	}
 }
 

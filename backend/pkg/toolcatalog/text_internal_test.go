@@ -29,13 +29,34 @@ func TestTitlesAndSummariesAreCutAtTheirRunes(t *testing.T) {
 	assert.Equal(t, "First.", summaryText("First.\nSecond sentence."))
 }
 
-// Text over the input bound is cut before it is read, and never inside a token, so that no credential loses the part that
-// names it.
-func TestOverlongTextIsNotCutInsideAToken(t *testing.T) {
-	padded := strings.Repeat(" ", maxInputBytes-10) + "https://user:hunter2secret@example.test/path"
+// A document is read by its keys once what hides in them is left out, and one that cannot be read whole is not shown.
+func TestACredentialKeyThatAHiddenCharacterSplitsStillHidesItsValue(t *testing.T) {
+	for name, text := range map[string]string{
+		"zero width":                        "{\"to\u200bken\":[\"opaque\"]}",
+		"direction":                         "{\"to\u202eken\":[\"opaque\"]}",
+		"control":                           "{\"to\x00ken\":[\"opaque\"]}",
+		"escaped in the JSON":               `{"to\u200bken":["opaque"]}`,
+		"nested":                            "{\"a\":{\"pass\u2060word\":{\"value\":\"opaque\"}}}",
+		"a document too long to read whole": `{"token":["opaque"],"pad":"` + strings.Repeat("p ", 4*descriptionBytes) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotContains(t, titleText(text), "opaque")
+			require.NotContains(t, summaryText(text), "opaque")
+		})
+	}
+}
+
+// Only the start of an overlong text is read.
+func TestOverlongTextIsCutBeforeItIsRead(t *testing.T) {
+	padded := strings.Repeat(" ", 4*descriptionBytes) + "https://user:hunter2secret@example.test/path"
 	require.NotContains(t, titleText(padded), "hunter2")
-	require.Empty(t, titleText(strings.Repeat("x", maxInputBytes+1)))
-	require.Equal(t, strings.Repeat("é", 128), titleText(strings.Repeat("é", maxInputBytes)))
+	require.Equal(t, strings.Repeat("x", 128), titleText(strings.Repeat("x", 4*descriptionBytes+1)))
+	require.Empty(t, titleText(strings.Repeat("\u200b", 4*descriptionBytes)+"beyond the reach"))
+}
+
+// A title is one line, and a credential that a line break split is found on it.
+func TestACredentialThatALineBreakSplitsIsFound(t *testing.T) {
+	require.NotContains(t, titleText("Bearer\nabcdef0123456789abcdef"), "abcdef0123456789")
 }
 
 func TestKeywordsAreCleanedAndAtMostEight(t *testing.T) {

@@ -8,6 +8,9 @@ import (
 
 // Source is the only way a [Builder] learns of plugins and connections. Every read is made as the principal that the context
 // carries, which is the builder's base context or the one given to [Builder.Build].
+//
+// Reads can come before the owner of the builder is ready for them: a change of a host family asks for a build at any time. A
+// source that is not ready answers empty, and a subscriber publishes nothing from a generation made then.
 type Source interface {
 	// Plugins are the running plugins: the name of each by its id.
 	Plugins(ctx context.Context) (map[string]string, error)

@@ -15,8 +15,39 @@ type candidate struct {
 	id string
 	// entry is what the descriptor says: a new object, or the published one whose content still holds.
 	entry *Entry
-	// connections are sorted, each once, and not yet cut to the limit.
+	// connections are the sorted, cut connections of the entry, and more counts those the limit left out.
 	connections []string
+	more        int
+}
+
+// firstIDsSlack is how many times its limit firstIDs holds before it cuts, so that it sorts once for each limit of ids.
+const firstIDsSlack = 2
+
+// firstIDs keeps the limit first of the ids it is given, each once, and never holds twice as many.
+type firstIDs struct {
+	limit int
+	kept  []string
+}
+
+func (f *firstIDs) add(id string) {
+	f.kept = append(f.kept, id)
+	if len(f.kept) >= max(firstIDsSlack*f.limit, 1) {
+		f.cut()
+	}
+}
+
+func (f *firstIDs) cut() {
+	slices.Sort(f.kept)
+	f.kept = slices.Compact(f.kept)
+	f.kept = f.kept[:min(len(f.kept), f.limit)]
+}
+
+// sorted is the ids that were kept, in order, in a slice of their own size.
+func (f *firstIDs) sorted() []string {
+	f.cut()
+	out := make([]string, len(f.kept))
+	copy(out, f.kept)
+	return out
 }
 
 // part is the entries of one plugin, in the order of their ids.
@@ -30,18 +61,61 @@ type declared struct {
 	descriptor  *sdkaction.Descriptor
 	lane        Lane
 	connections []string
+	more        int
+}
+
+// selection is what of one plugin's declarations the index has room for, and how many it leaves out.
+type selection struct {
+	actions []declared
+	omitted int
+}
+
+// within is at most limit of the declarations that each yields, the first by id. Declarations of one id claim one name and
+// are judged against each other, so an id is kept with all of its declarations or with none. It passes over them at most
+// four times and holds no more than about twice limit ids to choose by.
+func within(limit int, each func(yield func(declared))) selection {
+	total := 0
+	each(func(declared) { total++ })
+	below := ""
+	if total > limit {
+		below = firstLeftOut(limit, each)
+	}
+	out := make([]declared, 0, min(total, limit))
+	each(func(d declared) {
+		if total <= limit || d.descriptor.ID < below {
+			out = append(out, d)
+		}
+	})
+	return selection{actions: out, omitted: total - len(out)}
+}
+
+// firstLeftOut is the first id whose declarations, with those of the ids before it, are more than limit.
+func firstLeftOut(limit int, each func(yield func(declared))) string {
+	first := firstIDs{limit: limit + 1, kept: nil}
+	each(func(d declared) { first.add(d.descriptor.ID) })
+	ids := first.sorted()
+	declarations := make(map[string]int, len(ids))
+	for _, id := range ids {
+		declarations[id] = 0
+	}
+	each(func(d declared) {
+		if _, ok := declarations[d.descriptor.ID]; ok {
+			declarations[d.descriptor.ID]++
+		}
+	})
+	kept := 0
+	for _, id := range ids {
+		if kept += declarations[id]; kept > limit {
+			return id
+		}
+	}
+	return ""
 }
 
 // pluginPart builds the part of one plugin from the actions that its source read. previous is the part as published: what did
 // not change keeps its object.
-func pluginPart(plugin string, actions []declared, previous []*Entry, l limits, generation uint64) part {
-	var omitted int
-	if len(actions) > l.perPlugin {
-		slices.SortStableFunc(actions, func(a, b declared) int {
-			return cmp.Or(cmp.Compare(a.lane, b.lane), cmp.Compare(a.descriptor.ID, b.descriptor.ID))
-		})
-		omitted, actions = len(actions)-l.perPlugin, actions[:l.perPlugin]
-	}
+func pluginPart(plugin string, read selection, previous []*Entry, maxConnections int, generation uint64) part {
+	actions := read.actions
 	candidates := make([]candidate, 0, len(actions))
 	// claims holds the id that claims each MCP name. Two ids of one name are both refused.
 	claims := make(map[string]string, len(actions))
@@ -69,10 +143,10 @@ func pluginPart(plugin string, actions []declared, previous []*Entry, l limits, 
 			refused[entry.mcpName] = true
 		}
 		claims[entry.mcpName] = id
-		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections})
+		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
-	return part{entries: merge(candidates, previous, l.connections, generation), omitted: omitted}
+	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted}
 }
 
 // hostPart builds the part of the host's families.
@@ -95,10 +169,14 @@ func hostPart(tools []familyTool, previous []*Entry, l limits, generation uint64
 			if admitErr != nil {
 				continue
 			}
+			// The relay runs no host tool whose arguments it cannot check.
+			if _, inputErr := sdkaction.CompileSchema(*tool.ParamsSchema); inputErr != nil {
+				continue
+			}
 			entry = newEntry(tools[i].family, LaneHost, hostLocalName(tool.ID), &tool.Descriptor, digest, admission.MCPName)
 		}
 		claims[entry.mcpName]++
-		candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil})
+		candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return claims[c.entry.mcpName] > 1 })
 	var omitted int
@@ -174,7 +252,8 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 			if variants {
 				name = variantID(id, content.Digest)
 			}
-			entries = append(entries, settle(content, name, joinedConnections(candidates[first:next]), previous, maxConnections, generation))
+			connections, more := joinedConnections(candidates[first:next], maxConnections)
+			entries = append(entries, settle(content, name, connections, more, previous, generation))
 			first = next
 		}
 	}
@@ -185,24 +264,30 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 	return entries
 }
 
-// joinedConnections are the connections of all the candidates of one entry, sorted, each once. One candidate's are shared.
-func joinedConnections(run []candidate) []string {
+// joinedConnections are the connections of all the candidates of one entry, sorted, each once, cut to the limit, and how
+// many it left out. One candidate's are shared.
+func joinedConnections(run []candidate, limit int) ([]string, int) {
 	if len(run) == 1 {
-		return run[0].connections
+		return run[0].connections, run[0].more
 	}
+	// Each candidate's are cut already: the union is bounded by the limit for each.
 	var all []string
+	more := 0
 	for i := range run {
 		all = append(all, run[i].connections...)
+		more = max(more, run[i].more)
 	}
 	slices.Sort(all)
-	return slices.Compact(all)
+	all = slices.Compact(all)
+	over := max(len(all)-limit, 0)
+	joined := make([]string, len(all)-over)
+	copy(joined, all)
+	return joined, more + over
 }
 
 // settle is the entry of content under id on connections: the published one if it says the same, else an object of this
 // generation. A published object is never written.
-func settle(content *Entry, id string, connections []string, previous []*Entry, maxConnections int, generation uint64) *Entry {
-	more := max(len(connections)-maxConnections, 0)
-	connections = slices.Clip(connections[:len(connections)-more])
+func settle(content *Entry, id string, connections []string, more int, previous []*Entry, generation uint64) *Entry {
 	if old := lookup(previous, id); old != nil && old.Digest == content.Digest && old.MoreConnections == more &&
 		slices.Equal(old.Connections, connections) {
 		return old

@@ -1,6 +1,7 @@
 package toolcatalog
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,11 +12,13 @@ import (
 
 // The words of an entry come from a plugin or a cluster, and are cleaned, redacted and cut before they are kept.
 const (
-	// maxInputBytes is how much of a text is read at all.
-	maxInputBytes   = 8 << 10
-	maxTitleRunes   = 128
-	maxKeywords     = 8
-	maxKeywordRunes = 64
+	// descriptionBytes is the most of a text that is kept before an entry's own cut, and descriptionReach how much of it is
+	// read at all, to find the credentials in the part that is kept.
+	descriptionBytes = 2 << 10
+	descriptionReach = 4 * descriptionBytes
+	maxTitleRunes    = 128
+	maxKeywords      = 8
+	maxKeywordRunes  = 64
 )
 
 func titleText(s string) string { return cutRunes(cleanText(s), maxTitleRunes) }
@@ -41,37 +44,67 @@ func keywordList(words []string) []string {
 	return out
 }
 
-// cleanText is s as one line that hides nothing and holds no credential that the host can find. Characters that hide or move
-// text go before redaction and the defusing of tags, so that none of them splits a credential or a tag from the rule that
-// looks for it. The first redaction reads the text as given, which finds what a control delimits, and the second reads it as
-// it is kept.
+// cleanText is s as one line that hides nothing and holds no credential that the host can find. The line is redacted once
+// more, for a credential that a line break split.
 func cleanText(s string) string {
-	s = agentout.Canonical(agentout.RedactText(bounded(s)))
-	s = strings.Map(func(r rune) rune {
+	return agentout.RedactText(strings.Join(strings.Fields(describe(s)), " "))
+}
+
+// describe is agentout.Description of TC2 PR 6 (#1576), with its order and behaviour, until that is on main: what hides or
+// moves text is left out before the text is read for credentials, as the document that it then is, and only the start of an
+// overlong text is read. A document that cannot be read whole is not shown.
+func describe(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) > descriptionReach {
+		if opensDocument(text) {
+			return ""
+		}
+		text = cutBytes(text, descriptionReach)
+	}
+	normal := normalise(text)
+	// The text is redacted as it was given too, which finds a credential that a control character delimits. Not when it would
+	// be read as flat text and is a document once normalised: a flat pattern can break the document, and its keys.
+	if isDocument(text) || !isDocument(normal) {
+		normal = normalise(agentout.RedactText(text))
+	}
+	// agentout on main reads a key with a format character in it as another word when the character is written as an escape.
+	if isDocument(normal) && strings.Contains(normal, `\u`) {
+		return ""
+	}
+	return strings.TrimSpace(cutBytes(agentout.Plain(agentout.RedactText(normal)), descriptionBytes))
+}
+
+// normalise is text without its control and format characters.
+func normalise(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
-	}, s)
-	return agentout.Plain(agentout.RedactText(strings.Join(strings.Fields(s), " ")))
+	}, agentout.Canonical(text))
 }
 
-// bounded is the start of s within maxInputBytes. It is cut after white space or a letter that is not ASCII, never inside an
-// ASCII token, so that no credential loses the part that names it.
-func bounded(s string) string {
-	if len(s) <= maxInputBytes {
-		return s
+// opensDocument says whether text begins as a JSON object or array does.
+func opensDocument(text string) bool {
+	text = strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
+	return text != "" && (text[0] == '{' || text[0] == '[')
+}
+
+// isDocument says whether text is a JSON object or array.
+func isDocument(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed))
+}
+
+// cutBytes is the first n bytes of text, fewer when n is inside a character.
+func cutBytes(text string, n int) string {
+	if len(text) <= n {
+		return text
 	}
-	for end := maxInputBytes; end > 0; end-- {
-		if !utf8.RuneStart(s[end]) {
-			continue
-		}
-		r, _ := utf8.DecodeLastRuneInString(s[:end])
-		if unicode.IsSpace(r) || (r >= utf8.RuneSelf && unicode.IsLetter(r)) {
-			return s[:end]
-		}
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
 	}
-	return ""
+	return text[:n]
 }
 
 // cutRunes is s cut to at most n runes.

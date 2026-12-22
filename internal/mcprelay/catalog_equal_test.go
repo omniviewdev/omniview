@@ -113,7 +113,6 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
 		"confirmation":         func(t *ToolInfo) { t.confirmation = &sdkaction.Confirmation{Title: "Review"} },
 		"outputValidator":      nil, // compiled from the descriptor that the digest and OutputSchema already compare
-		"inputValidator":       nil, // compiled from the input schema that the digest already compares
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)
 	for name, mutate := range mutations {

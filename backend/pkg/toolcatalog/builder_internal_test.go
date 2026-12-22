@@ -268,7 +268,7 @@ func TestAnEntryGivesACopyOfItsDescriptor(t *testing.T) {
 	require.True(t, *again.Presentation.Agent)
 }
 
-func TestASignalDuringABuildCausesExactlyOneMoreBuild(t *testing.T) {
+func TestASignalDuringABuildCausesExactlyOneMoreRead(t *testing.T) {
 	source := newFakeSource()
 	release := source.holdReads()
 	b := newBuilder(t, source)
@@ -282,7 +282,91 @@ func TestASignalDuringABuildCausesExactlyOneMoreBuild(t *testing.T) {
 	release()
 	b.wg.Wait()
 	assert.Equal(t, 2, source.inventoryReads)
-	assert.Equal(t, int64(2), generations.Load())
+	assert.Equal(t, int64(1), generations.Load(), "the pass that a signal overtook publishes nothing")
+}
+
+func TestAPassThatASignalOvertookDoesNotUseTheReadiness(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, connectionAction("drain"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	var published [][]string
+	b.Subscribe(func(s Snapshot) {
+		published = append(published, byID(t, s, "fixture-plugin/connection-action/drain").Connections)
+	})
+
+	source.inventory = Inventory{Configured: map[string][]string{fixturePlugin: {"c1"}}, Transient: true}
+	release := source.holdReads()
+	done := make(chan struct{})
+	go func() { defer close(done); b.Build(context.Background()) }()
+	<-source.entered
+	b.Request()
+	release()
+	<-done
+	b.wg.Wait()
+	require.Equal(t, [][]string{{"c1"}}, published, "one generation, which kept the readiness")
+	require.Equal(t, 3, source.inventoryReads, "the synchronous build reads again, and the loop has nothing left to do")
+}
+
+func TestASignalThatACancelledBuildOvertookIsNotLost(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("check"))
+	b := newBuilder(t, source)
+	release := source.holdReads()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); b.Build(ctx) }()
+	<-source.entered
+	b.Request()
+	cancel()
+	release()
+	<-done
+	b.wg.Wait()
+	require.Equal(t, uint64(1), b.Snapshot().Generation)
+}
+
+// A subscriber is called with no lock of the builder held: it may build, and it may change a family.
+func TestASubscriberMayBuildAndChangeTheHost(t *testing.T) {
+	family := &fakeFamily{}
+	b := newBuilder(t, newFakeSource(), family)
+	var running atomic.Int32
+	var seen []uint64
+	var last []string
+	b.Subscribe(func(s Snapshot) {
+		assert.Equal(t, int32(1), running.Add(1), "a callback does not run inside another")
+		defer running.Add(-1)
+		seen, last = append(seen, s.Generation), ids(s.Entries)
+		if len(seen) == 1 {
+			family.set(hostFixture("omniview/graph.find.v1"))
+			b.Build(context.Background())
+		}
+	})
+	b.Build(t.Context())
+	b.wg.Wait()
+	require.IsIncreasing(t, seen)
+	require.Equal(t, seen[len(seen)-1], b.Snapshot().Generation)
+	require.Equal(t, []string{"omniview/graph.find.v1"}, last)
+}
+
+func TestCloseWaitsForTheCallbacksOfASynchronousBuild(t *testing.T) {
+	b := New(Options{Source: newFakeSource()})
+	entered, release := make(chan struct{}), make(chan struct{})
+	var ended atomic.Bool
+	b.Subscribe(func(Snapshot) {
+		close(entered)
+		<-release
+		ended.Store(true)
+	})
+	built := make(chan struct{})
+	go func() { defer close(built); b.Build(context.Background()) }()
+	<-entered
+	closed := make(chan struct{})
+	go func() { defer close(closed); b.Close() }()
+	<-b.ctx.Done()
+	close(release)
+	<-closed
+	require.True(t, ended.Load())
+	<-built
 }
 
 func TestAChangeInOnePluginKeepsTheEntriesOfTheOthers(t *testing.T) {
@@ -541,6 +625,55 @@ func TestTheConnectionsOfAnEntryAreCut(t *testing.T) {
 	entry = byID(t, b.Snapshot(), "fixture-plugin/connection-action/drain")
 	require.Equal(t, []string{"c1", "c2"}, entry.Connections)
 	require.Equal(t, 1, entry.MoreConnections)
+}
+
+// Two declarations of one id are refused together, so the limit does not part them: one of them alone would be listed under
+// a name that the other claims too.
+func TestTheLimitDoesNotPartTwoClaimsOfOneName(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("a"), connectionAction("b"), pluginAction("b"), pluginAction("c"))
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 2
+	b.Build(t.Context())
+	require.Equal(t, []string{"fixture-plugin/plugin-action/a"}, ids(b.Snapshot().Entries))
+	require.Equal(t, map[string]int{fixturePlugin: 3}, b.Snapshot().Omitted)
+}
+
+// What the generation has no room for is not built.
+func TestNothingIsBuiltPastTheGenerationLimit(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("a"), pluginAction("b"))
+	source.add(otherPlugin, pluginAction("a"), pluginAction("b"))
+	b := newBuilder(t, source)
+	b.limits.total = 2
+	b.Build(t.Context())
+	require.Len(t, b.plugins[fixturePlugin].entries, 2)
+	require.Empty(t, b.plugins[otherPlugin].entries)
+	require.Equal(t, map[string]int{otherPlugin: 2}, b.Snapshot().Omitted)
+}
+
+func TestTheHostFamiliesAreCutAtThePluginLimit(t *testing.T) {
+	family := &fakeFamily{tools: []HostTool{
+		hostFixture("omniview/fixture.c.v1"), hostFixture("omniview/fixture.a.v1"), hostFixture("omniview/fixture.b.v1"),
+	}}
+	b := newBuilder(t, newFakeSource(), family)
+	b.limits.perPlugin = 2
+	b.Build(t.Context())
+	require.Equal(t, []string{"omniview/fixture.a.v1", "omniview/fixture.b.v1"}, ids(b.Snapshot().Entries))
+	require.Equal(t, map[string]int{"omniview": 1}, b.Snapshot().Omitted)
+}
+
+// Choosing the first ids of a list holds no more than twice as many as it chooses.
+func TestFirstIDsHoldsNoMoreThanTwiceItsLimit(t *testing.T) {
+	first := firstIDs{limit: 3, kept: nil}
+	for i := 99; i >= 0; i-- {
+		first.add("c" + strconv.Itoa(100+i))
+		first.add("c" + strconv.Itoa(100+i))
+		require.LessOrEqual(t, cap(first.kept), 8)
+	}
+	got := first.sorted()
+	require.Equal(t, []string{"c100", "c101", "c102"}, got)
+	require.Equal(t, 3, cap(got), "a slice of its own size")
 }
 
 func TestTheEntryLimitsAreCounted(t *testing.T) {

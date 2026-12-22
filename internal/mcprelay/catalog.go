@@ -59,8 +59,6 @@ type ToolInfo struct {
 	confirmation         *sdkaction.Confirmation
 	// outputValidator is the compiled output schema of the admitted descriptor, made once with it and read by every reply of the tool. nil: the tool declares none.
 	outputValidator *sdkaction.Validator
-	// inputValidator is the compiled input schema of an admitted host tool; nil for every other tool.
-	inputValidator *sdkaction.Validator
 }
 
 // hostAuthority identifies tools whose dispatch lane is owned by the host.
@@ -98,6 +96,8 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolcata
 		Status:          StatusOK,
 	}
 	info.applyHints(actions.MCPHintsForDescriptor(&d))
+	// A refusal keeps the output that was projected before it, as sameTool compares it.
+	info.OutputSchema, info.outputValidator = admission.OutputSchema, admission.Output
 	switch {
 	case errors.Is(err, toolcatalog.ErrToolName):
 		info.Status = StatusInvalidName
@@ -109,8 +109,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor, kind toolcata
 	if info.Scope == ScopeConnection {
 		injectConnectionID(admission.InputSchema, pluginID)
 	}
-	info.InputSchema, info.OutputSchema = admission.InputSchema, admission.OutputSchema
-	info.inputValidator, info.outputValidator = admission.Input, admission.Output
+	info.InputSchema = admission.InputSchema
 	info.descriptorDigest = admission.Digest
 	info.explicitConfirmation = actions.DescriptorRequiresConfirmation(d)
 	if d.Confirmation != nil {

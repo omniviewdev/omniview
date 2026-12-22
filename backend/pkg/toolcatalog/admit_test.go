@@ -64,7 +64,6 @@ func TestAnAdmittedToolSaysItsNameAndSchemas(t *testing.T) {
 	assert.Equal(t, "fixture-plugin_ping", plugin.MCPName)
 	assert.NotNil(t, plugin.InputSchema)
 	assert.Nil(t, plugin.OutputSchema)
-	assert.Nil(t, plugin.Input, "only a host tool's arguments are checked here")
 	digest, err := sdkaction.DescriptorDigest(agentTool("ping", nil))
 	require.NoError(t, err)
 	assert.Equal(t, digest, plugin.Digest)
@@ -76,7 +75,6 @@ func TestAnAdmittedToolSaysItsNameAndSchemas(t *testing.T) {
 	assert.Equal(t, "omniview_fixture_echo", host.MCPName)
 	assert.NotNil(t, host.OutputSchema)
 	assert.NotNil(t, host.Output)
-	assert.NotNil(t, host.Input)
 
 	require.NoError(t, admit(agentTool("scale", func(d *sdkaction.Descriptor) { d.Scope = sdkaction.ScopeConnection }), toolcatalog.PluginKind))
 }
@@ -103,13 +101,25 @@ func TestAConnectionToolLeavesTheConnectionIDToTheHost(t *testing.T) {
 		"requires it": {Required: []string{"connection_id"}, Properties: map[string]sdkaction.SchemaProperty{"other": {Type: sdkaction.SchemaString}}},
 	} {
 		d := agentTool("ping", func(d *sdkaction.Descriptor) { d.ParamsSchema = schema })
-		if sdkaction.Validate(d) != nil {
-			continue
-		}
+		require.NoError(t, sdkaction.Validate(d), name)
 		require.NoError(t, admit(d, toolcatalog.PluginKind), "a plugin tool takes no connection_id: %s", name)
 		d.Scope = sdkaction.ScopeConnection
 		require.Error(t, admit(d, toolcatalog.PluginKind), name)
 	}
+}
+
+// A refused tool keeps what was projected before the rule that refused it: the output is read before the connection id is.
+func TestARefusalKeepsWhatWasProjectedBeforeIt(t *testing.T) {
+	refused, err := toolcatalog.Admit("fixture-plugin", agentTool("ping", func(d *sdkaction.Descriptor) {
+		d.Scope = sdkaction.ScopeConnection
+		d.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"connection_id": {Type: sdkaction.SchemaString}}}
+		d.OutputSchema = &sdkaction.Schema{AdditionalProperties: new(false)}
+	}), toolcatalog.PluginKind)
+	require.Error(t, err)
+	require.NotNil(t, refused.OutputSchema)
+	require.NotNil(t, refused.Output)
+	require.Nil(t, refused.InputSchema)
+	require.Empty(t, refused.Digest)
 }
 
 // The rules of an author are not the rules of an installed plugin. A tool whose words are long is admitted: the host does not hold a plugin's text to the limits that the SDK

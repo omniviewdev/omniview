@@ -33,19 +33,19 @@ const (
 // ErrToolName is the refusal of a tool that has no valid MCP name. Every other refusal is of its descriptor.
 var ErrToolName = errors.New("tool id does not give a tool name")
 
-// Admission is what [Admit] made of an admitted descriptor.
+// Admission is what [Admit] made of a descriptor. A refusal keeps the name and what was projected before the rule that
+// refused it: the output schema and its validator.
 type Admission struct {
 	// MCPName is set on a refused tool too: a person sees under it which declaration is wrong.
 	MCPName string
-	// Digest is the digest of the descriptor that was admitted.
+	// Digest is the digest of an admitted descriptor.
 	Digest string
 	// InputSchema and OutputSchema are the schemas as MCP reads them, owned by the caller. OutputSchema is nil for a tool
 	// that declares none.
 	InputSchema  map[string]any
 	OutputSchema map[string]any
-	// Output validates an answer against the declared output schema, and Input the arguments of a host tool.
+	// Output validates an answer against the declared output schema.
 	Output *sdkaction.Validator
-	Input  *sdkaction.Validator
 }
 
 // Admit holds a descriptor to the rules that every tool an agent is offered meets: a name of its kind; a unary action of
@@ -72,23 +72,20 @@ func Admit(pluginID string, d sdkaction.Descriptor, kind ToolKind) (Admission, e
 	if !ok {
 		return a, errors.New("tool parameters cannot be read by MCP")
 	}
-	if d.Scope == sdkaction.ScopeConnection && !takesConnectionID(input) {
-		return a, errors.New("tool parameters leave no room for the connection id")
-	}
 	if d.OutputSchema != nil {
 		output, valid := ObjectSchema(d.OutputSchema)
 		if !valid {
 			return a, errors.New("tool output cannot be read by MCP")
 		}
-		if a.Output, err = sdkaction.CompileSchema(*d.OutputSchema); err != nil {
-			return a, err
-		}
 		a.OutputSchema = output
-	}
-	if kind == HostKind {
-		if a.Input, err = sdkaction.CompileSchema(*d.ParamsSchema); err != nil {
-			return a, err
+		validator, compileErr := sdkaction.CompileSchema(*d.OutputSchema)
+		if compileErr != nil {
+			return a, compileErr
 		}
+		a.Output = validator
+	}
+	if d.Scope == sdkaction.ScopeConnection && !takesConnectionID(input) {
+		return a, errors.New("tool parameters leave no room for the connection id")
 	}
 	a.Digest, a.InputSchema = digest, input
 	return a, nil

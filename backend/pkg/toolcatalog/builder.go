@@ -77,13 +77,15 @@ type Builder struct {
 	readiness map[string][]string
 	partial   bool
 
-	// publish orders the generations and the callbacks of each, and guards the parts they are made of. No source or family is
-	// read under it, so that a change of the host's tools never waits for a slow read.
+	// publish orders the generations, and guards the parts they are made of. No source or family is read under it, so that a
+	// change of the host's tools never waits for a slow read.
 	publish     sync.Mutex
 	plugins     map[string]part
 	names       map[string]string
 	host        part
 	hostApplied uint64 // the read of the families that host is made of
+
+	deliveries sync.WaitGroup // the delivery that runs
 
 	// mu guards the fields below. It is never held across a call out.
 	mu            sync.Mutex
@@ -91,6 +93,9 @@ type Builder struct {
 	subscribers   []*subscriber
 	unsubscribe   []func()
 	hostReads     uint64
+	signals       uint64     // counts Request, so that a pass knows that a newer signal overtook it
+	undelivered   []Snapshot // the generations that the subscribers have not been told of, in order
+	delivering    bool
 	dirty, active bool
 	closed        bool
 }
@@ -123,6 +128,7 @@ func (b *Builder) Request() {
 	if b.closed {
 		return
 	}
+	b.signals++
 	b.dirty = true
 	if b.active {
 		return
@@ -134,48 +140,86 @@ func (b *Builder) Request() {
 
 func (b *Builder) loop() {
 	defer b.wg.Done()
-	for {
-		b.mu.Lock()
-		if b.closed || !b.dirty || b.ctx.Err() != nil {
-			b.active = false
-			b.mu.Unlock()
-			return
-		}
-		b.dirty = false
-		b.mu.Unlock()
-		b.Build(b.ctx)
+	for b.next() {
+		b.deliver()
 	}
 }
 
-// Build makes one synchronous pass, reading as the principal of ctx, and returns after the subscribers did. It publishes
-// nothing when ctx ends or the builder closes. A subscriber must not call it, and a caller holds no lock that one takes.
+// next makes the build that the signals asked for, and says false when there is none. It looks only once it is its turn to
+// read: a build that was running then has taken the signals that came before it read.
+func (b *Builder) next() bool {
+	b.build.Lock()
+	defer b.build.Unlock()
+	b.mu.Lock()
+	wanted := !b.closed && b.dirty && b.ctx.Err() == nil
+	b.active = wanted
+	b.mu.Unlock()
+	if wanted {
+		b.catchUp(b.ctx)
+	}
+	return wanted
+}
+
+// Build makes a synchronous build, reading as the principal of ctx, and publishes it: a pass that a newer signal overtook is
+// dropped and read again. It publishes nothing when ctx ends or the builder closes. The subscribers have been told when it
+// returns, unless a delivery was running already: then that one tells them next.
 func (b *Builder) Build(ctx context.Context) {
+	b.buildNow(ctx)
+	b.deliver()
+}
+
+func (b *Builder) buildNow(ctx context.Context) {
 	b.build.Lock()
 	defer b.build.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
-	if b.done(ctx) {
-		return
+	b.catchUp(ctx)
+}
+
+// catchUp passes over the source until a pass that no signal overtook is published. build is held.
+func (b *Builder) catchUp(ctx context.Context) {
+	for !b.done(ctx) {
+		if b.pass(ctx) {
+			return
+		}
 	}
+}
+
+// pass reads once and publishes what it read. It says false when a signal arrived since it began, and then it leaves
+// everything as it was, the readiness that it may keep once too. build is held.
+func (b *Builder) pass(ctx context.Context) bool {
+	b.mu.Lock()
+	seen := b.signals
+	b.mu.Unlock()
 	read := b.read(ctx)
 	hostRead, tools := b.readHost()
 
 	b.publish.Lock()
 	defer b.publish.Unlock()
 	if b.done(ctx) {
-		return
+		return true
+	}
+	b.mu.Lock()
+	overtaken := b.signals != seen
+	if !overtaken {
+		b.dirty = false
+	}
+	b.mu.Unlock()
+	if overtaken {
+		return false
 	}
 	b.readiness, b.partial = read.connected, read.partial
 	generation := b.snapshot.Generation + 1
 	b.applyHost(hostRead, tools, generation)
 	plugins := make(map[string]part, len(read.actions))
 	for id, actions := range read.actions {
-		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits, generation)
+		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, generation)
 	}
 	b.plugins, b.names = plugins, read.names
 	b.emit(generation)
+	return true
 }
 
 func (b *Builder) done(ctx context.Context) bool {
@@ -187,7 +231,7 @@ func (b *Builder) done(ctx context.Context) bool {
 // reading is what one pass read of the source.
 type reading struct {
 	names     map[string]string
-	actions   map[string][]declared
+	actions   map[string]selection
 	connected map[string][]string
 	partial   bool
 }
@@ -218,36 +262,41 @@ func (b *Builder) read(ctx context.Context) reading {
 		return out
 	}
 	out.names = make(map[string]string, len(plugins))
-	out.actions = make(map[string][]declared, len(plugins))
+	out.actions = make(map[string]selection, len(plugins))
+	// The plugins take the room of a generation in the order it lists them, so that nothing is built that it cannot hold.
+	room := b.limits.total
 	for _, id := range slices.Sorted(maps.Keys(plugins)) {
 		out.names[id] = titleText(plugins[id])
-		out.actions[id] = b.pluginActions(actionCtx, id, inventory, connected)
+		selected := b.pluginActions(actionCtx, id, inventory, connected, min(b.limits.perPlugin, room))
+		room -= len(selected.actions)
+		out.actions[id] = selected
 	}
 	return out
 }
 
-// pluginActions reads the actions of one plugin: its plugin actions, and its connection actions on one route. A read that
-// fails leaves its actions out.
-func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string) []declared {
+// pluginActions reads the actions of one plugin, its plugin actions and its connection actions on one route, and keeps at
+// most limit of them. A read that fails leaves its actions out.
+func (b *Builder) pluginActions(ctx context.Context, plugin string, inventory Inventory, connected map[string][]string, limit int) selection {
 	routes := []string{""}
 	if route, ok := b.listingConnection(plugin, inventory, connected); ok {
 		routes = append(routes, route)
 	}
-	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, byOwner: map[string][]string{}}
-	var out []declared
+	lists := make([][]sdkaction.Descriptor, 0, len(routes))
 	for _, route := range routes {
-		list, err := b.source.Actions(ctx, plugin, route)
-		if err != nil {
-			continue
-		}
-		out = slices.Grow(out, len(list))
-		for i := range list {
-			if next, ok := runs.declare(&list[i]); ok {
-				out = append(out, next)
-			}
+		if list, err := b.source.Actions(ctx, plugin, route); err == nil {
+			lists = append(lists, list)
 		}
 	}
-	return out
+	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}}
+	return within(limit, func(yield func(declared)) {
+		for _, list := range lists {
+			for i := range list {
+				if next, ok := runs.declare(&list[i]); ok {
+					yield(next)
+				}
+			}
+		}
+	})
 }
 
 // runsOn is where the actions of one plugin run. The entries of one owner share their connections.
@@ -255,12 +304,19 @@ type runsOn struct {
 	plugin    string
 	connected []string
 	loans     []Loan
-	byOwner   map[string][]string // "" for the plugin's own
+	limit     int
+	byOwner   map[string]cutIDs // "" for the plugin's own
+}
+
+// cutIDs are the connections of an entry within its limit, and how many more there are.
+type cutIDs struct {
+	ids  []string
+	more int
 }
 
 // declare gives an action its lane and connections, unless it is not one that an agent is offered.
 func (r *runsOn) declare(d *sdkaction.Descriptor) (declared, bool) {
-	next := declared{descriptor: d, lane: LanePluginAction, connections: nil}
+	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, more: 0}
 	if !Eligible(d) || !OptedIn(d) {
 		return next, false
 	}
@@ -274,17 +330,36 @@ func (r *runsOn) declare(d *sdkaction.Descriptor) (declared, bool) {
 	default:
 		return next, false
 	}
-	ids, known := r.byOwner[d.ConnectionOwner]
+	runs, known := r.byOwner[d.ConnectionOwner]
 	if !known {
-		if d.ConnectionOwner == "" {
-			ids = sortedIDs(r.connected)
-		} else {
-			ids = lentIDs(r.loans, r.plugin, d.ConnectionOwner)
-		}
-		r.byOwner[d.ConnectionOwner] = ids
+		runs = r.connections(d.ConnectionOwner)
+		r.byOwner[d.ConnectionOwner] = runs
 	}
-	next.connections = ids
+	next.connections, next.more = runs.ids, runs.more
 	return next, true
+}
+
+// connections are the plugin's connected ones, or for a delegated action those that owner lends it: the first of them by id
+// within the limit, in a slice of their own size.
+func (r *runsOn) connections(owner string) cutIDs {
+	first := firstIDs{limit: r.limit, kept: nil}
+	total := 0
+	add := func(id string) {
+		total++
+		first.add(id)
+	}
+	if owner == "" {
+		for _, id := range r.connected {
+			add(id)
+		}
+	} else {
+		for _, loan := range r.loans {
+			if loan.Consumer == r.plugin && loan.Owner == owner {
+				add(loan.Connection)
+			}
+		}
+	}
+	return cutIDs{ids: first.sorted(), more: max(total-r.limit, 0)}
 }
 
 // listingConnection names a connection to read the connection actions of plugin under. The descriptors do not depend on the
@@ -306,25 +381,6 @@ func (b *Builder) listingConnection(plugin string, inventory Inventory, connecte
 		return "", false
 	}
 	return slices.Min(usable), true
-}
-
-// sortedIDs is a sorted copy of ids, each once.
-func sortedIDs(ids []string) []string {
-	out := slices.Clone(ids)
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// lentIDs are the connections that owner lends consumer.
-func lentIDs(loans []Loan, consumer, owner string) []string {
-	var ids []string
-	for _, loan := range loans {
-		if loan.Consumer == consumer && loan.Owner == owner {
-			ids = append(ids, loan.Connection)
-		}
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
 }
 
 // retainedIDs intersects the last readiness with the profiles that still exist. Neither input is edited.
@@ -376,9 +432,14 @@ func (b *Builder) applyHost(read uint64, tools []familyTool, generation uint64) 
 }
 
 // hostChanged publishes a generation with the families' tools as they are now before it returns, so that a removed tool is
-// not left while a slow read runs, and then asks for a whole build.
+// not left while a slow read runs, and asks for a whole build.
 func (b *Builder) hostChanged() {
-	defer b.Request()
+	b.Request()
+	b.publishHost()
+	b.deliver()
+}
+
+func (b *Builder) publishHost() {
 	if b.done(b.ctx) {
 		return
 	}
@@ -393,7 +454,35 @@ func (b *Builder) hostChanged() {
 	b.emit(generation)
 }
 
-// emit publishes the generation of the parts and tells the subscribers. publish is held, and mu is not.
+// deliver tells the subscribers of the generations they have not seen, one at a time and in order, with no lock held: a
+// subscriber may build or change a family. When a delivery runs already, in this call's own stack or beside it, it is left to
+// deliver what was published.
+func (b *Builder) deliver() {
+	b.mu.Lock()
+	if b.delivering || b.closed || len(b.undelivered) == 0 {
+		b.mu.Unlock()
+		return
+	}
+	b.delivering = true
+	b.deliveries.Add(1)
+	defer b.deliveries.Done()
+	for len(b.undelivered) > 0 && !b.closed {
+		next := b.undelivered[0]
+		b.undelivered = slices.Delete(b.undelivered, 0, 1)
+		subscribers := slices.Clone(b.subscribers)
+		b.mu.Unlock()
+		for _, s := range subscribers {
+			if !s.stopped.Load() {
+				s.changed(next)
+			}
+		}
+		b.mu.Lock()
+	}
+	b.delivering = false
+	b.mu.Unlock()
+}
+
+// emit publishes the generation of the parts, for deliver to tell of. publish is held, and mu is not.
 func (b *Builder) emit(generation uint64) {
 	next := Snapshot{Generation: generation, Changed: false, Entries: nil, Omitted: nil, Plugins: b.names}
 	order := slices.Sorted(maps.Keys(b.plugins))
@@ -428,18 +517,14 @@ func (b *Builder) emit(generation uint64) {
 	next.Changed = !same || !maps.Equal(next.Omitted, b.snapshot.Omitted) || !maps.Equal(next.Plugins, b.snapshot.Plugins)
 
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.snapshot = next
-	subscribers := slices.Clone(b.subscribers)
-	b.mu.Unlock()
-	for _, s := range subscribers {
-		if !s.stopped.Load() {
-			s.changed(next)
-		}
-	}
+	b.undelivered = append(b.undelivered, next)
 }
 
-// Subscribe calls changed after every generation, also one with nothing new, one generation at a time and in order, with no
-// lock that [Builder.Snapshot] or [Builder.Request] takes. The function it returns ends the calls; one that runs goes on.
+// Subscribe calls changed after every generation that is published: a build that no signal overtook, also one with nothing
+// new, and a change of the host's tools. One generation at a time and in order, with no lock of the builder held. The
+// function it returns ends the calls; one that runs goes on.
 func (b *Builder) Subscribe(changed func(Snapshot)) func() {
 	s := &subscriber{changed: changed, stopped: atomic.Bool{}}
 	b.mu.Lock()
@@ -473,9 +558,11 @@ func (b *Builder) Close() {
 	}
 	b.cancel()
 	b.wg.Wait()
-	// A pass or a change that began before holds one of these until it ends, and finds the builder closed after.
+	// A pass or a change that began before holds one of these until it ends, and finds the builder closed after. No delivery
+	// begins once the builder is closed.
 	b.build.Lock()
 	defer b.build.Unlock()
 	b.publish.Lock()
 	defer b.publish.Unlock()
+	b.deliveries.Wait()
 }

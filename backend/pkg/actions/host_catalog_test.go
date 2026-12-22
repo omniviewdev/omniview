@@ -284,7 +284,7 @@ func TestTwoIdsOfOneMCPNameAreBothRefused(t *testing.T) {
 	require.Equal(t, []string{"omniview/fixture.alone.v1", "omniview/fixture.echo.v1"}, listedIDs(entries))
 }
 
-// The relay refuses a family's delete in nameTool; the catalog holds the same rule whichever comes first, the family's read or the hub's registration.
+// The tool admission rule (toolcatalog.Admit) refuses a family's delete; the host catalog holds the same rule whichever comes first, the family's read or the hub's registration.
 func TestAFamilyCannotListTheHubsDeleteWhicheverCameFirst(t *testing.T) {
 	family := newCatalogFamily(ident.HostPlugin, catalogTool(DeleteActionID), catalogTool("omniview/fixture.echo.v1"))
 	catalog := NewHostCatalog(family)

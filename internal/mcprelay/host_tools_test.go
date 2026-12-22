@@ -214,14 +214,14 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 	d := sdkaction.Descriptor{ID: "omniview/fixture.count.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
 	tool := toolInfo(ident.HostPlugin, "Omniview", d, toolcatalog.HostKind)
 	calls := 0
-	call, ok := bindHostCall(toolcatalog.HostTool{
+	call, ok := compileHostCall(toolcatalog.HostTool{
 		Descriptor: d,
 		Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
 			calls++
 			reply, err := toolcatalog.JSONReply(map[string]any{"n": json.Number("9007199254740992")})
 			return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
-	}, tool)
+	}, tool.descriptorDigest, tool.outputValidator)
 	require.True(t, ok)
 	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}}
 	// Editing the family's declaration must not change an admitted call.
