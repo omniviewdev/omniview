@@ -137,8 +137,8 @@ func TestAReaderThatTakesNoBodyIsToldTheIdentityOfARecordAndNoMemberOfIt(t *test
 					require.Equal(t, "partial", got.Record.Coverage.Kind)
 					require.Equal(t, "complete", got.ProjectedFrom, "what the source read is still said")
 					require.Empty(t, got.Facts)
-					encoded, err := json.Marshal(got)
-					require.NoError(t, err)
+					encoded, encodeErr := json.Marshal(got)
+					require.NoError(t, encodeErr)
 					require.NotContains(t, string(encoded), "unnamed")
 					require.NotContains(t, string(encoded), "kept")
 				}
