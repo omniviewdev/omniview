@@ -60,7 +60,8 @@ func TestPluginActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) {
 	require.Equal(t, digest, info.descriptorDigest)
 }
 
-// The title and the sentence of a resource operation hold a type's name, a type and a query language that a plugin wrote.
+// The title of a resource operation holds a type's name and a query language that a plugin wrote; its sentence holds
+// nothing of the plugin's.
 func TestResourceOperationTitleAndSentenceAreCleaned(t *testing.T) {
 	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}
 	query := sdkaction.Schema{Description: "Ask\u200b it", AdditionalProperties: new(false)}
@@ -70,8 +71,7 @@ func TestResourceOperationTitleAndSentenceAreCleaned(t *testing.T) {
 	}
 	info := resourceToolInfo(route, binding, "native_query_sq\u200bl")
 	require.Equal(t, "Items native_query_sql", info.Title)
-	require.Equal(t, "native_query_sql on opaque/items Ignore this through route route-a. "+
-		"Values use canonical tagged resource Value encoding; source metadata is not host query membership.", info.Description)
+	require.Equal(t, "Values use canonical tagged resource Value encoding; source metadata is not host query membership.", info.Description)
 	require.Equal(t, "Ask it", schemaNode(t, info.InputSchema, "properties", "query")["description"])
 	require.Equal(t, "native_query_sq\u200bl", info.Name, "the operation is still run by what the plugin declared")
 	require.Equal(t, resourceToolName(route.PluginID, route.Route.Connection, binding.Type, "native_query_sq\u200bl"), info.MCPName)
@@ -119,7 +119,8 @@ func TestMetricIDsAndNamesAreCleanedAndBounded(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, ids, 128)
 	require.Equal(t, []string{"cpu", "m000"}, ids[:2])
-	require.True(t, strings.HasPrefix(info.Description, "Metrics for one Items. Available: cpu (CPU usage, cores); m000 ("+strings.Repeat("n", 256)+", cores); "),
+	require.True(t, strings.HasPrefix(info.Description,
+		"Metrics for one Items. Use the ids that metricIDs lists. Their names, in the same order: CPU usage (cores); "+strings.Repeat("n", 256)+" (cores); "),
 		info.Description[:128])
 	require.NotContains(t, info.Description, "Hidden")
 	require.NotContains(t, info.Description, "Lines")
@@ -167,6 +168,6 @@ func TestCleanPluginTextIsUnchanged(t *testing.T) {
 
 	require.Equal(t, "List "+line+" connections", listConnectionsInfo("fixture-plugin", line).Title)
 	info := metricTool(t, line, []sdkmetric.MetricDescriptor{currentMetric("cpu.usage_1", line)})
-	require.Equal(t, "Metrics for one "+line+". Available: cpu.usage_1 ("+line+", cores).", info.Description)
+	require.Equal(t, "Metrics for one "+line+". Use the ids that metricIDs lists. Their names, in the same order: "+line+" (cores).", info.Description)
 	require.Equal(t, line+" metrics", info.Title)
 }

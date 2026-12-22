@@ -568,7 +568,7 @@ func metricHandler(reader ResourceMetricsReader, pluginID, resourceType string) 
 func (binding *ResourceBinding) listsMetrics(ids []string) error {
 	for _, id := range ids {
 		if !slices.ContainsFunc(binding.MetricDescriptors, func(metric sdkmetric.MetricDescriptor) bool { return metric.ID == id }) {
-			return resourcev2.NewError(codeInvalidRequest, "A requested metric is not listed by this tool. Use an id that its description lists.")
+			return resourcev2.NewError(codeInvalidRequest, "A requested metric is not listed by this tool. Use an id that metricIDs lists in its input schema.")
 		}
 	}
 	return nil
@@ -621,11 +621,11 @@ func metricShapeName(shape sdkmetric.MetricShape) string {
 
 func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 	ids := make([]string, 0, len(binding.MetricDescriptors))
-	available := make([]string, 0, len(binding.MetricDescriptors))
+	names := make([]string, 0, len(binding.MetricDescriptors))
 	shapeSet := map[string]bool{}
 	for _, metric := range binding.MetricDescriptors {
 		ids = append(ids, metric.ID)
-		available = append(available, fmt.Sprintf("%s (%s, %s)", metric.ID, agentout.Inline(metric.Name, agentout.LabelBytes), metricUnitName(metric.Unit)))
+		names = append(names, fmt.Sprintf("%s (%s)", agentout.Inline(metric.Name, agentout.LabelBytes), metricUnitName(metric.Unit)))
 		for _, shape := range metric.SupportedShapes {
 			if name := metricShapeName(shape); name != "" {
 				shapeSet[name] = true
@@ -646,8 +646,9 @@ func metricSchema(binding ResourceBinding) (map[string]any, []string, string) {
 		"endTime":     map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyDescription: "RFC 3339; required for timeseries"},
 		"stepSeconds": map[string]any{actions.SchemaKeyType: actions.SchemaTypeInteger, actions.SchemaKeyMinimum: 1, actions.SchemaKeyMaximum: metricStepMaxSeconds},
 	}
+	// No id is said here: a reply redacts prose, and the enum holds each id exactly.
 	description := "Metrics for one " + agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) +
-		". Available: " + strings.Join(available, "; ") + "." + binding.metricsLeftOut.sentences()
+		". Use the ids that metricIDs lists. Their names, in the same order: " + strings.Join(names, "; ") + "." + binding.metricsLeftOut.sentences()
 	return properties, []string{"metricIDs", "shape"}, description
 }
 
@@ -721,11 +722,15 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	readOnly := binding.Operation == "resource.Get" || binding.Operation == "resource.Enumerate" || binding.Operation == "resource.NativeQuery" || binding.Operation == "resource.ScopeValues" || binding.Operation == "logs.CreateSession"
 	readOnly = readOnly || isReadLane(binding.Operation)
 	info := boundResourceTool(route, binding, label)
-	// The type, the connection and the query language of the label are a plugin's words in a sentence of the host's.
-	shownLabel := agentout.Inline(label, agentout.LabelBytes)
-	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + shownLabel
-	info.Description = fmt.Sprintf("%s on %s through route %s. Values use canonical tagged resource Value encoding; source metadata is not host query membership.",
-		shownLabel, agentout.Inline(binding.Type, agentout.IdentifierBytes), agentout.Inline(route.Route.Connection, agentout.LabelBytes))
+	// A reply redacts prose and keeps the members that hold identifiers. So the sentence names none: the entry says the type,
+	// the operation and the query language, and the call the connection. A title that redaction would change says the
+	// operation without its query language.
+	titled := label
+	if binding.Language != "" && agentout.RedactShown(label) != label {
+		titled = strings.TrimSuffix(label, "_"+binding.Language)
+	}
+	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + agentout.Inline(titled, agentout.LabelBytes)
+	info.Description = "Values use canonical tagged resource Value encoding; source metadata is not host query membership."
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
 	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info

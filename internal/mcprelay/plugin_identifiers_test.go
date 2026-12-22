@@ -16,6 +16,7 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
 // credentialWords are identifiers that read like credentials and are not: what a caller sends back to name a thing.
@@ -95,6 +96,76 @@ func TestAnIdentifierThatReadsLikeACredentialIsAdvertisedAsDeclared(t *testing.T
 	wire, err := json.Marshal(mcpTool(listed))
 	require.NoError(t, err)
 	require.Contains(t, string(wire), `"enum":["secret:read","token=a","password"]`)
+}
+
+// catalogCopies are the tools of a whole catalog answer of these tools, as each of the two copies of the reply writes them,
+// with the bytes of each copy.
+func catalogCopies(t *testing.T, connection string, tools ...ToolInfo) ([]resourceGroupDescriptor, []string) {
+	t.Helper()
+	result, err := catalogResult(sizedContext(agentout.DefaultResponseBytes), "fixture", connection, askCatalog("", ""),
+		resourceGroupCatalogDescriptors("fixture", tools))
+	require.NoError(t, err)
+	bodies := []string{string(structuredOf(t, result)), dataIn(t, blockText(t, result.Content[0]))}
+	var entries []resourceGroupDescriptor
+	for _, body := range bodies {
+		var answer struct {
+			Tools []resourceGroupDescriptor `json:"tools"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &answer))
+		require.Len(t, answer.Tools, len(tools))
+		entries = append(entries, answer.Tools...)
+	}
+	return entries, bodies
+}
+
+// A reply redacts its prose and keeps its identifiers, so prose that named one could say other than the enum or the member
+// that holds it. The metrics description names none and points to the enum, and so does the refusal.
+func TestTheMetricsProseNamesNoID(t *testing.T) {
+	info := metricTool(t, "Items", []sdkmetric.MetricDescriptor{currentMetric("secret:read", "Reads"), currentMetric("cpu", "CPU")})
+	entries, bodies := catalogCopies(t, "route-a", info)
+	for i, entry := range entries {
+		require.Equal(t, []any{"secret:read", "cpu"}, schemaNode(t, entry.InputSchema, "properties", "metricIDs", "items")["enum"])
+		require.Equal(t, "Metrics for one Items. Use the ids that metricIDs lists. Their names, in the same order: Reads (cores); CPU (cores).",
+			entry.Description)
+		require.NotContains(t, bodies[i], "[REDACTED]")
+	}
+
+	refused := info.Resource.listsMetrics([]string{"secret:write"})
+	require.ErrorContains(t, refused, "A requested metric is not listed by this tool. Use an id that metricIDs lists in its input schema.")
+	require.NotContains(t, refused.Error(), "secret")
+}
+
+// The same holds of the sentence and the title of a resource operation and of an action that has no label: the entry's
+// members say the type, the action and the query language, and the call says the connection.
+func TestTheProseOfAResourceOperationNamesNoID(t *testing.T) {
+	const encoding = "Values use canonical tagged resource Value encoding"
+	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "vault:secret:prod"}}
+	items := resourcev2.ResourceType{DisplayName: "Items"}
+	query := resourceToolInfo(route, ResourceBinding{
+		PluginID: route.PluginID, Route: route.Route, Type: "vault::secret::kv", Operation: "resource.NativeQuery", Language: "fixture.token:v1",
+		Descriptor: items, QuerySchema: &sdkaction.Schema{},
+	}, "nativeQuery_fixture.token:v1")
+	action := actionToolInfo(route, ResourceBinding{
+		PluginID: route.PluginID, Route: route.Route, Type: "vault::secret::kv", Operation: opResourceAction, Action: "secret:read", Descriptor: items,
+		ActionDescriptor: &sdkaction.Descriptor{ID: "secret:read", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
+	}, "action_secret:read")
+
+	entries, bodies := catalogCopies(t, route.Route.Connection, query, action)
+	for i := 0; i < len(entries); i += 2 {
+		require.Equal(t, "Items nativeQuery", entries[i].Title)
+		require.Equal(t, "fixture.token:v1", entries[i].Language)
+		require.Equal(t, encoding+"; source metadata is not host query membership.", entries[i].Description)
+		require.Equal(t, "Items action", entries[i+1].Title)
+		require.Equal(t, "secret:read", entries[i+1].Action)
+		require.Equal(t, encoding+".", entries[i+1].Description)
+		for _, entry := range entries[i : i+2] {
+			require.Equal(t, "vault::secret::kv", entry.ResourceType)
+			require.Equal(t, []any{"vault:secret:prod"}, schemaNode(t, entry.InputSchema, "properties", connectionIDArg)["enum"])
+		}
+	}
+	for _, body := range bodies {
+		require.NotContains(t, body, "[REDACTED]")
+	}
 }
 
 // A cut catalog lists its types and says where the next page goes on: both are identifiers.

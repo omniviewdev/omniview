@@ -219,7 +219,7 @@ func TestMetricToolsOnlyForHandledTypesAndHideProviderErrors(t *testing.T) {
 	tools := laneTools(t, ctrl, ResourceReaders{Logs: nil, Metrics: metrics})
 	tool := findGenerated(t, tools, "route-a", opMetricQuery)
 	require.True(t, tool.ReadOnly)
-	require.Equal(t, "Metrics for one Items. Available: cpu (CPU, cores).", tool.Description)
+	require.Equal(t, "Metrics for one Items. Use the ids that metricIDs lists. Their names, in the same order: CPU (cores).", tool.Description)
 	require.Equal(t, []string{"current", "timeseries"}, schemaAt(t, tool.InputSchema, "properties", "shape", "enum"))
 
 	reference := laneReference(tool, "opaque/items")

@@ -81,7 +81,11 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 	label := agentout.Inline(retained.Label, agentout.LabelBytes)
 	separator := ": "
 	if label == "" {
-		label, separator = "action_"+agentout.Inline(retained.ID, agentout.LabelBytes), " "
+		// An id that cleaning would change is not said in a title: the catalog entry's action member holds it exactly.
+		label, separator = "action_"+retained.ID, " "
+		if agentout.Inline(label, agentout.LabelBytes) != label {
+			label = "action"
+		}
 	}
 	hints := MCPHintsForDescriptor(&retained)
 	// The provider's words, then how to write `input`. The id, the type and the

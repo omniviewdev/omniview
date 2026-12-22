@@ -165,7 +165,8 @@ A tool name is unchanged. A title keeps the plugin's name (`List <name> connecti
 
 - The description of each node of an action's or a query's input schema: at most 2 KiB.
 - The action label and the resource type name in a title: on one line, at most 256 bytes each.
-- The type, the connection id and the query language in the sentence of a resource operation, and a resource type name and a metric name in the `metrics` description: on one line, at most 256 bytes each (512 for the type).
+- A resource type name and a metric name in the `metrics` description: on one line, at most 256 bytes each.
+- **No description repeats an identifier**, because a reply redacts prose and keeps the members that hold identifiers, so the two could differ. The description of a `get`, `enumerate`, `query`, `create`, `update`, `delete` or `logs` entry no longer begins `<operation> on <type> through route <connection id>.`: read `operation`, `resource_type` and `language`; the connection is the call's `connection_id`. The `metrics` description no longer lists ids (`Available: cpu (CPU, cores).`): take them from the `metricIDs` enum; it names the metrics in the same order. A title that redaction would change says `<type> <operation>` or `<type> action` without the query language or action id.
 - A `metrics` entry offers at most 128 metrics, and its description says how many more there are (`3 more metrics are not listed.`). A call that names a metric the entry does not list is refused with `A requested metric is not listed by this tool.`
 - A description is cleaned before it is redacted, so a character that hides inside a key (`to<U+200B>ken`) does not hide the value. A JSON document too long to read whole is not shown.
 - `Native numeric minimum: …` and `Native numeric maximum: …` in a parameter's description are on a line of their own after the plugin's words. Before, a space separated them.
