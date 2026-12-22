@@ -777,6 +777,8 @@ for (const engineName of engineNames) {
     // A window restored from a session with one tab (the host fixture's default): the tab is in the strip in the first frame, and the plugin loads after it.
     await here('', 'a frame with a lane', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     await here('lane=0', 'a frame without a lane', { lane: false });
+    // Rows that arrive after the empty table has been measured bring a vertical scrollbar (WebKit's takes room): the columns are planned again with no observer loop (`load` fails on any error of the page).
+    await here('rows=500&dataMs=500', 'rows that arrive after the table is measured', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     // Two plugins, the second of which registers 700 ms after the first: the rail and the sidebar are chosen once both have settled, with the plugin of the tab on screen current, whether the late
     // one sorts after the first or before it: a tab is open the whole time, and no entry of the rail moves (S2a left this uncovered at 0.00006 in Chromium).
     await here('plugins=2&lateMs=700', 'a second plugin that registers late and sorts last', { rail: ['Alpha*', 'Beta'], sidebar: 'Alpha navigation' });
