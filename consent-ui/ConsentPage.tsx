@@ -15,7 +15,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges'] as const;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -62,6 +62,8 @@ export type RunContext = {
   readonly omittedChanges?: number;
   /** When the preview was taken, in milliseconds since the epoch. Absent: no preview was taken. */
   readonly previewedAt?: number;
+  /** Where what the server's dry run would store differs from the edit: `before` is what was asked for, `after` what the server would store. Only with a checked preview. */
+  readonly serverChanges?: readonly Change[];
   /** The host computed the changes itself, from the stored object and the edited copy: the server has not checked them. Only with a preview. */
   readonly unchecked?: true;
 };
@@ -188,16 +190,19 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
+  const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
   const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
   if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
     || (omittedChanges !== undefined && (typeof omittedChanges !== 'number' || !Number.isSafeInteger(omittedChanges) || omittedChanges < 0))
     || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
     || (value.previewedAt !== undefined && previewedAt === undefined)
     // The host sends the mark only when it is true, and only with the time it computed the changes.
-    || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))) {
+    || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
+    // What the server would store is known only from its dry run.
+    || (serverChanges !== undefined && (stored === undefined || previewedAt === undefined || unchecked === true))) {
     return undefined;
   }
 
@@ -206,7 +211,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

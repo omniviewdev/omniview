@@ -301,6 +301,20 @@ type pageApplyFlight struct {
 	nonce     string
 	pending   *pendingConsent
 	withdrawn bool
+	// dryRun says that the plugin was asked a dry run for it.
+	dryRun bool
+}
+
+func (f *pageApplyFlight) markDryRun() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dryRun = true
+}
+
+func (f *pageApplyFlight) dryRan() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dryRun
 }
 
 type pageApplyFlightKey struct{}
@@ -351,7 +365,7 @@ func (a *pageApplyFlights) begin(key pageDeclineKey, nonce string) (*pageApplyFl
 	if a.flights == nil {
 		a.flights = map[pageDeclineKey]*pageApplyFlight{}
 	}
-	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false}
+	flight := &pageApplyFlight{mu: sync.Mutex{}, nonce: nonce, pending: nil, withdrawn: false, dryRun: false}
 	a.flights[key] = flight
 	return flight, func() {
 		a.mu.Lock()
@@ -405,11 +419,15 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	if err == nil {
 		return record, nil
 	}
+	var app *apperror.AppError
+	if named && flight != nil && flight.dryRan() && errors.As(err, &app) && app.NotDispatched {
+		// The plugin was asked a dry run and nothing was approved: the record is not dry-run again inside the memory window, whatever ended the run.
+		h.pageDeclines.remember(key, h.registry.now())
+	}
 	if flight != nil && flight.isWithdrawn() {
 		return record, pageDenied(pageWithdrawnText)
 	}
 	var expired expiredConfirmationError
-	var app *apperror.AppError
 	switch {
 	case errors.As(err, &expired):
 		err = pageDenied(pageExpiredText)

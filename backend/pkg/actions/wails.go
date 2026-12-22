@@ -49,6 +49,7 @@ type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
 	Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error)
+	PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error)
 	Access(context.Context, Target, []string) ([]resourcev2.ActionAccess, ActionObservation, error)
 	StreamAction(context.Context, string, resourcev2.ActionRequest) (string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
@@ -308,6 +309,11 @@ func (s *Service) Preview(ctx context.Context, pluginID, encoded string) (string
 		if err = s.requireHostWindow(ctx, scope.Principal()); err != nil {
 			return "", err
 		}
+		apply, previewErr := s.controller.PreviewApply(ctx, pluginID, request)
+		if previewErr != nil {
+			return "", classifyRunError(previewErr, false)
+		}
+		return encodeActionDescriptors(apply)
 	}
 	preview, _, err := s.controller.Preview(ctx, pluginID, request)
 	if err != nil {

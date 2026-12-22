@@ -104,10 +104,15 @@ func (f *applyFixture) request(t *testing.T, revision string, body map[string]re
 
 func (f *applyFixture) preview(t *testing.T, input actions.ApplyRequest) (sdkaction.Preview, error) {
 	t.Helper()
-	preview, _, err := f.ctrl.Preview(applyWindow(t), "p1", resourcev2.ActionRequest{
+	preview, err := f.previewApply(t, input)
+	return preview.Preview, err
+}
+
+func (f *applyFixture) previewApply(t *testing.T, input actions.ApplyRequest) (actions.ApplyPreview, error) {
+	t.Helper()
+	return f.ctrl.PreviewApply(applyWindow(t), "p1", resourcev2.ActionRequest{
 		Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: input.Input,
 	})
-	return preview, err
 }
 
 func applyWindow(t *testing.T) context.Context {

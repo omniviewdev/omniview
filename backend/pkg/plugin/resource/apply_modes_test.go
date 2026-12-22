@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -27,7 +28,10 @@ type modeProvider struct {
 	dryRuns []resourcev2.MutationRequest
 	patches []resourcev2.MutationRequest
 	// stores is the body a dry run answers; nil echoes the edited object, or the stored one for a patch.
-	stores   func(resourcev2.MutationRequest) (resourcev2.Value, error)
+	stores func(resourcev2.MutationRequest) (resourcev2.Value, error)
+	// answers changes the rest of the record a dry run answers, and during is called with the dry run's own context.
+	answers  func(*resourcev2.Record)
+	during   func(context.Context)
 	patchErr error
 	stored   func() resourcev2.Record
 }
@@ -38,8 +42,11 @@ func (p *modeProvider) Features(ctx context.Context) (resourcev2.FeatureSet, err
 	return features, err
 }
 
-func (p *modeProvider) MutateDryRun(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+func (p *modeProvider) MutateDryRun(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	p.dryRuns = append(p.dryRuns, request)
+	if p.during != nil {
+		p.during(ctx)
+	}
 	record := p.stored()
 	record.Reference = request.Reference
 	if request.Patch == nil {
@@ -51,6 +58,9 @@ func (p *modeProvider) MutateDryRun(_ context.Context, request resourcev2.Mutati
 			return resourcev2.Record{}, err
 		}
 		record.Body = body
+	}
+	if p.answers != nil {
+		p.answers(&record)
 	}
 	return record, nil
 }
@@ -70,6 +80,8 @@ type applyModes struct {
 	// noTraits keeps the capability flags and states neither trait, as no plugin of a real SDK does: the host trusts neither alone.
 	noTraits bool
 	readOnly []resourcev2.FieldPath
+	// summaryForm declares a second representation beside the whole one.
+	summaryForm bool
 }
 
 // withModes serves the plugin of a new fixture with handlers for both modes, a catalog that declares the named ones and the traits that go with them.
@@ -93,6 +105,10 @@ func (f *applyFixture) withModes(t *testing.T, modes applyModes) *modeProvider {
 					out.Types[i].Capabilities[j].DryRun = modes.dryRun
 					out.Types[i].Capabilities[j].Patch = modes.patch
 				}
+			}
+			if modes.summaryForm {
+				out.Types[i].DefaultRepresentation = out.Types[i].Representations[0].ID
+				out.Types[i].Representations = append(out.Types[i].Representations, resourcev2.Representation{ID: "summary", Revision: "r1"})
 			}
 			if modes.readOnly != nil {
 				out.Types[i].Presentation = &resourcev2.TypePresentation{ReadOnlyPaths: modes.readOnly}
@@ -168,39 +184,394 @@ func TestApplyPreviewMakesOneDryRunAndWritesNothing(t *testing.T) {
 	require.Empty(t, f.activity.Snapshot().Records)
 }
 
-// What the server owns and changes by itself is not listed. What a person changed is never dropped: the question lists it as sent, and both the preview and
-// the question say that the server would store something else.
-func TestApplyDryRunDropsOnlyWhatTheServerOwnsAndNobodyEdited(t *testing.T) {
+// echoed is the edited object with the members given, and without those given as the zero value.
+func echoed(request resourcev2.MutationRequest, members map[string]resourcev2.Value) resourcev2.Value {
+	body := obj(map[string]resourcev2.Value{})
+	for key, value := range request.Input.Map {
+		body.Map[key] = value
+	}
+	for key, value := range members {
+		if value.Kind == "" {
+			delete(body.Map, key)
+			continue
+		}
+		body.Map[key] = value
+	}
+	return body
+}
+
+// What the server owns and changes by itself is not listed: the preview and the question list what was asked for, and no difference of the server's.
+func TestApplyDryRunSetsAsideWhatTheServerOwns(t *testing.T) {
 	f := newApplyFixture(t)
 	provider := f.withModes(t, applyModes{dryRun: true, readOnly: []resourcev2.FieldPath{{"meta", "version"}, {"status"}}})
 	f.stored.Body.Map["meta"] = obj(map[string]resourcev2.Value{"version": num("1")})
 	f.stored.Body.Map["status"] = str("ready")
 	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
-		body := obj(map[string]resourcev2.Value{})
-		for key, value := range request.Input.Map {
-			body.Map[key] = value
-		}
-		body.Map["meta"] = obj(map[string]resourcev2.Value{"version": num("2")})
-		body.Map["status"] = str("ready")
-		return body, nil
+		return echoed(request, map[string]resourcev2.Value{"meta": obj(map[string]resourcev2.Value{"version": num("2")}), "status": str("syncing")}), nil
 	}
-	untouched := f.request(t, "r1", map[string]resourcev2.Value{"meta": f.stored.Body.Map["meta"], "status": str("ready")})
-	preview, err := f.preview(t, untouched)
+	input := f.request(t, "r1", map[string]resourcev2.Value{"meta": f.stored.Body.Map["meta"], "status": str("ready")})
+	preview, err := f.previewApply(t, input)
 	require.NoError(t, err)
-	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, preview.Changes)
-	require.Empty(t, preview.Warnings)
+	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, preview.Preview.Changes)
+	require.Empty(t, preview.Preview.Warnings)
+	require.Empty(t, preview.Preview.Blockers)
+	require.Empty(t, preview.Server)
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Empty(t, f.asked[0].Context.ServerChanges)
+	require.NotContains(t, f.asked[0].Message, storesOther)
+}
 
-	edited := f.request(t, "r1", map[string]resourcev2.Value{"meta": f.stored.Body.Map["meta"], "status": str("forced")})
-	preview, err = f.preview(t, edited)
+// What the server would also change, and what it would not keep, are shown as a list of their own beside what was asked for, on both surfaces.
+func TestApplyShowsWhatTheServerWouldStoreInstead(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return echoed(request, map[string]resourcev2.Value{"replicas": num("1"), "injected": str("sidecar"), "password": str(applySecretNew)}), nil
+	}
+	input := f.request(t, "r1", nil)
+	asked := []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}
+	server := []sdkaction.Change{
+		{Path: "/injected", Op: sdkaction.ChangeAdd, After: `"sidecar"`},
+		{Path: "/password", Op: sdkaction.ChangeAdd},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "3", After: "1"},
+	}
+	preview, err := f.previewApply(t, input)
 	require.NoError(t, err)
-	require.Equal(t, []string{storesOther}, preview.Warnings)
-	_, err = f.ctrl.RunApply(applyWindow(t), "p1", edited)
+	require.Equal(t, asked, preview.Preview.Changes)
+	require.Equal(t, server, preview.Server)
+	require.Empty(t, preview.Preview.Warnings)
+	encoded, err := json.Marshal(preview)
 	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"server":[{"path":"/injected"`)
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, f.asked[0].Context.Changes)
 	require.Equal(t, []access.Change{
-		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
-		{Path: "/status", Op: "replace", Before: `"ready"`, After: `"forced"`},
-	}, f.asked[0].Context.Changes)
+		{Path: "/injected", Op: "add", After: `"sidecar"`},
+		{Path: "/password", Op: "add"},
+		{Path: "/replicas", Op: "replace", Before: "3", After: "1"},
+	}, f.asked[0].Context.ServerChanges)
 	require.Contains(t, f.asked[0].Message, storesOther)
+	requireNoSecret(t, f, preview)
+}
+
+// A dry run that answers another representation or revision than the object read cannot be read by the same privacy rules: it is refused, unshown.
+func TestApplyRefusesADryRunOfAnotherFormOfTheObject(t *testing.T) {
+	for name, change := range map[string]func(*resourcev2.Record){
+		"representation": func(record *resourcev2.Record) {
+			record.Representation = resourcev2.Representation{ID: "summary", Revision: "r1"}
+		},
+		"revision":    func(record *resourcev2.Record) { record.SourceRevision = new("r2") },
+		"no revision": func(record *resourcev2.Record) { record.SourceRevision = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			// The request is built while the type still declares one representation.
+			input := f.request(t, "r1", nil)
+			provider := f.withModes(t, applyModes{dryRun: true, summaryForm: true})
+			provider.answers = change
+			provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+				return echoed(request, map[string]resourcev2.Value{"other": str(applySecretNew)}), nil
+			}
+			preview, err := f.previewApply(t, input)
+			require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
+			_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+			require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
+			require.Empty(t, f.asked)
+			require.Empty(t, f.mutations)
+			requireNoSecret(t, f, preview)
+		})
+	}
+}
+
+// Masking what the server owns makes no map and removes none: an empty map the person added stays, though all the server put in it is its own.
+func TestApplyMaskNeverMakesOrRemovesAMap(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true, readOnly: []resourcev2.FieldPath{{"meta", "version"}}})
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return echoed(request, map[string]resourcev2.Value{"meta": obj(map[string]resourcev2.Value{"version": num("1")})}), nil
+	}
+	preview, err := f.previewApply(t, f.request(t, "r1", map[string]resourcev2.Value{"meta": obj(map[string]resourcev2.Value{})}))
+	require.NoError(t, err)
+	require.Empty(t, preview.Server, "the server keeps the map the person added")
+
+	// A map the server adds only for what it owns is not made to disappear either.
+	preview, err = f.previewApply(t, f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{{Path: "/meta", Op: sdkaction.ChangeAdd, After: "{}"}}, preview.Server)
+}
+
+// An edit of a field the server owns is refused by name before any dry run or write, with or without the plugin's modes, and it is never left out of the list.
+func TestApplyRefusesAnEditOfWhatTheServerOwns(t *testing.T) {
+	const refusal = "The edit changes fields the server owns: meta > version, status. Put them back as they were read."
+	for name, modes := range map[string]applyModes{"modes": {dryRun: true, patch: true}, "whole object": {}} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			modes.readOnly = []resourcev2.FieldPath{{"meta", "version"}, {"status"}}
+			provider := f.withModes(t, modes)
+			f.stored.Body.Map["meta"] = obj(map[string]resourcev2.Value{"version": num("1")})
+			f.stored.Body.Map["status"] = str("ready")
+			input := f.request(t, "r1", map[string]resourcev2.Value{"meta": obj(map[string]resourcev2.Value{}), "status": str("forced")})
+			preview, err := f.previewApply(t, input)
+			require.NoError(t, err)
+			require.Equal(t, []string{refusal}, preview.Preview.Blockers)
+			require.Equal(t, []sdkaction.Change{
+				{Path: "/meta/version", Op: sdkaction.ChangeRemove, Before: "1"},
+				{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
+				{Path: "/status", Op: sdkaction.ChangeReplace, Before: `"ready"`, After: `"forced"`},
+			}, preview.Preview.Changes)
+			_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+			problem := requireAppError(t, err)
+			require.Equal(t, "INVALID_REQUEST", problem.Code)
+			require.Equal(t, refusal, problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Empty(t, provider.dryRuns)
+			require.Empty(t, provider.patches)
+			require.Empty(t, f.mutations)
+			require.Empty(t, f.asked)
+		})
+	}
+}
+
+// The refusal names the server's fields within a blocker's bound, whatever the plugin declared, and counts the rest.
+func TestApplyOwnedRefusalFitsABlocker(t *testing.T) {
+	var owned []resourcev2.FieldPath
+	stored, edited := map[string]resourcev2.Value{}, map[string]resourcev2.Value{}
+	for i := range 20 {
+		key := fmt.Sprintf("a-rather-long-field-name-%02d", i)
+		owned = append(owned, resourcev2.FieldPath{key})
+		stored[key], edited[key] = str("read"), str("edited")
+	}
+	f := newApplyFixture(t)
+	f.withModes(t, applyModes{readOnly: owned})
+	for key, value := range stored {
+		f.stored.Body.Map[key] = value
+	}
+	preview, err := f.preview(t, f.request(t, "r1", edited))
+	require.NoError(t, err)
+	require.Len(t, preview.Blockers, 1)
+	require.LessOrEqual(t, len(preview.Blockers[0]), sdkaction.MaxPreviewTextBytes)
+	require.Contains(t, preview.Blockers[0], "a-rather-long-field-name-00")
+	require.Contains(t, preview.Blockers[0], " more. Put them back as they were read.")
+}
+
+// A type whose values are not shown shows none in the question either, and still every change.
+func TestApplyQuestionOfASensitiveTypeShowsNoValue(t *testing.T) {
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "no schema now")
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace"}}, f.asked[0].Context.Changes)
+}
+
+// padded is a list of one container that differs from another only past what a change shows.
+func padded(image string, privileged bool, pad int) resourcev2.Value {
+	return arr(obj(map[string]resourcev2.Value{
+		"image": str(image), "privileged": {Kind: "bool", Bool: privileged}, "note": str(strings.Repeat("ab ", pad) + "end"),
+	}))
+}
+
+// A replaced list or map with either side too large to show is followed by what differs inside it, whichever side that is.
+func TestApplyListsWhatAOneSidedWithheldReplacementChanges(t *testing.T) {
+	for name, modes := range map[string]applyModes{"patch": {patch: true}, "whole object": {}} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.withModes(t, modes)
+			f.stored.Body.Map["containers"] = padded("v1", false, 130)
+			grown := padded("v2", true, 180)
+			input := f.request(t, "r1", map[string]resourcev2.Value{"containers": grown, "replicas": num("1")})
+			preview, err := f.preview(t, input)
+			require.NoError(t, err)
+			require.Subset(t, preview.Changes, []sdkaction.Change{
+				{Path: "/containers/0/image", Op: sdkaction.ChangeReplace, Before: `"v1"`, After: `"v2"`},
+				{Path: "/containers/0/privileged", Op: sdkaction.ChangeReplace, Before: "false", After: "true"},
+			})
+		})
+	}
+	// An element too large to show is followed by its members, added or removed.
+	f := newApplyFixture(t)
+	f.stored.Body.Map["containers"] = arr()
+	added := f.request(t, "r1", map[string]resourcev2.Value{"containers": padded("v2", true, 200), "replicas": num("1")})
+	preview, err := f.preview(t, added)
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/containers/0/privileged", Op: sdkaction.ChangeAdd, After: "true"})
+}
+
+// bulk is a member of count new fields.
+func bulk(count int) map[string]resourcev2.Value {
+	members := make(map[string]resourcev2.Value, count)
+	for i := range count {
+		members[fmt.Sprintf("f%03d", i)] = str("v")
+	}
+	return members
+}
+
+// Nobody approves what they cannot see. A window's question lists every change, however many the preview has to count; an apply whose changes cannot all be
+// listed is refused, for a window and for a page, before the plugin is asked anything.
+func TestApplyAsksOnlyWhereEveryChangeIsListed(t *testing.T) {
+	f := newApplyFixture(t)
+	f.withModes(t, applyModes{patch: true})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", bulk(100)))
+	require.NoError(t, err)
+	require.Len(t, f.asked[0].Context.Changes, 101)
+	require.Zero(t, f.asked[0].Context.OmittedChanges)
+
+	const tooMany = "This edit changes more than can be shown for approval. Make a smaller edit."
+	const unshown = "This edit changes a field whose path cannot be shown as it is, so it cannot be approved."
+	for name, tc := range map[string]struct {
+		edit    map[string]resourcev2.Value
+		refusal string
+	}{
+		// 257 changes pass a patch's bound, so that the whole object would be written.
+		"more than a question lists":   {bulk(resourcev2.MaxPatchChanges), tooMany},
+		"a name that reads as another": {map[string]resourcev2.Value{"\u0441ommand": str("x")}, unshown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			refused := newApplyFixture(t)
+			provider := refused.withModes(t, applyModes{patch: true, dryRun: true})
+			service, window := pageApplyService(t, refused)
+			input := refused.request(t, "r1", tc.edit)
+			preview, previewErr := refused.preview(t, input)
+			require.NoError(t, previewErr)
+			require.Equal(t, []string{tc.refusal}, preview.Blockers)
+			for _, run := range []func() error{
+				func() error {
+					_, runErr := refused.ctrl.RunApply(applyWindow(t), "p1", input)
+					return runErr
+				},
+				func() error { return refused.pageApply(window, t, service, input) },
+			} {
+				problem := requireAppError(t, run())
+				require.Equal(t, "INVALID_REQUEST", problem.Code)
+				require.Equal(t, tc.refusal, problem.Detail)
+				require.True(t, problem.NotDispatched)
+			}
+			require.Empty(t, refused.asked)
+			require.Empty(t, refused.mutations)
+			require.Empty(t, provider.patches)
+			require.Empty(t, provider.dryRuns)
+		})
+	}
+}
+
+// The server's own differences are held to the same: one too many to list asks no one.
+func TestApplyAsksNoOneWhereTheServersDifferencesCannotAllBeListed(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	provider.stores = func(request resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return echoed(request, bulk(resourcev2.MaxPatchChanges+1)), nil
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.Equal(t, "This edit changes more than can be shown for approval. Make a smaller edit.", requireAppError(t, err).Detail)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+}
+
+// A change under a field whose values are hidden stops at that field: the names beneath it are no more shown than the values, in the list, the question,
+// the preview, the record or a conflict.
+func TestApplyShowsNoNameBeneathAHiddenField(t *testing.T) {
+	const name = "alpha-entry"
+	f := newApplyFixture(t)
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		return inlineSchemaBinding(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{` +
+			`"note":{"type":"object","x-sensitive":true},"replicas":{"type":"integer"}}}`), nil
+	}
+	provider := f.withModes(t, applyModes{patch: true})
+	f.stored.Body.Map["note"] = obj(map[string]resourcev2.Value{name: str("a"), "beta-entry": str("b")})
+	input := f.request(t, "r1", map[string]resourcev2.Value{"note": obj(map[string]resourcev2.Value{name: str("c"), "gamma-entry": str("d")})})
+	const merged = "2 more changes are inside hidden fields that are already listed."
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Change{
+		{Path: "/note", Op: sdkaction.ChangeReplace},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
+	}, preview.Changes)
+	require.Contains(t, preview.Warnings, merged)
+
+	provider.patchErr = &resourcev2.ResourceOperationError{Code: "CONFLICT", Fields: map[string]string{"/note/" + name: "changed", "/note/beta-entry": "changed"}}
+	record, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	problem := requireAppError(t, err)
+	require.Equal(t, "The resource changed since it was read. These fields no longer hold what was read: note.", problem.Detail)
+	require.Len(t, provider.patches[0].Patch, 4, "the plugin is sent each change")
+	require.Contains(t, f.asked[0].Message, merged)
+	require.Zero(t, f.asked[0].Context.OmittedChanges)
+	for _, part := range []any{f.asked, preview, problem, record, f.activity.Snapshot(), f.logs.Records()} {
+		shown := fmt.Sprintf("%+v", part)
+		for _, private := range []string{name, "beta-entry", "gamma-entry"} {
+			require.NotContains(t, shown, private)
+		}
+	}
+}
+
+// A question for a plugin with no dry run says so, as the preview does.
+func TestApplyQuestionSaysThePluginCannotPreview(t *testing.T) {
+	f := newApplyFixture(t)
+	f.withModes(t, applyModes{patch: true})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Equal(t, "This changes only the listed fields of the resource. "+cannotPreview, f.asked[0].Message)
+}
+
+// No dry run is made for a question that could not be asked.
+func TestApplyMakesNoDryRunWhereNoQuestionCanBeAsked(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	f.ctrl.SetBroker(actions.NewBroker(nil))
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.Equal(t, "UNAVAILABLE", requireAppError(t, err).Code)
+	require.Empty(t, provider.dryRuns)
+}
+
+// A page's apply whose dry run the plugin refused is not sent to the plugin again for a while, and a refusal keeps no place among the questions.
+func TestAPagesRefusedDryRunIsNotRepeated(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	provider.stores = func(resourcev2.MutationRequest) (resourcev2.Value, error) {
+		return resourcev2.Value{}, resourcev2.NewError("INVALID_REQUEST", "no")
+	}
+	service, window := pageApplyService(t, f)
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil))).Code)
+	gets := f.gets
+	again := requireAppError(t, f.pageApply(window, t, service, f.request(t, "r1", nil)))
+	require.Equal(t, "DECLINED", again.Code)
+	require.True(t, again.NotDispatched)
+	require.Len(t, provider.dryRuns, 1)
+	require.Equal(t, gets, f.gets, "the object is not read again either")
+
+	// The person's own applies are not remembered, and more refusals than the line holds leave it free.
+	for range 20 {
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+	}
+	provider.stores = nil
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+}
+
+// A withdrawal cancels a dry run in flight, and the record is not dry-run again for a while.
+func TestAWithdrawalCancelsThePagesDryRun(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	service, window := pageApplyService(t, f)
+	input := f.request(t, "r1", nil)
+	var during error
+	provider.during = func(ctx context.Context) {
+		withdrawn, err := pageWithdraw(window, t, service, input)
+		require.NoError(t, err)
+		require.True(t, withdrawn)
+		during = ctx.Err()
+	}
+	require.Equal(t, "DECLINED", requireAppError(t, f.pageApply(window, t, service, input)).Code)
+	require.ErrorIs(t, during, context.Canceled)
+	require.Equal(t, "DECLINED", requireAppError(t, f.pageApply(window, t, service, input)).Code)
+	require.Len(t, provider.dryRuns, 1)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
 }
 
 // A run dry-runs once before it asks, asks with the changes it sends marked as previewed, and writes once.
@@ -309,13 +680,13 @@ func TestApplySendsAPatchOfExactlyWhatTheQuestionShows(t *testing.T) {
 		{Path: "/ports", Op: "replace", Before: `[80,81]`, After: `[80,82]`},
 		{Path: "/replicas", Op: "replace", Before: "1", After: "3"},
 	}, f.asked[0].Context.Changes)
-	require.Equal(t, "This changes only the listed fields of the resource.", f.asked[0].Message)
+	require.Equal(t, "This changes only the listed fields of the resource. "+cannotPreview, f.asked[0].Message)
 	require.Contains(t, f.asked[0].ArgumentsJSON, `"patch":{"sha256":"`)
 	require.NotContains(t, f.asked[0].ArgumentsJSON, `"object"`)
 	requireNoSecret(t, f)
 }
 
-// A wider change too large to show says what differs inside it, after the changes that are sent.
+// A wider change too large to show says what differs inside it, after its own row.
 func TestApplyListsWhatDiffersInsideAWiderChangeItCannotShow(t *testing.T) {
 	f := newApplyFixture(t)
 	f.withModes(t, applyModes{patch: true})
@@ -328,8 +699,8 @@ func TestApplyListsWhatDiffersInsideAWiderChangeItCannotShow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/containers", Op: sdkaction.ChangeReplace},
-		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
 		{Path: "/containers/1/image", Op: sdkaction.ChangeReplace, Before: `"v1"`, After: `"v2"`},
+		{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"},
 	}, preview.Changes)
 }
 
@@ -372,7 +743,7 @@ func TestApplyThatNoPatchCanCarryReplacesTheObjectAndSaysSo(t *testing.T) {
 	require.Empty(t, provider.patches)
 	require.Len(t, f.mutations, 1)
 	require.Nil(t, f.mutations[0].Patch)
-	require.Equal(t, "This replaces the resource with the edited copy.", f.asked[0].Message)
+	require.Equal(t, "This replaces the resource with the edited copy. "+cannotPreview, f.asked[0].Message)
 }
 
 // A conflict names fields in the host's words: only places the host sent are named, from the host's own paths, the rest are counted, and nothing of the

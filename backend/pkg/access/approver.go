@@ -61,6 +61,9 @@ type RunContext struct {
 	// Unchecked says the host computed the changes itself, from the stored object and an edited copy, with no answer from the plugin's server.
 	// It is set only with PreviewedAt, and absent from every other question.
 	Unchecked bool `json:"unchecked,omitempty"`
+	// ServerChanges is where what the plugin's dry run would store differs from the edit: Before is what was asked for and After what the server would
+	// store. It is set only for a checked apply.
+	ServerChanges []Change `json:"serverChanges,omitempty"`
 }
 
 // DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the

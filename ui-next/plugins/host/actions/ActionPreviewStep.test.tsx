@@ -387,6 +387,20 @@ it('previews and runs the same input: what the form held when each command was p
   expect(native.previewAction.mock.calls[0][1].input).toEqual(sent);
 });
 
+it('lists what the server would store instead apart from the changes', async () => {
+  const { runner, item } = setup(restart);
+  native.previewAction.mockResolvedValue({
+    changes: [{ path: '/a', op: 'replace', before: '1', after: '2' }], warnings: [], blockers: [],
+    server: [{ path: '/b', op: 'add', after: '3' }],
+  });
+  const dialog = await open(runner, item, { preview: true });
+  const result = await within(dialog).findByRole('region', { name: 'Preview' });
+  const server = within(result).getByRole('list', { name: 'The server would also change, or would not keep' });
+  expect(within(server).getAllByRole('listitem')).toHaveLength(1);
+  expect(server).toHaveTextContent('/b');
+  expect(server).not.toHaveTextContent('/a');
+});
+
 it('draws plugin text as inert data', async () => {
   const { runner, item } = setup(restart);
   const payload = '<img src=x onerror=alert(1)>';

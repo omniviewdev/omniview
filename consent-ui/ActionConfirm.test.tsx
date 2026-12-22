@@ -1497,6 +1497,25 @@ describe('the next window for an apply', () => {
     expect(why.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
     expect(why.queryByText('Not checked')).toBeNull();
     expect(why.queryByText('The server has not checked this change.')).toBeNull();
+    expect(why.queryByRole('list', { name: 'The server would also change, or would not keep' })).toBeNull();
+  });
+
+  it('lists what the server would store instead beside what was asked for, as quoted data', async () => {
+    const serverChanges = [
+      { path: '/spec/injected', op: 'add', after: '"x\u202ey"' },
+      { path: '/spec/dropped', op: 'remove', before: '"kept"' },
+      { path: '/spec/replicas', op: 'replace', before: '3', after: '1' },
+    ];
+    const { prompt } = await showWire({ ...applyRun, context: { ...applyRun.context, unchecked: undefined, serverChanges } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'The server would also change, or would not keep (3)' })).toBeVisible();
+    const [also, dropped, instead] = within(why.getByRole('list', { name: 'The server would also change, or would not keep' })).getAllByRole('listitem');
+    expect(also).toHaveTextContent('Also adds/spec/injectedServer would store');
+    expect(also.textContent).not.toContain('\u202e');
+    expect(dropped).toHaveTextContent('Would not keep/spec/droppedYou asked for"kept"');
+    expect(instead).toHaveTextContent('Stores instead/spec/replicasYou asked for3Server would store1');
+    // What was asked for stays a list of its own.
+    expect(within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem')).toHaveLength(2);
   });
 });
 
@@ -1841,6 +1860,9 @@ it.each([
   { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
   { problem: 'an unchecked mark that is false', overrides: { context: { ...fixRun.context, unchecked: false } } },
   { problem: 'an unchecked mark of another type', overrides: { context: { ...fixRun.context, unchecked: 'yes' } } },
+  { problem: 'server changes that are not a list', overrides: { context: { ...fixRun.context, serverChanges: {} } } },
+  { problem: 'server changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, serverChanges: [{ path: '/a', op: 'add' }] } } },
+  { problem: 'server changes beside a mark that no server checked', overrides: { context: { ...fixRun.context, unchecked: true, serverChanges: [{ path: '/a', op: 'add' }] } } },
   { problem: 'a page origin on an agent\'s question', overrides: { kind: 'agent', pageOf: 'sample-plugin' } },
   { problem: 'an empty page origin', overrides: { pageOf: '' } },
   { problem: 'a page origin that is not text', overrides: { pageOf: 7 } },

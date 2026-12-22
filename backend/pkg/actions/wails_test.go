@@ -159,6 +159,11 @@ func (c *wailsLaneController) RunApply(ctx context.Context, pluginID string, inp
 	return c.apply(ctx, pluginID, input)
 }
 
+// PreviewApply is not on any lane of these tests; applyCountingController answers it.
+func (c *wailsLaneController) PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error) {
+	return ApplyPreview{}, resourcev2.NewError("UNSUPPORTED", "The fixture previews no apply.")
+}
+
 func (c *wailsLaneController) WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error) {
 	return c.withdrawDelete(ctx, pluginID, token)
 }
