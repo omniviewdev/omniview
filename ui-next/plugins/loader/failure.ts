@@ -2,7 +2,7 @@
 //
 // - `missing`:      the bundle could not be read (not installed, removed, the host could not serve it). Try again, or reinstall.
 // - `incompatible`: the bundle imports what this version of the app does not serve, so it was built for another one. Update the plugin.
-// - `broken`:       the bundle was read and linked but threw when it ran. A defect of the plugin.
+// - `broken`:       the bundle was read and did not start: it threw when it ran, or its dependency list could not be read, so it never ran. A defect of the plugin.
 // - `timeout`:      it did not finish in time.
 // - `contract`:     it ran but does not hand the host a contribution this version understands (`admit.ts`).
 // - `development`:  a plugin linked to its source tree whose dev server could not give its page: not ready, no page to serve, or a build that failed. The words are the dev server's own (Vite's): the one text of a plugin
@@ -141,9 +141,17 @@ export function failureWords(failure: LoadFailure): FailureWords {
 /** How many of a refused bundle's names the message says, and how much of each: they are the bundle's own text. */
 const SHOWN_NAMES = 8;
 const SHOWN_NAME_LENGTH = 128;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+/** One name of a bundle's own text as a message says it: cut, and its control and format characters written out. */
+function shownName(name: string): string {
+  const cut = name.length > SHOWN_NAME_LENGTH ? `${name.slice(0, SHOWN_NAME_LENGTH)}…` : name;
+
+  return cut.replace(HIDDEN, (hidden) => `\\u{${(hidden.codePointAt(0) ?? 0).toString(16)}}`);
+}
 
 function shownNames(names: readonly string[]): string {
-  const shown = names.slice(0, SHOWN_NAMES).map((name) => (name.length > SHOWN_NAME_LENGTH ? `${name.slice(0, SHOWN_NAME_LENGTH)}…` : name)).join(', ');
+  const shown = names.slice(0, SHOWN_NAMES).map(shownName).join(', ');
 
   return names.length > SHOWN_NAMES ? `${shown} and ${String(names.length - SHOWN_NAMES)} more` : shown;
 }
@@ -182,7 +190,8 @@ export class DevServerError extends Error {
   }
 }
 
-const UNRESOLVED = /Unable to resolve bare specifier '([^']+)'/;
+/** SystemJS quotes the name whole, however long: one character more than is shown is taken, to know that it was cut. */
+const UNRESOLVED = /Unable to resolve bare specifier '([^']{1,129})/;
 const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate)\b|, loading https?:/i;
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
@@ -225,7 +234,7 @@ export function classify(error: unknown): LoadFailure {
   const text = error instanceof Error ? error.message : String(error);
   const unresolved = UNRESOLVED.exec(text);
   if (unresolved !== null) {
-    return { kind: 'incompatible', message: 'This plugin was built for another version of the app. Update it.', detail: `It imports ${unresolved[1] ?? ''}, which this version does not serve` };
+    return { kind: 'incompatible', message: 'This plugin was built for another version of the app. Update it.', detail: `It imports ${shownName(unresolved[1] ?? '')}, which this version does not serve` };
   }
 
   if (NOT_READ.test(text)) {

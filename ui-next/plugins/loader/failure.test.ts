@@ -28,6 +28,15 @@ describe('classify', () => {
     expect(failure.detail).toBe('It imports @omniviewdev/editors, which this version does not serve');
   });
 
+  it.each([
+    ['an oversized name', 'x'.repeat(100_000), `${'x'.repeat(128)}…`],
+    ['a bidi override and a newline', 'a\u202e\nb', 'a\\u{202e}\\u{a}b'],
+  ])('what SystemJS says of %s is cut and escaped', (_, name, shown) => {
+    const failure = classify(new Error(`(SystemJS Error#8 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#8) Unable to resolve bare specifier '${name}' from http://localhost/_/plugins/x/assets/entry.js`));
+
+    expect(failure.detail).toBe(`It imports ${shown}, which this version does not serve`);
+  });
+
   it('a file the host could not serve is missing', () => {
     const status = classify(new Error('(SystemJS Error#7 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#7) 400 Bad Request, loading http://localhost/_/plugins/x/assets/entry.js'));
     const script = classify(new Error('(SystemJS Error#3 https://github.com/systemjs/systemjs/blob/main/docs/errors.md#3) Error loading http://localhost/_/plugins/x/assets/entry.js'));

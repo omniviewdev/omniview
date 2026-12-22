@@ -79,25 +79,89 @@ describe('the caps of a dependency list', () => {
   });
 });
 
-describe('a list the parser does not cover', () => {
+describe('a list that is not all plain strings', () => {
   it.each([
-    ['an identifier', 'dependency'],
-    ['a number', '"a",1'],
-    ['a template literal', '`@acme/widgets`'],
-    ['a joined string', '"react"+"-dom"'],
-    ['a comment', '"a",/* b */"c"'],
-    ['a hole', ',"a"'],
-    ['two names with no comma', '"a" "b"'],
-    ['an escaped name', '"./\\u002e\\u002e/other.js"'],
-    ['an escaped quote', '"a\\"b"'],
-    ['a string that does not close', '"a'],
-    ['a nested list', '["a"]'],
-  ])('is refused when it holds %s', (_, list) => {
+    ['an identifier', 'dependency,"a"', ['a']],
+    ['a number', '"a",1', ['a']],
+    ['a hole', ',"a"', ['a']],
+    ['each part of a joined string', '"react"+"-dom"', ['react', '-dom']],
+    ['the names of a nested list and what follows it', '["a"],"b"', ['a', 'b']],
+    ['a comment beside a name', '"a",/* "not-a-name" ] */"c" // "nor-this"\n', ['a', 'c']],
+    ['a constant template literal', '`react`,"a"', ['react', 'a']],
+    ['the strings inside a template that is not constant', '`./${"a"}.js`,"b"', ['a', 'b']],
+  ])('reads %s', (_, list, names) => {
+    expect(readDependencies(registration(list))).toEqual(names);
+  });
+
+  it('reads no list from a registration that does not close: it does not parse, so none of it runs', () => {
+    expect(readDependencies('System.register(["a"')).toBeUndefined();
+    expect(readDependencies('System.register(['.repeat(20_000))).toBeUndefined();
+  });
+
+  it('refuses a quote that opens no literal', () => {
+    expect(() => readDependencies('System.register(["a')).toThrow(REFUSED);
+  });
+});
+
+describe('an escaped name', () => {
+  it.each([
+    ['the ascii charset of a Vite build', '"./\\xDCbersicht-Ab1.js"', './Übersicht-Ab1.js'],
+    ['the quote of an unminified Vite build', "'./it\\'s-Ab1.js'", "./it's-Ab1.js"],
+    ['a double quote', '"a\\"b"', 'a"b'],
+    ['a backslash', '"a\\\\b"', 'a\\b'],
+    ['a code unit', '"./\\u002e\\u002e/other.js"', './../other.js'],
+    ['a code point', '"./\\u{1F600}.js"', './😀.js'],
+    ['a surrogate pair', '"./\\uD83D\\uDE00.js"', './😀.js'],
+    ['a constant template literal', '`./a\\`b\\${c}.js`', './a`b${c}.js'],
+  ])('is decoded as the bundle reads it: %s', (_, list, name) => {
+    expect(readDependencies(registration(list))).toEqual([name]);
+  });
+
+  it.each([
+    ['a newline escape', '"a\\nb"'],
+    ['an octal escape', '"a\\101b"'],
+    ['a needless escape', '"a\\/b"'],
+    ['a short hex escape', '"a\\x4"'],
+    ['a code point out of range', '"a\\u{110000}"'],
+    ['a line continuation', '"a\\\nb"'],
+    ['an escaped control character', '"a\\x07b"'],
+    ['an escaped bidi override', '"a\\u202eb"'],
+    ['513 escaped characters', `"${'\\x78'.repeat(513)}"`],
+    ['a code point written over 5120 characters', `"\\u{${'0'.repeat(5120)}41}"`],
+  ])('is refused with %s', (_, list) => {
     expect(() => readDependencies(registration(list))).toThrow(REFUSED);
   });
 
-  it('is refused when the list does not close, however often the text opens one', () => {
-    expect(() => readDependencies('System.register(["a"')).toThrow(REFUSED);
-    expect(() => readDependencies('System.register(['.repeat(20_000))).toThrow(REFUSED);
+  it('counts its 512 characters after decoding', () => {
+    expect(readDependencies(registration(`"${'\\u0078'.repeat(512)}"`))).toEqual(['x'.repeat(512)]);
+  });
+});
+
+// Which registration it is follows SystemJS: `ui-next/plugins/loader/registration.test.ts` holds these readings against SystemJS itself.
+describe('the registration that is read', () => {
+  it('is not one that a comment or a string mentions', () => {
+    expect(readDependencies(`/* System.register(["@acme/old"], fn) */\n${registration('"a"')}`)).toEqual(['a']);
+    expect(readDependencies(`var note = 'System.register([])';\n${registration('"a"')}`)).toEqual(['a']);
+  });
+
+  it('is the last anonymous one', () => {
+    expect(readDependencies(`${registration('"a"')}\n${registration('"b"')}`)).toEqual(['b']);
+  });
+
+  it('is the first named one when there is one', () => {
+    expect(readDependencies(`System.register("x",["a"],f);System.register("y",["b"],f);${registration('"c"')}`)).toEqual(['a']);
+  });
+
+  it('is not one inside another registration', () => {
+    expect(readDependencies('System.register(["a"],function(){return{execute:function(){System.register(["b"],f)}}});')).toEqual(['a']);
+  });
+
+  it('is found over spaces and comments between its words', () => {
+    expect(readDependencies('System /* a */ . register // b\n ( /* c */ [ "a" ] , f)')).toEqual(['a']);
+  });
+
+  // With no registration in the code, the first mention is read, as it always was: a text that was refused for it stays refused.
+  it('falls back to the first mention when the code registers nothing', () => {
+    expect(readDependencies('// System.register(["@acme/old"], fn)\nconsole.log(1)')).toEqual(['@acme/old']);
   });
 });
