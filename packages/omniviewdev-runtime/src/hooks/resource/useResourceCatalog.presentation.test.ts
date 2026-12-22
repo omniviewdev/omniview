@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '../../../tests/waitFor';
+import type { Catalog } from '../../resource/v2/domain';
 import { useResourceTypes } from './useResourceTypes';
 
 const native = vi.hoisted(() => ({
@@ -121,6 +122,45 @@ describe('a signal about the presentation of a catalog', () => {
     await waitFor(() => expect(screen.result.current.data?.[1]?.presentation).toEqual(hinted));
     expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
     expect(native.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no value hint from an answer that arrives while the events connection is down', async () => {
+    const late = Promise.withResolvers<unknown>();
+    native.catalog.mockReturnValueOnce(late.promise);
+    const screen = mount();
+    await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+
+    await act(async () => native.link('down'));
+    await act(async () => late.resolve(answer(hinted)));
+
+    await waitFor(() => expect(screen.result.current.data?.map((type) => type.presentation)).toEqual([status, status]));
+  });
+
+  it('takes value hints again only from a read made after the events connection is back', async () => {
+    const during = Promise.withResolvers<unknown>();
+    const after = Promise.withResolvers<unknown>();
+    native.catalog.mockResolvedValueOnce(answer(hinted)).mockResolvedValueOnce(answer(hinted)).mockReturnValueOnce(during.promise).mockReturnValueOnce(after.promise);
+    mount();
+    // What the window keeps, read from the cache: a screen is told of a change a tick later.
+    const shown = () => (client.getQueryCache().findAll()[0]?.state.data as Catalog | undefined)?.types.map((type) => type.presentation);
+    await waitFor(() => expect(shown()).toEqual([hinted, hinted]));
+
+    await act(async () => native.link('down'));
+    await waitFor(() => expect(shown()).toEqual([status, status]));
+    // A read made while the connection is down: what the host withdrew since would be told to nobody.
+    await act(async () => client.refetchQueries());
+    expect(native.catalog).toHaveBeenCalledTimes(2);
+    expect(shown()).toEqual([status, status]);
+
+    // One that is still on its way when the connection is back was made under the gap too.
+    await act(async () => { void client.refetchQueries(); });
+    await act(async () => native.link('up'));
+    await act(async () => during.resolve(answer(hinted)));
+    await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(4));
+    expect(shown()).toEqual([status, status]);
+
+    await act(async () => after.resolve(answer(hinted)));
+    await waitFor(() => expect(shown()).toEqual([hinted, hinted]));
   });
 
   it('keeps an answer that was still on its way from restoring what was withdrawn', async () => {

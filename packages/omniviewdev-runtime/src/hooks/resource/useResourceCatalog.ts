@@ -1,7 +1,7 @@
 import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Catalog } from '../../resource/v2/client';
 import type { AccessRoute, Catalog as CatalogResult } from '../../resource/v2/domain';
-import { followPresentation } from './presentationSignal';
+import { presentationAdmission } from './presentationSignal';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
@@ -115,9 +115,10 @@ export function useResourceCatalog<TData>({
   const speculative = useInResourcePrefetchScope();
   return useQuery({
     queryKey: catalogQueryKey(pluginID, route, generation),
-    queryFn: queryEnabled ? ({ signal, queryKey }) => {
-      followPresentation(client);
-      return guardQuery(queryKey, signal, () => Catalog(pluginID, { route }));
+    queryFn: queryEnabled ? async ({ signal, queryKey }) => {
+      // Taken before the read is made: what it takes out of the answer is decided by what happened since.
+      const admit = presentationAdmission(client);
+      return admit(await guardQuery(queryKey, signal, () => Catalog(pluginID, { route })));
     } : skipToken,
     select,
     enabled: queryEnabled,

@@ -357,6 +357,45 @@ func TestAHeldSchemaThatIsNoLongerCurrentServesNoHint(t *testing.T) {
 	}
 }
 
+// A catalog can be read after a new schema is published and before the host has compared it with what windows were
+// served. That read must not make the new schema pass for the one another window's hints were served from.
+func TestACatalogReadThatSeesANewSchemaFirstStillWithdrawsWhatOtherWindowsWereServed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		declared := declaredPresentation(column("size", "spec", "size"))
+		f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+		var park atomic.Bool
+		parked, release := make(chan struct{}), make(chan struct{})
+		f.ctrl.schemas.OnResolved(func(key resourcecatalog.ConnectionKey, typ, representation string, schema *resourcecatalog.Schema) {
+			if park.Load() {
+				close(parked)
+				<-release
+			}
+			f.ctrl.schemaResolved(key, typ, representation, schema)
+		})
+		f.catalog(t)
+		f.readSchema(t, "widgets")
+		require.Equal(t, declared, presentationOf(t, f.catalog(t), "widgets"))
+		before := f.signals(t)
+
+		time.Sleep(resourcecatalog.Freshness)
+		f.documents = map[string]string{"widgets": presentationSchema(true)}
+		park.Store(true)
+		read := make(chan error, 1)
+		go func() {
+			_, err := f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "widgets"))
+			read <- err
+		}()
+		<-parked
+		other := &hintWindow{id: 2}
+		assert.Empty(t, presentationOf(t, f.readAs(t, other, "conn-1"), "widgets").Columns)
+		close(release)
+		require.NoError(t, <-read)
+
+		assert.Equal(t, []string{`{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":true}`}, f.signals(t)[len(before):])
+		assert.Empty(t, other.heard(&other.told), "the window that was answered from the new schema holds nothing to drop")
+	})
+}
+
 // An authority can be replaced with no change of the catalog revision: the hints read under the old one are withdrawn.
 func TestAHintIsWithdrawnWhenItsAuthorityIsReplaced(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

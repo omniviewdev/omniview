@@ -217,11 +217,11 @@ type controller struct {
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
-	// presented holds, for each route and type, what windows were served of the type's presentation, and holders, for
-	// each route, the windows that were served its catalog, by their owner. presentationMu guards both, and is taken
-	// after pluginsMu.
+	// presented holds, for each route, type and window owner, what that window was served of the type's presentation,
+	// and holders, for each route, the windows that were served its catalog, by their owner. presentationMu guards
+	// both, and is taken after pluginsMu.
 	presentationMu sync.Mutex
-	presented      map[schemaRoute]map[string]hintRecord
+	presented      map[schemaRoute]map[string]map[string]hintRecord
 	holders        map[schemaRoute]map[string]application.Window
 
 	// lifecycleMu fences admission against the entire previous generation's
