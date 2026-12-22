@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -91,7 +92,7 @@ func TestAnIdentifierThatReadsLikeACredentialIsAdvertisedAsDeclared(t *testing.T
 	// A tool of a connection or plugin action is listed with its schema as it was declared.
 	listed := toolInfo("fixture-plugin", "Fixture", sdkaction.Descriptor{
 		ID: "mark", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: declared.ParamsSchema,
-	}, pluginTool)
+	}, toolcatalog.PluginKind)
 	require.Equal(t, StatusOK, listed.Status)
 	wire, err := json.Marshal(mcpTool(listed))
 	require.NoError(t, err)

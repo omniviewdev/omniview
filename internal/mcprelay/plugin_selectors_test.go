@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -139,7 +140,7 @@ func TestAPluginActionWithAnInputThatCannotBeShownIsNotOffered(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			info := toolInfo("fixture-plugin", "Fixture", sdkaction.Descriptor{
 				ID: "mark", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(property),
-			}, pluginTool)
+			}, toolcatalog.PluginKind)
 			require.Equal(t, StatusInvalidSchema, info.Status)
 		})
 	}

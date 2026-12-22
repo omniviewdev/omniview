@@ -19,6 +19,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -260,7 +261,7 @@ func buildResourceCatalog(
 				case resourcev2.OperationNativeQuery:
 					binding.Operation = "resource.NativeQuery"
 					for _, language := range descriptor.NativeQueries {
-						if !agentout.ShownAsIs(language.Language, agentout.LabelBytes) || !actions.MCPShowableSchema(&language.InputSchema) {
+						if !agentout.ShownAsIs(language.Language, agentout.LabelBytes) || !toolcatalog.ShowableSchema(&language.InputSchema) {
 							left.QueryLanguages++
 							continue
 						}
@@ -445,7 +446,7 @@ func appendResourceActionTools(out []ToolInfo, route ResourceRoute, binding Reso
 	for i := range descriptors {
 		descriptor := &descriptors[i]
 		if actions.MCPResourceActionEligible(descriptor) &&
-			(!agentout.ShownAsIs(descriptor.ID, agentout.LabelBytes) || !actions.MCPShowableSchema(descriptor.ParamsSchema)) {
+			(!agentout.ShownAsIs(descriptor.ID, agentout.LabelBytes) || !toolcatalog.ShowableSchema(descriptor.ParamsSchema)) {
 			unshown++
 			continue
 		}

@@ -10,6 +10,7 @@ import (
 
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -43,7 +44,7 @@ func TestPluginActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) {
 	descriptor := sdkaction.Descriptor{
 		ID: "mark", Label: "Mark\u202e\x1b[31m\nit " + strings.Repeat("l", 1<<10), Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: schema,
 	}
-	info := toolInfo("fixture-plugin", "Fixture", descriptor, pluginTool)
+	info := toolInfo("fixture-plugin", "Fixture", descriptor, toolcatalog.PluginKind)
 	require.Equal(t, StatusOK, info.Status)
 
 	title := mcpTool(info).Annotations.Title
@@ -161,7 +162,7 @@ func TestCleanPluginTextIsUnchanged(t *testing.T) {
 	schema.Description = paragraph
 	action := toolInfo("fixture-plugin", "Fixture", sdkaction.Descriptor{
 		ID: "mark", Label: line, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema,
-	}, pluginTool)
+	}, toolcatalog.PluginKind)
 	require.Equal(t, line, action.Title)
 	require.Equal(t, paragraph, action.InputSchema["description"])
 	require.Equal(t, paragraph, schemaNode(t, action.InputSchema, "properties", "name")["description"])

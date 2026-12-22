@@ -745,9 +745,11 @@ func TestARefusedToolHasNoEntry(t *testing.T) {
 	again := connectionAction("twice")
 	noHandler := hostFixture("omniview/fixture.silent.v1")
 	noHandler.Handler = nil
+	hidingName := pluginAction("hiding")
+	hidingName.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"to\u202eken": {Type: sdkaction.SchemaString}}}
 
 	source := newFakeSource()
-	source.add(fixturePlugin, collides, badID, hidden, unasked, refusing, twice, again, pluginAction("fine"))
+	source.add(fixturePlugin, collides, badID, hidden, unasked, refusing, twice, again, hidingName, pluginAction("fine"))
 	source.add("omniview", pluginAction("imposter"))
 	family := &fakeFamily{tools: []HostTool{
 		noHandler, hostFixture("plain_id"), hostFixture(HostDeleteID),

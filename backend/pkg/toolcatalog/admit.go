@@ -51,7 +51,8 @@ type Admission struct {
 // Admit holds a descriptor to the rules that every tool an agent is offered meets: a name of its kind; a unary action of
 // plugin or connection scope that does not open a window, with no preview and nothing it follows; a schema for its
 // parameters that MCP can read, with no connection_id of its own on a connection tool; and a document within
-// [resourcev2.MaxDocumentBytes]. They are the rules of a tool a plugin has already installed: the limits that the SDK
+// [resourcev2.MaxDocumentBytes]. A plugin's tool also has no input name or value that cannot be shown as it is
+// ([ShowableSchema]), and the descriptions of its schemas are cleaned ([CleanSchema]). They are the rules of a tool a plugin has already installed: the limits that the SDK
 // keeps on the words an author writes are not among them, so an installed plugin is never refused a tool for its text.
 // Two tools of one name are a matter of the whole set, which the caller resolves.
 func Admit(pluginID string, d sdkaction.Descriptor, kind ToolKind) (Admission, error) {
@@ -63,6 +64,11 @@ func Admit(pluginID string, d sdkaction.Descriptor, kind ToolKind) (Admission, e
 	}
 	if err := admitShape(&d); err != nil {
 		return a, err
+	}
+	// A caller sends the names and values of the input back: an action that has one that cannot be shown as it is has no
+	// tool. A host's are its own.
+	if kind == PluginKind && !ShowableSchema(d.ParamsSchema) {
+		return a, errors.New("tool parameters have a name or a value that cannot be shown")
 	}
 	digest, err := sdkaction.DescriptorDigest(d)
 	if err != nil {
@@ -77,12 +83,18 @@ func Admit(pluginID string, d sdkaction.Descriptor, kind ToolKind) (Admission, e
 		if !valid {
 			return a, errors.New("tool output cannot be read by MCP")
 		}
+		if kind == PluginKind {
+			CleanSchema(output)
+		}
 		a.OutputSchema = output
 		validator, compileErr := sdkaction.CompileSchema(*d.OutputSchema)
 		if compileErr != nil {
 			return a, compileErr
 		}
 		a.Output = validator
+	}
+	if kind == PluginKind {
+		CleanSchema(input)
 	}
 	if d.Scope == sdkaction.ScopeConnection && !takesConnectionID(input) {
 		return a, errors.New("tool parameters leave no room for the connection id")
