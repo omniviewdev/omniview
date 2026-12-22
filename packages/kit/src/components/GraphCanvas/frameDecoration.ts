@@ -12,7 +12,7 @@ import type { CanvasNode, GraphBoundary, GraphCanvasReady, GraphFlowDirection } 
 
 type Input = Pick<GraphCanvasReady, 'groups' | 'lanes' | 'boundaries' | 'onCollapse'> & {
   readonly layout?: GraphLayout | undefined;
-  readonly model?: GraphModel | undefined;
+  readonly model?: Pick<GraphModel, 'nodes' | 'byId'> | undefined;
   readonly shaped?: ShapedGraph | undefined;
   readonly direction: GraphFlowDirection;
   readonly visibleIds?: ReadonlySet<string> | undefined;

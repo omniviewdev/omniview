@@ -855,10 +855,19 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 
   const [failed, setFailed] = useState<typeof engine>(undefined);
   const engineOn = engine !== undefined && engine !== failed;
-  // The shape may omit a restricted member or flatten its frame. Only a decorated drawing needs those original memberships,
-  // and a drawing with no folds already has them in its model.
-  const decorate = !stays && placed?.flow !== undefined && ((groups?.length ?? 0) > 0 || (lanes?.length ?? 0) > 0 || (boundaries?.length ?? 0) > 0);
-  const source = useMemo(() => decorate && shaped?.nodes !== nodes ? buildModel(nodes, [], undefined, false) : undefined, [decorate, shaped, nodes]);
+  // The shape may omit a restricted member or flatten its frame. Only a decorated drawing needs those original memberships, and a drawing with no folds already has
+  // them in its model. The frames and members are the drawing's own: while the next drawing is on its way the caller's may already lack one that is still on screen.
+  const input = drawing?.projection?.input;
+  const drawnGroups = input === undefined ? groups : input.groups;
+  const decorate = !stays && placed?.flow !== undefined && ((drawnGroups?.length ?? 0) > 0 || (lanes?.length ?? 0) > 0 || (boundaries?.length ?? 0) > 0);
+  const members = input?.nodes;
+  const source = useMemo(() => {
+    if (!decorate || members === undefined || shaped?.nodes === members) {
+      return undefined;
+    }
+
+    return originals === undefined ? buildModel(members, [], undefined, false) : { nodes: [...originals.values()], byId: originals };
+  }, [decorate, members, shaped, originals]);
   const frameModel = decorate ? source ?? model : undefined;
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>();
   if (visibleIds !== undefined && (stays || boundaries === undefined || boundaries.length === 0)) {
@@ -866,7 +875,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   }
 
   const decoration = useFrameDecoration({
-    layout: frameModel === undefined ? undefined : placed, model: frameModel, groups, lanes, shaped,
+    layout: frameModel === undefined ? undefined : placed, model: frameModel, groups: drawnGroups, lanes, shaped,
     direction: direction ?? 'right', boundaries, visibleIds, onCollapse: controlledGroups && !engineOn ? requestGroup : undefined,
   });
   // Chips repaint at most once a frame and four times a second for each card. Only a live picture of a flow has any to pace.

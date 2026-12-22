@@ -174,6 +174,20 @@ describe('GraphCanvas: a flow shaped and laid out in a worker', () => {
     expect(boxOf(container, 'e')).not.toBe(holed);
   });
 
+  it('keeps a closed frame on screen while a drawing without one of its members is on its way', () => {
+    const groups = (label: string) => [{ id: 'frame', label, collapsed: true }];
+    const inFrame = (ids: readonly string[]) => ['hub', ...ids].map((id) => node(id, id === 'hub' ? {} : { groupId: 'frame' }));
+    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a', 'b', 'c'])} nodes={inFrame(['a', 'b', 'c'])} groups={groups('Closed')} onCollapse={vi.fn()} />);
+    settle();
+    const summary = () => camera(container)!.querySelector('[data-ov-form="summary"]')?.getAttribute('aria-label');
+    const before = summary();
+    expect(before).toContain('3 members');
+    rerender(<GraphCanvas {...props(['hub', 'a', 'b'])} nodes={inFrame(['a', 'b'])} groups={groups('Closed')} onCollapse={vi.fn()} />);
+    expect(summary()).toBe(before);
+    settle();
+    expect(summary()).toContain('2 members');
+  });
+
   it('tidies through a request and draws its answer', () => {
     const input = props(['hub', 'a', 'b', 'c', 'd']);
     const reduced = { nodes: input.nodes.filter(({ id }) => id !== 'b'), edges: input.edges.filter(({ to }) => to !== 'b') };
