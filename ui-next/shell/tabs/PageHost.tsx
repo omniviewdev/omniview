@@ -299,6 +299,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
       id={panelId}
       className={styles.page}
       role={hosted ? 'tabpanel' : undefined}
+      data-ov-scroll-region=""
       tabIndex={shown === 'pane' ? undefined : 0}
       aria-labelledby={hosted ? tabDomId(prefix, active) : undefined}
       data-shell-part="page"

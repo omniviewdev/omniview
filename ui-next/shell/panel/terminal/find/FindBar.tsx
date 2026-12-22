@@ -68,44 +68,46 @@ export function FindBar({ input, valid, unavailable, result, platform, onQuery, 
   };
 
   return (
-    <div ref={ref} className={styles.bar} role="search" aria-label={FIND_LABEL} data-shell-part="terminalFind" onKeyDownCapture={onKeyDownCapture}>
-      <div className={styles.field}>
-        <SearchField label={FIND_LABEL} placeholder="Search output" value={input.query} onValueChange={onQuery} count={countText(result, valid, input.query, unavailable)} invalid={!valid} />
-      </div>
-      <RovingGroup label={FIND_OPTIONS_LABEL} kind="row" gap={4} align="center">
-        {FIND_FLAGS.map((flag) => (
+    <div className={styles.dock}>
+      <div ref={ref} className={styles.bar} role="search" aria-label={FIND_LABEL} data-shell-part="terminalFind" onKeyDownCapture={onKeyDownCapture}>
+        <div className={styles.field}>
+          <SearchField label={FIND_LABEL} placeholder="Search output" value={input.query} onValueChange={onQuery} count={countText(result, valid, input.query, unavailable)} invalid={!valid} />
+        </div>
+        <RovingGroup label={FIND_OPTIONS_LABEL} kind="row" gap={4} align="center">
+          {FIND_FLAGS.map((flag) => (
+            <IconButton
+              key={flag}
+              icon={SWITCHES[flag].icon}
+              label={SWITCHES[flag].label}
+              variant="ghost"
+              pressed={input[flag]}
+              {...tip(SWITCHES[flag].label)}
+              onClick={() => {
+                onToggle(flag);
+              }}
+            />
+          ))}
           <IconButton
-            key={flag}
-            icon={SWITCHES[flag].icon}
-            label={SWITCHES[flag].label}
+            icon="chevron-up"
+            label="Previous match"
             variant="ghost"
-            pressed={input[flag]}
-            {...tip(SWITCHES[flag].label)}
+            {...tip(`Previous match\n${chordGlyphs('Shift+Enter', platform)}`)}
             onClick={() => {
-              onToggle(flag);
+              onStep('previous');
             }}
           />
-        ))}
-        <IconButton
-          icon="chevron-up"
-          label="Previous match"
-          variant="ghost"
-          {...tip(`Previous match\n${chordGlyphs('Shift+Enter', platform)}`)}
-          onClick={() => {
-            onStep('previous');
-          }}
-        />
-        <IconButton
-          icon="chevron-down"
-          label="Next match"
-          variant="ghost"
-          {...tip(`Next match\n${chordGlyphs('Enter', platform)}`)}
-          onClick={() => {
-            onStep('next');
-          }}
-        />
-        <IconButton icon="close" label="Close find" variant="ghost" {...tip(`Close find\n${chordGlyphs('Escape', platform)}`)} onClick={onClose} />
-      </RovingGroup>
+          <IconButton
+            icon="chevron-down"
+            label="Next match"
+            variant="ghost"
+            {...tip(`Next match\n${chordGlyphs('Enter', platform)}`)}
+            onClick={() => {
+              onStep('next');
+            }}
+          />
+          <IconButton icon="close" label="Close find" variant="ghost" {...tip(`Close find\n${chordGlyphs('Escape', platform)}`)} onClick={onClose} />
+        </RovingGroup>
+      </div>
     </div>
   );
 }

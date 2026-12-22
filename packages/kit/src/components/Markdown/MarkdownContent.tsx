@@ -111,7 +111,7 @@ function CodeBlock({ children, node }: ExtraProps & { readonly children?: ReactN
   return (
     <div className={styles.codeBlock}>
       {text?.type === 'text' ? <CopyCode key={text.value} text={text.value} /> : null}
-      <pre tabIndex={0}>{children}</pre>
+      <pre tabIndex={0} role="group" aria-label="Code" data-ov-scroll-region="">{children}</pre>
     </div>
   );
 }
@@ -124,7 +124,7 @@ const components: Components = {
   li: ({ children, id }) => <li id={id} tabIndex={id === undefined ? undefined : -1}>{children}</li>,
   pre: CodeBlock,
   table: ({ children }) => (
-    <div className={styles.tableScroll} tabIndex={0}>
+    <div className={styles.tableScroll} tabIndex={0} role="group" aria-label="Table" data-ov-scroll-region="">
       <table>{children}</table>
     </div>
   ),

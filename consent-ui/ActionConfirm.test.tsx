@@ -890,7 +890,7 @@ describe('a question with none of the new members', () => {
             p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
               bdi
                 "The pods of this deployment restart one by one."
-        div class="_scroll"
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region"
           div class="Disclosure-module_root" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"
@@ -925,7 +925,7 @@ describe('a question with none of the new members', () => {
                 "This is only a preliminary request to start the connection."
             p class="Text-module_root" data-ov-tone="muted" data-ov-variant="caption"
               "Requested by an external agent."
-        div class="_scroll" tabindex="0"
+        div aria-label="Question details" class="_scroll" data-ov-scroll-region="" role="region" tabindex="0"
           div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
             div class="Disclosure-module_bar" data-ov-part="bar"
               h3 class="Disclosure-module_heading" data-ov-part="heading"

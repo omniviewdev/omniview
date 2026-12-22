@@ -106,6 +106,7 @@ import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sortableModule from '../components/Sortable/Sortable.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
 import * as sparklineModule from '../components/Sparkline/Sparkline.examples';
+import * as stackModule from '../components/Stack/Stack.examples';
 import * as stackBarModule from '../components/StackBar/StackBar.examples';
 import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
 import * as statModule from '../components/Stat/Stat.examples';
@@ -238,6 +239,7 @@ export const partExamples = {
   Sortable: sortableModule,
   SourceChips: sourceChipsModule,
   Sparkline: sparklineModule,
+  Stack: stackModule,
   StackBar: stackBarModule,
   StaleIndicator: staleIndicatorModule,
   Stat: statModule,

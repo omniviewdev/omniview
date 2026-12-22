@@ -32,7 +32,7 @@
     text-align: start;
     cursor: pointer;
   }
-  .root :is(a, .inlineLink, li[tabindex], pre, .tableScroll):focus-visible {
+  .root :is(a, .inlineLink, li[tabindex]):focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }

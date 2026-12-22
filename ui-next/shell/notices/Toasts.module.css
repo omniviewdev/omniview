@@ -60,7 +60,9 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 40px;
-    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    /* The dismiss control sits 4 px into the 8 and 12 px insets: the box pads that much less at the top and the end, and the glyph and the text take the 4 back at the top. */
+    padding-block: var(--ov-spacing-4) var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
     border: 1px solid var(--ov-bg-feedback);
     border-radius: var(--ov-radius-popup);
     background-color: var(--ov-bg-feedback);
@@ -198,12 +200,13 @@
     margin-block-start: var(--ov-spacing-8);
   }
 
-  /* The dismiss control is 24 px and sits 4 px outside the toast's inset, so its glyph is level with the first line, as the mock's is. */
+  /* The dismiss control is 24 px and sits 4 px above and after the text's inset, so its glyph is level with the first line, as the mock's is. */
   .dismiss {
     display: inline-flex;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the control sits 4 px out of the toast's inset (the mock's `margin-block-start: -4px; margin-inline-end: -4px`): the scale has no negative step */
-    margin-block-start: -4px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as above */
-    margin-inline-end: -4px;
+  }
+
+  .toast > .glyph,
+  .main {
+    margin-block-start: var(--ov-spacing-4);
   }
 }

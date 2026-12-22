@@ -35,10 +35,11 @@
     background-color: var(--ov-border-subtle);
   }
 
-  /* The 12 px under a page header belong to the view that holds it (the header has no margin of its own); the frame's header row keeps them, so every view has the same rhythm. */
+  /* The 12 px under a page header belong to the view that holds it (the header has no margin of its own), so every view has the same rhythm: 8 px are the header row's and the last 4 are the
+     body's focus gutter, inside its clip. */
   .header {
     min-inline-size: 0;
-    padding-block-end: var(--ov-spacing-12);
+    padding-block-end: var(--ov-spacing-8);
   }
 
   /* With a strip under it the strip's own 6 px of air are most of the gap, so the faces stand 8 px under the header's last line and not 18. */
@@ -52,23 +53,20 @@
 
   /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
      the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
-     The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own). */
+     The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).
+     It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (the header row or the page gives the other 8 of the
+     12 above the content) and 12 at the sides and the bottom, so a control's ring (2 px, offset at most 2 px) is never cut by its clip. */
   .body {
     position: relative;
     flex: 1 1 0;
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    padding-block-end: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-4) var(--ov-spacing-12);
     padding-inline: var(--ov-spacing-12);
     overflow-x: auto;
     overflow-y: scroll;
     overscroll-behavior: contain;
-  }
-
-  .body:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* The first thing in a scrolling body, one pixel high and out of the flow: while it is in view the body is at its start. */

@@ -130,6 +130,8 @@
     gap: var(--ov-spacing-8);
     min-width: 0;
     max-width: 100%;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: hidden;
     color: var(--ov-fg-muted);
   }

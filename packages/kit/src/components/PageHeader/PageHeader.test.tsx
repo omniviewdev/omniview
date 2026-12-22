@@ -1252,7 +1252,8 @@ describe('the PageHeader stylesheet', () => {
   });
 
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
-    expect(rule('.facts')).toMatchObject({ display: 'flex', flex: '0 1 auto', 'min-width': '0', overflow: 'clip', 'overflow-clip-margin': '4px' });
+    expect(rule('.facts')).toMatchObject({ display: 'flex', flex: '0 1 auto', 'min-width': '0', overflow: 'clip' });
+    expect(rule('.facts button:focus-visible')).toEqual({ 'outline-offset': '-2px' });
     expect(rule('.fact')).toMatchObject({ display: 'inline-flex', flex: 'none', gap: 'var(--ov-spacing-4)', 'min-width': '0' });
     expect(rule('.fact:last-child').flex).toBe('0 1 auto');
     expect(rule('.fact + .fact::before')).toMatchObject({ 'margin-inline': 'var(--ov-spacing-8) var(--ov-spacing-4)', color: 'var(--ov-fg-secondary)' });
@@ -1273,12 +1274,12 @@ describe('the PageHeader stylesheet', () => {
 
   describe('the operation slot', () => {
     it('has no width at rest and no line of its own: it is a 28 px box of no width at the end of the line', () => {
-      expect(rule('.slot')).toMatchObject({ flex: '0 0 0px', 'inline-size': '0', 'min-inline-size': '0', 'min-block-size': 'var(--ov-control-height)', 'margin-inline-start': 'auto', overflow: 'hidden' });
+      expect(rule('.slot')).toMatchObject({ flex: '0 0 0px', 'inline-size': '0', 'min-inline-size': '0', 'min-block-size': 'var(--ov-control-height)', 'margin-inline-start': 'auto' });
     });
 
     it('is 360 px while an operation shows, and 480 px from 1000 px of page width', () => {
       expect(rule('.row')['--_op-size']).toBe('360px');
-      expect(rule('.slot[data-ov-open]')).toMatchObject({ flex: '0 1 var(--_op-size)', 'inline-size': 'auto', 'min-inline-size': 'min(240px, 100%)', overflow: 'visible' });
+      expect(rule('.slot[data-ov-open]')).toMatchObject({ flex: '0 1 var(--_op-size)', 'inline-size': 'auto', 'min-inline-size': 'min(240px, 100%)' });
       expect(inContainer('.row', '(width >= 1000px)')['--_op-size']).toBe('480px');
     });
 

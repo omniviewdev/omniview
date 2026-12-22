@@ -12,6 +12,8 @@ const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
 const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
 const layout = `(?:${layoutName}|${layoutCalc})`;
+// A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it (docs/ui-next/status/ux-layout.md).
+const bleed = `calc\\(-1 \\* ${spacing}\\)`;
 const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
 const sides = (value) => `/^${value}(?: ${value}){0,3}$/`;
@@ -33,10 +35,17 @@ const refuse = (entries) => [
 const spacingProperties = (kind) =>
   `/^(?:${kind}(?:-(?:block|inline)(?:-(?:start|end))?|-(?:top|right|bottom|left))?)$/`;
 
+// The layout and focus-ring rules (stylelint/layout.mjs). Warnings while the inventory (docs/ui-next/status/ux-layout-inventory.json) is burned down;
+// phase 2 makes them errors at zero violations.
+const BURN_DOWN = [true, { severity: 'warning' }];
+
 export default {
   // A var() of a custom property that is declared nowhere is an error; the generated stylesheet is the reference.
   referenceFiles: ['src/generated/tokens.css'],
+  plugins: ['./stylelint/layout.mjs'],
   rules: {
+    'ov/scroll-region-no-ring': BURN_DOWN,
+    'ov/focus-ring': BURN_DOWN,
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
@@ -63,12 +72,17 @@ export default {
       'font-family': ['/^var\\(--ov-font-(?:ui|code)\\)$/', 'inherit'],
       '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
       [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
-      [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|0|auto)`)],
+      [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
       '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [sides(`(?:${radius}|50%|0)`)],
       '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/': [`/^${colour}$/`],
     },
   },
   overrides: [
+    {
+      // A host page places its content with layout parts: no negative margin, no subtracted size, no literal padding.
+      files: ['../../ui-next/**/*.css'],
+      rules: { 'ov/page-layout': BURN_DOWN },
+    },
     {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
       files: ['src/styles/base.css'],

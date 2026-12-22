@@ -998,10 +998,6 @@ describe('the page\'s stylesheet', () => {
     expect(row).toContain('border-radius: var(--ov-radius-control);');
   });
 
-  it('reaches 12 px past the content edge with each list, so that the row\'s own 12 px puts its text on the title\'s edge and its hover fill is not cut (the mock\'s `.home .rove`)', () => {
-    expect(block('.rows')).toContain('margin-inline: calc(-1 * var(--ov-spacing-12));');
-  });
-
   it('keeps the live region where a screen reader finds it and no eye does', () => {
     const said = block('.said');
     expect(said).toContain('position: absolute;');

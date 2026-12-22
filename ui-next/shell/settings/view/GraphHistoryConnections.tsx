@@ -63,7 +63,7 @@ function RecordsNothing({ why }: { readonly why: Nothing }) {
   const described = useId();
   const words = CONNECTIONS[why];
   return (
-    <span {...tip(`${words.word}\n${words.detail}`)} role="img" aria-label={words.word} aria-describedby={described} tabIndex={0} data-ov-part="records-nothing" data-ov-why={why}>
+    <span {...tip(`${words.word}\n${words.detail}`)} role="img" aria-label={words.word} aria-describedby={described} tabIndex={0} data-ov-tip-target="" data-ov-part="records-nothing" data-ov-why={why}>
       <Status role="stopped">{words.word}</Status>
       <span id={described} hidden>
         {words.detail}

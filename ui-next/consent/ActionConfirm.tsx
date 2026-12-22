@@ -35,7 +35,7 @@ function Cutoff({ hidden }: { readonly hidden: number }) {
 
 /** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
 function Quote({ text, label }: { readonly text: string; readonly label: string }) {
-  return <blockquote className={styles.quote} tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
+  return <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label={label}><bdi>{visibleText(text)}</bdi></blockquote>;
 }
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
@@ -118,14 +118,16 @@ function Why({ context }: { readonly context: RunContext }) {
         {evidence.length > 0 && <>
           <dt>Evidence</dt>
           <dd>
-            <dl className={styles.evidence} tabIndex={0} aria-label="Evidence rows">
-              {evidence.map(({ label, value }, index) => (
-                <Fragment key={index}>
-                  <dt><bdi>{visibleText(label)}</bdi></dt>
-                  <dd><bdi>{visibleText(value)}</bdi></dd>
-                </Fragment>
-              ))}
-            </dl>
+            <div className={styles.evidenceBox} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Evidence rows">
+              <dl className={styles.evidence}>
+                {evidence.map(({ label, value }, index) => (
+                  <Fragment key={index}>
+                    <dt><bdi>{visibleText(label)}</bdi></dt>
+                    <dd><bdi>{visibleText(value)}</bdi></dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </div>
           </dd>
         </>}
         {verification && <>
@@ -150,7 +152,7 @@ function Dependents({ counts }: { readonly counts: DependentCounts }) {
         <Text as="p">{dependentsSummary(counts)}</Text>
         {mark !== undefined && <Status role="attention">{mark}</Status>}
       </div>
-      {hasTypes && <blockquote className={styles.quote} tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} labelled={false} /></blockquote>}
+      {hasTypes && <blockquote className={styles.quote} role="region" data-ov-scroll-region="" tabIndex={0} aria-label="Dependents by type"><DependentTypes counts={counts} labelled={false} /></blockquote>}
       {counts.total !== undefined && <Text as="p" variant="caption" tone="muted">{DEPENDENTS_ADVISORY}</Text>}
     </section>
   );
@@ -302,7 +304,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
           )}
         </div>
       </header>
-      <div ref={scroller} className={styles.scroll} tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || context !== undefined || dependentCounts !== undefined || rolled !== undefined ? 0 : undefined}>
         {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
         {rolled !== undefined && <DependentsRollup counts={rolled} />}
         {context !== undefined && <Why context={context} />}

@@ -50,7 +50,7 @@
   .cell {
     box-sizing: border-box;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), and the inset of a cell, 10 px, is the one value outside the spacing scale (design 13; the kit's table says the same) */
-    padding: var(--ov-row-pad) 10px;
+    padding: var(--ov-row-pad) calc(var(--ov-spacing-8) + var(--ov-spacing-2));
     white-space: nowrap;
   }
 
@@ -160,14 +160,6 @@
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  /* The host gives the focus to the scroller when it puts away the menu of a row that was opened with the pointer, and no row has the keyboard to give it back to; and the body takes it while the list is read again after Try again. The ring is the
-     shell's own (2 px of the accent, inset, as the tree's rows and the bell have), drawn inside the element: a ring on its outer edge reads as a frame around the whole table, bleeding out of the panel. */
-  .scroll:focus-visible,
-  .ports:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* The hint of the empty state, and of the state that could not read the list, is the secondary text of the design (12 and 16, muted), where the kit's compact state sets its hint at the body size, 13. The kit draws it in `ov.components`, and this

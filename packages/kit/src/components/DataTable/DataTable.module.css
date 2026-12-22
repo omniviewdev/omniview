@@ -37,11 +37,6 @@
     --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
   }
 
-  .region:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   /* One invisible element that is as tall as a row: the table reads the row height from it, and is told when it changes (a density or
      text size change), so no row is ever measured. */
   .probe {

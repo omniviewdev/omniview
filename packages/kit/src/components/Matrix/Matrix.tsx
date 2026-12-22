@@ -222,6 +222,17 @@ function GroupName({ group, closed, onToggle }: {
   }}><Icon name="chevron-right" />{name}</button>;
 }
 
+/** A windowed cell's content. Where it may not fit and holds nothing else to focus, it is a scroll box of its own that the keyboard can reach. */
+function WindowFace({ row, column, value }: CellProps & { readonly value: MatrixMark | readonly MatrixMark[] }) {
+  const scrolls = column.markSample === undefined && Boolean('label' in value ? value.text && !value.details : value.length > 1);
+  return (
+    <div className={styles.windowFace} data-ov-part="window-face" tabIndex={scrolls ? 0 : undefined} role={scrolls ? 'group' : undefined}
+      aria-label={scrolls ? `${row.label}, ${column.label}` : undefined} data-ov-scroll-region={scrolls ? '' : undefined}>
+      <Relation row={row} column={column} value={value} />
+    </div>
+  );
+}
+
 /** A window step changes the row span and positions, not the contents of retained rows. */
 const MatrixRowCells = memo(function MatrixRowCells({ row, columns, cell, windowed }: Pick<MatrixProps, 'columns' | 'cell'> & {
   readonly row: MatrixHeader; readonly windowed: boolean;
@@ -234,10 +245,8 @@ const MatrixRowCells = memo(function MatrixRowCells({ row, columns, cell, window
         <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
       ) : (
         <td key={column.id} className={styles.cell} data-ov-part="cell">
-          {windowed && value !== null ? <div className={styles.windowFace} data-ov-part="window-face"
-            tabIndex={column.markSample === undefined && ('label' in value ? value.text && !value.details : value.length > 1) ? 0 : undefined}>
-            <Relation row={row} column={column} value={value} />
-          </div> : <Relation row={row} column={column} value={value} />}
+          {windowed && value !== null ? <WindowFace row={row} column={column} value={value} />
+            : <Relation row={row} column={column} value={value} />}
         </td>
       );
     })}
@@ -319,7 +328,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
     onToggle={groupDisclosure?.onToggle} windowed={viewport !== undefined} showRow={showRow} />;
   const span = columns.length || (skeleton ? 4 : 0);
   return (
-    <div {...dataAttributes(rest)} ref={viewport === undefined ? undefined : setRegion} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
+    <div {...dataAttributes(rest)} ref={viewport === undefined ? undefined : setRegion} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-scroll-region="" data-ov-part="matrix" data-ov-layout={layout}
       data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined} data-ov-controls={hasControl ? '' : undefined}
       data-ov-windowed={viewport === undefined ? undefined : ''} data-ov-height={viewport?.height} style={{ '--_max-rows': viewport?.maxRows }}>
       {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}

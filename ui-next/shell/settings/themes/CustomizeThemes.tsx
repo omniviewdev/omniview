@@ -264,7 +264,7 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   const footer = (
     <div className={styles.footer}>
       <div className={styles.messages}>
-        {error && !decision ? <p className={styles.error} role="alert" tabIndex={error.includes('\n') ? 0 : undefined}>{error}</p> : null}
+        {error && !decision ? <p className={styles.error} role="alert" tabIndex={error.includes('\n') ? 0 : undefined} data-ov-scroll-region={error.includes('\n') ? '' : undefined}>{error}</p> : null}
         <p className={styles.note} role="status">{notice || (draft ? saveReason : undefined)}</p>
       </div>
       <div className={styles.commands}>

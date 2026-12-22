@@ -7,7 +7,6 @@ import { Band } from './Band';
 import { Chips } from './Chips';
 import { usePalette } from './context';
 import { Foot } from './Foot';
-import { restoreFocus } from './focus';
 import { LiveRegion } from './LiveRegion';
 import styles from './Palette.module.css';
 import { PaletteRow, trailingOf, type Trailing } from './Row';
@@ -90,12 +89,7 @@ export function PaletteSurface() {
   const { picker } = state;
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
-  const dialog = useModalFocus('[data-palette-part="input"]', (_, opener) => {
-    const { reusedTab } = store.getSnapshot();
-    return () => {
-      restoreFocus(opener, reusedTab);
-    };
-  });
+  const dialog = useModalFocus('[data-palette-part="input"]');
   const input = useRef<HTMLInputElement>(null);
   /** The keyboard moved the active row: it is brought into view once it has been drawn. A move by the pointer is not (the row is already under it). */
   const reveal = useRef(false);

@@ -702,10 +702,6 @@ describe('the Tabs stylesheet', () => {
       expect(css, token).toContain(`var(${token})`);
     }
   });
-  it('draws the focus of the panel inside it, as the face and the page region do', () => {
-    expect(rule('.panel:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
-  });
-
   it('draws the segmented strip as one control: the control height outside, a 2 px inset, the inactive tab well and edge, the tab radius', () => {
     expect(rule('.root[data-ov-variant=\'segmented\']')).toMatchObject({
       position: 'relative',

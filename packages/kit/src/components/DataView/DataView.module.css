@@ -17,10 +17,10 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* Without a footer the pane stops 12 px short of its parent's bottom: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
-     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own. */
+  /* Without a footer the pane keeps 12 px under its body: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
+     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own, inside its box. */
   .root[data-ov-footless] {
-    height: calc(100% - var(--ov-spacing-12));
+    padding-block-end: var(--ov-spacing-12);
   }
 
   /* Each lane has its own row, whatever the view draws. Placed by their order, a pane without a header put the body in the header's row, sized to its
@@ -99,14 +99,12 @@
     overflow: hidden;
   }
 
+  /* A scroll region of its own (data-ov-scroll-region: a Tab stop with no ring). */
   .body[role='region'] {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: auto;
     overscroll-behavior: contain;
-  }
-
-  .body[role='region']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* The table's header stays over one line that says why there are no rows: the header as tall as it is, the line under it. */

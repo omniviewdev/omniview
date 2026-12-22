@@ -82,6 +82,10 @@
       "source-tip"
     ]
   },
+  "packages/kit/probes/ring-clip-probe.mjs": {
+    "probe": true,
+    "controls": ["clip-zero-gutter", "covered-ring", "scroll-region-ring", "huge-ring"]
+  },
   "packages/kit/probes/row-menu-probe.mjs": {
     "probe": true,
     "controls": [

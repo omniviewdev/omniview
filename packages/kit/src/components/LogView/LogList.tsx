@@ -301,6 +301,7 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       data-ov-wrap={wrapped ? 'true' : undefined}
       role="grid"
       tabIndex={0}
+      data-ov-scroll-region=""
       aria-label={`Log lines, ${label}`}
       aria-rowcount={snapshot.count + 1}
       aria-colcount={snapshot.sourceColumn ? 4 : 3}

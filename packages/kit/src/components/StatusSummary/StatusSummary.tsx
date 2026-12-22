@@ -37,6 +37,7 @@ function ValueItem({ item }: { readonly item: ValueData }) {
         {...dataAttributes(tip(described))}
         className={styles.item}
         tabIndex={described === undefined ? undefined : 0}
+        data-ov-tip-target={described === undefined ? undefined : ''}
         aria-describedby={described === undefined ? undefined : descriptionId}
         data-ov-part="item"
         data-ov-kind="value"
