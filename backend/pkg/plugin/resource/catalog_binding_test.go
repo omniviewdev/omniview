@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -424,6 +425,9 @@ func TestCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T) {
 		{name: "native retirement waiting for writer", nativeRebind: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.atSync && runtime.GOOS == "windows" {
+				t.Skip("Unix-only by nature: Windows syncs no directory (syncStoreDirectory), so no commit is held there")
+			}
 			testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t, tc.atSync, tc.nativeRebind)
 		})
 	}
