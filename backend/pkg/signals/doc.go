@@ -37,9 +37,17 @@
 // [Hub.Observe] reads immediately and again no sooner than the largest of the caller's interval, the descriptors' minimum intervals and [PollFloor].
 // An interest keeps its share between reads, not a worker. A busy sink misses ticks rather than accumulating answers; the next delivery says so.
 //
+// # Live sessions
+//
+// [Hub.Open] opens one logs or events signal of one origin for a caller of the host or of a window, from the source that a read would choose, when that source streams it.
+// A session has one holder and one provider session, and is never reopened by the host. Its frames are admitted one by one against the session: their order, their kind and
+// source, the numbers and the subjects of their new table entries, and the tables that the SDK bounds. A frame or a report that fails ends the session. Its sink is called
+// one call at a time and keeps nothing waiting, and is told why the session ended in the host's words. [MaxLiveSessions] and [MaxPrincipalLiveSessions] bound them.
+//
 // # Lifetime and diagnostics
 //
-// Close an [Interest] when its answers are no longer needed. [Hub.Close] cancels readers, provider calls and sinks. A provider ignoring cancellation keeps its slot
-// until it returns but cannot publish. One timer serves the earliest wake; idle caches need neither a timer nor a goroutine. [Hub.Diagnostics] samples live state on
-// request. The host registers that sample with telemetry. Spans use [telemetryutil.StartOp] under the tracer "omniview.signals".
+// Close an [Interest] when its answers are no longer needed, and a [Live] when its frames are not. [Hub.Close] cancels readers, provider calls and sinks, ends the live
+// sessions and waits for their providers to let go of them. A provider ignoring cancellation keeps its slot until it returns but cannot publish. One timer serves the
+// earliest wake; idle caches and live sessions need neither a timer nor a goroutine. [Hub.Diagnostics] samples live state on request. The host registers that sample
+// with telemetry. Spans use [telemetryutil.StartOp] under the tracer "omniview.signals".
 package signals

@@ -63,4 +63,15 @@ const (
 	ReadBytes = 4 << 20
 	// ReadRows is the plan's new default for logs and events: keep the newest rows without filling the SDK's 10,000-row cap.
 	ReadRows = 5_000
+
+	// MaxLiveSessions bounds the live sessions of the hub, as the SDK bounds those of one plugin's client. A session counts until
+	// its provider has let go of it, so a provider that is slow to close cannot be made to hold more.
+	MaxLiveSessions = 256
+	// MaxPrincipalLiveSessions is the share of one caller, the cap on the sessions of one window.
+	MaxPrincipalLiveSessions = 64
+	// OpenDeadline bounds the wait for a provider to open a live session. It is logs v2's.
+	OpenDeadline = 90 * time.Second
+	// CloseDeadline bounds the close of a provider's session. It is longer than the ten seconds that a plugin waits for the
+	// goroutines of a session, as logs v2's is.
+	CloseDeadline = 15 * time.Second
 )

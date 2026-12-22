@@ -28,10 +28,19 @@ type Interest struct {
 	hub  *Hub
 	r    *reader // Cleared on detach under hub.mu; a closed handle retains no query or sink.
 	done <-chan struct{}
+	err  error // Guarded by hub.mu.
 }
 
 // Done closes when the interest ends, including on retirement or loss of permission.
 func (i *Interest) Done() <-chan struct{} { return i.done }
+
+// Err says why the interest ended, and is nil while it has not: a denial when its caller lost the rule, unavailable when what it read was retired or the hub closed,
+// [context.Canceled] after Close, and otherwise the error of the read that could not be made.
+func (i *Interest) Err() error {
+	i.hub.mu.Lock()
+	defer i.hub.mu.Unlock()
+	return i.err
+}
 
 // Close stops the read and releases its share. It may be called from the sink or more than once.
 func (i *Interest) Close() {

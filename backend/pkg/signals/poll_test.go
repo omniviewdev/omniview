@@ -428,6 +428,52 @@ func TestPollSharesAreChargedOnceAndRotateWithOneShotReads(t *testing.T) {
 	})
 }
 
+func TestAnInterestSaysWhyItEnded(t *testing.T) {
+	for name, c := range map[string]struct {
+		end  func(*hub.Interest, *hub.Hub, *rules, invocation.Principal)
+		want error
+	}{
+		"closed by its holder": {
+			func(i *hub.Interest, _ *hub.Hub, _ *rules, _ invocation.Principal) { i.Close() }, context.Canceled,
+		},
+		"its plugin retired": {
+			func(_ *hub.Interest, h *hub.Hub, _ *rules, _ invocation.Principal) { h.Retire(hubtest.Alpha, "") },
+			hub.NewError(hub.ClassUnavailable),
+		},
+		"the hub closed": {
+			func(_ *hub.Interest, h *hub.Hub, _ *rules, _ invocation.Principal) { h.Close() }, hub.NewError(hub.ClassUnavailable),
+		},
+		"its rule changed": {
+			func(_ *hub.Interest, _ *hub.Hub, r *rules, who invocation.Principal) {
+				r.refuse(who, route(hubtest.Alpha, connection))
+			},
+			hub.NewError(hub.ClassDenied),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake, policy := hubtest.NewFake(), &rules{}
+				fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+				fake.OnQuery(echo)
+				h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: fake}, Policy: policy})
+				who := window()
+				interest, ch := observe(t, h, who, current("a", "cpu"), 0)
+				<-ch
+				synctest.Wait()
+				require.NoError(t, interest.Err())
+
+				c.end(interest, h, policy, who)
+				<-interest.Done()
+
+				require.ErrorIs(t, interest.Err(), c.want)
+				interest.Close()
+				require.ErrorIs(t, interest.Err(), c.want, "the first reason stands")
+				idle(t, h)
+			})
+		})
+	}
+}
+
 func TestPollBackgroundPairShareIncludesIdleIntervals(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		owner := access.Key{Plugin: hubtest.Alpha, Connection: connection}
