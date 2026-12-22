@@ -242,6 +242,9 @@ const (
 )
 
 // next says what comes after the answers, for the holders there are now, and which of them the host refused. It forgets the answers that no longer hold.
+//
+// The exception to asking again: a principal that the host admits whatever it asks (its windows and itself, invocation.Boundary.Unconditional) is validated once per
+// open, and that answer is reused through later joins and role changes (of says the same of roles). Every principal that could be refused is asked again on every change.
 func (a *openAnswers) next(holders []openHolder) ([]*sourceInterest, openStep) {
 	if !a.of(holders) {
 		if a.lost() {
