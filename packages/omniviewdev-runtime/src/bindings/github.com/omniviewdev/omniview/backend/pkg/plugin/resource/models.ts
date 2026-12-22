@@ -76,7 +76,7 @@ export class CatalogPresentationChange {
 
     /**
      * Withdrawn says that a hint a window may hold no longer holds: it is to be dropped now. Without it the catalog only
-     * has more to show, which a screen may take on its next visit.
+     * has more to show.
      */
     "withdrawn": boolean;
 
@@ -2740,6 +2740,75 @@ export class TargetEditorSchemaResult {
     }
 }
 
+/**
+ * WindowCatalog is the catalog a window is answered: the plugin's, as the host admits it, and what the host found in
+ * the schemas of its types.
+ */
+export class WindowCatalog {
+    "catalog": resourcev2$0.Catalog;
+
+    /**
+     * WriteOnly holds the types whose write-only places the host knows, by type: a type with none has an empty entry. A
+     * type that is not here is one the host cannot yet say it of.
+     */
+    "writeOnly"?: { [_ in string]?: WriteOnlyValues };
+
+    /** Creates a new WindowCatalog instance. */
+    constructor($$source: Partial<WindowCatalog> = {}) {
+        if (!("catalog" in $$source)) {
+            this["catalog"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowCatalog instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowCatalog {
+        const $$createField1_0 = $$createType70;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("writeOnly" in $$parsedSource) {
+            $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
+        }
+        return new WindowCatalog($$parsedSource as Partial<WindowCatalog>);
+    }
+}
+
+/**
+ * WriteOnlyValues is where the write-only values of a type's records are, as the host's screens withhold them. It is
+ * what those screens draw, not an access boundary: a record holds what it held.
+ */
+export class WriteOnlyValues {
+    /**
+     * Everything says that the places cannot all be listed: no value of a record is drawn.
+     */
+    "everything"?: boolean;
+
+    /**
+     * Paths are the places, each the steps to it from the root of a record's body.
+     */
+    "paths"?: resourcecatalog$0.PathSegment[][];
+
+    /** Creates a new WriteOnlyValues instance. */
+    constructor($$source: Partial<WriteOnlyValues> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WriteOnlyValues instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WriteOnlyValues {
+        const $$createField1_0 = $$createType71;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("paths" in $$parsedSource) {
+            $$parsedSource["paths"] = $$createField1_0($$parsedSource["paths"]);
+        }
+        return new WriteOnlyValues($$parsedSource as Partial<WriteOnlyValues>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = types$0.Connection.createFrom;
@@ -2810,3 +2879,6 @@ const $$createType65 = $Create.Array($$createType64);
 const $$createType66 = resourcecatalog$0.TypeOverlay.createFrom;
 const $$createType67 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType68 = $Create.Array($$createType67);
+const $$createType69 = WriteOnlyValues.createFrom;
+const $$createType70 = $Create.Map($Create.Any, $$createType69);
+const $$createType71 = $Create.Array($$createType65);

@@ -166,6 +166,8 @@ type Document struct {
 	// scopeUnmodelled says that the document carries a keyword the scope does not model, so that no pointer's privacy is known (see
 	// PointerPrivacy and unmodelledScope in hint_gate.go).
 	scopeUnmodelled bool
+	// marksWriteOnly says that some part of the document says writeOnly (see WriteOnlyPaths).
+	marksWriteOnly bool
 
 	// views holds lazily built branch views, one slot per union node
 	// (branchview.go). Admission and CEL never create views.

@@ -1052,6 +1052,7 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataOpen)
 	var err error
 	defer func() { endSourceOpen(span, err) }()
+	caller := ctx
 	object, isObject := request.binding.(viewdata.ObjectBinding)
 	switch {
 	case isObject && request.point:
@@ -1078,6 +1079,10 @@ func (c *controller) openView(ctx context.Context, pluginID string, request Host
 		return viewdata.Opened{}, wireErr
 	}
 	opened, err = c.sources.finishOpen(ctx, opened)
+	if err == nil && !isObject && c.hasHints(pluginID, request.Target.Route.Connection, request.Target.Type) {
+		// Beside the list, never before it: the columns a schema allows are no reason to hold a row.
+		go c.vetPresentation(context.WithoutCancel(caller), pluginID, request.Target.Route, request.Target.Type)
+	}
 	return opened, err
 }
 

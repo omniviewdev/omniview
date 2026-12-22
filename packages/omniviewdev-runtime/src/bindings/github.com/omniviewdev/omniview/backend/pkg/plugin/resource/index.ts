@@ -73,5 +73,7 @@ export {
     ScopeValuesChangedPayload,
     SourcePageMetadata,
     TargetEditorSchemaRequest,
-    TargetEditorSchemaResult
+    TargetEditorSchemaResult,
+    WindowCatalog,
+    WriteOnlyValues
 } from "./models.js";

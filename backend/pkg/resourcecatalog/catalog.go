@@ -35,10 +35,25 @@ type Catalog struct {
 	resolved    Resolved
 }
 
-// Resolved is told of each resolution of a representation's schema that is published: the schema, or nil when the
-// resolution failed or the target has none. It is called under no lock of the catalog, before any waiter of the
-// resolution has its answer.
-type Resolved func(key ConnectionKey, resourceType, representation string, schema *Schema)
+// Publication is one published resolution of the schema of a representation of a type: the catalog revision and
+// authority it was made under, the type as the catalog describes it now, and what it found. A nil Result.Schema with no
+// Err is a type that has no schema.
+type Publication struct {
+	Key            ConnectionKey
+	Revision       string
+	Provider       string
+	Authority      string
+	Descriptor     resourcev2.ResourceType
+	Representation resourcev2.Representation
+	// Sequence orders the publications of one catalog: a later one has a larger number.
+	Sequence uint64
+	Result   Resolution
+	Err      error
+}
+
+// Resolved is told of each resolution of a representation's schema that is published. It is called under no lock of
+// the catalog, before any waiter of the resolution has its answer.
+type Resolved func(Publication)
 
 // OnResolved sets who is told. It is set before the catalog is used.
 func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
@@ -110,12 +125,14 @@ type Entry struct {
 
 type resolutionFlight struct {
 	version uint64
-	done    chan struct{}
-	cancel  context.CancelFunc
-	stopped <-chan struct{}
-	waiters int
-	result  Resolution
-	err     error
+	// revision is the catalog revision of version.
+	revision string
+	done     chan struct{}
+	cancel   context.CancelFunc
+	stopped  <-chan struct{}
+	waiters  int
+	result   Resolution
+	err      error
 }
 
 type resolutionOutcome struct {
@@ -251,27 +268,6 @@ func (c *Catalog) retireEntryLocked(e *Entry) {
 		c.store.release(e.held)
 		e.held = nil
 	}
-}
-
-// Held is the schema of one representation of a type that the catalog can still answer with, and makes no call of the
-// provider. It is nil unless a resolution under this catalog revision, this authority and the target contract of
-// descriptor found the schema, and that answer is still fresh. A resolution that failed since answers nil.
-func (c *Catalog) Held(key ConnectionKey, revision, authority string, descriptor *resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.connections[connectionSlot{key.PluginID, key.Connection}]
-	if s == nil || s.key != key || s.revision != revision {
-		return nil
-	}
-	e := s.entries[[2]string{descriptor.Type, representation.ID}]
-	if e == nil || e.authority != authority || e.RepresentationRevision != representation.Revision || !sameTargetContract(e.Descriptor, *descriptor) {
-		return nil
-	}
-	cached := e.outcome
-	if cached == nil || cached.err != nil || cached.version != s.version || time.Since(cached.observed) >= Freshness {
-		return nil
-	}
-	return cached.result.Schema
 }
 
 func (c *Catalog) retireLocked(s *Snapshot) {
@@ -543,6 +539,7 @@ retry:
 		workCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		flight = new(resolutionFlight)
 		flight.version, flight.done, flight.cancel, flight.stopped = version, make(chan struct{}), cancel, workCtx.Done()
+		flight.revision = e.snapshot.revision
 		e.flight, e.outcome = flight, nil
 		go e.runResolution(workCtx, flight, resolve, fetch)
 	}
@@ -607,13 +604,14 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	if e.flight == flight {
 		e.flight = nil
 	}
+	var publication Publication
+	if published && c.resolved != nil && e.Target.Representation != nil {
+		publication = Publication{Key: e.snapshot.key, Revision: flight.revision, Provider: e.snapshot.provider, Authority: e.authority, Descriptor: e.snapshot.descriptors[e.Type],
+			Representation: *e.Target.Representation, Sequence: c.sequence, Result: result, Err: err}
+	}
 	c.mu.Unlock()
-	if published && c.resolved != nil && e.Representation != "" {
-		schema := result.Schema
-		if err != nil {
-			schema = nil
-		}
-		c.resolved(e.snapshot.key, e.Type, e.Representation, schema)
+	if publication.Sequence != 0 {
+		c.resolved(publication)
 	}
 	close(flight.done)
 	flight.cancel()

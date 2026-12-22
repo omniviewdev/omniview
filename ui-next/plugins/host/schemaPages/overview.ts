@@ -3,7 +3,7 @@ import type { DetailKvRow, DetailSection, DetailTableColumn } from '@omniviewdev
 import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
-import { cellAt, own, valueAt } from './cells';
+import { cellAt, conditionWord, hasStatus, own, statusCell, valueAt } from './cells';
 
 // What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the
 // host serves only while it can tell that their values are not secret.
@@ -25,8 +25,8 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
     rows.push({ id: 'age', label: 'Age', cell: cellAt(valueAt(body, presentation.createdField), 'age') ?? DASH });
   }
 
-  if (body !== undefined && presentation?.statusField !== undefined) {
-    rows.push({ id: 'status', label: 'Status', cell: cellAt(valueAt(body, presentation.statusField), 'status', presentation.statusRoles) ?? DASH });
+  if (body !== undefined && hasStatus(presentation)) {
+    rows.push({ id: 'status', label: 'Status', cell: statusCell(body, presentation) ?? DASH });
   }
 
   return { id: 'identity', kind: 'kv', title: 'Identity', rows };
@@ -74,6 +74,8 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
     return [];
   }
 
-  const drawn = [presentation?.createdField, presentation?.statusField, presentation?.conditionsField?.path];
+  // A status field that a condition's word stands in for is drawn by no section of cells.
+  const status = conditionWord(body, presentation) === undefined ? presentation?.statusField : undefined;
+  const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
   return Object.entries(body.value).filter(([name]) => !drawn.some((path) => path?.length === 1 && path[0] === name));
 }

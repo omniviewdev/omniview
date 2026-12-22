@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -385,46 +387,49 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
-func TestHeldAnswersOnlyFromAFreshResolutionOfWhatIsAskedFor(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c := NewCatalog(DefaultPolicy())
-		typ := typeOf("widgets", "r0")
-		s := c.Observe(key("a"), catalogOf("c1", typ))
-		representation := resourcev2.Representation{ID: "r0", Revision: "rep/1"}
-		held := func(connection, revision, authority string, descriptor resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
-			return c.Held(key(connection), revision, authority, &descriptor, representation)
+func TestWriteOnlyPathsListEveryShapeOfAPlace(t *testing.T) {
+	document := `{"type":"object","properties":{
+		"tuple":{"type":"array","prefixItems":[{"type":"string","writeOnly":true}],"items":{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}}},
+		"keyed":{"type":"object","patternProperties":{"^k":{"type":"string","writeOnly":true}}},
+		"either":{"anyOf":[{"type":"object","properties":{"code":{"type":"string","writeOnly":true}}},{"type":"string"}]},
+		"refd":{"$ref":"#/$defs/secret"},
+		"open":{"type":"string","format":"password"}},
+		"$defs":{"secret":{"type":"object","writeOnly":true}}}`
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, document, "")), nil)
+
+	paths, complete := schema.WriteOnlyPaths(context.Background())
+
+	var got []string
+	for _, path := range paths {
+		steps := make([]string, len(path))
+		for i, segment := range path {
+			steps[i] = segment.Kind + ":" + segment.Name
 		}
-		if held("a", "c1", "", typ, representation) != nil {
-			t.Fatal("nothing has been resolved")
-		}
-		e := entry(t, s, "widgets", "r0")
-		schema := resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
-		if held("a", "c1", "", typ, representation) != schema {
-			t.Fatal("the fresh resolution is held")
-		}
-		moved := typ
-		moved.IdentityDimensions = []resourcev2.Dimension{{Name: "area"}}
-		for name, other := range map[string]*Schema{
-			"another connection":             held("b", "c1", "", typ, representation),
-			"another catalog revision":       held("a", "c2", "", typ, representation),
-			"another authority":              held("a", "c1", "other", typ, representation),
-			"another target contract":        held("a", "c1", "", moved, representation),
-			"another representation version": held("a", "c1", "", typ, resourcev2.Representation{ID: "r0", Revision: "rep/2"}),
-		} {
-			if other != nil {
-				t.Fatalf("%s holds nothing", name)
-			}
-		}
-		time.Sleep(Freshness)
-		if held("a", "c1", "", typ, representation) != nil {
-			t.Fatal("a resolution that is no longer fresh holds nothing")
-		}
-		resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
-		c.Observe(key("a"), catalogOf("c2", typ))
-		if held("a", "c2", "", typ, representation) != nil {
-			t.Fatal("a resolution under an earlier catalog revision holds nothing")
-		}
-	})
+		got = append(got, strings.Join(steps, " "))
+	}
+	slices.Sort(got)
+	want := []string{
+		"field:either field:code",
+		"field:keyed mapValue:",
+		"field:refd",
+		"field:tuple item:",
+		"field:tuple item: field:code",
+	}
+	if !complete || !slices.Equal(got, want) {
+		t.Fatalf("complete %v, paths %q", complete, got)
+	}
+}
+
+func TestWriteOnlyMarkOfARootIsNoPlaceThatCanBeListed(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+	schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object","writeOnly":true}`, "")), nil)
+
+	if paths, complete := schema.WriteOnlyPaths(context.Background()); complete || paths != nil {
+		t.Fatalf("complete %v, paths %v", complete, paths)
+	}
 }
 
 func TestSchemaViewRevisionDuringResolution(t *testing.T) {

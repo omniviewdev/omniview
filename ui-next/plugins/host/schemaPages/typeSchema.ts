@@ -1,7 +1,7 @@
 import type { FormFieldType, FormScalar, SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { at, member, pointerOf, readingOf, same, shownPath, type Edit } from './editDraft';
+import { at, member, pointerOf, readingOf, same } from './editDraft';
 
 // What the editor reads of the schema the host renders (`#/definitions/n<N>`, with `allOf` where a reference has words of its own): the field model of the form, and whether an edit changes what the schema or the type says the server owns. A
 // plugin wrote the schema, so every walk is bounded, and only own members are read. A mark of read-only or write-only counts wherever it stands, in any branch of a union too; a branch decides no shape of the form.
@@ -19,10 +19,6 @@ const FORM_TYPES: Readonly<Record<string, true>> = { string: true, integer: true
 const NAME_MAX = 256;
 const FORMAT_MAX = 64;
 const CHOICES = 256;
-/** What stands in the text to edit for a write-only value the record holds, numbered so that each stands for one value wherever its line goes. */
-const MARKER = '<kept write-only value';
-const PLACEHOLDER = /^<kept write-only value \d+>$/;
-
 /** A node of the schema, and whether it is one of the ways of a union. */
 type Node = { readonly node: unknown; readonly branch: boolean };
 
@@ -318,129 +314,6 @@ function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
 
     return place;
   };
-}
-
-const below = (place: Place | undefined, name: string): readonly Node[] => place?.properties.get(name) ?? place?.additional ?? [];
-
-export type Masked = {
-  /** The record with a placeholder for each write-only value it holds: what the text to edit is made of. */
-  readonly body: Value;
-  /** How many values have a placeholder. */
-  readonly hidden: number;
-  /**
-   * The edits of that text with each placeholder the value it stands for, or why one cannot be, with the place. A placeholder means its value only in that value's own place: within a list, which is sent whole, in a write-only place of the same name
-   * in whichever element, once. One that stands for nothing, in a write-only place where nothing is stored, is no edit. Text that holds a placeholder in any other way, a name included, is refused: none is ever in an edit that is answered.
-   */
-  readonly restore: (edits: readonly Edit[]) => readonly Edit[] | string;
-};
-
-/** A record with no stored write-only value in it, for the text a person edits. Where the schema is not known, or not read whole, the record as it is. */
-export function maskWriteOnly(document: unknown, stored: Value): Masked {
-  const asStored: Masked = { body: stored, hidden: 0, restore: (edits) => edits };
-  if (document === undefined) {
-    return asStored;
-  }
-
-  const read = reader(own(document, 'definitions'));
-  const root: readonly Node[] = [{ node: document, branch: false }];
-  const held = new Map<string, { readonly value: Value; readonly shape: string }>();
-  let partial = false;
-  // The shape of a place is its names, with no element of a list told from another: a value moves with its element.
-  const mask = (nodes: readonly Node[], value: Value, shape: string, depth: number): Value => {
-    if (nodes.length === 0 || depth > VALUE_DEPTH) {
-      return value;
-    }
-
-    const place = read(nodes);
-    partial ||= place.partial;
-    if (place.writeOnly && depth > 0) {
-      const token = `${MARKER} ${String(held.size + 1)}>`;
-      held.set(token, { value, shape });
-      return { kind: 'string', value: token };
-    }
-
-    if (value.kind === 'map') {
-      return { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, mask(below(place, name), item, `${shape}/${JSON.stringify(name)}`, depth + 1)])) };
-    }
-
-    return value.kind === 'list' ? { kind: 'list', value: value.value.map((item) => mask(place.items, item, `${shape}*`, depth + 1)) } : value;
-  };
-
-  const body = mask(root, stored, '', 0);
-  if (partial) {
-    return asStored;
-  }
-
-  const restore = (edits: readonly Edit[]): readonly Edit[] | string => {
-    const used = new Set<string>();
-    // Where the walk stands, and why the first place that cannot be sent cannot.
-    const trail: Array<string | number> = [];
-    let refusal: string | undefined;
-    const refuse = () => {
-      refusal ??= `A placeholder of a write-only value stands where it cannot mean that value, at ${shownPath(pointerOf(trail))}. Put it back, or type a value.`;
-    };
-
-    const put = (nodes: readonly Node[], value: Value, shape: string): Value => {
-      const place = nodes.length === 0 || trail.length > VALUE_DEPTH ? undefined : read(nodes);
-      if (value.kind === 'string' && value.value.includes(MARKER)) {
-        const secret = held.get(value.value);
-        if (place?.writeOnly !== true || secret?.shape !== shape || used.has(value.value)) {
-          refuse();
-          return value;
-        }
-
-        used.add(value.value);
-        return secret.value;
-      }
-
-      const enter = (name: string | number, next: readonly Node[], item: Value, itemShape: string): Value => {
-        trail.push(name);
-        if (typeof name === 'string' && name.includes(MARKER)) {
-          refuse();
-        }
-
-        const restored = put(next, item, itemShape);
-        trail.pop();
-        return restored;
-      };
-
-      if (value.kind === 'map') {
-        return { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, enter(name, below(place, name), item, `${shape}/${JSON.stringify(name)}`)])) };
-      }
-
-      return value.kind === 'list' ? { kind: 'list', value: value.value.map((item, index) => enter(index, place?.items ?? [], item, `${shape}*`)) } : value;
-    };
-
-    const restored: Edit[] = [];
-    for (const { path, value } of edits) {
-      if (value === undefined) {
-        restored.push({ path, value });
-        continue;
-      }
-
-      trail.length = 0;
-      let nodes = root;
-      let shape = '';
-      for (const name of path) {
-        nodes = below(nodes.length === 0 ? undefined : read(nodes), name);
-        shape = `${shape}/${JSON.stringify(name)}`;
-        trail.push(name);
-        if (name.includes(MARKER)) {
-          refuse();
-        }
-      }
-
-      // A placeholder that stands for nothing, where nothing is stored, leaves the place as it is.
-      const empty = value.kind === 'string' && PLACEHOLDER.test(value.value) && !held.has(value.value) && at(stored, path) === undefined;
-      if (!empty || nodes.length === 0 || !read(nodes).writeOnly) {
-        restored.push({ path, value: put(nodes, value, shape) });
-      }
-    }
-
-    return refusal ?? restored;
-  };
-
-  return { body, hidden: held.size, restore };
 }
 
 /**
