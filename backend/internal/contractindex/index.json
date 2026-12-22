@@ -6239,6 +6239,830 @@
           "since": 0
         }
       ]
+    },
+    {
+      "id": "host/css-tokens@1",
+      "native": "--ov-* custom properties",
+      "revision": 0,
+      "kind": [
+        "css"
+      ],
+      "direction": "provided",
+      "digest": "sha256:58b1d2f8c8f370bcadaae93dd6f0143ebb567735fbb14230238b942a661cbfe1",
+      "items": [
+        {
+          "key": "layer:ov.plugin",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-accent",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-black",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-blue",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-black",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-blue",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-cyan",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-green",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-magenta",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-red",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-white",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-bright-yellow",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-cyan",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-green",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-magenta",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-red",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-white",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-ansi-yellow",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-dialog",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-editor",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-feedback",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-inline",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-island",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-popup",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-bg-window",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-control",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-disabled",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-popup",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-raised",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-rest",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-border-subtle",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-blue",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-green",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-orange",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-pink",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-purple",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-red",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-brand-teal",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-chart-axis",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-chart-grid",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-control-height",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-amber",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-blue",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-cyan",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-gray",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-green",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-purple",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-data-red",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-diff-added-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-diff-added-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-diff-removed-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-diff-removed-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-disclosure-size",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-duration-exit",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-duration-move",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-duration-pulse",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-duration-short",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-easing-standard",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-error-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-error-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-error-control",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-error-control-inactive",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-error-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-disabled",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-editor",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-muted",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-on-data",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-over-accent",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fg-secondary",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-field-width-normal",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-field-width-short",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-field-width-wide",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-focus-ring",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-focus-ring-inner",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-font-code",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-font-features",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-font-ui",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fs-12",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fs-13",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fs-16",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-fs-18",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-glyph-size",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-canvas",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-canvas-past",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-edge",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-edge-weak",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-ring",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-graph-selected",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-hover-row",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-hover-toolbar",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-active",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-chevron",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-disabled",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-error",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-help",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-info",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-success",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-warning",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-icon-warning-mark",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-indent-gap",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-indent-step",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-info-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-info-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-lh-16",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-lh-18",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-lh-20",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-lh-24",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-link",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-page-pad",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-pressed",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-progress-track",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-radius-control",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-radius-island",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-radius-mark",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-radius-popup",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-radius-tab",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-row-height",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-row-inset",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-row-pad",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-row-target",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-segment-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-segment-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-segment-focused-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-selection-active",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-selection-inactive",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-settings-control-max",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-settings-label-col",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-shadow-color",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-shadow-popup",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-shadow-tooltip",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-12",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-16",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-2",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-20",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-24",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-4",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-6",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-spacing-8",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-attention",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-attention-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-error",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-error-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-healthy",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-healthy-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-info",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-info-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-progress",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-progress-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-running",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-running-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-stopped",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-status-stopped-tint",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-success-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-success-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-success-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-backdrop",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-chrome",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-chrome-cover",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-content",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-content-cover",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-menu",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-menu-cover",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-sheet",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-sheet-cover",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-sheet-raised",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-surface-sheet-raised-cover",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-annotation",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-comment",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-function",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-key",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-keyword",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-number",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-operator",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-string",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-type",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-syntax-variable",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tab-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tab-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tab-inactive-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tab-inactive-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-table-header-height",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-table-metadata-height",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-cursor",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-cursor-accent",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-fg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-selection",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-terminal-selection-inactive",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-text-scale",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-amber",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-blue",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-cyan",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-gray",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-green",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-purple",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-tint-red",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-warning-bg",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-warning-border",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-warning-control",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-warning-control-inactive",
+          "since": 0
+        },
+        {
+          "key": "token:--ov-warning-fg",
+          "since": 0
+        }
+      ]
     }
   ]
 }

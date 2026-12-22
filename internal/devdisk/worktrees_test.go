@@ -3,6 +3,7 @@ package devdisk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +148,36 @@ func TestWorktreeTiers(t *testing.T) {
 	f.env.Now = time.Now()
 	if item := f.scan()["merged"]; item.Tier == TierSafe {
 		t.Error("a recently used worktree is safe")
+	}
+}
+
+func TestGitMaintenanceIsNotUse(t *testing.T) {
+	f := newGitFixture(t)
+	tree := f.worktree("finished")
+	gitDir := f.git(tree, "rev-parse", "--absolute-git-dir")
+	f.env.Now = time.Now()
+	old := f.env.Now.Add(-48 * time.Hour)
+	log := filepath.Join(gitDir, "logs", "HEAD")
+	zero := strings.Repeat("0", 40)
+	f.write(log, fmt.Sprintf("%s %s T <t@example.com> %d +0000\tcheckout\n", zero, f.git(tree, "rev-parse", "HEAD"), old.Unix()))
+	for _, name := range []string{"HEAD", "index", filepath.Join("logs", "HEAD")} {
+		if err := os.Chtimes(filepath.Join(gitDir, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.git(f.host, "gc", "-q")
+	if info, err := os.Stat(log); err != nil || !info.ModTime().After(old) {
+		t.Fatalf("git gc did not rewrite the log: %v", err)
+	}
+	if item := f.scan()["finished"]; item.Tier != TierSafe {
+		t.Errorf("after gc: tier %q failed %q, want safe", item.Tier, failedCodes(item))
+	}
+
+	// A soft reset writes only a log entry.
+	f.git(tree, "reset", "-q", "--soft", "HEAD")
+	if item := f.scan()["finished"]; failedCodes(item) != "idle" {
+		t.Errorf("after a reset: failed %q, want idle", failedCodes(item))
 	}
 }
 

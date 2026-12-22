@@ -59,6 +59,7 @@ func defaultConfig() Config {
 			Workers:  resource.DefaultEstateInventoryWorkers,
 			PageSize: resource.DefaultEstateInventoryPageSize,
 			PagePace: resource.DefaultEstateInventoryPagePace,
+			PageWait: resource.DefaultEstateInventoryPageWait,
 		},
 	}
 }

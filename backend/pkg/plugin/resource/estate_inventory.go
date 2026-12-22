@@ -27,6 +27,8 @@ const (
 	MinEstateInventoryPagePace = time.Millisecond
 	// MaxEstateInventoryPagePace caps configured idle time between route operations.
 	MaxEstateInventoryPagePace = time.Second
+	// DefaultEstateInventoryPageWait is how long the first scan of a connection waits for a page to load through it.
+	DefaultEstateInventoryPageWait = 10 * time.Second
 
 	estateInventoryMaxBatches      = 256 // window × started route
 	estateInventoryMaxScopes       = 2048
@@ -34,8 +36,7 @@ const (
 	estateInventoryMaxOwnerScopes  = estateInventoryMaxScopes / 2
 	estateInventoryMaxPages        = 2048
 	estateInventoryBackoff         = 100 * time.Millisecond
-	estateInventoryYield           = 100 * time.Millisecond
-	estateInventoryYieldCooldown   = 400 * time.Millisecond
+	estateInventoryPageLimit       = 10 * time.Second // A page that has not loaded by then no longer pauses the scan.
 	estateInventoryMaxBackoff      = time.Minute
 	estateInventoryRefresh         = 2 * time.Minute
 	estateInventoryMinScanDuration = 2 * time.Minute
@@ -62,15 +63,17 @@ type EstateInventoryRule struct {
 type EstateInventoryPolicy func(pluginID string) []EstateInventoryRule
 
 // EstateInventoryOptions tunes native acquisition within host limits. Zero
-// selects the default for each field.
+// selects the default for each field but PageWait, where it waits for no page.
 type EstateInventoryOptions struct {
 	Workers  int
 	PageSize int
 	PagePace time.Duration
+	// PageWait is how long the first scan of a connection waits for a page to load through it.
+	PageWait time.Duration
 }
 
 func normalizedEstateInventoryOptions(options []EstateInventoryOptions) EstateInventoryOptions {
-	out := EstateInventoryOptions{Workers: DefaultEstateInventoryWorkers, PageSize: DefaultEstateInventoryPageSize, PagePace: DefaultEstateInventoryPagePace}
+	out := EstateInventoryOptions{Workers: DefaultEstateInventoryWorkers, PageSize: DefaultEstateInventoryPageSize, PagePace: DefaultEstateInventoryPagePace, PageWait: 0}
 	if len(options) != 0 {
 		option := options[0]
 		if option.Workers > 0 {
@@ -82,6 +85,7 @@ func normalizedEstateInventoryOptions(options []EstateInventoryOptions) EstateIn
 		if option.PagePace > 0 {
 			out.PagePace = min(max(option.PagePace, MinEstateInventoryPagePace), MaxEstateInventoryPagePace)
 		}
+		out.PageWait = max(0, option.PageWait)
 	}
 	return out
 }
@@ -116,6 +120,7 @@ type EstateInventory struct {
 	mu                       sync.Mutex
 	windows                  map[string]*estateInventoryWindow
 	lanes                    map[observedSearchRouteKey]*estateInventoryLane
+	pages                    map[observedSearchRouteKey][]*estateInventoryPageLoad
 	shared                   estateInventoryBudget
 	serial                   uint64
 	batches, scopes, running int
@@ -142,12 +147,14 @@ type estateInventoryLane struct {
 	batches        map[string]*estateInventoryBatch
 	active         *estateInventoryJob
 	ready          time.Time
-	yieldUntil     time.Time
+	held           time.Time // The first scan starts then, or once a page has loaded.
 	backoff        time.Duration
 	created, turn  uint64
 	start          uint64
 	stopped        bool
 	catalogRefresh estateInventoryCatalogRefresh
+	// refused names the types whose whole scope the provider refused to list, so they are listed by the values of their scope. It is replaced, never changed.
+	refused map[string]struct{}
 	// share is what the provider answered to the windows of this route in the pass that is under way.
 	share *estateInventoryShare
 }
@@ -172,6 +179,7 @@ type estateInventoryBatch struct {
 	cold                     estateInventoryColdCoverage
 	partitionCursors         map[string]estateInventoryPartitionCursor
 	refreshOnly              bool
+	refused                  map[string]struct{} // The lane's when the planner was dispatched.
 }
 
 type estateInventoryState uint8
@@ -212,6 +220,7 @@ func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy, opti
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.windows = make(map[string]*estateInventoryWindow)
 	s.lanes = make(map[observedSearchRouteKey]*estateInventoryLane)
+	s.pages = make(map[observedSearchRouteKey][]*estateInventoryPageLoad)
 	s.discover, s.wake, s.prune = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	s.attachments.Lock()
 	defer s.attachments.Unlock()
@@ -418,25 +427,6 @@ func (s *EstateInventory) retireRoute(pluginID, connection string) bool {
 	return stopped
 }
 
-// Give a window resolving a target a head start over the next background
-// enumeration on that connection. Never interrupt an active page or delay
-// catalog checks. Repeated navigation cannot keep extending the pause.
-func (s *EstateInventory) yieldToWindow(pluginID, connection string) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	lane := s.lanes[observedSearchRouteKey{pluginID, connection}]
-	if lane == nil {
-		return
-	}
-	now := time.Now()
-	if now.Sub(lane.yieldUntil) >= estateInventoryYieldCooldown {
-		lane.yieldUntil = now.Add(estateInventoryYield)
-	}
-}
-
 // Called at the host's successful start commit, under the native route fence.
 func (s *EstateInventory) connectionReady(pluginID, connection string) {
 	if s == nil {
@@ -460,6 +450,7 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 		return
 	}
 	lane.stopped = false
+	s.beginLaneLocked(lane)
 	var refresh estateInventoryCatalogRefresh
 	lane.catalogRefresh = refresh
 	for _, batch := range lane.batches {
@@ -665,6 +656,7 @@ func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner strin
 	switch len(lane.batches) {
 	case 0:
 		lane.share = newEstateInventoryShare(s.ctx, &s.shared)
+		s.beginLaneLocked(lane)
 	case 1:
 		lane.share.setMultiple(true)
 	}
@@ -710,6 +702,7 @@ func (s *EstateInventory) dispatch() time.Time {
 		if job == &batch.planner {
 			batch.scopeBudget = min(estateInventoryScopesPerRoute, estateInventoryMaxScopes/s.batches, estateInventoryMaxOwnerScopes/batch.window.batches)
 			batch.refreshOnly = s.pressureUntilLocked(batch.window).After(now)
+			batch.refused = batch.lane.refused
 			batch.catalog.checkAt = now.Add(estateInventoryCatalogInterval)
 		}
 		s.running++
@@ -729,6 +722,7 @@ func (s *EstateInventory) nextLocked(now time.Time) (*estateInventoryBatch, *est
 		if lane.active != nil || lane.stopped {
 			continue
 		}
+		pick.held = s.heldLocked(lane)
 		for _, batch := range lane.batches {
 			s.considerBatchLocked(batch, now, &pick)
 		}
@@ -740,6 +734,7 @@ type estateInventoryPick struct {
 	batch *estateInventoryBatch
 	job   *estateInventoryJob
 	next  time.Time
+	held  time.Time // Until then the lane under consideration gives way to its pages, but not in its catalog checks.
 }
 
 func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now time.Time, pick *estateInventoryPick) {
@@ -783,8 +778,8 @@ func (pick *estateInventoryPick) consider(batch *estateInventoryBatch, candidate
 	}
 	lane := batch.lane
 	ready := lane.ready
-	if candidate != &batch.planner && lane.yieldUntil.After(ready) {
-		ready = lane.yieldUntil
+	if (candidate != &batch.planner || !batch.catalog.checkOnly) && pick.held.After(ready) {
+		ready = pick.held
 	}
 	if candidate.ready.After(ready) {
 		ready = candidate.ready

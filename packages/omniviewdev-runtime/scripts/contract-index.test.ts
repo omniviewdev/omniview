@@ -31,7 +31,8 @@ function without(line: RegExp): (text: string) => string {
   };
 }
 
-describe('the host contract index', () => {
+// A generation type-checks every report: seconds on a loaded machine. The limit only stops a hang.
+describe('the host contract index', { timeout: 120_000 }, () => {
   it('holds exactly what the generator writes from the committed sources', () => {
     const files = generate(repository);
     expect([...files.keys()].sort()).toStrictEqual([

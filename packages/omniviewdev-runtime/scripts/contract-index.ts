@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { cssItems } from './css-tokens.ts';
 import {
   approvedRemovals,
   contractSurface,
@@ -110,6 +111,10 @@ export const surfaces: readonly Surface[] = [
   {
     id: 'host/extension-manifest@1', native: 'extensions.v1.json', kind: ['schema'], direction: 'produced',
     items: (from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v1.schema.json')),
+  },
+  {
+    id: 'host/css-tokens@1', native: '--ov-* custom properties', kind: ['css'], direction: 'provided',
+    items: (from) => cssItems(source(from, 'packages/kit/src/generated/tokens.css'), source(from, 'packages/kit/src/styles/layers.css')),
   },
 ];
 
