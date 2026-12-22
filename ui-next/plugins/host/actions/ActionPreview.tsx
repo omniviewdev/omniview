@@ -87,6 +87,12 @@ export function ActionPreviewResult({ step, pluginName }: { readonly step: Previ
               {step.preview.changes.length === 0
                 ? <Text tone="muted">The plugin reported no changes.</Text>
                 : <ul className={styles.changes}>{step.preview.changes.map((change, index) => <Change key={index} change={change} />)}</ul>}
+              {step.preview.server === undefined ? null : <>
+                <Text as="p">The server would also change, or would not keep:</Text>
+                <ul className={styles.changes} aria-label="The server would also change, or would not keep">
+                  {step.preview.server.map((change, index) => <Change key={index} change={change} />)}
+                </ul>
+              </>}
             </Stack>
           ) : <Notice tone="error" live="alert">{step.status === 'unknown' ? unknownOutcome : step.message}</Notice>}
         </section>

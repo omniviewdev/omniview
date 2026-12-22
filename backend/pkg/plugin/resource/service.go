@@ -84,6 +84,7 @@ type Service interface {
 	WithdrawPageApply(ctx context.Context, pluginID string, request actions.ApplyRequest, nonce string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
+	PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error)
 	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)

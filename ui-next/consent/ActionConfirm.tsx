@@ -44,20 +44,25 @@ function Value({ text }: { readonly text: string | undefined }) {
   return text === undefined ? <MissingValue name="Value withheld" /> : <bdi>{visibleText(text)}</bdi>;
 }
 
-function ChangeItem({ change: { path, op, before, after } }: { readonly change: Change }) {
+// The words of a change the run sends, and of a difference of the server's from it, whose two sides are what was asked for and what would be stored.
+const sentWords = { ...opWord, before: 'Before', after: 'After' } as const;
+const serverWords = { add: 'Also adds', replace: 'Stores instead', remove: 'Would not keep', before: 'You asked for', after: 'Server would store' } as const;
+const SERVER_CHANGES = 'The server would also change, or would not keep';
+
+function ChangeItem({ change: { path, op, before, after }, words }: { readonly change: Change; readonly words: typeof sentWords | typeof serverWords }) {
   return (
     <li className={styles.change}>
       <div className={styles.target}>
-        <Text variant="caption" tone="muted">{opWord[op]}</Text>
+        <Text variant="caption" tone="muted">{words[op]}</Text>
         <code className={styles.path}><bdi>{visibleText(path)}</bdi></code>
       </div>
       <dl className={styles.values}>
         {op !== 'add' && <>
-          <dt>Before</dt>
+          <dt>{words.before}</dt>
           <dd><Value text={before} /></dd>
         </>}
         {op !== 'remove' && <>
-          <dt>After</dt>
+          <dt>{words.after}</dt>
           <dd><Value text={after} /></dd>
         </>}
       </dl>
@@ -69,7 +74,7 @@ function ChangeItem({ change: { path, op, before, after } }: { readonly change: 
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0 } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   return (
@@ -87,10 +92,17 @@ function Why({ context }: { readonly context: RunContext }) {
         </div>
         {unchecked === true && <Text as="p" variant="caption">{CHANGES_UNCHECKED}</Text>}
         {changes.length > 0 && <ol className={styles.changeList} aria-label="Changes">
-          {changes.map((change, index) => <ChangeItem key={index} change={change} />)}
+          {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
       </div>
+      {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
+        <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
+        {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
+          {serverChanges.map((change, index) => <ChangeItem key={index} change={change} words={serverWords} />)}
+        </ol>}
+        {omittedServerChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedServerChanges)} more not shown`}</Text>}
+      </div>}
       <dl className={styles.facts}>
         {(hasTitle || hasID) && <>
           <dt>Check</dt>

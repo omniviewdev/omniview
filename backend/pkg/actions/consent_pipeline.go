@@ -292,6 +292,21 @@ func (p *pendingConsent) withdraw() bool {
 // and the grant come from the principal the host admitted, and the broker sends the question of an automation to the approver of
 // its grant and every other to the person's.
 func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation) error {
+	return h.askSeated(ctx, nil, confirmation)
+}
+
+// reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
+func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
+	request, _ := invocation.FromContext(ctx)
+	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()))
+	if reason != "" {
+		return nil, consentRefusal(reason)
+	}
+	return place, nil
+}
+
+// askSeated is askApprover in a place already held for the question; nil takes one now.
+func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
 	confirmation.Kind = string(principal.Kind())
@@ -302,7 +317,13 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 		return err
 	}
 
-	approved, reason := h.broker.Ask(ctx, confirmation)
+	var approved bool
+	var reason string
+	if place == nil {
+		approved, reason = h.broker.Ask(ctx, confirmation)
+	} else {
+		approved, reason = h.broker.askIn(ctx, place, confirmation)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

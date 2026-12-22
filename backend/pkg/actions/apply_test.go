@@ -211,8 +211,12 @@ func TestApplyDiffComparesListsElementByElement(t *testing.T) {
 	shrunk := applyTestMap(map[string]resourcev2.Value{"containers": applyTestList(container("web:1"))})
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/containers/1", Op: sdkaction.ChangeRemove},
+		{Path: "/containers/1/args", Op: sdkaction.ChangeRemove},
+		{Path: "/containers/1/image", Op: sdkaction.ChangeRemove, Before: `"db:1"`},
 		{Path: "/containers/2", Op: sdkaction.ChangeRemove},
-	}, diffApply(stored, shrunk, nil).changes, "a removed element over the bound is withheld, not shown in part")
+		{Path: "/containers/2/args", Op: sdkaction.ChangeRemove},
+		{Path: "/containers/2/image", Op: sdkaction.ChangeRemove, Before: `"cache:1"`},
+	}, diffApply(stored, shrunk, nil).changes, "a removed element over the bound is withheld, and its members say what is removed")
 }
 
 // A body that differs from the stored object in any way lists at least one change, and no change shows two sides that read the same.
@@ -264,6 +268,7 @@ func TestApplyDiffWithholdsPrivateValues(t *testing.T) {
 	})
 	require.Equal(t, []sdkaction.Change{
 		{Path: "/auth", Op: sdkaction.ChangeReplace, Before: `"none"`},
+		{Path: "/auth/password", Op: sdkaction.ChangeAdd},
 		{Path: "/creds/0/token", Op: sdkaction.ChangeReplace},
 		{Path: "/spec/password", Op: sdkaction.ChangeAdd},
 		{Path: "/token", Op: sdkaction.ChangeReplace},
@@ -273,6 +278,7 @@ func TestApplyDiffWithholdsPrivateValues(t *testing.T) {
 // Past the display bound the diff counts what differs and does no other work: no scope is asked and no value is encoded for an element it does not list.
 func TestApplyDiffOnlyCountsPastTheDisplayBound(t *testing.T) {
 	const elements = 10_000
+	const bound = maxApplyChanges
 	stored, draft := make([]resourcev2.Value, elements), make([]resourcev2.Value, elements)
 	for i := range elements {
 		stored[i] = resourcev2.Value{Kind: "int64", Int: "1"}
@@ -281,15 +287,16 @@ func TestApplyDiffOnlyCountsPastTheDisplayBound(t *testing.T) {
 	asked := 0
 	diff := diffApply(applyTestMap(map[string]resourcev2.Value{"items": applyTestList(stored...)}),
 		applyTestMap(map[string]resourcev2.Value{"items": applyTestList(draft...)}), applyTestScope{asked: &asked})
-	require.Len(t, diff.changes, sdkaction.MaxPreviewChanges)
-	require.Equal(t, elements-sdkaction.MaxPreviewChanges, diff.omitted)
-	require.Equal(t, 1+sdkaction.MaxPreviewChanges, asked, "one scope for the list and one for each listed element")
+	require.Len(t, diff.changes, bound)
+	require.Equal(t, elements-bound, diff.omitted)
+	require.Equal(t, 1+bound, asked, "one scope for the list and one for each listed element")
 	require.Equal(t, diff.scopes, asked)
-	require.Equal(t, 2*sdkaction.MaxPreviewChanges, diff.encodes, "two values for each listed element")
+	require.Equal(t, 2*bound, diff.encodes, "two values for each listed element")
 
-	// Past the bound a changed object counts each change within it, as the list would have: 33 objects changing two fields each are 66 changes.
+	// Past the bound a changed object counts each change within it, as the list would have: one object more than half the bound, changing two fields
+	// each, is two changes too many.
 	objects := func(value string) resourcev2.Value {
-		list := make([]resourcev2.Value, 33)
+		list := make([]resourcev2.Value, bound/2+1)
 		for i := range list {
 			list[i] = applyTestMap(map[string]resourcev2.Value{"a": applyTestString(value), "b": applyTestString(value), "c": applyTestString("same")})
 		}
@@ -297,14 +304,14 @@ func TestApplyDiffOnlyCountsPastTheDisplayBound(t *testing.T) {
 	}
 	asked = 0
 	nested := diffApply(objects("old"), objects("new"), applyTestScope{asked: &asked})
-	require.Len(t, nested.changes, sdkaction.MaxPreviewChanges)
+	require.Len(t, nested.changes, bound)
 	require.Equal(t, 2, nested.omitted)
-	require.Equal(t, 2*sdkaction.MaxPreviewChanges, nested.encodes)
+	require.Equal(t, 2*bound, nested.encodes)
 
 	// A key past the bound that cannot be shown is still counted apart.
 	odd := objects("old")
 	changed := objects("new")
-	changed.Map["items"].List[32].Map["a\u0007b"] = applyTestString("added")
+	changed.Map["items"].List[bound/2].Map["a\u0007b"] = applyTestString("added")
 	counted := diffApply(odd, changed, nil)
 	require.Equal(t, 2, counted.omitted)
 	require.Equal(t, 1, counted.unshown)
@@ -340,7 +347,7 @@ func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	)
 	require.Equal(t, []sdkaction.Change{{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}}, root.changes)
 	require.Equal(t, 1, root.unshown)
-	preview, err := applyPreview(root, false)
+	preview, err := applyPreview(root, false, nil, ApplyUncheckedWarning)
 	require.NoError(t, err)
 	require.Equal(t, []string{ApplyUncheckedWarning, "1 changes are at paths that cannot be shown."}, preview.Warnings)
 
@@ -353,7 +360,7 @@ func TestApplyDiffWithholdsWhatItCannotShow(t *testing.T) {
 	)
 	require.Empty(t, deep.changes)
 	require.Equal(t, 1, deep.unshown)
-	_, err = applyPreview(deep, false)
+	_, err = applyPreview(deep, false, nil)
 	require.NoError(t, err)
 }
 
@@ -365,7 +372,7 @@ func TestApplyPreviewKeepsItsCountWithinTheByteBudget(t *testing.T) {
 		for i := range sdkaction.MaxPreviewChanges {
 			diff.changes = append(diff.changes, sdkaction.Change{Path: fmt.Sprintf("/f%02d", i), Op: sdkaction.ChangeReplace, Before: value, After: value})
 		}
-		preview, err := applyPreview(diff, false)
+		preview, err := applyPreview(diff, false, nil, ApplyUncheckedWarning)
 		require.NoError(t, err, size)
 		require.NoError(t, resourcev2.ValidateActionPreview(preview), size)
 		require.Equal(t, []string{ApplyUncheckedWarning, fmt.Sprintf("%d more changes are not listed.", sdkaction.MaxPreviewChanges+7-len(preview.Changes))}, preview.Warnings, size)
@@ -374,24 +381,24 @@ func TestApplyPreviewKeepsItsCountWithinTheByteBudget(t *testing.T) {
 
 func TestApplyDiffCountsWhatItDoesNotList(t *testing.T) {
 	stored, draft := map[string]resourcev2.Value{}, map[string]resourcev2.Value{}
-	const fields = sdkaction.MaxPreviewChanges + 5
+	const fields = maxApplyChanges + 5
 	for i := range fields {
 		key := fmt.Sprintf("field-%03d", i)
 		stored[key] = applyTestString("before")
 		draft[key] = applyTestString("after")
 	}
 	diff := diffApply(applyTestMap(stored), applyTestMap(draft), nil)
-	require.Len(t, diff.changes, sdkaction.MaxPreviewChanges)
+	require.Len(t, diff.changes, maxApplyChanges)
 	require.Equal(t, 5, diff.omitted)
 	require.Equal(t, "/field-000", diff.changes[0].Path)
 
-	preview, err := applyPreview(diff, false)
+	preview, err := applyPreview(diff, false, nil, ApplyUncheckedWarning)
 	require.NoError(t, err)
 	require.NoError(t, resourcev2.ValidateActionPreview(preview))
-	require.Equal(t, []string{ApplyUncheckedWarning, "5 more changes are not listed."}, preview.Warnings)
+	require.Equal(t, []string{ApplyUncheckedWarning, fmt.Sprintf("%d more changes are not listed.", fields-sdkaction.MaxPreviewChanges)}, preview.Warnings)
 	require.Empty(t, preview.Blockers)
 
-	sensitive, err := applyPreview(diffApply(applyTestMap(stored), applyTestMap(draft), nil), true)
+	sensitive, err := applyPreview(diffApply(applyTestMap(stored), applyTestMap(draft), nil), true, nil)
 	require.NoError(t, err)
 	for _, change := range sensitive.Changes {
 		require.Empty(t, change.Before)
@@ -414,7 +421,7 @@ func BenchmarkApplyLocalDiff(b *testing.B) {
 	before, after := applyTestMap(stored), applyTestMap(draft)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := applyPreview(diffApply(before, after, nil), false); err != nil {
+		if _, err := applyPreview(diffApply(before, after, nil), false, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -453,6 +460,11 @@ type applyCountingController struct {
 func (c *applyCountingController) Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
 	c.previews++
 	return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}}, ActionObservation{}, nil
+}
+
+func (c *applyCountingController) PreviewApply(context.Context, string, resourcev2.ActionRequest) (ApplyPreview, error) {
+	c.previews++
+	return ApplyPreview{Preview: sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}}, Server: nil}, nil
 }
 
 // An authenticated browser document is a window but not one the host made: it may neither run nor preview an apply, and the controller is never reached.

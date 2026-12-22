@@ -61,7 +61,14 @@ describe('decodeActionPreview', () => {
     expect(decodeActionPreview('{"changes":[{"path":"","op":"remove"}],"warnings":[],"blockers":[]}').changes).toEqual([{ path: '', op: 'remove' }]);
   });
 
+  it('keeps what the server would store instead, apart from the changes', () => {
+    const preview = decodeActionPreview('{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"add","after":"1"}]}');
+    expect(preview).toEqual({ changes: [], warnings: [], blockers: [], server: [{ path: '/a', op: 'add', after: '1' }] });
+  });
+
   it.each([
+    ['server changes that are not a list', '{"changes":[],"warnings":[],"blockers":[],"server":{}}'],
+    ['a server change with an unknown op', '{"changes":[],"warnings":[],"blockers":[],"server":[{"path":"/a","op":"move"}]}'],
     ['a missing list', '{"changes":[],"warnings":[]}'],
     ['an extra member', '{"changes":[],"warnings":[],"blockers":[],"run":true}'],
     ['an unknown op', '{"changes":[{"path":"/a","op":"move"}],"warnings":[],"blockers":[]}'],

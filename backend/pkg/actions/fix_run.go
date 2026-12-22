@@ -46,7 +46,7 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 			return nil
 		}
 	}
-	reason.Changes, reason.OmittedChanges, reason.PreviewedAt = nil, 0, nil
+	reason.Changes, reason.OmittedChanges, reason.PreviewedAt, reason.ServerChanges, reason.OmittedServerChanges = nil, 0, nil, nil, 0
 	return &reason
 }
 

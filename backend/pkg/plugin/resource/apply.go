@@ -3,34 +3,29 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // RunApply is the native execution lane of the host's apply. It does not route through public Mutate: the hub asks the person with the change list
-// and records the run, and this controller reads the stored object and sends the one fenced update.
+// and records the run, and this controller reads the stored object and sends the one fenced update or patch.
 func (c *controller) RunApply(ctx context.Context, pluginID string, input actions.ApplyRequest) (sdkactivity.Record, error) {
 	return c.RunNativeApply(ctx, pluginID, input, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {
 		return c.prepareApply(ctx, pluginID, request)
 	})
 }
 
-// Preview routes the host's apply to its own preview, which reads the stored object and diffs it. Every other action is the hub's preview.
-func (c *controller) Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error) {
-	if request.Action != actions.ApplyActionID {
-		return c.Hub.Preview(ctx, pluginID, request)
-	}
-	preview, err := c.PreviewNativeApply(ctx, pluginID, request, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {
+// PreviewApply is the host's own preview of its apply: it reads the stored object and answers what the write would change.
+func (c *controller) PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error) {
+	return c.PreviewNativeApply(ctx, pluginID, request, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {
 		return c.prepareApply(ctx, pluginID, request)
 	})
-	var none actions.ActionObservation
-	return preview, none, err
 }
 
 // prepareApply admits the update capability of the catalog and reads the whole stored object at the expected revision. It refuses, before anyone is
@@ -68,13 +63,23 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.ApplyPlan{}, err
 	}
+	modes, err := c.applyModesOf(ctx, source, stamp, descriptor, request)
+	if err != nil {
+		return actions.ApplyPlan{}, err
+	}
+	var readOnly []resourcev2.FieldPath
+	if descriptor.Presentation != nil {
+		readOnly = descriptor.Presentation.ReadOnlyPaths
+	}
 	verified := descriptor
-	return actions.ApplyPlan{
+	privacy := newApplyScope(ctx, schema)
+	plan := actions.ApplyPlan{
 		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: newApplyScope(ctx, schema),
-		Recheck: func(ctx context.Context) error {
-			current, recheckErr := recheckDelete(ctx, source, stamp, digest, request)
+		Privacy: privacy, ReadOnly: readOnly,
+		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
+		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {
+			current, recheckErr := recheckDelete(ctx, source, stamp, digest, sent)
 			if recheckErr != nil {
 				return recheckErr
 			}
@@ -82,12 +87,103 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			// The catalog read above can outlive the connection: the stamp is checked again after it, as delete's final fence does.
 			return c.finalMutationFence(ctx, source, stamp)
 		},
-		Dispatch: func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
-			record, dispatchErr := c.dispatchMutation(ctx, source, mutator, request, verified)
-			return record, applyProviderError(dispatchErr)
+		Dispatch: func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			writer := mutator
+			if sent.Patch != nil {
+				writer = patchWriter{patcher: modes.patcher}
+			}
+			record, dispatchErr := c.dispatchMutation(ctx, source, writer, sent, verified)
+			return record, applyProviderError(dispatchErr, sent.Patch, privacy)
 		},
 		Release: release,
-	}, nil
+	}
+	if modes.previews || modes.previewsPatches {
+		plan.DryRun = func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, sent, descriptor, privacy)
+			// The privacy rules are the read representation's: an answer of another cannot be read by them, so none of it is. Its revision is not compared:
+			// it is of the record the write would store, and the expected revision sent with the dry run holds the concurrency.
+			if dryErr == nil && record.Representation != stored.Representation {
+				return resourcev2.Record{}, resourcev2.NewError("UNSUPPORTED", "The plugin's dry run answered another form of this object, so it cannot be shown.")
+			}
+			return record, dryErr
+		}
+	}
+	return plan, nil
+}
+
+// applyWriteModes is how a plugin takes one update beyond a whole-object write.
+type applyWriteModes struct {
+	previewer                          resourcev2.DryRunMutator
+	patcher                            resourcev2.PatchMutator
+	previews, patches, previewsPatches bool
+}
+
+// applyModesOf reads the modes of an apply. Each needs all three: the plugin's handler, the trait the plugin states, and a capability that declares it
+// for this object. A plugin whose type declares neither flag is asked nothing more than before.
+func (c *controller) applyModesOf(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest) (applyWriteModes, error) {
+	var none applyWriteModes
+	if !slices.ContainsFunc(descriptor.Capabilities, func(capability resourcev2.Capability) bool { return capability.DryRun || capability.Patch }) {
+		return none, nil
+	}
+	features, err := c.providerFeatures(ctx, source.plugin, source.provider)
+	if err != nil {
+		return none, err
+	}
+	modes := none
+	previewer, previews := source.provider.(resourcev2.DryRunMutator)
+	patcher, patches := source.provider.(resourcev2.PatchMutator)
+	previews = previews && features.Has(resourcev2.FeatureMutationDryRun)
+	patches = patches && features.Has(resourcev2.FeatureMutationPatch)
+	if !previews && !patches {
+		return none, nil
+	}
+	catalog, err := currentDeleteCatalog(ctx, source, stamp)
+	if err != nil {
+		return none, err
+	}
+	declared := func(dryRun, patch bool) bool {
+		probe := request
+		probe.DryRun = dryRun
+		if patch {
+			// Admission reads only that there is a patch: the probe names no real field and is never sent.
+			var none resourcev2.Value
+			probe.Input = none
+			probe.Patch = []resourcev2.FieldChange{{Path: resourcev2.FieldPath{"probe"}, Value: nil, Remove: true, Expected: nil, ExpectAbsent: false}}
+		}
+		_, admitErr := resourcev2.AdmitCatalogOperation(catalog, probe)
+		return admitErr == nil
+	}
+	modes.previewer, modes.patcher = previewer, patcher
+	modes.previews = previews && declared(true, false)
+	modes.patches = patches && declared(false, true)
+	modes.previewsPatches = previews && modes.patches && declared(true, true)
+	return modes, nil
+}
+
+// patchWriter sends a patch where a write is dispatched: it reaches the plugin's MutatePatch and never its Mutate.
+type patchWriter struct{ patcher resourcev2.PatchMutator }
+
+func (w patchWriter) Mutate(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	return w.patcher.MutatePatch(ctx, request)
+}
+
+// dryRunMutation asks the plugin what a write would store, under the fences of the write itself. It is no write: nothing is observed, counted or recorded.
+func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, previewer resourcev2.DryRunMutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType, privacy actions.ApplyScope) (resourcev2.Record, error) {
+	var none resourcev2.Record
+	if err := c.finalMutationFence(ctx, source, stamp); err != nil {
+		return none, err
+	}
+	record, err := previewer.MutateDryRun(ctx, request)
+	if err != nil {
+		return none, applyProviderError(err, request.Patch, privacy)
+	}
+	if err = resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
+		return none, applyProviderError(err, nil, nil)
+	}
+	if record.Coverage.Kind != readCoverageComplete {
+		return none, resourcev2.NewError("UNSUPPORTED", "Apply needs the whole object, and the plugin's dry run returned part of it.")
+	}
+	return record, c.finalMutationFence(ctx, source, stamp)
 }
 
 // applySchema reads the declared schema of the applied type, for the privacy marks of its fields. A type that declares no schema has none, and only the
@@ -143,17 +239,23 @@ func (s applyScope) Hidden() bool {
 
 const applyConflictCode = "CONFLICT"
 
-// applyProviderError replaces a plugin's refusal of an apply's read or write with the host's own sentence for its class. The plugin's sentence can
-// echo what it was sent, which may hold a secret: it is neither shown nor logged. Its field map is dropped with it: the apply
-// answers with the host's sentence only. A cancellation stays what it is.
-func applyProviderError(err error) error {
+// applyProviderError replaces a plugin's refusal of an apply's read, dry run or write with the host's own sentence for its class. The plugin's sentence
+// can echo what it was sent, which may hold a secret: it is neither shown nor logged. Its field map is dropped with it: the apply answers with the
+// host's sentence only, and that sentence, for a conflict of a patch, names the fields the host sent, by the host's own paths. A cancellation stays
+// what it is.
+func applyProviderError(err error, patch []resourcev2.FieldChange, privacy actions.ApplyScope) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	code := resourcev2.ErrorCode(err)
 	switch code {
 	case applyConflictCode:
-		return resourcev2.NewError(code, "The resource changed since it was read.")
+		var reply *resourcev2.ResourceOperationError
+		var fields map[string]string
+		if errors.As(err, &reply) && reply != nil {
+			fields = reply.Fields
+		}
+		return resourcev2.NewError(code, actions.ApplyConflictSentence(patch, fields, privacy))
 	case errorCodeNotFound:
 		return resourcev2.NewError(code, "The resource no longer exists.")
 	case scopeCodeResetRequired:
@@ -194,7 +296,7 @@ func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSour
 	}
 	stored, err := getter.Get(ctx, request)
 	if err != nil {
-		return none, applyProviderError(err)
+		return none, applyProviderError(err, nil, nil)
 	}
 	if err = invocation.Recheck(ctx); err != nil {
 		return none, err
