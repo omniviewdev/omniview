@@ -573,12 +573,18 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 		err     error
 		deny    bool
 		outcome sdkaction.Outcome
+		// text, when set, is exactly what the agent reads.
+		text string
 	}{
 		{name: "exact denial on the existing group record", deny: true, outcome: sdkaction.OutcomeDenied},
 		{name: "reset before dispatch", err: beforeReset, outcome: sdkaction.OutcomeFailed},
 		{name: "timeout before dispatch", err: beforeTimeout, outcome: sdkaction.OutcomeFailed},
 		{name: "denial before dispatch", err: beforeDenial, outcome: sdkaction.OutcomeDenied},
-		{name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown},
+		{
+			// The write may have happened: the agent is told to look before it asks again.
+			name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown,
+			text: "The action or its target changed. If the call changes something, check the result. Then list the tools or read the catalog again before you retry.",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -623,6 +629,9 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 			text, failed := toolText(t, reply.result, reply.err)
 			require.True(t, failed)
 			require.NotContains(t, text, agentTestInput)
+			if tc.text != "" {
+				require.Equal(t, tc.text, text)
+			}
 			if !tc.deny {
 				received := receiveRelay(t, service.requests)
 				require.Equal(t, start.Request.Reference, received.Reference)
