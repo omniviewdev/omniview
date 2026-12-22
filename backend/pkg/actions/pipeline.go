@@ -43,6 +43,7 @@ type Hub struct {
 	pendingConsent   sync.WaitGroup
 	activeBatches    sync.WaitGroup
 	pageDeclines     pageDeclines
+	pageApplies      pageApplyFlights
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole
 	// batch's pass. The host stops waiting at the deadline whether or not the provider honours its context.
 	accessDeadline     time.Duration

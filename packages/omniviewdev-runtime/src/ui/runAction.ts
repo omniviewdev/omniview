@@ -1,7 +1,7 @@
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
-import { callPageRun, type CallActionOptions } from './callAction';
+import { callPageApply, callPageRun, type CallActionOptions, type PageApplyHooks } from './callAction';
 
 /** What a page's `runAction` asks for. The same shape as `callAction`'s: the plugin whose backend runs the action, the request, and a signal that stops the call. */
 export type RunActionOptions = CallActionOptions;
@@ -44,6 +44,15 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
   return { status: 'error', code: code ?? problem.type, message: problem.detail };
 }
 
+/** `runAction` of a page's apply, as the window's loader sends it (`callPageApply`). Not exported from `ui/v2`. */
+export async function runPageApply(input: RunActionOptions, hooks: PageApplyHooks): Promise<ActionOutcome> {
+  try {
+    return { status: 'ok', value: await callPageApply(input, hooks) };
+  } catch (error) {
+    return outcomeOf(error, input.signal);
+  }
+}
+
 /**
  * Asks the host to run one of the page's own plugin's catalog actions on a resource or a resource type, and answers what came of it (`ActionOutcome`). It never rejects for a failure of the call.
  *
@@ -51,8 +60,9 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
  * destructive, or its descriptor declares a confirmation, the person is asked in the native window; an action that needs neither runs without a question, as it does from a row menu. A write is
  * recorded in the activity feed as it is for a person's press. A preview is a separate request that this call does not make. The page cannot approve for the person, pass a flag that skips a
  * question or run an action of another plugin. It names no action of the host but one: the apply, `omniview/resource.apply.v1`, of the record the page on screen published as its instance, in the
- * connection it is read in, at the incarnation it read. The window reads the request once, as own data, and sends the request it builds from its own record and a copy of the document; it withdraws the
- * apply, and the page reads `denied`, when the page on screen changes before the person answers. The person is always asked, with the list of changes. The stable build refuses the apply.
+ * connection it is read in, at the incarnation it read. The window reads the request once, as own data, and sends the request it builds from its own record and a copy of the document. When the page on
+ * screen changes before the send, nothing is sent and the page reads `denied`; after it, the window asks the host to withdraw the question, and the page reads `denied` only when the host withdrew it, and the
+ * apply's own outcome when the person had said yes. The person is always asked, with the list of changes. The stable build refuses the apply.
  *
  * It takes an instance or a type target and a finite action. A page that is given another plugin's id answers `denied`. The host holds each window to a small number of runs in flight, and
  * answers a run past it, or one that finds the person's confirmation line full, with an `error` of class `RESOURCE_LIMIT`.

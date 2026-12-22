@@ -25,6 +25,7 @@ type RunResults = {
   delete: { delete: DeleteBatchResult };
   'delete-current': { value: Value };
   'delete-withdraw': { value: Value };
+  'run-withdraw': { value: Value };
   command: { value: Value };
 };
 

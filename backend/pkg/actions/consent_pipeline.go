@@ -125,6 +125,8 @@ type pendingConsent struct {
 	unlink   func()
 	fence    *consentDispatchFence
 	done     sync.Once
+	// committed is set by commit, under the hub's consent lock: after it, the work was dispatched and nothing withdraws it.
+	committed bool
 }
 
 type consentDispatchKey struct{}
@@ -197,7 +199,7 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.consentMu.Unlock()
 
 	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}}, nil
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false}, nil
 }
 
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
@@ -258,8 +260,21 @@ func (p *pendingConsent) commit() error {
 	// Shutdown holds the same lock when it revokes consent. A committed
 	// gate cannot be reported as undispatched even if observation stops.
 	p.fence.commit()
+	p.committed = true
 	p.end()
 	return nil
+}
+
+// withdraw revokes the question and the work it gates, unless the work was already committed: it says whether it withdrew. It takes the lock that commit
+// takes, so the work is either committed or withdrawn, never both.
+func (p *pendingConsent) withdraw() bool {
+	p.hub.consentMu.Lock()
+	defer p.hub.consentMu.Unlock()
+	if p.committed {
+		return false
+	}
+	p.unlink()
+	return true
 }
 
 // askApprover puts a question to whoever answers for the admitted caller. The caller never fills in who asks: the kind, the session

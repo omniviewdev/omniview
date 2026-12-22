@@ -325,6 +325,10 @@ func (h *Hub) beginApply(plan ApplyPlan, request resourcev2.MutationRequest) (*a
 		pending.end()
 		return nil, err
 	}
+	if flight, paged := plan.Context.Value(pageApplyFlightKey{}).(*pageApplyFlight); paged {
+		// A page's apply can be withdrawn by its window until the person's yes commits it.
+		flight.attach(pending)
+	}
 	return &applyConsent{pending: pending, recording: recording}, nil
 }
 

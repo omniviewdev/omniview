@@ -130,6 +130,8 @@ type Publication = {
   readonly foreground: Foreground;
   readonly type: ActionTargetV1 | undefined;
   readonly instance: ActionTargetV1 | undefined;
+  /** The instance as the host admitted it when it was published (`instanceSubjectOf`): a bounded, deeply frozen copy. The page's object is not read again for it. */
+  readonly instanceSubject: SubjectV1 | undefined;
   readonly evidence: ActionPageEvidence;
   readonly wasCurrent: boolean;
 };
@@ -634,7 +636,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       }
 
       const type = typeSubjectOf(page.type);
-      const instance = instanceSubjectOf(page.instance);
+      const instance = page.instanceSubject;
       const value: ActionEvidence | undefined = type === undefined && instance === undefined ? undefined : Object.freeze({
         tabId: foreground.tabId,
         visit: foreground.visit,
@@ -646,21 +648,16 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
     },
     applyRecord() {
       const page = publication;
-      const instance = page?.instance;
+      const subject = page?.instanceSubject;
       const live = foreground;
-      if (page === undefined || instance?.reference === undefined || live === undefined || page.foreground !== live || !verifyPage(page, instance.reference)) {
+      if (page === undefined || subject?.kind !== 'resource' || live === undefined || page.foreground !== live || !verifyPage(page, subject.reference)) {
         return undefined;
       }
 
-      const subject = instanceSubjectOf(instance);
-      if (subject?.kind !== 'resource') {
-        return undefined;
-      }
-
-      const { reference } = instance;
+      // The record is the one admitted at publication, and it is the one verified again until the run is answered: a later publication of the same record holds it.
       return Object.freeze({
         tabId: live.tabId, visit: live.visit, subject,
-        current: () => publication === page && page.instance === instance && verifyPage(page, reference),
+        current: () => publication?.instanceSubject === subject && publication.foreground === live && verifyPage(publication, subject.reference),
       });
     },
     binding,
@@ -682,7 +679,9 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
         const wasCurrent = evidence.current();
         const type = sameTarget(previous?.type, nextType) ? previous?.type : nextType;
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
-        publication = { slot, foreground: visit, type, instance, evidence, wasCurrent };
+        // The instance is admitted once, here: what the host later shows, runs or applies on is this copy, whatever the page does to its object afterwards.
+        const instanceSubject = instance === previous?.instance ? previous?.instanceSubject : instanceSubjectOf(instance);
+        publication = { slot, foreground: visit, type, instance, instanceSubject, evidence, wasCurrent };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
         const changedType = changedReadiness || type !== previous?.type;
         const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;

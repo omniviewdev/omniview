@@ -5,6 +5,11 @@ import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } fro
 import { SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { providePageTelemetry } from './pageTelemetry';
 import { APPLY_ACTION, providePageApplyGate, type PageApplyAsk, type PageApplyGate } from './pageApplyGate';
+
+// The runtime's lane of a page's apply (`runPageApply`, `withdrawPageApply`), as the loader reaches it: what is sent, and nothing else, is observed.
+const pageApply = vi.hoisted(() => ({ run: vi.fn(), withdraw: vi.fn() }));
+vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (original) => ({ ...await original<Record<string, unknown>>(), runPageApply: pageApply.run }));
+vi.mock('../../../packages/omniviewdev-runtime/src/ui/callAction', async (original) => ({ ...await original<Record<string, unknown>>(), withdrawPageApply: pageApply.withdraw }));
 import { pluginOfScript } from './attribution';
 import { createPluginTelemetryFactory, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
@@ -169,8 +174,14 @@ describe('importBundle', () => {
       return await importBundle(pluginID) as RunPage;
     }
 
+    beforeEach(() => {
+      pageApply.run.mockReset();
+      pageApply.withdraw.mockReset();
+    });
+
     it('is denied without a window, and sends the request the window built, never the page\'s object', async () => {
       const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      pageApply.run.mockResolvedValue(ran);
       const window = windowGate();
       try {
         const page = await load(run);
@@ -179,7 +190,8 @@ describe('importBundle', () => {
         try {
           const request = applyRequest();
           await expect(page.run({ pluginID, request })).resolves.toBe(ran);
-          const sent = run.mock.lastCall?.[0].request;
+          expect(run).not.toHaveBeenCalled();
+          const sent = pageApply.run.mock.lastCall?.[0].request;
           expect(sent).not.toBe(request);
           expect(sent?.reference).toBe(shown);
           expect(Object.isFrozen(sent)).toBe(true);
@@ -187,8 +199,9 @@ describe('importBundle', () => {
           expect(sent?.input).toEqual(request.input);
           expect(sent?.input).not.toBe(request.input);
           expect(Object.isFrozen(sent?.input)).toBe(true);
-          // Any other action is not the gate's to decide.
+          // Any other action is not the gate's to decide, and goes the page's own way.
           await expect(page.run(actionOptions)).resolves.toBe(ran);
+          expect(run).toHaveBeenCalledOnce();
           expect(window.asked).toHaveLength(1);
         } finally {
           stop();
@@ -217,6 +230,7 @@ describe('importBundle', () => {
         await expect(page.run(optionsGetter)).resolves.toEqual({ status: 'denied' });
         expect(getter).not.toHaveBeenCalled();
         expect(run).not.toHaveBeenCalled();
+        expect(pageApply.run).not.toHaveBeenCalled();
       } finally {
         stop();
         clearBundle(pluginID);
@@ -236,6 +250,55 @@ describe('importBundle', () => {
 
         expect(window.asked).toHaveLength(0);
         expect(run).not.toHaveBeenCalled();
+        expect(pageApply.run).not.toHaveBeenCalled();
+      } finally {
+        stop();
+        clearBundle(pluginID);
+      }
+    });
+
+    class Members {
+      a = { kind: 'null' };
+    }
+
+    it('refuses, with nothing sent and no page code run, a document it cannot copy as plain data within its bounds', async () => {
+      const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      const window = windowGate();
+      const stop = providePageApplyGate(window.gate);
+      const getter = vi.fn(() => 'x');
+      const thrown = vi.fn(() => {
+        throw new Error('page secret 7f3a');
+      });
+      const deep: Record<string, unknown> = { kind: 'map', value: {} };
+      (deep.value as Record<string, unknown>).self = deep;
+      const wide: Record<string, unknown> = {};
+      for (let index = 0; index < 1_000_000; index++) {
+        wide[`m${String(index)}`] = { kind: 'null' };
+      }
+
+      const documents: ReadonlyArray<readonly [string, unknown]> = [
+        ['a getter three levels down', { kind: 'map', value: { a: { kind: 'map', value: { b: { kind: 'map', value: { c: Object.defineProperty({ kind: 'string' }, 'value', { get: getter, enumerable: true }) } } } } } }],
+        ['a Proxy that throws', { kind: 'map', value: new Proxy({}, { ownKeys: thrown, getOwnPropertyDescriptor: thrown, getPrototypeOf: thrown }) }],
+        ['a typed array', { kind: 'list', value: new Uint8Array([1, 2, 3]) }],
+        ['a typed array as a map', { kind: 'map', value: new Uint8Array([1, 2, 3]) }],
+        ['an object of a class', { kind: 'map', value: new Members() }],
+        ['a cyclic object', deep],
+        ['a million members', { kind: 'map', value: wide }],
+      ];
+      try {
+        const page = await load(run);
+        for (const [name, input] of documents) {
+          const request: unknown = { ...applyRequest(), input };
+          await expect(page.run({ pluginID, request: request as Runtime.ActionRequest }), name).resolves.toEqual({ status: 'denied' });
+        }
+
+        // A Proxy that throws in place of the request itself, or of its options, is a denial too, and its words go nowhere.
+        await expect(page.run({ pluginID, request: new Proxy({}, { ownKeys: thrown, getOwnPropertyDescriptor: thrown, has: thrown, getPrototypeOf: thrown }) as Runtime.ActionRequest })).resolves.toEqual({ status: 'denied' });
+        await expect(page.run(new Proxy({}, { getOwnPropertyDescriptor: thrown, has: thrown }) as Runtime.RunActionOptions)).resolves.toEqual({ status: 'denied' });
+        expect(getter).not.toHaveBeenCalled();
+        expect(window.asked).toHaveLength(0);
+        expect(run).not.toHaveBeenCalled();
+        expect(pageApply.run).not.toHaveBeenCalled();
       } finally {
         stop();
         clearBundle(pluginID);
@@ -245,7 +308,8 @@ describe('importBundle', () => {
     it('is classified once: a page that changes its object after the call changes nothing that is sent', async () => {
       const { promise: ready, resolve: readied } = Promise.withResolvers<void>();
       const { promise: called, resolve: call } = Promise.withResolvers<void>();
-      const run = vi.fn<typeof Runtime.runAction>(async () => {
+      const run = vi.fn<typeof Runtime.runAction>().mockResolvedValue(ran);
+      pageApply.run.mockImplementation(async () => {
         call();
         await ready;
         return ran;
@@ -262,42 +326,9 @@ describe('importBundle', () => {
         request.input.kind = 'null';
         readied();
         await expect(outcome).resolves.toBe(ran);
-        const sent = run.mock.lastCall?.[0].request;
+        const sent = pageApply.run.mock.lastCall?.[0].request;
         expect(sent).toMatchObject({ action: APPLY_ACTION, reference: shown, input: { kind: 'map' } });
-      } finally {
-        stop();
-        clearBundle(pluginID);
-      }
-    });
-
-    it('is withdrawn and denied when the page on screen moves while it waits for readiness or for the person', async () => {
-      const window = windowGate();
-      const stop = providePageApplyGate(window.gate);
-      const seen: AbortSignal[] = [];
-      const { promise: answered, resolve: answer } = Promise.withResolvers<Runtime.ActionOutcome>();
-      const { promise: called, resolve: call } = Promise.withResolvers<void>();
-      const run = vi.fn<typeof Runtime.runAction>(async ({ signal }) => {
-        if (signal !== undefined) {
-          seen.push(signal);
-        }
-
-        call();
-        return answered;
-      });
-      try {
-        const page = await load(run);
-        const outcome = page.run({ pluginID, request: applyRequest() });
-        await called;
-        expect(seen[0]?.aborted).toBe(false);
-        window.move();
-        // The call is stopped, which withdraws the host's question; an approval that arrives after it does nothing.
-        expect(seen[0]?.aborted).toBe(true);
-        answer(ran);
-        await expect(outcome).resolves.toEqual({ status: 'denied' });
         expect(window.listeners.size).toBe(0);
-        // A page that is no longer on screen is refused at once, and nothing is sent.
-        await expect(page.run({ pluginID, request: applyRequest() })).resolves.toEqual({ status: 'denied' });
-        expect(run).toHaveBeenCalledOnce();
       } finally {
         stop();
         clearBundle(pluginID);

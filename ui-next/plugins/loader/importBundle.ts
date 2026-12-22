@@ -3,6 +3,9 @@ import { useBindingAs } from '../../../packages/omniviewdev-runtime/src/viewdata
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { registerPluginScripts, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
+import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { runPageRequest } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { readDependencies } from './preflight';
@@ -82,27 +85,15 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
   };
 }
 
-/** The members of a page's `runAction` options, each read once as own data; `undefined` for an accessor, an inherited member, or a signal that is not one. */
+/** The members of a page's `runAction` options, each read once as own data (`dataOf`); `undefined` for an accessor, an inherited member, a trap that throws, or a signal that is not one. */
 function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined } | undefined {
-  if (typeof options !== 'object' || options === null) {
+  const members = dataOf(options, ['pluginID', 'request', 'signal']);
+  if (members === undefined) {
     return undefined;
   }
 
-  const read = (key: string): { readonly value: unknown } | undefined => {
-    const member = Object.getOwnPropertyDescriptor(options, key);
-    if (member === undefined) {
-      return key in options ? undefined : { value: undefined };
-    }
-
-    return 'value' in member ? { value: member.value } : undefined;
-  };
-
-  const [requested, request, requestSignal] = [read('pluginID'), read('request'), read('signal')];
-  if (requested === undefined || request === undefined || requestSignal === undefined || (requestSignal.value !== undefined && !(requestSignal.value instanceof AbortSignal))) {
-    return undefined;
-  }
-
-  return { requested: requested.value, request: request.value, requestSignal: requestSignal.value };
+  const [requested, request, requestSignal] = members;
+  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal } : undefined;
 }
 
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
@@ -170,7 +161,11 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runPageRequest(pluginID, request, bound.signal, async (sent, sending) => runtime.runAction({ pluginID, request: sent, signal: sending }));
+      return await runPageRequest(pluginID, request, bound.signal, {
+        run: async (sent, sending) => runtime.runAction({ pluginID, request: sent, signal: sending }),
+        apply: async (sent, sending, hooks) => runPageApply({ pluginID, request: sent, signal: sending }, hooks),
+        withdraw: async (sent) => withdrawPageApply(pluginID, sent),
+      });
     } finally {
       bound.release();
     }

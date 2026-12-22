@@ -74,6 +74,72 @@ func TestAWithdrawnPageApplyWritesNothing(t *testing.T) {
 	require.Empty(t, f.mutations)
 }
 
+// pageWithdraw is the window's withdrawal of its page's apply of a record, through the window's Wails service: the answer says whether a question was
+// withdrawn before the person's yes.
+func pageWithdraw(window context.Context, t *testing.T, service *actions.Service, input actions.ApplyRequest) (bool, error) {
+	t.Helper()
+	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.ApplyActionID, Input: resourcev2.Value{Kind: "null"}})
+	require.NoError(t, err)
+	result, err := service.Run(window, "p1", "run-withdraw", string(encoded))
+	if err != nil {
+		return false, err
+	}
+	require.NotNil(t, result.Value)
+	return result.Value.Bool, nil
+}
+
+// The window withdraws its page's apply while the person is asked: the host confirms the withdrawal, the run is a denial before dispatch, and nothing
+// is written, though the person said yes after it.
+func TestAPageApplyWithdrawnWhileAskedIsDeniedAndWritesNothing(t *testing.T) {
+	f := newApplyFixture(t)
+	service, window := pageApplyService(t, f)
+	input := f.request(t, "r1", nil)
+	var withdrawn bool
+	f.onAsk = func() {
+		var err error
+		withdrawn, err = pageWithdraw(window, t, service, input)
+		require.NoError(t, err)
+	}
+	problem := requireAppError(t, f.pageApply(window, t, service, input))
+	require.True(t, withdrawn)
+	require.Equal(t, "DECLINED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
+	// Nothing is waiting any more.
+	again, err := pageWithdraw(window, t, service, input)
+	require.NoError(t, err)
+	require.False(t, again)
+}
+
+// A withdrawal that comes after the person's yes withdraws nothing: the host says so, and the run answers its own outcome.
+func TestAPageApplyApprovedBeforeTheWithdrawalAnswersItsOutcome(t *testing.T) {
+	f := newApplyFixture(t)
+	service, window := pageApplyService(t, f)
+	input := f.request(t, "r1", nil)
+	mutate := f.provider.MutateFunc
+	var withdrawn *bool
+	f.provider.MutateFunc = func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+		matched, err := pageWithdraw(window, t, service, input)
+		require.NoError(t, err)
+		withdrawn = &matched
+		return mutate(ctx, request)
+	}
+	require.NoError(t, f.pageApply(window, t, service, input))
+	require.Equal(t, new(false), withdrawn)
+	require.Len(t, f.mutations, 1)
+}
+
+// The withdrawal lane takes only the host's apply of one resource.
+func TestThePageWithdrawalLaneTakesOnlyAnApply(t *testing.T) {
+	f := newApplyFixture(t)
+	service, window := pageApplyService(t, f)
+	input := f.request(t, "r1", nil)
+	encoded, err := json.Marshal(resourcev2.ActionRequest{Route: input.Route, Reference: input.Reference, Action: actions.DeleteActionID, Input: resourcev2.Value{Kind: "null"}})
+	require.NoError(t, err)
+	_, err = service.Run(window, "p1", "run-withdraw", string(encoded))
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+}
+
 // A decline is the person's answer to the page: the same apply is denied for a while without a question, and nothing is written.
 func TestAPagesDeclinedApplyIsNotAskedAgainForAWhile(t *testing.T) {
 	f := newApplyFixture(t)
