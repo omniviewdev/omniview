@@ -1,0 +1,425 @@
+[
+  {
+    "seq": 1,
+    "type": "rows",
+    "frames": [
+      {
+        "k": "logs",
+        "v": [
+          1,
+          0
+        ],
+        "r": 0,
+        "f": [
+          {
+            "n": "time",
+            "t": "time",
+            "d": []
+          },
+          {
+            "n": "body",
+            "t": "string",
+            "v": []
+          },
+          {
+            "n": "severity",
+            "t": "enum",
+            "v": []
+          },
+          {
+            "n": "source",
+            "t": "source",
+            "v": []
+          },
+          {
+            "n": "origin",
+            "t": "enum",
+            "v": []
+          },
+          {
+            "n": "replay",
+            "t": "bool",
+            "v": []
+          }
+        ],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "subjects": [
+            {
+              "n": 0,
+              "pluginId": "alpha",
+              "route": {
+                "connection": "a"
+              },
+              "reference": {
+                "address": {
+                  "provider": "alpha",
+                  "authority": "authority-of-a",
+                  "type": "things",
+                  "scope": [],
+                  "id": "one"
+                }
+              },
+              "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"things\",[],\"one\"]"
+            }
+          ],
+          "sources": [
+            {
+              "n": 0,
+              "id": "s0",
+              "subject": 0,
+              "timesAreSource": true
+            },
+            {
+              "n": 1,
+              "id": "s1",
+              "subject": 0,
+              "timesAreSource": true
+            }
+          ],
+          "seq": 1
+        }
+      },
+      {
+        "k": "logs",
+        "v": [
+          1,
+          0
+        ],
+        "r": 2,
+        "f": [
+          {
+            "n": "time",
+            "t": "time",
+            "d": [
+              0,
+              0
+            ]
+          },
+          {
+            "n": "body",
+            "t": "string",
+            "v": [
+              "one \u003cline\u003e \"quoted\"",
+              "two\tcolumns"
+            ]
+          },
+          {
+            "n": "severity",
+            "t": "enum",
+            "v": [
+              null,
+              null
+            ]
+          },
+          {
+            "n": "source",
+            "t": "source",
+            "v": [
+              0,
+              1
+            ]
+          },
+          {
+            "n": "origin",
+            "t": "enum",
+            "v": [
+              1,
+              1
+            ]
+          },
+          {
+            "n": "replay",
+            "t": "bool",
+            "v": [
+              false,
+              false
+            ]
+          }
+        ],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "seq": 1
+        }
+      }
+    ]
+  },
+  {
+    "seq": 2,
+    "type": "rows",
+    "frames": [],
+    "dropped": {
+      "0": 1
+    }
+  },
+  {
+    "seq": 3,
+    "type": "event",
+    "event": {
+      "kind": "source",
+      "source": {
+        "id": "s0",
+        "kind": "stream",
+        "label": "first",
+        "labels": [
+          [
+            "zone",
+            "a"
+          ]
+        ],
+        "default": true,
+        "state": "waiting",
+        "waitingReason": "limit",
+        "failureCode": "",
+        "failureMessage": "",
+        "endedMessage": "",
+        "selected": true,
+        "pinned": false
+      }
+    }
+  },
+  {
+    "seq": 4,
+    "type": "event",
+    "event": {
+      "kind": "caughtUp",
+      "sourceId": "s0"
+    }
+  },
+  {
+    "seq": 5,
+    "type": "event",
+    "event": {
+      "kind": "summary",
+      "summary": {
+        "total": 3,
+        "selected": 2,
+        "streaming": 1,
+        "failureClass": "",
+        "limit": 20,
+        "ceiling": 100,
+        "revision": 7,
+        "catalogStopped": false
+      }
+    }
+  },
+  {
+    "seq": 6,
+    "type": "event",
+    "event": {
+      "kind": "ready"
+    }
+  },
+  {
+    "seq": 7,
+    "type": "event",
+    "event": {
+      "kind": "retired",
+      "retired": {
+        "subjects": [],
+        "sources": [
+          1
+        ]
+      }
+    }
+  },
+  {
+    "seq": 8,
+    "type": "rows",
+    "frames": [
+      {
+        "k": "events",
+        "v": [
+          1,
+          0
+        ],
+        "r": 1,
+        "f": [
+          {
+            "n": "time",
+            "t": "time",
+            "d": [
+              1
+            ]
+          },
+          {
+            "n": "last",
+            "t": "time",
+            "d": [
+              null
+            ]
+          },
+          {
+            "n": "severity",
+            "t": "enum",
+            "v": [
+              4
+            ]
+          },
+          {
+            "n": "reason",
+            "t": "string",
+            "v": [
+              "Restarted"
+            ]
+          },
+          {
+            "n": "message",
+            "t": "string",
+            "v": [
+              "once"
+            ]
+          },
+          {
+            "n": "subject",
+            "t": "subject",
+            "v": [
+              0
+            ]
+          },
+          {
+            "n": "count",
+            "t": "int",
+            "u": "count",
+            "v": [
+              null
+            ]
+          },
+          {
+            "n": "id",
+            "t": "string",
+            "v": [
+              "a"
+            ]
+          },
+          {
+            "n": "origin",
+            "t": "string",
+            "v": [
+              "node"
+            ]
+          }
+        ],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "seq": 3
+        }
+      }
+    ]
+  },
+  {
+    "seq": 9,
+    "type": "answer",
+    "frames": [
+      {
+        "k": "numeric",
+        "v": [
+          1,
+          0
+        ],
+        "r": 1,
+        "f": [
+          {
+            "n": "subject",
+            "t": "subject",
+            "v": [
+              0
+            ]
+          },
+          {
+            "n": "cpu",
+            "t": "number",
+            "u": "none",
+            "v": [
+              0.5
+            ]
+          },
+          {
+            "n": "status",
+            "t": "enum",
+            "v": [
+              1
+            ]
+          },
+          {
+            "n": "observedAt",
+            "t": "time",
+            "d": [
+              1
+            ]
+          }
+        ],
+        "m": {
+          "status": "ok",
+          "source": {
+            "pluginId": "alpha",
+            "providerId": "alpha",
+            "native": true
+          },
+          "subjects": [
+            {
+              "n": 0,
+              "pluginId": "alpha",
+              "route": {
+                "connection": "a"
+              },
+              "reference": {
+                "address": {
+                  "provider": "alpha",
+                  "authority": "authority-of-a",
+                  "type": "things",
+                  "scope": [],
+                  "id": "one"
+                }
+              },
+              "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"things\",[],\"one\"]"
+            }
+          ]
+        }
+      },
+      {
+        "k": "numeric",
+        "v": [
+          1,
+          0
+        ],
+        "r": 0,
+        "f": [],
+        "m": {
+          "status": "denied",
+          "message": "no"
+        }
+      }
+    ],
+    "noData": [
+      {
+        "frame": 1,
+        "subject": 0,
+        "signal": 1
+      }
+    ]
+  },
+  {
+    "seq": 10,
+    "type": "event",
+    "event": {
+      "kind": "ended",
+      "cause": "reconfigured"
+    }
+  }
+]
