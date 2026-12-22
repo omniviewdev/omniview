@@ -252,12 +252,15 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 	clock.Advance(HangupGrace)
 	assert.Zero(t, clock.pending(), "a timer of a ladder is left")
 	assert.Equal(t, startPtys, ptyDescriptors(t), "no pty descriptor is left")
-	// Polled here and not by require.Eventually, whose own goroutine would be counted.
-	deadline := time.Now().Add(20 * time.Second)
-	for settle() > startGoroutines && time.Now().Before(deadline) {
+	// Polled here and not by require.Eventually, whose own goroutine would be counted. One reading both ends the wait and is asserted:
+	// a second one can count a goroutine that lives for a moment, as a timer's function does.
+	left := settle()
+	for deadline := time.Now().Add(20 * time.Second); left > startGoroutines && time.Now().Before(deadline); left = settle() {
 		time.Sleep(10 * time.Millisecond)
 	}
-	assert.LessOrEqual(t, settle(), startGoroutines, "the goroutines are not back at the baseline")
+	if left > startGoroutines {
+		assert.Fail(t, "the goroutines are not back at the baseline", "%d before, %d now\n%s", startGoroutines, left, allStacks())
+	}
 }
 
 // A daemon (setsid from a job-control shell: the shell forks, the parent leaves) is in no group, no session and no tree of the terminal,

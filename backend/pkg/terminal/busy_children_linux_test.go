@@ -398,9 +398,12 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 	}
 	assert.Empty(t, m.running(), "no session is left")
 	assert.Equal(t, startPtys, ptyDescriptors(t), "no pty descriptor is left")
-	deadline := time.Now().Add(20 * time.Second)
-	for settleGoroutines() > startGoroutines && time.Now().Before(deadline) {
+	// One reading both ends the wait and is asserted: a second one can count a goroutine that lives for a moment, as a timer's function does.
+	left := settleGoroutines()
+	for deadline := time.Now().Add(20 * time.Second); left > startGoroutines && time.Now().Before(deadline); left = settleGoroutines() {
 		time.Sleep(10 * time.Millisecond)
 	}
-	assert.LessOrEqual(t, settleGoroutines(), startGoroutines, "the goroutines are not back at the baseline")
+	if left > startGoroutines {
+		assert.Fail(t, "the goroutines are not back at the baseline", "%d before, %d now\n%s", startGoroutines, left, allStacks())
+	}
 }

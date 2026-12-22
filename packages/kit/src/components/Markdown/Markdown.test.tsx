@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
 import * as examples from './Markdown.examples';
+// The component loads its parser on first use. Loading it with this file keeps that transform out of the first test's `findBy` wait.
+import './MarkdownContent';
 
 describe('Markdown', () => {
   afterEach(() => vi.unstubAllGlobals());
