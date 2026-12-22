@@ -399,6 +399,39 @@ export type ChangesTail = {
     readonly scanCut: boolean;
 };
 
+// @public (undocumented)
+export type ColumnCellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
+
+// @public (undocumented)
+export interface ColumnHint {
+    // (undocumented)
+    cell: ColumnCellKind;
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    path: FieldPath;
+    priority: 0 | 1;
+    title: string;
+}
+
+// @public
+export interface ConditionsHint {
+    // (undocumented)
+    message?: string;
+    // (undocumented)
+    path: FieldPath;
+    // (undocumented)
+    reason?: string;
+    // (undocumented)
+    status: string;
+    // (undocumented)
+    time?: string;
+    // (undocumented)
+    type: string;
+}
+
 // @public
 export class Connection {
     constructor($$source?: Partial<Connection>);
@@ -724,6 +757,9 @@ export interface FieldInfo {
     Title: string;
     Types: readonly SchemaFieldType[] | null;
 }
+
+// @public
+export type FieldPath = readonly string[];
 
 // @public (undocumented)
 export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
@@ -2460,6 +2496,7 @@ export interface ResourceType {
     nativeAuthorityHint?: NativeAuthorityHint;
     // (undocumented)
     nativeQueries?: readonly NativeQueryDescriptor[];
+    presentation?: TypePresentation;
     // (undocumented)
     queryDimensions: readonly Dimension[];
     // (undocumented)
@@ -2821,6 +2858,24 @@ export interface TypeOverlay {
     Unvalidated: readonly SchemaConstraint[] | null;
     // (undocumented)
     Validation: 'full' | 'reduced' | 'none';
+}
+
+// @public
+export interface TypePresentation {
+    // (undocumented)
+    columns?: readonly ColumnHint[];
+    // (undocumented)
+    conditionsField?: ConditionsHint;
+    // (undocumented)
+    createdField?: FieldPath;
+    group?: string;
+    list?: 'none';
+    readOnlyPaths?: readonly FieldPath[];
+    // (undocumented)
+    statusField?: FieldPath;
+    statusRoles?: {
+        readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info';
+    };
 }
 
 // @public

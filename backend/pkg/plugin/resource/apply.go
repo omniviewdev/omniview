@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -226,7 +225,7 @@ func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applySco
 }
 
 func (s applyScope) Member(token string) actions.ApplyScope {
-	child := applyScope{privacy: s.privacy, at: s.at, depth: s.depth + 1, named: s.named || privateMember(token, s.depth) || agentout.SecretKey(token)}
+	child := applyScope{privacy: s.privacy, at: s.at, depth: s.depth + 1, named: s.named || secretMemberName(token, s.depth)}
 	if s.privacy != nil && !child.named {
 		child.at = s.privacy.Child(s.at, token)
 	}

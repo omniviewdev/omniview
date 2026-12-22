@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -437,6 +438,12 @@ func privateMember(name string, depth int) bool {
 	return sensitiveMemberName(normalized) || payloadMemberName(normalized, depth)
 }
 
+// secretMemberName says that a member name names a secret by either of the host's rules: its public projections'
+// (privateMember) and its logs'.
+func secretMemberName(name string, depth int) bool {
+	return privateMember(name, depth) || agentout.SecretKey(name)
+}
+
 func normalizedMemberName(name string) string {
 	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
 }
@@ -510,106 +517,143 @@ func projectObservedScalars(ctx context.Context, schema *resourcecatalog.Schema,
 // Inspect the same normalized nodes separately for inherited privacy annotations;
 // neither additionalProperties nor dynamic/conditional fields confer approval.
 func approveObservedSchemaPath(ctx context.Context, schema *resourcecatalog.Schema, parts []string) error {
-	positions := []resourcecatalog.NodeID{schema.Root}
-	navigation := make([]resourcecatalog.PathSegment, 0, len(parts))
-	for index, part := range parts {
-		fields, err := resourcecatalog.Navigate(ctx, schema, navigation, resourcecatalog.DefaultPolicy())
-		if err != nil {
-			return err
-		}
-		if fields.Truncated {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Schema navigation exceeds host limits.")
-		}
-		var field *resourcecatalog.FieldInfo
-		for i := range fields.Fields {
-			candidate := &fields.Fields[i]
-			if candidate.Segment.Kind == resourcecatalog.SegmentField && candidate.Segment.Name == part {
-				field = candidate
-				break
-			}
-		}
-		if field == nil || field.Applicability != resourcecatalog.ApplicabilityUnconditional || len(field.Types) == 0 {
-			return resourcev2.NewError("FORBIDDEN", "Public scalar path must be unconditionally declared in the schema.")
-		}
-		for _, kind := range field.Types {
-			if kind == "null" {
-				continue
-			}
-			if index < len(parts)-1 && kind != "object" || index == len(parts)-1 && kind != "string" && kind != "boolean" && kind != "integer" && kind != "number" {
-				return resourcev2.NewError("FORBIDDEN", "Schema does not approve this public scalar path.")
-			}
-		}
-		seen := map[resourcecatalog.NodeID]bool{}
-		var next []resourcecatalog.NodeID
-		var inspect func(resourcecatalog.NodeID) error
-		inspect = func(id resourcecatalog.NodeID) error {
-			if id == 0 || seen[id] {
-				return nil
-			}
-			seen[id] = true
-			if len(seen) > resourcecatalog.DefaultPolicy().MaxNavigationVisits {
-				return resourcev2.NewError("RESOURCE_LIMIT", "Schema privacy inspection exceeds host limits.")
-			}
-			node := &schema.Document.Nodes[id]
-			if node.Sensitive || node.Format == "password" || node.Format == "binary" || node.Format == "byte" {
-				return resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
-			}
-			for _, property := range node.Properties {
-				if property.Name == part {
-					next = append(next, property.Node)
-				}
-			}
-			if err := inspect(node.Ref); err != nil {
-				return err
-			}
-			for _, branches := range [][]resourcecatalog.NodeID{node.AllOf, node.AnyOf, node.OneOf} {
-				for _, branch := range branches {
-					if err := inspect(branch); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}
-		for _, position := range positions {
-			if err := inspect(position); err != nil {
-				return err
-			}
-		}
-		positions = next
-		navigation = append(navigation, resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentField, Name: part})
+	walk, err := walkSchema(schema).members(ctx, parts, scalarKinds)
+	if err != nil {
+		return err
 	}
-	// Leaf annotations and referenced/allOf annotations also apply.
-	seen := map[resourcecatalog.NodeID]bool{}
-	var inspectLeaf func(resourcecatalog.NodeID) error
-	inspectLeaf = func(id resourcecatalog.NodeID) error {
-		if id == 0 || seen[id] {
+	return walk.leaf()
+}
+
+// valueKinds are the schema types, separated by spaces, that a step of a walk accepts, beside null.
+type valueKinds string
+
+const (
+	objectKinds valueKinds = "object"
+	listKinds   valueKinds = "array"
+	scalarKinds valueKinds = "string boolean integer number"
+)
+
+func (k valueKinds) holds(kind string) bool {
+	return slices.Contains(strings.Fields(string(k)), kind)
+}
+
+// schemaWalk is a position of a record that a schema declares, reached through fields that are unconditionally
+// declared and pass no sensitive schema. It is a value: two steps from one position do not disturb each other.
+type schemaWalk struct {
+	schema     *resourcecatalog.Schema
+	positions  []resourcecatalog.NodeID
+	navigation []resourcecatalog.PathSegment
+}
+
+func walkSchema(schema *resourcecatalog.Schema) schemaWalk {
+	return schemaWalk{schema: schema, positions: []resourcecatalog.NodeID{schema.Root}, navigation: nil}
+}
+
+// members steps through the members that parts name: every one an object but the last, which is of a kind of last.
+func (w schemaWalk) members(ctx context.Context, parts []string, last valueKinds) (schemaWalk, error) {
+	var err error
+	for index, part := range parts {
+		kinds := objectKinds
+		if index == len(parts)-1 {
+			kinds = last
+		}
+		if w, err = w.step(ctx, resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentField, Name: part}, kinds); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+// step moves into a member of an object, or into the items of a list, whose values are of one of the kinds or null.
+func (w schemaWalk) step(ctx context.Context, segment resourcecatalog.PathSegment, kinds valueKinds) (schemaWalk, error) {
+	if err := w.declares(ctx, segment, kinds); err != nil {
+		return w, err
+	}
+	var next []resourcecatalog.NodeID
+	err := w.scan(func(node *resourcecatalog.Node) error {
+		if segment.Kind == resourcecatalog.SegmentItem {
+			if node.Positional() {
+				return resourcev2.NewError("FORBIDDEN", "Schema does not describe the items of this list alike.")
+			}
+			if node.Items != 0 {
+				next = append(next, node.Items)
+			}
 			return nil
+		}
+		for _, property := range node.Properties {
+			if property.Name == segment.Name {
+				next = append(next, property.Node)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return w, err
+	}
+	return schemaWalk{schema: w.schema, positions: next, navigation: append(slices.Clip(w.navigation), segment)}, nil
+}
+
+// declares refuses a step that the schema does not unconditionally declare with one of the kinds.
+func (w schemaWalk) declares(ctx context.Context, segment resourcecatalog.PathSegment, kinds valueKinds) error {
+	fields, err := resourcecatalog.Navigate(ctx, w.schema, w.navigation, resourcecatalog.DefaultPolicy())
+	if err != nil {
+		return err
+	}
+	if fields.Truncated {
+		return resourcev2.NewError("RESOURCE_LIMIT", "Schema navigation exceeds host limits.")
+	}
+	var field *resourcecatalog.FieldInfo
+	for i := range fields.Fields {
+		candidate := &fields.Fields[i]
+		if candidate.Segment.Kind == segment.Kind && candidate.Segment.Name == segment.Name {
+			field = candidate
+			break
+		}
+	}
+	if field == nil || field.Applicability != resourcecatalog.ApplicabilityUnconditional || len(field.Types) == 0 {
+		return resourcev2.NewError("FORBIDDEN", "Public scalar path must be unconditionally declared in the schema.")
+	}
+	for _, kind := range field.Types {
+		if kind != "null" && !kinds.holds(kind) {
+			return resourcev2.NewError("FORBIDDEN", "Schema does not approve this public scalar path.")
+		}
+	}
+	return nil
+}
+
+// leaf refuses a position whose own schema is sensitive: leaf annotations and referenced/allOf annotations also apply.
+func (w schemaWalk) leaf() error {
+	return w.scan(func(*resourcecatalog.Node) error { return nil })
+}
+
+// sensitiveNode says that a schema marks its values as ones that are never projected.
+func sensitiveNode(node *resourcecatalog.Node) bool {
+	return node.Sensitive || node.Format == "password" || node.Format == "binary" || node.Format == "byte"
+}
+
+// scan visits every schema that applies at the position, through references and composition, and refuses one that is
+// sensitive.
+func (w schemaWalk) scan(visit func(*resourcecatalog.Node) error) error {
+	seen := map[resourcecatalog.NodeID]bool{}
+	pending := slices.Clone(w.positions)
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if id == 0 || seen[id] {
+			continue
 		}
 		seen[id] = true
 		if len(seen) > resourcecatalog.DefaultPolicy().MaxNavigationVisits {
 			return resourcev2.NewError("RESOURCE_LIMIT", "Schema privacy inspection exceeds host limits.")
 		}
-		node := &schema.Document.Nodes[id]
-		if node.Sensitive || node.Format == "password" || node.Format == "binary" || node.Format == "byte" {
+		node := &w.schema.Document.Nodes[id]
+		if sensitiveNode(node) {
 			return resourcev2.NewError("FORBIDDEN", "Sensitive schema fields cannot be projected.")
 		}
-		if err := inspectLeaf(node.Ref); err != nil {
+		if err := visit(node); err != nil {
 			return err
 		}
-		for _, branches := range [][]resourcecatalog.NodeID{node.AllOf, node.AnyOf, node.OneOf} {
-			for _, branch := range branches {
-				if err := inspectLeaf(branch); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	for _, position := range positions {
-		if err := inspectLeaf(position); err != nil {
-			return err
-		}
+		pending = append(append(append(append(pending, node.Ref), node.AllOf...), node.AnyOf...), node.OneOf...)
 	}
 	return nil
 }

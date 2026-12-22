@@ -103,7 +103,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 	if err = c.observePublicCatalog(ctx, pluginID, request.Route, catalog, admission); err != nil {
 		return _result, err
 	}
-	return catalog, nil
+	return c.admitPresentations(ctx, pluginID, request.Route, admission, catalog), nil
 }
 
 // ResolveTarget makes missing query dimensions explicit as route-local any.

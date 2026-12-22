@@ -215,6 +215,15 @@ type controller struct {
 	settingsProvider pkgsettings.Provider
 	emitter          EventEmitter
 
+	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
+	presentationNotices sync.Map
+	// presented holds, for each route, type and window owner, what that window was served of the type's presentation,
+	// and holders, for each route, the windows that were served its catalog, by their owner. presentationMu guards
+	// both, and is taken after pluginsMu.
+	presentationMu sync.Mutex
+	presented      map[schemaRoute]map[string]map[string]hintRecord
+	holders        map[schemaRoute]map[string]application.Window
+
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
 	// across cancellation, action delivery retirement, or graph cleanup.
@@ -348,6 +357,7 @@ func NewController(
 		return c.pluginStoreFn(pluginID)
 	})
 	c.sources = newSourceCoordinator(c)
+	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
 	c.scopeWatches = newScopeValuesWatches(c)

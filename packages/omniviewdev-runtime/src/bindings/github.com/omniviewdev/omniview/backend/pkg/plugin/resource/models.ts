@@ -60,6 +60,51 @@ export class AuthorityEvidence {
 }
 
 /**
+ * CatalogPresentationChange is the payload of EventCatalogPresentation.
+ */
+export class CatalogPresentationChange {
+    /**
+     * PluginID and ConnectionID are empty in what a page of a browser is told: any catalog it holds may have changed.
+     */
+    "pluginId": string;
+    "connectionId": string;
+
+    /**
+     * Type is the type whose hints changed. Empty is every type of the connection.
+     */
+    "type"?: string;
+
+    /**
+     * Withdrawn says that a hint a window may hold no longer holds: it is to be dropped now. Without it the catalog only
+     * has more to show, which a screen may take on its next visit.
+     */
+    "withdrawn": boolean;
+
+    /** Creates a new CatalogPresentationChange instance. */
+    constructor($$source: Partial<CatalogPresentationChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("withdrawn" in $$source)) {
+            this["withdrawn"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CatalogPresentationChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CatalogPresentationChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CatalogPresentationChange($$parsedSource as Partial<CatalogPresentationChange>);
+    }
+}
+
+/**
  * ConnectionProfile separates source facts, explicit desired state, and passive
  * legacy review candidates. Active means effective source inventory membership,
  * not connected/readiness. Disabled native configurations never mutate source files.

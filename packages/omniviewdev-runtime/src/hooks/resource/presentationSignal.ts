@@ -1,0 +1,104 @@
+import { Events } from '@wailsio/runtime';
+import type { QueryClient, QueryFilters } from '@tanstack/react-query';
+import { observeEventsLink } from '../../eventsReconnect';
+import type { Catalog, ResourceType } from '../../resource/v2/domain';
+
+/** The host's signal that the presentation hints of a connection's types changed. It carries no hint. */
+const PRESENTATION_EVENT = 'resource/catalog/presentation';
+
+interface PresentationChange {
+  /** Empty in what a page of a browser is told, which names nothing: every catalog may have changed. */
+  pluginId: string;
+  connectionId: string;
+  /** The type that changed. Without it, every type of the connection. */
+  type?: string;
+  /** A hint that was served no longer holds. */
+  withdrawn: boolean;
+}
+
+const EVERY_CATALOG: PresentationChange = { pluginId: '', connectionId: '', withdrawn: true };
+
+/** The members of a presentation that name a value of a record are the ones the host can take back. */
+function withoutValueHints(type: ResourceType): ResourceType {
+  if (!type.presentation) return type;
+  const { columns: _columns, createdField: _created, statusField: _status, conditionsField: _conditions, ...rest } = type.presentation;
+  return { ...type, presentation: rest };
+}
+
+/** The catalogs a change is about. A catalog's key is (plugin, 'resource-v2', 'catalog', route, generation): see `catalogQueryKey`. */
+const catalogsOf = ({ pluginId, connectionId }: PresentationChange, onlyHeld = false): QueryFilters => ({
+  predicate: ({ queryKey, state }) => queryKey[1] === 'resource-v2' && queryKey[2] === 'catalog' && (!onlyHeld || state.data !== undefined)
+    && (!pluginId || (queryKey[0] === pluginId && (queryKey[3] as { connection?: string } | undefined)?.connection === connectionId)),
+});
+
+const withoutHintsOf = (catalog: Catalog, only?: string): Catalog => ({
+  ...catalog,
+  types: catalog.types.map((type) => only && type.type !== only ? type : withoutValueHints(type)),
+});
+
+const drop = (client: QueryClient, change: PresentationChange) =>
+  client.setQueriesData<Catalog>(catalogsOf(change), (catalog) => catalog && withoutHintsOf(catalog, change.type));
+
+async function apply(client: QueryClient, change: PresentationChange) {
+  const filters = catalogsOf(change);
+  if (!change.withdrawn) {
+    // There is only more to show: a screen that is up keeps its columns, and the next visit reads the catalog again.
+    await client.invalidateQueries({ ...filters, refetchType: 'none' });
+    return;
+  }
+  drop(client, change);
+  // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
+  await client.cancelQueries(filters);
+  drop(client, change);
+  await client.invalidateQueries(filters);
+}
+
+/** What the window knows of its events connection, which is what says whether an answer's hints can be kept. */
+interface Delivery {
+  /** Counts the times the connection went or came back. */
+  generation: number;
+  connected: boolean;
+}
+
+const following = new WeakMap<QueryClient, Delivery>();
+
+/** The signal is followed, and the connection watched, from the first catalog that `client` reads. */
+function follow(client: QueryClient): Delivery {
+  const followed = following.get(client);
+  if (followed) return followed;
+  const delivery: Delivery = { generation: 0, connected: true };
+  following.set(client, delivery);
+  const report = (error: unknown) => console.error('Failed to apply a resource presentation change', error);
+  Events.On(PRESENTATION_EVENT, (event) => {
+    void apply(client, event.data as PresentationChange).catch(report);
+  });
+  observeEventsLink((link) => {
+    if (link === 'down' && delivery.connected) {
+      delivery.connected = false;
+      delivery.generation++;
+      // Reads in flight are stopped where there is something to keep showing. A first read is left to answer: its hints
+      // are not taken, and it is read again with the rest.
+      drop(client, EVERY_CATALOG);
+      // Cancelling puts back what a query held before its read, so the hints are dropped again.
+      void client.cancelQueries(catalogsOf(EVERY_CATALOG, true)).then(() => drop(client, EVERY_CATALOG)).catch(report);
+    } else if (link === 'up' && !delivery.connected) {
+      delivery.connected = true;
+      delivery.generation++;
+      void apply(client, EVERY_CATALOG).catch(report);
+    }
+  });
+  return delivery;
+}
+
+/**
+ * Called before a catalog is read, it answers what takes the value hints out of that read's answer unless the events
+ * connection was up when the read was made and has stayed up since.
+ *
+ * A signal that is sent while the connection is down is lost for good (see `eventsReconnect`), so no hint that was read
+ * under a gap can be trusted to be withdrawn. Hints come back only from a read made after the connection is back.
+ */
+export function presentationAdmission(client: QueryClient): (catalog: Catalog) => Catalog {
+  const delivery = follow(client);
+  const { generation, connected } = delivery;
+  return (catalog) => connected && delivery.generation === generation ? catalog : withoutHintsOf(catalog);
+}

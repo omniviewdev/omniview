@@ -91,23 +91,24 @@ function configure() {
         "plugin/update_started": $$createType25,
         "report/launch": $$createType27,
         "resource-visuals": $$createType28,
-        "resource/connection/metadata": $$createType29,
-        "resource/graph-watch/changed": $$createType30,
-        "resource/scope-values/changed": $$createType31,
-        "settings/changed": $$createType32,
-        "settings/state": $$createType33,
-        "source/STATE": $$createType34,
-        "telemetry/level": $$createType35,
-        "telemetry/ping": $$createType36,
-        "viewdata/batch": $$createType37,
-        "webview/notice": $$createType38,
-        "windows/changed": $$createType39,
-        "windows/closed": $$createType40,
-        "windows/drag/begin": $$createType41,
-        "windows/drag/drop": $$createType42,
-        "windows/drag/end": $$createType43,
-        "windows/drag/hover": $$createType42,
-        "windows/drag/leave": $$createType44,
+        "resource/catalog/presentation": $$createType29,
+        "resource/connection/metadata": $$createType30,
+        "resource/graph-watch/changed": $$createType31,
+        "resource/scope-values/changed": $$createType32,
+        "settings/changed": $$createType33,
+        "settings/state": $$createType34,
+        "source/STATE": $$createType35,
+        "telemetry/level": $$createType36,
+        "telemetry/ping": $$createType37,
+        "viewdata/batch": $$createType38,
+        "webview/notice": $$createType39,
+        "windows/changed": $$createType40,
+        "windows/closed": $$createType41,
+        "windows/drag/begin": $$createType42,
+        "windows/drag/drop": $$createType43,
+        "windows/drag/end": $$createType44,
+        "windows/drag/hover": $$createType43,
+        "windows/drag/leave": $$createType45,
     }));
 }
 
@@ -141,21 +142,22 @@ const $$createType25 = plugin$0.UpdatePayload.createFrom;
 const $$createType26 = plugin$0.UpdateErrorPayload.createFrom;
 const $$createType27 = window$0.ReportLaunch.createFrom;
 const $$createType28 = derived$0.VisualsEvent.createFrom;
-const $$createType29 = resource$0.HostConnectionMetadata.createFrom;
-const $$createType30 = graphquery$0.Nudge.createFrom;
-const $$createType31 = resource$0.ScopeValuesChangedPayload.createFrom;
-const $$createType32 = settings$0.Change.createFrom;
-const $$createType33 = window$0.SettingsState.createFrom;
-const $$createType34 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType35 = telemetry$0.LevelState.createFrom;
-const $$createType36 = telemetry$0.Ping.createFrom;
-const $$createType37 = viewdata$0.Batch.createFrom;
-const $$createType38 = telemetry$0.WebviewNotice.createFrom;
-const $$createType39 = window$0.WindowsChangedEvent.createFrom;
-const $$createType40 = window$0.WindowClosedEvent.createFrom;
-const $$createType41 = window$0.DragBeginEvent.createFrom;
-const $$createType42 = window$0.DragPointerEvent.createFrom;
-const $$createType43 = window$0.DragEndEvent.createFrom;
-const $$createType44 = window$0.DragLeaveEvent.createFrom;
+const $$createType29 = resource$0.CatalogPresentationChange.createFrom;
+const $$createType30 = resource$0.HostConnectionMetadata.createFrom;
+const $$createType31 = graphquery$0.Nudge.createFrom;
+const $$createType32 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType33 = settings$0.Change.createFrom;
+const $$createType34 = window$0.SettingsState.createFrom;
+const $$createType35 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType36 = telemetry$0.LevelState.createFrom;
+const $$createType37 = telemetry$0.Ping.createFrom;
+const $$createType38 = viewdata$0.Batch.createFrom;
+const $$createType39 = telemetry$0.WebviewNotice.createFrom;
+const $$createType40 = window$0.WindowsChangedEvent.createFrom;
+const $$createType41 = window$0.WindowClosedEvent.createFrom;
+const $$createType42 = window$0.DragBeginEvent.createFrom;
+const $$createType43 = window$0.DragPointerEvent.createFrom;
+const $$createType44 = window$0.DragEndEvent.createFrom;
+const $$createType45 = window$0.DragLeaveEvent.createFrom;
 
 configure();

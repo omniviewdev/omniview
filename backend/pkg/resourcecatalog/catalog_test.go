@@ -385,6 +385,48 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
+func TestHeldAnswersOnlyFromAFreshResolutionOfWhatIsAskedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCatalog(DefaultPolicy())
+		typ := typeOf("widgets", "r0")
+		s := c.Observe(key("a"), catalogOf("c1", typ))
+		representation := resourcev2.Representation{ID: "r0", Revision: "rep/1"}
+		held := func(connection, revision, authority string, descriptor resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
+			return c.Held(key(connection), revision, authority, &descriptor, representation)
+		}
+		if held("a", "c1", "", typ, representation) != nil {
+			t.Fatal("nothing has been resolved")
+		}
+		e := entry(t, s, "widgets", "r0")
+		schema := resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
+		if held("a", "c1", "", typ, representation) != schema {
+			t.Fatal("the fresh resolution is held")
+		}
+		moved := typ
+		moved.IdentityDimensions = []resourcev2.Dimension{{Name: "area"}}
+		for name, other := range map[string]*Schema{
+			"another connection":             held("b", "c1", "", typ, representation),
+			"another catalog revision":       held("a", "c2", "", typ, representation),
+			"another authority":              held("a", "c1", "other", typ, representation),
+			"another target contract":        held("a", "c1", "", moved, representation),
+			"another representation version": held("a", "c1", "", typ, resourcev2.Representation{ID: "r0", Revision: "rep/2"}),
+		} {
+			if other != nil {
+				t.Fatalf("%s holds nothing", name)
+			}
+		}
+		time.Sleep(Freshness)
+		if held("a", "c1", "", typ, representation) != nil {
+			t.Fatal("a resolution that is no longer fresh holds nothing")
+		}
+		resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
+		c.Observe(key("a"), catalogOf("c2", typ))
+		if held("a", "c2", "", typ, representation) != nil {
+			t.Fatal("a resolution under an earlier catalog revision holds nothing")
+		}
+	})
+}
+
 func TestSchemaViewRevisionDuringResolution(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCatalog(DefaultPolicy())

@@ -5,7 +5,7 @@
   "kind": [
     "ts"
   ],
-  "revision": 14,
+  "revision": 15,
   "items": [
     {
       "key": "export:AccessRoute",
@@ -136,6 +136,18 @@
       "since": 0
     },
     {
+      "key": "export:ColumnCellKind",
+      "since": 15
+    },
+    {
+      "key": "export:ColumnHint",
+      "since": 15
+    },
+    {
+      "key": "export:ConditionsHint",
+      "since": 15
+    },
+    {
       "key": "export:Connection",
       "since": 0
     },
@@ -242,6 +254,10 @@
     {
       "key": "export:FieldInfo",
       "since": 0
+    },
+    {
+      "key": "export:FieldPath",
+      "since": 15
     },
     {
       "key": "export:GraphActionRun",
@@ -1054,6 +1070,10 @@
     {
       "key": "export:TypeOverlay",
       "since": 0
+    },
+    {
+      "key": "export:TypePresentation",
+      "since": 15
     },
     {
       "key": "export:UnobservedPopulations",
@@ -1906,6 +1926,54 @@
     {
       "key": "member:ChangesTail.settled",
       "since": 0
+    },
+    {
+      "key": "member:ColumnHint.cell",
+      "since": 15
+    },
+    {
+      "key": "member:ColumnHint.description",
+      "since": 15
+    },
+    {
+      "key": "member:ColumnHint.id",
+      "since": 15
+    },
+    {
+      "key": "member:ColumnHint.path",
+      "since": 15
+    },
+    {
+      "key": "member:ColumnHint.priority",
+      "since": 15
+    },
+    {
+      "key": "member:ColumnHint.title",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.message",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.path",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.reason",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.status",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.time",
+      "since": 15
+    },
+    {
+      "key": "member:ConditionsHint.type",
+      "since": 15
     },
     {
       "key": "member:Connection.Client",
@@ -5132,6 +5200,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourceType.presentation",
+      "since": 15
+    },
+    {
       "key": "member:ResourceType.queryDimensions",
       "since": 0
     },
@@ -5770,6 +5842,38 @@
     {
       "key": "member:TypeOverlay.Validation",
       "since": 0
+    },
+    {
+      "key": "member:TypePresentation.columns",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.conditionsField",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.createdField",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.group",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.list",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.readOnlyPaths",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.statusField",
+      "since": 15
+    },
+    {
+      "key": "member:TypePresentation.statusRoles",
+      "since": 15
     },
     {
       "key": "member:UnobservedPopulations.holds",
