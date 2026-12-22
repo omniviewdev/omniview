@@ -1,4 +1,4 @@
-import { Stack, Status } from '@omniviewdev/kit';
+import { Stack, Status, StatusMark } from '@omniviewdev/kit';
 import { REPEATED_STARTUP_FAILURE } from './exampleRefinement';
 
 /** A good verdict or outcome: the filled check, pinned to the success colour. */
@@ -63,6 +63,9 @@ export const Refinements = () => (
     </Status>
   </Stack>
 );
+
+/** The glyph alone, for a control that has no room for the word and says it in its own name and tip. */
+export const Mark = () => <StatusMark role="attention" />;
 
 /** A boolean is not a state: it prints as plain words, with no glyph, whatever role it was given. */
 export const BooleanWord = () => <Status role="stopped">No</Status>;

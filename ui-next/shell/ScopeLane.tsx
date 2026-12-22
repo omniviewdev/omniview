@@ -1,4 +1,4 @@
-import { Icon, ScopePicker, Status, Text, tip, useScopePicker } from '@omniviewdev/kit';
+import { Icon, ScopePicker, StatusMark, Text, tip, useScopePicker } from '@omniviewdev/kit';
 import { useId } from 'react';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellLaneFace, ShellScopePicker } from './registration';
@@ -40,7 +40,7 @@ function focusAfterPicker(anchor: HTMLElement): void {
   restoreFocus({ element: null });
 }
 
-/** A native button with the scope value and its status, opening the shared picker. */
+/** A native button with the scope value and the glyph of its status, opening the shared picker. The word of the status is in the button's name, its tip and the live region, and is never drawn: the lane has no room for it. */
 function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
   const { triggerProps, popupProps } = useScopePicker(picker, picker.onOpen);
 
@@ -65,11 +65,7 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
         <span className={styles.what} aria-live="polite" data-shell-part="scopeFaceLive">
           {state === undefined ? '' : `${face.text}: ${state.word}`}
         </span>
-        {state === undefined ? null : (
-          <Status role={state.role} data-shell-part="scopeFaceState">
-            {state.word}
-          </Status>
-        )}
+        {state === undefined ? null : <StatusMark role={state.role} data-shell-part="scopeFaceState" data-scope-state={state.word} />}
         <span className={styles.chevron}>
           <Icon name="chevron-down" size={12} />
         </span>
@@ -116,8 +112,10 @@ export function ScopeLane({ label, faces }: ScopeLaneProps) {
     return null;
   }
 
+  // One track for each face and each cue, in the order they are drawn (ScopeLane.module.css, `.lane`).
+  const columns = faces.map(({ cue }) => (cue !== undefined && cue !== '' ? 'var(--_face) var(--_cue)' : 'var(--_face)')).join(' ');
   return (
-    <div className={styles.lane} role="group" aria-label={label} data-shell-part="lane">
+    <div className={styles.lane} style={{ '--_columns': columns }} role="group" aria-label={label} data-shell-part="lane">
       {faces.map((face) => (
         <LaneFace key={face.label} face={face} />
       ))}

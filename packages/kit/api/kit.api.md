@@ -5082,6 +5082,14 @@ export type StatusCell = {
     readonly tip?: string;
 };
 
+// @public
+export function StatusMark(input: StatusMarkProps): JSX.Element;
+
+// @public (undocumented)
+export type StatusMarkProps = {
+    readonly role: StatusRole;
+} & DataAttributes;
+
 // Warning: (ae-forgotten-export) The symbol "StatusWord" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)

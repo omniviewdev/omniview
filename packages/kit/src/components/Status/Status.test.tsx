@@ -341,6 +341,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
     words: ['Failed', 'Startup keeps failing', 'Restart needed', 'Retry stalled'],
     glyphs: ['status-error', 'status-error', 'status-error', 'status-error'],
   },
+  Mark: { words: [], glyphs: ['status-warning'] },
   BooleanWord: { words: ['No'], glyphs: [] },
 };
 

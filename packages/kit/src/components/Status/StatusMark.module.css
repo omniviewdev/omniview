@@ -1,0 +1,10 @@
+@layer ov.components {
+  /* The box is the glyph's: 16 px in any row, whatever the row gives up. */
+  .root {
+    display: inline-grid;
+    flex: 0 0 16px;
+    place-items: center;
+    inline-size: 16px;
+    block-size: 16px;
+  }
+}
