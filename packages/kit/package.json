@@ -77,7 +77,7 @@
     "build:checked": "node scripts/generate.ts && node scripts/build.ts --check && node scripts/check-dist.ts",
     "build:generated": "node scripts/build.ts --check && node scripts/check-dist.ts",
     "typecheck": "node scripts/build-declarations.ts --check",
-    "lint:css": "stylelint --cache --cache-strategy content --cache-location .tool-cache/stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
+    "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
     "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json && api-extractor run --config api-extractor.tree.json",
     "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json && api-extractor run --local --config api-extractor.tree.json",

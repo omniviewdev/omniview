@@ -117,12 +117,33 @@ const clipsText = (rule) => rule.some((node) => node.type === 'decl' && (
   || (node.prop === 'clip-path' && node.value.trim() === 'inset(50%)')
   || (node.prop === 'clip' && /^rect\(0(?:px)?[ ,]/.test(node.value.trim()))));
 
-// (ii) A page places its content with layout parts: no negative margin, no `calc(100% - Npx)`, no literal padding.
+// A kit part's own element is reached by its hook, and its grid rows are the part's: a consumer that sets them breaks when the part places its lanes (a DataView
+// table stood at the bottom of its panel). A compound with a class is the author's own element, which the author may lay out: a kit class cannot be named from outside.
+const PART_HOOK = /\[data-ov-(?:part|state|view|footless|block)(?![\w-])/;
+const ROW_LANES = /^(?:grid|grid-template|grid-template-rows|grid-template-areas|grid-area|grid-row|grid-row-start|grid-row-end|grid-auto-rows|grid-auto-flow)$/;
+
+const selectsPart = (selector) => {
+  const subject = (compounds(selector).pop() ?? '').replace(/:(?:has|not)\([^)]*\)/g, '');
+  return PART_HOOK.test(subject) && !/\.[A-Za-z_-]/.test(subject.replace(/\[[^\]]*\]/g, ''));
+};
+
+// The rule a declaration styles: its parent, or the rule around the at-rules it is nested in.
+const ruleOf = (decl) => {
+  let node = decl.parent;
+  while (node && node.type !== 'rule') {
+    node = node.parent;
+  }
+
+  return node;
+};
+
+// (ii) A page places its content with layout parts: no negative margin, no `calc(100% - Npx)`, no literal padding, no grid rows on a part's element.
 const pageName = 'ov/page-layout';
 const pageMessages = ruleMessages(pageName, {
   negativeMargin: (value) => `Negative margin (${value}). Place content with a layout part (Stack, ViewFrame, DataView) instead of pulling it out of its box; rows whose own padding carries the content edge go in <Stack bleed>.`,
   subtractedSize: (value) => `${value} sizes a box by subtracting another's inset. Let the layout part own the inset (a padding in the part, a flex or grid track).`,
   literalPadding: (value) => `Literal padding (${value}). Use a spacing token, or a layout part's pad.`,
+  partRows: (prop, selector) => `${prop} on ${selector} sets the grid rows of a kit part. DataView and ViewFrame own their lanes: remove the declaration and pass content through their props. An element of your own is selected by its class.`,
 });
 const page = (primary) => (root, result) => {
   if (!validateOptions(result, pageName, { actual: primary })) {
@@ -135,7 +156,10 @@ const page = (primary) => (root, result) => {
       return;
     }
 
-    if (/^margin/.test(decl.prop) && /(?:^|[\s(])-(?:\d|\.\d|1\s*\*|var\()|calc\(\s*-/.test(value)) {
+    const part = ROW_LANES.test(decl.prop) ? ruleOf(decl)?.selectors.find(selectsPart) : undefined;
+    if (part !== undefined) {
+      report({ ruleName: pageName, result, node: decl, message: pageMessages.partRows(decl.prop, part) });
+    } else if (/^margin/.test(decl.prop) && /(?:^|[\s(])-(?:\d|\.\d|1\s*\*|var\()|calc\(\s*-/.test(value)) {
       report({ ruleName: pageName, result, node: decl, message: pageMessages.negativeMargin(value) });
     } else if (/^(?:(?:min-|max-)?(?:width|height|inline-size|block-size))$/.test(decl.prop) && /calc\(\s*100%\s*-/.test(value)) {
       report({ ruleName: pageName, result, node: decl, message: pageMessages.subtractedSize(value) });

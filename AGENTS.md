@@ -38,3 +38,8 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 - Work in a worktree under `../worktrees/`. The owner's checkout is read-only.
 - No CPU burners on the host; load goes inside a `--cpus 2` container. Stop processes by recorded pid, never by pattern.
 - Go commands: `GOWORK=off GOTOOLCHAIN=local`. Bindings: `task bindings` only.
+
+## Lint and layout
+- A new JS/TS rule goes in oxlint (`.oxlintrc.json`; layout rules in its JS plugin `scripts/ui-audit/layout.mjs`), a CSS rule in the stylelint plugin `packages/kit/stylelint/layout.mjs`: no new ESLint rule or linter when these can express it.
+- A recurring layout bug gets a narrow rule in that existing plugin, with a failing and a passing test case.
+- Host CSS never sets grid rows on a kit part (`ov/page-layout`); a panel or list geometry check covers ONE row as well as many, because overflow hides a misplaced lane.
