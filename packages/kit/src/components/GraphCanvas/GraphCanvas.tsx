@@ -30,7 +30,7 @@ import { reducedMotion, useGraphMotionAllowed } from './motionGate';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { flowRows, graphRows } from './rows';
 import { DRAW_LIMIT, EDGE_LIMIT, isOverloaded, NODE_LIMIT, orderedGroups, type ShapedGraph, closeOpening, type GraphOpening } from './shape';
-import type { GraphStatus } from './status';
+import { nodeStatus, type GraphStatus } from './status';
 import type { CanvasEdge, GraphCanvasProps, GraphGroup, GraphLegendEntry, GraphReductions, GraphView, GraphViewport } from './types';
 import { useChipCadence } from './useChipCadence';
 import { useGraphMotion } from './useGraphMotion';
@@ -1032,6 +1032,12 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   const wasOverloaded = useRef(overloaded);
   const focusWithin = useRef(false);
   const revealRequest = useRef<string | true | undefined>(undefined);
+  // The failing member of a stack being opened, waiting to be drawn. Whatever the person does next drops it, so that a late layout moves neither the camera nor the keyboard's words.
+  const revealFailing = useRef<{ readonly stack: string; readonly member: string } | undefined>(undefined);
+  const dropReveal = () => {
+    revealFailing.current = undefined;
+  };
+
   const changeView = (next: GraphView, reduction?: ListTarget) => {
     if (!canChangeView || next === view) {
       return;
@@ -1039,6 +1045,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 
     // A controlled view can switch after the next observation. Keep the original that was requested.
     const ask = reduction !== 'waiting' ? reduction : waiting?.first === undefined ? undefined : { waiting: waiting.first };
+    dropReveal();
     requested.current = ask ?? next;
     setAsked(ask);
     if (localView) {
@@ -1128,6 +1135,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // Close what was opened. The focus goes to the card the originals fold into.
   const restack = ({ id, target }: Restack) => {
     box.current?.focus({ preventScroll: true });
+    dropReveal();
     revealRequest.current = focusId;
     setFocusState(target);
     setFocusEdge(undefined);
@@ -1148,6 +1156,24 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
   }
 
+  // The member of a stack to show when it opens: the first that is failing by its status, an error before a warning. Shaping does not read status, so such a member is folded with the rest.
+  const failingMember = (members: readonly string[]): string | undefined => {
+    let attention: string | undefined;
+    for (const id of members) {
+      const node = (originals ?? model.byId).get(id);
+      const role = node === undefined ? undefined : nodeStatus(node)?.role;
+      if (role === 'error') {
+        return id;
+      }
+
+      if (role === 'attention') {
+        attention ??= id;
+      }
+    }
+
+    return attention;
+  };
+
   const openFold = (id: string): boolean => {
     const members = foldMembers(shaped, id);
     if (members === undefined) {
@@ -1155,8 +1181,16 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
 
     const group = shaped?.groupForSummary.get(id);
-    revealRequest.current = group === undefined ? id : undefined;
-    rememberFocus(id);
+    const failing = group === undefined ? failingMember(members) : undefined;
+    revealRequest.current = group === undefined && failing === undefined ? id : undefined;
+    // The keyboard goes to it, and the camera follows once the stack is drawn open.
+    revealFailing.current = failing === undefined ? undefined : { stack: id, member: failing };
+    if (failing === undefined) {
+      rememberFocus(id);
+    } else {
+      setFocusState(failing);
+    }
+
     setFocusEdge(undefined);
     if (group !== undefined) {
       changeGroup(group, false);
@@ -1168,6 +1202,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   };
 
   const select = (id: string | undefined) => {
+    dropReveal();
     if (id !== undefined) {
       // A press may straddle an observation that has already unfolded its target.
       if (shaped !== undefined && view === 'graph' && (!placed?.byId.has(dockOwner(shaped, id) ?? id) || openFold(id))) {
@@ -1193,6 +1228,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       return;
     }
 
+    dropReveal();
     if (id !== undefined) {
       if (view === 'list') {
         revealRequest.current = true;
@@ -1483,6 +1519,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
 
   const cameraKey = useRef(fitKey);
   const resetCamera = useEffectEvent(() => {
+    dropReveal();
     const next = desired.current;
     const keep = cameraKey.current === fitKey && !controlled;
     cameraKey.current = fitKey;
@@ -1572,6 +1609,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   };
 
   const preview = (next: GraphViewport, wheelZoom = false) => {
+    dropReveal();
     cancelGlide.current?.();
     cancelGlide.current = undefined;
     gliding.current = undefined;
@@ -1648,6 +1686,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     };
   });
   const glide = (to: GraphViewport, moved = true) => {
+    dropReveal();
     if (!animate || reducedMotion() || typeof requestAnimationFrame !== 'function') {
       setView(to, true, moved);
       return;
@@ -1785,6 +1824,19 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   // Only a deliberate return from the list or an opening can reveal a new target.
   // A live observation moving a card must never steal the camera.
   const revealOpened = useEffectEvent(() => {
+    const failing = revealFailing.current;
+    if (failing !== undefined && view === 'graph' && measured && placed !== undefined && !placed.byId.has(failing.stack)) {
+      revealFailing.current = undefined;
+      // The host can move the keyboard without the canvas hearing of it, with a selection of its own.
+      if (focusState === failing.member && !interacting()) {
+        const target = placed.byId.get(shaped?.holder.get(failing.member) ?? failing.member);
+        if (target !== undefined) {
+          reveal(target.box);
+          announce(target.id);
+        }
+      }
+    }
+
     const request = revealRequest.current;
     if (request === undefined || view !== 'graph' || !measured) {
       return;
@@ -1799,7 +1851,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
     }
   });
   useLayoutEffect(() => {
-    if (revealRequest.current === undefined || view !== 'graph' || !measured) {
+    if ((revealRequest.current === undefined && revealFailing.current === undefined) || view !== 'graph' || !measured) {
       return undefined;
     }
 
@@ -1816,6 +1868,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   }, [view, measured, focusId, placed]);
 
   const moveFocus = (id: string | undefined) => {
+    dropReveal();
     if (id === undefined) {
       return;
     }
@@ -1831,6 +1884,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
   };
 
   const moveFocusToEdge = (id: string | undefined) => {
+    dropReveal();
     if (id === undefined || focusId === undefined) {
       return;
     }
@@ -2167,6 +2221,7 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
       setHover(id === undefined ? undefined : { kind: 'node', id });
     },
     viewport: (next: GraphViewport) => {
+      dropReveal();
       setView(next, true);
     },
   };
@@ -2294,6 +2349,10 @@ function ReadyBody({ canvas, label, root }: { readonly canvas: ReadyProps; reado
         onBlur={(event) => {
           if (event.target === event.currentTarget || event.target.getAttribute('data-ov-part') === 'frame-toggle') {
             focusWithin.current = false;
+            if (event.target === event.currentTarget) {
+              dropReveal();
+            }
+
             if (interacting()) {
               return;
             }

@@ -3,7 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { Badge } from '../Badge';
 import { Icon } from '../Icon';
 import { KindTile } from '../KindTile';
-import { MiddleEllipsis } from '../MiddleEllipsis';
+import { EllipsisName } from '../MiddleEllipsis/MiddleEllipsis';
 import { worstStatusRole, type StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
@@ -203,7 +203,7 @@ function MemberGrid({ members }: { readonly members: readonly CanvasNode[] }) {
         key={member.id}
         className={styles.cell}
         data-ov-member={member.id}
-        data-ov-activity={member.activity}
+        data-ov-activity={blockTone(member.activity, status?.role)}
         data-ov-state={member.state}
         {...dataAttributes(tip(status === undefined ? description : `${description}, ${nodeStatusLabel(status)}`))}
       />,
@@ -303,7 +303,8 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               <Art icon={node.icon} node={node} small={small} inGap={inGap} onImageError={onImageError} />
               <span className={styles.words}>
                 <span className={styles.name}>
-                  <MiddleEllipsis tail={small ? 4 : 6} {...dataAttributes(tip(!stack && name !== node.label ? name : undefined))}>{stack ? title : node.label}</MiddleEllipsis>
+                  {/* Where the card has a hover card, that is titled with the full name: the name has no tip of its own there, and `data-ov-name` is what a card with nothing else says. */}
+                  <EllipsisName tail={small ? 4 : 6} clipTip={!hover} {...dataAttributes(hover ? { 'data-ov-name': name } : tip(!stack && name !== node.label ? name : undefined))}>{stack ? title : node.label}</EllipsisName>
                 </span>
                 {full && !small && observation !== null ? <span className={styles.meta}>{observation}{detailLine}</span> : detailLine}
               </span>

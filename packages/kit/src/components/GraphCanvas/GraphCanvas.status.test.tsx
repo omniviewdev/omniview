@@ -3,6 +3,7 @@ import { Profiler } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
+import * as outlines from './boundaryRuns';
 import * as layouts from './layout';
 import * as routing from './route';
 import * as shapes from './shape';
@@ -405,5 +406,49 @@ describe('the marks of the overview while the picture zooms', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const POOL = Array.from({ length: 14 }, (_, index) => `unit-${String(index).padStart(2, '0')}`);
+  const pool = (failing: Partial<CanvasNode>) => [node('root'), ...POOL.map((id, index) => node(id, index === 13 ? failing : { status: { role: 'healthy', label: 'Ready' } }))];
+  const POOL_EDGES = POOL.map((id) => edge('root', id, { role: 'hierarchy' }));
+  const FAILED = { status: { role: 'error', label: 'Cannot start' } } as const;
+
+  it('colours a member square of a stack by the member status, as it does by its activity', () => {
+    const nodes = pool(FAILED).map((each) => each.id === 'unit-00' ? { ...each, status: { role: 'attention', label: 'Degraded' } as const } : each);
+    render(<GraphCanvas {...FLOW} nodes={nodes} edges={POOL_EDGES} centreId="root" onSelect={vi.fn()} />);
+    const square = (id: string) => drawing().querySelector(`[data-ov-member="${id}"]`)!.getAttribute('data-ov-activity');
+    expect([square('unit-00'), square('unit-01'), square('unit-13')]).toEqual(['attention', 'healthy', 'error']);
+  });
+
+  it('brings a member that is failing by status into view when its stack is opened', async () => {
+    const { viewport: _, ...uncontrolled } = FLOW;
+    render(<GraphCanvas {...uncontrolled} nodes={pool(FAILED)} edges={POOL_EDGES} centreId="root" onSelect={vi.fn()} />);
+    const graph = drawing();
+    fireEvent.click(graph, { detail: 0 });
+    fireEvent.keyDown(graph, { key: 'n' });
+    await act(async () => {
+      fireEvent.keyDown(graph, { key: 'Enter' });
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      const card = graph.querySelector<HTMLElement>('[data-ov-form="card"][data-ov-id="unit-13"]')!;
+      const [k = NaN, x = NaN, y = NaN] = /matrix\(([^,]+),[^,]+,[^,]+,[^,]+,([^,]+),([^)]+)\)/u.exec(graph.querySelector<HTMLElement>('[data-ov-camera]')!.style.transform)!.slice(1).map(Number);
+      const of = (name: string) => parseFloat(card.style.getPropertyValue(name));
+      expect(x + k * of('--_x')).toBeGreaterThanOrEqual(0);
+      expect(x + k * (of('--_x') + of('--_width'))).toBeLessThanOrEqual(800);
+      expect(y + k * of('--_y')).toBeGreaterThanOrEqual(0);
+      expect(y + k * (of('--_y') + of('--_height'))).toBeLessThanOrEqual(500);
+    });
+  });
+
+  it('places no boundary tag again for a change of status alone', () => {
+    const boundaries = [{ id: 'team', label: 'Team', kind: 'ownership', hue: 'purple', memberIds: ['unit-00', 'unit-01'] }] as const;
+    const props = { ...FLOW, edges: POOL_EDGES, centreId: 'root', boundaries, onSelect: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={pool(FAILED)} />);
+    const placed = vi.spyOn(outlines, 'placeBoundaries');
+    rerender(<GraphCanvas {...props} nodes={pool({ status: { role: 'attention', label: 'Degraded' } })} />);
+    expect(placed).not.toHaveBeenCalled();
+    placed.mockRestore();
   });
 });
