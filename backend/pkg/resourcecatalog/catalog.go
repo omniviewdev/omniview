@@ -32,7 +32,16 @@ type Catalog struct {
 	connections map[connectionSlot]*Snapshot
 	policy      Policy
 	sequence    uint64
+	resolved    Resolved
 }
+
+// Resolved is told of each resolution of a representation's schema that is published: the schema, or nil when the
+// resolution failed or the target has none. It is called under no lock of the catalog, before any waiter of the
+// resolution has its answer.
+type Resolved func(key ConnectionKey, resourceType, representation string, schema *Schema)
+
+// OnResolved sets who is told. It is set before the catalog is used.
+func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
 
 type connectionSlot struct{ pluginID, connection string }
 
@@ -97,11 +106,6 @@ type Entry struct {
 	held                                         *Document
 	latest                                       string
 	latestAt                                     time.Time
-
-	// known and schema are what the last resolution said of the target's schema, at any age: that it is schema (which
-	// holds held), or, with a nil schema, that the target has none. Held answers from them.
-	known  bool
-	schema *Schema
 }
 
 type resolutionFlight struct {
@@ -247,24 +251,27 @@ func (c *Catalog) retireEntryLocked(e *Entry) {
 		c.store.release(e.held)
 		e.held = nil
 	}
-	e.known, e.schema = false, nil
 }
 
-// Held is what the catalog already holds of the schema of one representation of a type, and makes no call of the
-// provider. The boolean says that a resolution of this connection answered: with the schema, or with a nil schema when
-// the type has none. The answer is the last resolution's, however old: a reader that must have a current one resolves.
-func (c *Catalog) Held(key ConnectionKey, resourceType string, representation resourcev2.Representation) (*Schema, bool) {
+// Held is the schema of one representation of a type that the catalog can still answer with, and makes no call of the
+// provider. It is nil unless a resolution under this catalog revision, this authority and the target contract of
+// descriptor found the schema, and that answer is still fresh. A resolution that failed since answers nil.
+func (c *Catalog) Held(key ConnectionKey, revision, authority string, descriptor *resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.connections[connectionSlot{key.PluginID, key.Connection}]
-	if s == nil || s.key != key {
-		return nil, false
+	if s == nil || s.key != key || s.revision != revision {
+		return nil
 	}
-	e := s.entries[[2]string{resourceType, representation.ID}]
-	if e == nil || e.RepresentationRevision != representation.Revision || !e.known {
-		return nil, false
+	e := s.entries[[2]string{descriptor.Type, representation.ID}]
+	if e == nil || e.authority != authority || e.RepresentationRevision != representation.Revision || !sameTargetContract(e.Descriptor, *descriptor) {
+		return nil
 	}
-	return e.schema, true
+	cached := e.outcome
+	if cached == nil || cached.err != nil || cached.version != s.version || time.Since(cached.observed) >= Freshness {
+		return nil
+	}
+	return cached.result.Schema
 }
 
 func (c *Catalog) retireLocked(s *Snapshot) {
@@ -572,12 +579,14 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	result, err := e.resolve(ctx, resolve, fetch)
 	c := e.snapshot.catalog
 	c.mu.Lock()
+	published := false
 	if !e.active || e.snapshot.retired || e.flight != flight || flight.waiters == 0 || ctx.Err() != nil {
 		if result.Schema != nil {
 			c.store.release(result.Schema.Document)
 		}
 		result, err = Resolution{}, resetRequired()
 	} else {
+		published = true
 		c.sequence++
 		result.Observation = strconv.FormatUint(c.sequence, 10)
 		e.latest = result.Observation
@@ -589,8 +598,6 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 		if result.Schema != nil {
 			e.held = result.Schema.Document
 		}
-		e.schema = result.Schema
-		e.known = err == nil && (result.Schema != nil || result.Binding.State == schemaStateAbsent)
 		// Binding states are observations; transient provider/capacity errors are not.
 		if err == nil || result.Binding.State == schemaStateUnavailable || isDeterministic(err) {
 			e.outcome = &resolutionOutcome{version: flight.version, result: result, err: err, observed: time.Now()}
@@ -600,8 +607,15 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	if e.flight == flight {
 		e.flight = nil
 	}
-	close(flight.done)
 	c.mu.Unlock()
+	if published && c.resolved != nil && e.Representation != "" {
+		schema := result.Schema
+		if err != nil {
+			schema = nil
+		}
+		c.resolved(e.snapshot.key, e.Type, e.Representation, schema)
+	}
+	close(flight.done)
 	flight.cancel()
 }
 

@@ -1,4 +1,5 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
+import { useResourceTypesAs } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceTypesAs';
 import { useBindingAs } from '../../../packages/omniviewdev-runtime/src/viewdata/useBinding';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { registerPluginScripts, unregisterPluginScripts } from './attribution';
@@ -175,7 +176,9 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   const telemetry: typeof Runtime.telemetry = () => handle;
   // The plugin of a graph binding is the one this bundle was loaded for, wherever in the window its code runs. Every other source reads as the shared hook reads it.
   const useBinding: typeof Runtime.useBinding = (binding, projection) => useBindingAs(pluginID, binding, projection);
-  return Object.freeze({ ...runtime, callAction, runAction, telemetry, useBinding });
+  // A catalog holds how every type of a plugin reads, so a page reads its own plugin's, whichever it names.
+  const useResourceTypes: typeof Runtime.useResourceTypes = ({ route, enabled }) => useResourceTypesAs(pluginID, { route, enabled });
+  return Object.freeze({ ...runtime, callAction, runAction, telemetry, useBinding, useResourceTypes });
 }
 
 /**

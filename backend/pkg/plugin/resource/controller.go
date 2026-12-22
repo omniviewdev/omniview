@@ -217,6 +217,10 @@ type controller struct {
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map
+	// presented holds, for each route and type, what windows were served of the type's presentation. presentationMu
+	// guards it, and is taken after pluginsMu.
+	presentationMu sync.Mutex
+	presented      map[schemaRoute]map[string]hintRecord
 
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
@@ -351,6 +355,7 @@ func NewController(
 		return c.pluginStoreFn(pluginID)
 	})
 	c.sources = newSourceCoordinator(c)
+	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
 	c.scopeWatches = newScopeValuesWatches(c)

@@ -2,11 +2,15 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +18,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -21,6 +29,7 @@ import (
 // presentationDocument describes every field the hints of these tests name. spec.pin and spec.code are the two innocent
 // names that a marked document declares secret.
 const presentationDocument = `{"type":"object","properties":{
+	"labels":{"type":"object","additionalProperties":{"type":"string"}},
 	"metadata":{"type":"object","properties":{"madeAt":{"type":"string","format":"date-time"}}},
 	"data":{"type":"object","properties":{"mode":{"type":"string"}}},
 	"spec":{"type":"object","properties":{"size":{"type":"integer"},"apiToken":{"type":"string"}%s}},
@@ -69,25 +78,32 @@ func presentedType(name string, p *resource.TypePresentation) resource.ResourceT
 
 // presentationFixture is one plugin of one type per document. It counts the calls for a schema.
 type presentationFixture struct {
-	ctrl     *controller
-	provider *mockProvider
-	declared []resource.ResourceType
-	calls    *atomic.Int64
+	ctrl      *controller
+	emitter   *recordingEmitter
+	provider  *mockProvider
+	declared  []resource.ResourceType
+	documents map[string]string
+	revision  string
+	failure   error
+	calls     *atomic.Int64
 }
 
 func newPresentationFixture(t *testing.T, documents map[string]string, types ...resource.ResourceType) *presentationFixture {
 	t.Helper()
-	ctrl, _ := newTestControllerWithEmitter(t)
-	f := &presentationFixture{ctrl: ctrl, declared: types, calls: &atomic.Int64{}}
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	f := &presentationFixture{ctrl: ctrl, emitter: emitter, declared: types, documents: documents, revision: "r1", calls: &atomic.Int64{}}
 	f.provider = &mockProvider{
 		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 			catalog := canonicalTestCatalog("proof", "unused")
-			catalog.Types = f.declared
+			catalog.Types, catalog.Revision = f.declared, f.revision
 			return catalog, nil
 		},
 		ResolveSchemaFunc: func(_ context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error) {
 			f.calls.Add(1)
-			if document, ok := documents[request.Type]; ok {
+			if f.failure != nil {
+				return resource.SchemaBinding{}, f.failure
+			}
+			if document, ok := f.documents[request.Type]; ok {
 				return inlineSchemaBinding(document), nil
 			}
 			return resource.SchemaBinding{State: "absent"}, nil
@@ -95,6 +111,19 @@ func newPresentationFixture(t *testing.T, documents map[string]string, types ...
 	}
 	registerMockPlugin(ctrl, "p1", f.provider)
 	return f
+}
+
+// signals is what the host told every window about presentations, as each window reads it.
+func (f *presentationFixture) signals(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, event := range f.emitter.EventsWithKey("resource/catalog/presentation") {
+		require.Len(t, event.Data, 1)
+		encoded, err := json.Marshal(event.Data[0])
+		require.NoError(t, err)
+		out = append(out, string(encoded))
+	}
+	return out
 }
 
 func (f *presentationFixture) catalog(t *testing.T) resource.Catalog {
@@ -177,30 +206,63 @@ func TestConditionsWithoutTheirTypeOrStatusAreDroppedWhole(t *testing.T) {
 	assert.Equal(t, 1, after.Dropped.Presentation)
 }
 
-func TestATypeWithNoSchemaKeepsTheHintsThatPassTheNameRules(t *testing.T) {
-	declared := declaredPresentation(column("size", "spec", "size"), column("secret", "spec", "clientSecret"))
-	want := declaredPresentation(column("size", "spec", "size"))
+func TestATypeWithNoSchemaHasNoHintThatNamesAValue(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	f := newPresentationFixture(t, nil, presentedType("widgets", declared))
+	f.readSchema(t, "widgets")
 
-	t.Run("once a read has found none", func(t *testing.T) {
-		f := newPresentationFixture(t, nil, presentedType("widgets", declared))
-		assert.Empty(t, presentationOf(t, f.catalog(t), "widgets").Columns, "the host does not know yet that there is none")
-		f.readSchema(t, "widgets")
-		assert.Equal(t, want, presentationOf(t, f.catalog(t), "widgets"))
-	})
-
-	t.Run("at once for a plugin that resolves no schema", func(t *testing.T) {
-		f := newPresentationFixture(t, nil, presentedType("widgets", declared))
-		registerMockPlugin(f.ctrl, "p1", &schemalessProvider{f.provider})
-		assert.Equal(t, want, presentationOf(t, f.catalog(t), "widgets"))
-		require.Zero(t, f.calls.Load())
-	})
+	assert.Equal(t, withheld(declared), presentationOf(t, f.catalog(t), "widgets"), "a name alone does not say that a value is no secret")
 }
 
-// schemalessProvider states what it can do, and resolving a schema is not among it.
-type schemalessProvider struct{ *mockProvider }
+func TestAHintPointsOnlyAtADeclaredScalar(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"), column("spec", "spec"), column("list", "status", "conditions"), column("entry", "labels", "app"))
+	declared.CreatedField = resource.FieldPath{"metadata"}
+	declared.StatusField = resource.FieldPath{"status"}
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+	f.readSchema(t, "widgets")
 
-func (*schemalessProvider) Features(context.Context) (resource.FeatureSet, error) {
-	return resource.FeatureSet{}, nil
+	served := presentationOf(t, f.catalog(t), "widgets")
+	assert.Equal(t, []resource.ColumnHint{column("size", "spec", "size")}, served.Columns, "an object would carry every member of it, secret ones too")
+	assert.Empty(t, served.CreatedField)
+	assert.Empty(t, served.StatusField)
+}
+
+func TestConditionsNeedAListWhoseItemsAreAllDescribedAlike(t *testing.T) {
+	item := `{"type":"object","properties":{"type":{"type":"string"},"status":{"type":"string"},"reason":{"type":"object"},"message":{"type":"string"}}}`
+	for name, tc := range map[string]struct {
+		conditions string
+		want       *resource.ConditionsHint
+	}{
+		"a member that is no scalar goes": {
+			conditions: `{"type":"array","items":` + item + `}`,
+			want:       &resource.ConditionsHint{Path: resource.FieldPath{"status", "conditions"}, Type: "type", Status: "status", Message: "message"},
+		},
+		"a list whose first item is described apart": {
+			conditions: `{"type":"array","prefixItems":[` + item + `],"items":` + item + `}`,
+			want:       nil,
+		},
+		"no list": {conditions: item, want: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			document := `{"type":"object","properties":{"status":{"type":"object","properties":{"conditions":` + tc.conditions + `}}}}`
+			f := newPresentationFixture(t, map[string]string{"widgets": document}, presentedType("widgets", declaredPresentation()))
+			f.readSchema(t, "widgets")
+
+			assert.Equal(t, tc.want, presentationOf(t, f.catalog(t), "widgets").ConditionsField)
+		})
+	}
+}
+
+func TestATypeWithASensitiveHistoryHasNoHintThatNamesAValue(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	sensitive := presentedType("widgets", declared)
+	sensitive.History = &resource.HistoryPolicy{Sensitive: true}
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, sensitive)
+	f.readSchema(t, "widgets")
+
+	served := f.catalog(t)
+	assert.Equal(t, withheld(declared), presentationOf(t, served, "widgets"))
+	assert.Equal(t, 1, served.Dropped.Presentation)
 }
 
 func TestAHeldSchemaOfAnOlderRepresentationRevisionServesNoHint(t *testing.T) {
@@ -215,7 +277,163 @@ func TestAHeldSchemaOfAnOlderRepresentationRevisionServesNoHint(t *testing.T) {
 	assert.Equal(t, withheld(declared), presentationOf(t, f.catalog(t), "widgets"))
 }
 
-func TestABlockOutsideItsBoundsIsDroppedAndItsTypeKept(t *testing.T) {
+// The hints are served from a schema that the host would still act on: read under this catalog revision, and fresh.
+func TestAHeldSchemaThatIsNoLongerCurrentServesNoHint(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	for name, change := range map[string]func(t *testing.T, f *presentationFixture){
+		"it is older than a schema stays fresh": func(*testing.T, *presentationFixture) { time.Sleep(resourcecatalog.Freshness) },
+		"the catalog moved to another revision": func(_ *testing.T, f *presentationFixture) { f.revision = "r2" },
+		"the read after it failed": func(t *testing.T, f *presentationFixture) {
+			time.Sleep(resourcecatalog.Freshness)
+			f.failure = errors.New("no schema today")
+			_, _ = f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "widgets"))
+			require.EqualValues(t, 2, f.calls.Load())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+				f.readSchema(t, "widgets")
+				require.Equal(t, declared, presentationOf(t, f.catalog(t), "widgets"))
+
+				change(t, f)
+
+				assert.Equal(t, withheld(declared), presentationOf(t, f.catalog(t), "widgets"))
+			})
+		})
+	}
+}
+
+func TestAWindowIsToldWhenAHintItWasServedNoLongerHolds(t *testing.T) {
+	const (
+		added     = `{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":false}`
+		withdrawn = `{"pluginId":"p1","connectionId":"conn-1","type":"widgets","withdrawn":true}`
+	)
+	declared := declaredPresentation(column("size", "spec", "size"))
+	serve := func(t *testing.T) *presentationFixture {
+		t.Helper()
+		f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+		f.catalog(t)
+		require.Empty(t, f.signals(t))
+		f.readSchema(t, "widgets")
+		require.Equal(t, []string{added}, f.signals(t), "a schema read adds hints: the window may show them on its next visit")
+		require.Equal(t, declared, presentationOf(t, f.catalog(t), "widgets"))
+		return f
+	}
+	read := func(f *presentationFixture) {
+		time.Sleep(resourcecatalog.Freshness)
+		_, _ = f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "widgets"))
+	}
+
+	t.Run("not when the schema reads the same", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			read(f)
+			assert.Equal(t, []string{added}, f.signals(t))
+		})
+	})
+	t.Run("that there is more after a catalog read that found the schema too old", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			time.Sleep(resourcecatalog.Freshness)
+			f.catalog(t)
+			read(f)
+			assert.Equal(t, []string{added, added}, f.signals(t))
+		})
+	})
+	t.Run("when the schema changed, after a catalog read that withheld meanwhile", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			time.Sleep(resourcecatalog.Freshness)
+			f.catalog(t)
+			f.documents = map[string]string{"widgets": presentationSchema(true)}
+			read(f)
+			assert.Equal(t, []string{added, withdrawn}, f.signals(t)[:2])
+		})
+	})
+	t.Run("when the schema read fails", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			f.failure = errors.New("no schema today")
+			read(f)
+			assert.Equal(t, []string{added, withdrawn}, f.signals(t))
+		})
+	})
+	t.Run("when a catalog read finds another revision", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			f.revision = "r2"
+			f.catalog(t)
+			assert.Equal(t, []string{added, withdrawn}, f.signals(t))
+		})
+	})
+	t.Run("when another call finds another revision", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := serve(t)
+			f.revision = "r2"
+			_, err := f.ctrl.ResolveTarget(testInvocationContext(), "p1", ResolveTargetRequest{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"})
+			require.NoError(t, err)
+			assert.Equal(t, []string{added, `{"pluginId":"p1","connectionId":"conn-1","withdrawn":true}`}, f.signals(t))
+		})
+	})
+}
+
+// Every way a block leaves the host process: the window's catalog read, the observation that the connection broker hands
+// another plugin and the relay reads, the schema answers, the schema binding, the signal and the log.
+func TestNoServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
+	marked, named := column("pin", "spec", "pin"), column("token", "spec", "apiToken")
+	marked.Title, named.Title = "UNVETTED-MARKED", "UNVETTED-NAMED"
+	declared := declaredPresentation(column("size", "spec", "size"), marked, named)
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(true)}, presentedType("widgets", declared))
+	sink, logger := recordingLogger()
+	f.ctrl.logger = logger
+	route := resource.AccessRoute{Connection: "conn-1"}
+	request := targetedSchemaRequest("conn-1", "widgets")
+	sent := map[string]any{}
+
+	read := func(stage string) {
+		sent[stage+" catalog"] = f.catalog(t)
+		window, err := (&ServiceWrapper{Ctrl: f.ctrl}).Catalog(testInvocationContext(), "p1", resource.CatalogRequest{Route: route})
+		require.NoError(t, err)
+		sent[stage+" window"] = window
+	}
+	read("before")
+
+	editor, err := f.ctrl.ResolveEditorSchema(testInvocationContext(), "p1", request)
+	require.NoError(t, err)
+	sent["editor schema"] = editor
+	binding, err := f.ctrl.ResolveSchema(testInvocationContext(), "p1", request)
+	require.NoError(t, err)
+	sent["schema"] = binding
+	view := viewdata.SchemaBinding{Plugin: "p1", Connection: "conn-1", Type: "widgets"}
+	ctx, err := f.ctrl.schemaViews.Admit(testInvocationContext(), view)
+	require.NoError(t, err)
+	call, ok := invocation.FromContext(ctx)
+	require.True(t, ok)
+	reader, err := f.ctrl.schemaViews.Reader(ctx, access.AudienceOf(call.Principal()), view)
+	require.NoError(t, err)
+	payload, err := reader.Read(ctx)
+	require.NoError(t, err)
+	sent["schema binding"] = payload
+	read("after")
+
+	observed, _, err := f.ctrl.ObserveCatalog(testInvocationContext(), "p1", route)
+	require.NoError(t, err)
+	require.Nil(t, presentationOf(t, observed, "widgets"), "a borrower and an agent draw nothing, so they are sent no block")
+	sent["observation"] = observed
+	sent["signals"] = f.signals(t)
+	sent["log"] = loggedLines(sink)
+
+	for path, answer := range sent {
+		encoded, marshalErr := json.Marshal(answer)
+		require.NoError(t, marshalErr, path)
+		assert.NotContains(t, string(encoded), "UNVETTED", path)
+	}
+}
+
+// A provider inside the host process skips the SDK's decoder, so the host's own check of a decoded block is what
+// refuses one here. A block that a remote plugin sends is the decoder's to drop.
+func TestABlockOutsideItsBoundsThatReachesTheHostDecodedIsDroppedAndItsTypeKept(t *testing.T) {
 	columns := make([]resource.ColumnHint, resource.MaxPresentationColumns+1)
 	for i := range columns {
 		columns[i] = column("c"+strings.Repeat("x", i), "spec", "size")

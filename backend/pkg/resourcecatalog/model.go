@@ -137,6 +137,10 @@ type patternEdge struct {
 	node    NodeID
 }
 
+// Positional says that the node describes items of a list by their position (prefixItems), so that no one schema
+// describes every item of the list.
+func (n *Node) Positional() bool { return n.pointerEdges != nil && n.pointerEdges.prefix != nil }
+
 // Document is one immutable normalized schema document. It is shared by every
 // snapshot whose binding carries byte-identical bytes under the same dialect.
 // Only the build-once caches below change after normalization.

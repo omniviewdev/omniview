@@ -58,13 +58,13 @@ export interface ResourceType {
 }
 /** Plain keys from the root of a record's body: no wildcard, filter or index. */
 export type FieldPath = readonly string[];
-export type CellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
+export type ColumnCellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
 export interface ColumnHint {
   id: string;
   /** Plugin text: render it as text. */
   title: string;
   path: FieldPath;
-  cell: CellKind;
+  cell: ColumnCellKind;
   /** 0 is always shown; 1 is for wide screens. */
   priority: 0 | 1;
   description?: string;
@@ -80,9 +80,10 @@ export interface ConditionsHint {
 }
 /**
  * The presentation of a type, as far as the host may draw it. `columns`, `createdField`, `statusField` and
- * `conditionsField` name values of a record, so the host serves them only when it can tell that the values are not secret:
- * a type with a schema has none until something has read that schema, and they arrive with a later read of the catalog.
- * A missing member has no default.
+ * `conditionsField` name values of a record, so the host serves them only while it can tell that the values are not
+ * secret: from a schema of the type that it read a short time ago. A type with no schema has none. A catalog read before
+ * anything read the schema has none, and a later read may have them. When a hint no longer holds, the window drops it
+ * from the catalog it keeps. A missing member has no default.
  */
 export interface TypePresentation {
   columns?: readonly ColumnHint[];

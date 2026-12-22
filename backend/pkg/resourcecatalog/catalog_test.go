@@ -385,28 +385,44 @@ func TestObserveReconcilesOnlyChangedTargets(t *testing.T) {
 	}
 }
 
-func TestHeldAnswersAtAnyAgeForTheSameConnectionAndRevisionOnly(t *testing.T) {
+func TestHeldAnswersOnlyFromAFreshResolutionOfWhatIsAskedFor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewCatalog(DefaultPolicy())
-		s := c.Observe(key("a"), catalogOf("c1", typeOf("widgets", "r0")))
+		typ := typeOf("widgets", "r0")
+		s := c.Observe(key("a"), catalogOf("c1", typ))
 		representation := resourcev2.Representation{ID: "r0", Revision: "rep/1"}
-		if _, known := c.Held(key("a"), "widgets", representation); known {
+		held := func(connection, revision, authority string, descriptor resourcev2.ResourceType, representation resourcev2.Representation) *Schema {
+			return c.Held(key(connection), revision, authority, &descriptor, representation)
+		}
+		if held("a", "c1", "", typ, representation) != nil {
 			t.Fatal("nothing has been resolved")
 		}
-		schema := resolve(t, entry(t, s, "widgets", "r0"), bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
-		time.Sleep(2 * Freshness)
-		if held, known := c.Held(key("a"), "widgets", representation); !known || held != schema {
-			t.Fatalf("the resolved schema is held past its freshness: %v %v", held, known)
+		e := entry(t, s, "widgets", "r0")
+		schema := resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
+		if held("a", "c1", "", typ, representation) != schema {
+			t.Fatal("the fresh resolution is held")
 		}
-		if _, known := c.Held(key("b"), "widgets", representation); known {
-			t.Fatal("another connection holds nothing")
+		moved := typ
+		moved.IdentityDimensions = []resourcev2.Dimension{{Name: "area"}}
+		for name, other := range map[string]*Schema{
+			"another connection":             held("b", "c1", "", typ, representation),
+			"another catalog revision":       held("a", "c2", "", typ, representation),
+			"another authority":              held("a", "c1", "other", typ, representation),
+			"another target contract":        held("a", "c1", "", moved, representation),
+			"another representation version": held("a", "c1", "", typ, resourcev2.Representation{ID: "r0", Revision: "rep/2"}),
+		} {
+			if other != nil {
+				t.Fatalf("%s holds nothing", name)
+			}
 		}
-		if _, known := c.Held(key("a"), "widgets", resourcev2.Representation{ID: "r0", Revision: "rep/2"}); known {
-			t.Fatal("another revision of the representation holds nothing")
+		time.Sleep(Freshness)
+		if held("a", "c1", "", typ, representation) != nil {
+			t.Fatal("a resolution that is no longer fresh holds nothing")
 		}
-		c.DropConnection("plugin", "a")
-		if _, known := c.Held(key("a"), "widgets", representation); known {
-			t.Fatal("a dropped connection holds nothing")
+		resolve(t, e, bindingFor("widgets", inlineBinding(d2020, `{"type":"object"}`, "")), nil)
+		c.Observe(key("a"), catalogOf("c2", typ))
+		if held("a", "c2", "", typ, representation) != nil {
+			t.Fatal("a resolution under an earlier catalog revision holds nothing")
 		}
 	})
 }

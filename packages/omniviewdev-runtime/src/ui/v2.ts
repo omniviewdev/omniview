@@ -102,7 +102,7 @@ export type {
   SourcePage,
   TypeActionTarget,
   TypePresentation,
-  CellKind,
+  ColumnCellKind,
   ColumnHint,
   ConditionsHint,
   FieldPath,

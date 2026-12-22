@@ -1,4 +1,5 @@
 import type { AccessRoute } from '../../resource/v2/domain';
+import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useResourceCatalog } from './useResourceCatalog';
 
 /**
@@ -12,7 +13,7 @@ import { useResourceCatalog } from './useResourceCatalog';
  */
 export const useResourceType = ({ pluginID, route, type }: { pluginID?: string; route: AccessRoute; type: string }) => {
   const resourceType = useResourceCatalog({
-    pluginID,
+    pluginID: useResolvedPluginId(pluginID),
     route,
     enabled: !!type,
     refresh: 'explicitOnly',

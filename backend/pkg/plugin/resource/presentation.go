@@ -4,22 +4,67 @@ import (
 	"context"
 	"slices"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// A type's presentation is plugin data that chooses what a person sees first, so the catalog the host serves holds of
-// it only what the host may draw. The members that name a value of a record (the columns, the creation time, the status
-// word and the conditions) are served only as far as the host can say that the value is not secret, from what it holds
-// already: reading a catalog makes no call for a schema, because opening a list reads one.
+// A type's presentation is plugin data that chooses what a person sees first, so the catalog the host serves a window
+// holds of it only what the host may draw. The catalog that leaves for anyone else holds none (ObserveCatalog).
+//
+// The members that name a value of a record (the columns, the creation time, the status word and the conditions) are
+// served only while the host can say, from what it holds already, that the value is not secret. Reading a catalog makes
+// no call for a schema, because opening a list reads one.
 //
 //   - A path with a member name that the host's rules hold secret is dropped.
-//   - A type whose schema the host holds keeps a path that the schema describes and does not mark sensitive. A document
-//     that fails the hint gate keeps none.
-//   - A type that has no schema keeps every path that passed the name rules.
-//   - A type whose schema the host has not read keeps none yet. The block gains them when something reads the schema.
+//   - A type whose history is sensitive has none.
+//   - The host must hold the type's schema: read under this catalog revision and authority, and still fresh. A type with
+//     no schema, one not read yet, one read too long ago and one whose last read failed have none.
+//   - The schema's document must pass the hint gate, and must declare the path to a scalar; the conditions' path must be
+//     a list whose items are all described alike.
 //
 // The other members (the status roles, the read-only paths, the group and the list mode) show no value and pass as sent.
+//
+// A window keeps a catalog until something tells it otherwise, so the host does: EventCatalogPresentation.
+
+// EventCatalogPresentation tells every window that the presentation hints of a connection's types changed. It carries
+// no hint: a window reads the catalog again for them.
+const EventCatalogPresentation = "resource/catalog/presentation"
+
+// CatalogPresentationChange is the payload of EventCatalogPresentation.
+type CatalogPresentationChange struct {
+	PluginID     string `json:"pluginId"`
+	ConnectionID string `json:"connectionId"`
+	// Type is the type whose hints changed. Empty is every type of the connection.
+	Type string `json:"type,omitempty"`
+	// Withdrawn says that a hint a window may hold no longer holds: it is to be dropped now. Without it the catalog only
+	// has more to show, which a screen may take on its next visit.
+	Withdrawn bool `json:"withdrawn"`
+}
+
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
+func init() {
+	application.RegisterEvent[CatalogPresentationChange](EventCatalogPresentation)
+}
+
+// hintRecord is what the host knows that windows hold of one type's hints.
+type hintRecord struct {
+	representation string
+	// served says that a window may hold hints that name values, served under revision. It stays until those hints are
+	// withdrawn: a later answer that withheld them took none back.
+	served   bool
+	revision string
+	// current says that the last answer, or a signal since, is up to date with a schema of the type, which document and
+	// root name. A window that was answered without one is told when there is one to read.
+	current  bool
+	document [32]byte
+	root     resourcecatalog.NodeID
+}
+
+func (r *hintRecord) withdraw() {
+	r.served, r.current, r.document, r.root = false, false, [32]byte{}, 0
+}
 
 // presentationNotice is what the log last told of the dropped blocks of a route.
 type presentationNotice struct {
@@ -31,34 +76,22 @@ type presentationNotice struct {
 // type that lost a part in catalog.Dropped. The catalog's own slices and blocks are the plugin's answer, which other
 // readers may share: a block that changes is replaced in a copy.
 func (c *controller) admitPresentations(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog resourcev2.Catalog) resourcev2.Catalog {
-	var (
-		types      []resourcev2.ResourceType
-		resolves   bool
-		asked      bool
-		generation = admission.generation
-	)
+	var types []resourcev2.ResourceType
 	for i := range catalog.Types {
-		declared := catalog.Types[i].Presentation
+		descriptor := &catalog.Types[i]
+		declared := descriptor.Presentation
 		if declared == nil {
 			continue
 		}
 		var (
-			schema *resourcecatalog.Schema
-			known  bool
+			admitted *resourcev2.TypePresentation
+			dropped  bool
 		)
-		if generation != nil {
-			if !asked {
-				resolves, asked = c.resolvesSchemas(ctx, generation), true
-			}
-			switch representation, ok := defaultRepresentation(&catalog.Types[i]); {
-			case !resolves:
-				known = true
-			case ok:
-				key := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: generation.generationID, Connection: route.Connection, Epoch: admission.epoch.Epoch}
-				schema, known = c.schemas.Held(key, catalog.Types[i].Type, representation)
-			}
+		if namesValues(declared) {
+			admitted, dropped = c.presentHints(ctx, pluginID, route, admission, &catalog, descriptor)
+		} else {
+			admitted, dropped = admitPresentation(ctx, declared, nil, false)
 		}
-		admitted, dropped := admitPresentation(ctx, declared, schema, known)
 		if dropped {
 			catalog.Dropped.Presentation++
 		}
@@ -77,18 +110,57 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 	return catalog
 }
 
-// resolvesSchemas says that the plugin can answer for a schema at all. One that cannot has no schema for any type, so
-// none will ever be held. A plugin whose traits cannot be read counts as one that can, which withholds.
-func (c *controller) resolvesSchemas(ctx context.Context, generation *pluginState) bool {
-	c.pluginsMu.RLock()
-	provider := generation.provider
-	c.pluginsMu.RUnlock()
-	if negotiator, ok := provider.(resourcev2.FeatureNegotiator); ok {
-		features, err := negotiator.Features(ctx)
-		return err != nil || features.Has(resourcev2.FeatureSchemaResolver)
+// presentHints admits a block that names values, from the schema held now, and records what the window is answered.
+// The schema is read and the answer recorded under one lock, so that a schema that is read meanwhile is heard after
+// the record it has to be compared with (schemaResolved).
+func (c *controller) presentHints(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, catalog *resourcev2.Catalog, descriptor *resourcev2.ResourceType) (*resourcev2.TypePresentation, bool) {
+	change := CatalogPresentationChange{PluginID: pluginID, ConnectionID: route.Connection, Type: descriptor.Type, Withdrawn: true}
+	key := schemaRoute{pluginID: pluginID, connection: route.Connection}
+	representation, ok := defaultRepresentation(descriptor)
+	c.presentationMu.Lock()
+	var schema *resourcecatalog.Schema
+	if ok && admission.generation != nil {
+		schema = c.heldSchema(pluginID, route, admission, catalog.Provider, catalog.Revision, descriptor, representation)
 	}
-	_, ok := provider.(resourcev2.SchemaResolver)
-	return ok
+	sensitive := descriptor.History != nil && descriptor.History.Sensitive
+	admitted, dropped := admitPresentation(ctx, descriptor.Presentation, schema, sensitive)
+
+	record := c.presented[key][descriptor.Type]
+	withdrawn := record.served && record.revision != catalog.Revision
+	if withdrawn {
+		record.withdraw()
+	}
+	record.representation, record.current = representation.ID, schema != nil
+	if schema != nil {
+		record.document, record.root = schema.Document.Digest, schema.Root
+		if namesValues(admitted) {
+			record.served, record.revision = true, catalog.Revision
+		}
+	}
+	if c.presented == nil {
+		c.presented = map[schemaRoute]map[string]hintRecord{}
+	}
+	if c.presented[key] == nil {
+		c.presented[key] = map[string]hintRecord{}
+	}
+	c.presented[key][descriptor.Type] = record
+	c.presentationMu.Unlock()
+	if withdrawn {
+		c.emitPresentation(change)
+	}
+	return admitted, dropped
+}
+
+// heldSchema is the schema of the type that the host still answers with, under the authority the type is bound to now.
+func (c *controller) heldSchema(pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, provider, revision string, descriptor *resourcev2.ResourceType, representation resourcev2.Representation) *resourcecatalog.Schema {
+	c.finite.mu.Lock()
+	authority, bound := c.finite.authorities[pluginID].Bound(pluginID, route.Connection, provider, descriptor.Type)
+	c.finite.mu.Unlock()
+	if !bound {
+		return nil
+	}
+	key := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: admission.generation.generationID, Connection: route.Connection, Epoch: admission.epoch.Epoch}
+	return c.schemas.Held(key, revision, authority, descriptor, representation)
 }
 
 // defaultRepresentation is the representation that a list and a detail of the type read, whose schema the hints are of.
@@ -100,6 +172,81 @@ func defaultRepresentation(descriptor *resourcev2.ResourceType) (resourcev2.Repr
 	}
 	var none resourcev2.Representation
 	return none, false
+}
+
+// namesValues says that a block has a member that names a value of a record.
+func namesValues(p *resourcev2.TypePresentation) bool {
+	return p != nil && (len(p.Columns) > 0 || len(p.CreatedField) > 0 || len(p.StatusField) > 0 || p.ConditionsField != nil)
+}
+
+// schemaResolved hears every schema that the host reads. Hints served from another reading of the type's schema, or
+// from one that the host can no longer read, are withdrawn. A window that was answered without a schema, or from
+// another one, is told that there is more to read.
+func (c *controller) schemaResolved(key resourcecatalog.ConnectionKey, typ, representation string, schema *resourcecatalog.Schema) {
+	route := schemaRoute{pluginID: key.PluginID, connection: key.Connection}
+	change := CatalogPresentationChange{PluginID: key.PluginID, ConnectionID: key.Connection, Type: typ, Withdrawn: false}
+	c.presentationMu.Lock()
+	record, known := c.presented[route][typ]
+	if !known || record.representation != representation {
+		c.presentationMu.Unlock()
+		return
+	}
+	same := schema != nil && schema.Document.Digest == record.document && schema.Root == record.root
+	switch {
+	case record.served && !same:
+		change.Withdrawn = true
+		record.withdraw()
+	case schema == nil || (same && record.current):
+		c.presentationMu.Unlock()
+		return
+	default:
+		record.current, record.document, record.root = true, schema.Document.Digest, schema.Root
+	}
+	c.presented[route][typ] = record
+	c.presentationMu.Unlock()
+	c.emitPresentation(change)
+}
+
+// withdrawPresentations withdraws every hint served for a connection: its catalog moved on.
+func (c *controller) withdrawPresentations(pluginID, connection string) {
+	route := schemaRoute{pluginID: pluginID, connection: connection}
+	served := false
+	c.presentationMu.Lock()
+	for typ, record := range c.presented[route] {
+		if record.served {
+			served = true
+			record.withdraw()
+			c.presented[route][typ] = record
+		}
+	}
+	c.presentationMu.Unlock()
+	if served {
+		c.emitPresentation(CatalogPresentationChange{PluginID: pluginID, ConnectionID: connection, Type: "", Withdrawn: true})
+	}
+}
+
+// forgetPresentations withdraws and forgets the records of a connection, or of every connection of the plugin.
+func (c *controller) forgetPresentations(pluginID, connection string) {
+	var routes []schemaRoute
+	c.presentationMu.Lock()
+	for route := range c.presented {
+		if route.pluginID == pluginID && (connection == "" || route.connection == connection) {
+			routes = append(routes, route)
+		}
+	}
+	c.presentationMu.Unlock()
+	for _, route := range routes {
+		c.withdrawPresentations(route.pluginID, route.connection)
+		c.presentationMu.Lock()
+		delete(c.presented, route)
+		c.presentationMu.Unlock()
+	}
+}
+
+func (c *controller) emitPresentation(change CatalogPresentationChange) {
+	if c.emitter != nil {
+		c.emitter.Emit(EventCatalogPresentation, change)
+	}
 }
 
 // noticeDroppedPresentations tells a developer that blocks were dropped, once for each change of the revision or the
@@ -115,62 +262,74 @@ func (c *controller) noticeDroppedPresentations(ctx context.Context, pluginID, c
 	c.logger.Warnw(ctx, "resource type presentation dropped or partly dropped", "plugin_id", pluginID, "types", notice.types)
 }
 
-// presentationPaths decides the paths of one type's presentation.
-type presentationPaths struct {
-	privacy *resourcecatalog.PointerPrivacy // nil: no schema is consulted
-	known   bool                            // the host holds the type's schema, or knows it has none
-	gated   bool                            // the schema's document fails the hint gate
-	refused bool                            // a path was refused for what it names, not for a schema not read yet
+// presentationHints decides the value-naming members of one type's presentation.
+type presentationHints struct {
+	schema    *resourcecatalog.Schema // nil: the host holds none
+	sensitive bool                    // the type's history is sensitive
+	refused   bool                    // a member was refused for what it names, not for want of a schema
 }
 
-// shows says that the value at the path may be drawn. A path continues through the conditions' items into a member.
-func (p *presentationPaths) shows(path ...string) bool {
-	for depth, name := range path {
+// allows says that values may be named at all, and that none of the names is a secret's.
+func (h *presentationHints) allows(names []string) bool {
+	for depth, name := range names {
 		if secretMemberName(name, depth) {
-			p.refused = true
+			h.refused = true
 			return false
 		}
 	}
-	switch {
-	case !p.known:
+	if h.sensitive || (h.schema != nil && h.schema.WithholdsHints()) {
+		h.refused = true
 		return false
-	case p.gated:
-		p.refused = true
+	}
+	return h.schema != nil
+}
+
+// scalar says that the value at the path may be drawn: the schema declares it as a scalar.
+func (h *presentationHints) scalar(ctx context.Context, path resourcev2.FieldPath) bool {
+	if !h.allows(path) {
 		return false
-	case p.privacy == nil:
-		return true
 	}
-	at := p.privacy.Root()
-	for _, name := range path {
-		at = p.privacy.Child(at, name)
-	}
-	if at.Sensitive() || !at.Described() {
-		p.refused = true
+	if approveObservedSchemaPath(ctx, h.schema, path) != nil {
+		h.refused = true
 		return false
 	}
 	return true
 }
 
-func (p *presentationPaths) optional(path resourcev2.FieldPath) resourcev2.FieldPath {
-	if len(path) == 0 || !p.shows(path...) {
+func (h *presentationHints) optional(ctx context.Context, path resourcev2.FieldPath) resourcev2.FieldPath {
+	if len(path) == 0 || !h.scalar(ctx, path) {
 		return nil
 	}
 	return path
 }
 
 // conditions is the hint with the members that may be drawn. Without its list, its type or its status there is none.
-func (p *presentationPaths) conditions(hint *resourcev2.ConditionsHint) *resourcev2.ConditionsHint {
-	if hint == nil || !p.shows(hint.Path...) {
+func (h *presentationHints) conditions(ctx context.Context, hint *resourcev2.ConditionsHint) *resourcev2.ConditionsHint {
+	if hint == nil || !h.allows(hint.Path) {
 		return nil
 	}
-	// The items of the list are read at index 0: every item has the schema of the first.
-	item := slices.Concat(hint.Path, resourcev2.FieldPath{"0", ""})
+	list, err := walkSchema(h.schema).members(ctx, hint.Path, listKinds)
+	if err == nil {
+		err = list.leaf()
+	}
+	var items schemaWalk
+	if err == nil {
+		items, err = list.step(ctx, resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentItem, Name: ""}, objectKinds)
+	}
+	if err != nil {
+		h.refused = true
+		return nil
+	}
 	member := func(name string) string {
-		if name == "" {
+		if name == "" || !h.allows(append(slices.Clip(hint.Path), name)) {
 			return ""
 		}
-		item[len(item)-1] = name
-		if !p.shows(item...) {
+		at, stepErr := items.step(ctx, resourcecatalog.PathSegment{Kind: resourcecatalog.SegmentField, Name: name}, scalarKinds)
+		if stepErr == nil {
+			stepErr = at.leaf()
+		}
+		if stepErr != nil {
+			h.refused = true
 			return ""
 		}
 		return name
@@ -185,31 +344,29 @@ func (p *presentationPaths) conditions(hint *resourcev2.ConditionsHint) *resourc
 }
 
 // admitPresentation returns what the host serves of a declared block, which is declared itself when nothing of it is
-// withheld, and whether a part was dropped. A part that only waits for its schema is withheld, not dropped. The block
-// keeps the SDK's bounds and text rule, which the decoder of a remote plugin has applied already.
-func admitPresentation(ctx context.Context, declared *resourcev2.TypePresentation, schema *resourcecatalog.Schema, known bool) (*resourcev2.TypePresentation, bool) {
+// withheld, and whether a part was refused. A part that only wants for a schema is withheld, not refused. A block that
+// breaks a bound or the text rule of the SDK is dropped whole: the decoder of a remote plugin drops it first, and this
+// holds a provider inside the host process to the same.
+func admitPresentation(ctx context.Context, declared *resourcev2.TypePresentation, schema *resourcecatalog.Schema, sensitive bool) (*resourcev2.TypePresentation, bool) {
 	if declared.Validate() != nil {
 		return nil, true
 	}
-	paths := presentationPaths{privacy: nil, known: known, gated: schema != nil && schema.WithholdsHints(), refused: false}
-	if schema != nil {
-		paths.privacy = resourcecatalog.NewPointerPrivacy(ctx, schema, resourcecatalog.DefaultPolicy())
-	}
+	hints := presentationHints{schema: schema, sensitive: sensitive, refused: false}
 	out := *declared
 	out.Columns = nil
 	for i := range declared.Columns {
-		if paths.shows(declared.Columns[i].Path...) {
+		if hints.scalar(ctx, declared.Columns[i].Path) {
 			out.Columns = append(out.Columns, declared.Columns[i])
 		}
 	}
-	out.CreatedField = paths.optional(declared.CreatedField)
-	out.StatusField = paths.optional(declared.StatusField)
-	out.ConditionsField = paths.conditions(declared.ConditionsField)
+	out.CreatedField = hints.optional(ctx, declared.CreatedField)
+	out.StatusField = hints.optional(ctx, declared.StatusField)
+	out.ConditionsField = hints.conditions(ctx, declared.ConditionsField)
 	if len(out.Columns) == len(declared.Columns) && len(out.CreatedField) == len(declared.CreatedField) &&
 		len(out.StatusField) == len(declared.StatusField) && sameConditions(out.ConditionsField, declared.ConditionsField) {
 		return declared, false
 	}
-	return &out, paths.refused
+	return &out, hints.refused
 }
 
 func sameConditions(a, b *resourcev2.ConditionsHint) bool {

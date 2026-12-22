@@ -392,9 +392,6 @@ export interface CallActionOptions {
     signal?: AbortSignal;
 }
 
-// @public (undocumented)
-export type CellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
-
 // @public
 export type ChangesTail = {
     readonly entries: readonly AxisChange[];
@@ -403,9 +400,12 @@ export type ChangesTail = {
 };
 
 // @public (undocumented)
+export type ColumnCellKind = 'text' | 'number' | 'bool' | 'age' | 'time' | 'status';
+
+// @public (undocumented)
 export interface ColumnHint {
     // (undocumented)
-    cell: CellKind;
+    cell: ColumnCellKind;
     // (undocumented)
     description?: string;
     // (undocumented)

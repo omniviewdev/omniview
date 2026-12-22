@@ -132,12 +132,12 @@
       "since": 0
     },
     {
-      "key": "export:CellKind",
-      "since": 14
-    },
-    {
       "key": "export:ChangesTail",
       "since": 0
+    },
+    {
+      "key": "export:ColumnCellKind",
+      "since": 14
     },
     {
       "key": "export:ColumnHint",

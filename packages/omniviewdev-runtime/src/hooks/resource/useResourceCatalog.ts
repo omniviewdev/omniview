@@ -1,7 +1,7 @@
-import { skipToken, useQuery, type QueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Catalog } from '../../resource/v2/client';
 import type { AccessRoute, Catalog as CatalogResult } from '../../resource/v2/domain';
-import { useResolvedPluginId } from '../useResolvedPluginId';
+import { followPresentation } from './presentationSignal';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
@@ -92,19 +92,20 @@ export function fenceCatalogRevision(
  * `fenceCatalogRevision`) or something invalidates it, so switching pages never refetches it.
  */
 export function useResourceCatalog<TData>({
-  pluginID: explicitPluginID,
+  pluginID,
   route,
   enabled,
   refresh,
   select,
 }: {
-  pluginID?: string;
+  /** The plugin whose catalog is read, already resolved. */
+  pluginID: string;
   route: AccessRoute;
   enabled: boolean;
   refresh: CatalogRefresh;
   select: (catalog: CatalogResult) => TData;
 }) {
-  const pluginID = useResolvedPluginId(explicitPluginID);
+  const client = useQueryClient();
   const readiness = useConnectionReadiness({ pluginID, connectionID: route.connection, enabled });
   const guardQuery = useConnectionQueryGuard(pluginID, route.connection);
   const generation = useConnectionGeneration(pluginID, route.connection, enabled);
@@ -114,7 +115,10 @@ export function useResourceCatalog<TData>({
   const speculative = useInResourcePrefetchScope();
   return useQuery({
     queryKey: catalogQueryKey(pluginID, route, generation),
-    queryFn: queryEnabled ? ({ signal, queryKey }) => guardQuery(queryKey, signal, () => Catalog(pluginID, { route })) : skipToken,
+    queryFn: queryEnabled ? ({ signal, queryKey }) => {
+      followPresentation(client);
+      return guardQuery(queryKey, signal, () => Catalog(pluginID, { route }));
+    } : skipToken,
     select,
     enabled: queryEnabled,
     retry: false,

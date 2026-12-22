@@ -57,9 +57,5 @@ func (p *PointerPrivacy) Child(parent PrivacyScope, token string) PrivacyScope {
 // Sensitive says that the value at the pointer, and everything beneath it, is never shown.
 func (s PrivacyScope) Sensitive() bool { return s.s.sensitive }
 
-// Described says that a schema of the document applies to the pointer: the document names it, or says what any member there holds. A pointer
-// into an object the document leaves open is not described.
-func (s PrivacyScope) Described() bool { return len(s.s.nodes) > 0 }
-
 // Within says that an object or array at the pointer may hold a value that is never shown.
 func (s PrivacyScope) Within() bool { return s.s.sensitive || s.s.within }
