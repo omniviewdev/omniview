@@ -84,16 +84,14 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 		label, separator = "action_"+retained.ID, " "
 	}
 	hints := MCPHintsForDescriptor(&retained)
-	description := "(action " + retained.ID + " on " + target.Type + " through route " + target.Route.Connection + ".)"
+	// The provider's words, then how to write `input`. The id, the type and the
+	// destructive mark are members of the catalog entry, not text.
+	description := "Values use canonical tagged resource Value encoding."
 	if text := strings.TrimSpace(retained.Description); text != "" {
 		description = text + " " + description
 	}
-	if hints.Destructive {
-		description += " The provider marks this action destructive: it can disrupt workloads or lose data."
-	}
 	return MCPResourceAction{
-		MCPHints: hints, Title: typ.DisplayName + separator + label,
-		Description: description + " Values use canonical tagged resource Value encoding.",
+		MCPHints: hints, Title: typ.DisplayName + separator + label, Description: description,
 		InputSchema: mcpResourceActionSchema(&retained, typ, target), Descriptor: &retained,
 	}, true
 }

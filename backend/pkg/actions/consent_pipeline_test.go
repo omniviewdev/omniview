@@ -81,6 +81,8 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			require.Equal(t, string(sdkaction.EffectDestructive), confirmation.Effect)
 			require.Equal(t, "exact", confirmation.Stage)
 			require.True(t, confirmation.ProviderDeclared)
+			require.Equal(t, "Confirm action", confirmation.Title)
+			require.Equal(t, "Check the selected scope.", confirmation.Message)
 			var display actionConsentArguments
 			require.NoError(t, json.Unmarshal([]byte(confirmation.ArgumentsJSON), &display))
 			require.Nil(t, display.Reference)

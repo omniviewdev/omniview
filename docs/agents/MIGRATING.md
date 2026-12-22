@@ -135,3 +135,14 @@ The tools lane is now deleted from the SDK (`pkg/v1/tools`, the `tools` capabili
 ## The host knows the agent capability and ignores agent content (AC6)
 
 The host knows the capability `agent` and the manifest key `agent:` of SDK v0.59.0. A plugin that ships only agent guidance installs and loads as data, starts no process, and nothing of it is active: nothing in the host reads agent content yet, so the relay offers no prompt, resource, tool or instruction text from it. A process that reports `agent` or `signals` starts with its other capabilities; the host serves nothing for either, so neither is listed among the plugin's active capabilities.
+
+## A resource action's description is the plugin's words (TC2)
+
+In the `catalog` answer of a plugin, the `description` of a resource action is the plugin's own text and then `Values use canonical tagged resource Value encoding.`. The host writes nothing else into it.
+
+| Before | Now |
+| --- | --- |
+| `(action <id> on <type> through route <connection id>.)` in the description | Read the entry's `action` and `resource_type`. The connection is the `connection_id` of the call. |
+| `The provider marks this action destructive: it can disrupt workloads or lose data.` in the description | Read the entry's `destructive`. |
+
+An action with no text of its own has only the sentence about the encoding. A list too large to answer in full (`compact`) carries no `description` and no `destructive`, as before: ask for one action with `arguments` `{"action":"<action id>"}`. The question that a person is asked before a destructive action runs is unchanged.

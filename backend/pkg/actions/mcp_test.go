@@ -59,6 +59,30 @@ func TestMCPResourceActionRejectsIneligibleDirectCalls(t *testing.T) {
 	}
 }
 
+// The description an agent reads is the provider's own, with the host's one sentence on how to write the input. The host
+// writes no id, type, route or destructive notice into it: those are members of the catalog entry.
+func TestMCPResourceActionDescriptionIsTheProvidersWords(t *testing.T) {
+	const encoding = "Values use canonical tagged resource Value encoding."
+	typ := resourcev2.ResourceType{Type: "widgets", DisplayName: "Widgets"}
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: typ.Type, Provider: "native", Authority: "authority-a"}
+	for name, c := range map[string]struct{ provider, want string }{
+		"with words":    {provider: "  Restart every widget. ", want: "Restart every widget. " + encoding},
+		"without words": {provider: "  ", want: encoding},
+	} {
+		t.Run(name, func(t *testing.T) {
+			descriptor := sdkaction.Descriptor{
+				ID: "restart", Scope: sdkaction.ScopeType, Description: c.provider, Effect: sdkaction.EffectDestructive,
+				ParamsSchema: &sdkaction.Schema{AdditionalProperties: new(false)},
+			}
+			projected, ok := ProjectMCPResourceAction(&descriptor, &typ, &target)
+			require.True(t, ok)
+			require.Equal(t, c.want, projected.Description)
+			require.True(t, projected.Destructive)
+			require.Equal(t, c.provider, projected.Descriptor.Description, "consent reads the pinned descriptor, which is unchanged")
+		})
+	}
+}
+
 func TestMCPResourceBindingSchemaWireShape(t *testing.T) {
 	dimensions := []resourcev2.Dimension{{Name: "namespace"}, {Name: "workspace"}}
 	target := resourcev2.ReadTarget{Provider: "native", Authority: "cluster-a", Type: "items"}
