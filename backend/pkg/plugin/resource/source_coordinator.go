@@ -683,7 +683,10 @@ type sourceInterest struct {
 	demand     bool
 	joinPolicy sourceJoinPolicy
 	// retired says that the owner's principal was refused and the interest ended for it (retireReadersLocked).
-	retired       atomic.Bool
+	retired atomic.Bool
+	// refused says that the host refused the interest's principal: whatever reads it is told the host's refusal. It is set under the session's and the
+	// coordinator's locks.
+	refused       bool
 	ctx           context.Context
 	target        resourcev2.ReadTarget
 	session       *sourceSession
@@ -899,7 +902,11 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 				views = append(views, v)
 			}
 		}
-		s.endReadInterestLocked(interest, errSourceReadClosed)
+		end := errSourceReadClosed
+		if interest.refused {
+			end = errSourceReadDenied
+		}
+		s.endReadInterestLocked(interest, end)
 		sc.closeInterestLocked(interest)
 		owners = append(owners, interest.owner)
 	}

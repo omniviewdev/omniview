@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -97,17 +99,85 @@ func (s *sourceSession) admitReader(ctx context.Context, operation string, targe
 	return err
 }
 
-// readmitPoint asks the host whether the interest's own principal may still read the record that its point read reads (admitReader), as a view's owner is asked at
-// every frame. An interest in any other session is not asked: it was admitted when it opened, as it always was.
-func (i *sourceInterest) readmitPoint() error {
+// readmit asks the host again for the admission that let in an interest that holds no view: its own principal and operation, for what its session reads now.
+func (i *sourceInterest) readmit() error {
 	s := i.session
-	if s.object == nil || !s.object.point {
-		return nil
-	}
 	s.mu.Lock()
 	target := s.target
 	s.mu.Unlock()
-	return s.admitReader(context.WithoutCancel(i.ctx), observedWatchOperation, target)
+	_, err := s.coordinator.ctrl.boundary.Admit(context.WithoutCancel(i.ctx), i.operation, sourceAccess(s.pluginID, target, s.object))
+	return err
+}
+
+// admitOpen asks the host, immediately before a session asks its plugin to open target (the first open, a refresh, a recovery, the reopen after a backoff), whether
+// it may still be read for those who hold it. It says whether the open is to be made.
+//
+//   - The principal the open runs as is the session's own, or, for an agent's session, the call that opened it (sessionContext): it is asked every time, so a call
+//     that lost what it reads, or has ended, opens nothing for the calls that joined it. The session fails instead.
+//   - An interest that holds neither a view nor a demand is asked as it was when it was let in (readmit), and one that is refused is dropped.
+//   - An owner of a view or a demand that may not read is retired, as at any frame.
+//   - At least one reader must be left: a session that nobody reads (one that lingers) is not opened for nobody. It ends.
+//   - A session that moved on to another attempt opens nothing for this one.
+func (s *sourceSession) admitOpen(ctx context.Context, generation string, target resourcev2.ReadTarget) bool {
+	operation := sourceOpenOperation
+	if s.audience.Class() == access.ClassAgent {
+		// The relay admits an agent's call for the operation that the call is bound to, and for no other.
+		if request, ok := invocation.FromContext(ctx); ok {
+			operation = request.Operation()
+		}
+	}
+	if _, err := s.coordinator.ctrl.boundary.Admit(ctx, operation, sourceAccess(s.pluginID, target, s.object)); err != nil {
+		s.receiveError(generation, nil, err)
+		return false
+	}
+	s.retireRefusedViewless()
+	if !s.lockAdmitted(true, false) {
+		return false
+	}
+	if s.closed || s.generation != generation {
+		s.unlockAdmitted()
+		return false
+	}
+	sc := s.coordinator
+	sc.mu.Lock()
+	// The coordinator keeps a session with no reader only while it lingers, or when the last readers were just refused above.
+	ended := !sc.hasInterestsLocked(s) && sc.sessions[s.key] == s
+	if ended {
+		sc.removeSessionLocked(s)
+	}
+	sc.mu.Unlock()
+	s.unlockAdmitted()
+	if ended {
+		s.closeWithoutJoin()
+	}
+	return !ended
+}
+
+// retireRefusedViewless drops the interests of the session that hold neither a view nor a demand and that the host no longer admits: their reads end with the
+// host's refusal. An owner of a view or a demand is asked where the rows are given (askReaders). The host is asked under no lock.
+func (s *sourceSession) retireRefusedViewless() {
+	sc := s.coordinator
+	var held []*sourceInterest
+	sc.mu.Lock()
+	for _, interest := range sc.interests {
+		if interest.session == s && !interest.holdsView && !interest.demand {
+			held = append(held, interest)
+		}
+	}
+	sc.mu.Unlock()
+	refused := slices.DeleteFunc(held, func(interest *sourceInterest) bool { return interest.readmit() == nil })
+	if len(refused) == 0 {
+		return
+	}
+	s.mu.Lock()
+	sc.mu.Lock()
+	for _, interest := range refused {
+		interest.refused = true
+	}
+	views := sc.retireReadersLocked(s, refused)
+	sc.mu.Unlock()
+	s.mu.Unlock()
+	closeViews(views)
 }
 
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
@@ -278,6 +348,9 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 		if (interest.demand || point) && interest.session == s && slices.Contains(owners, interest.owner) {
 			interests = append(interests, interest)
 		}
+	}
+	for _, interest := range interests {
+		interest.refused = true
 	}
 	views := sc.retireReadersLocked(s, interests)
 	empty := !sc.hasInterestsLocked(s)

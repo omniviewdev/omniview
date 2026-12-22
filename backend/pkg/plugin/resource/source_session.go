@@ -446,7 +446,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		return
 	}
-	if !s.admitPointOpen(attempt, request.Generation) {
+	if !s.admitOpen(attempt, request.Generation, request.Target) {
 		return
 	}
 	// The last check before the plugin is asked: a catalog committed since the session read its own may have changed how its object reads.
