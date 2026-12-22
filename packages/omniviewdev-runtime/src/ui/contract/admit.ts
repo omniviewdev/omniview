@@ -22,6 +22,30 @@ const ACCENTS: Readonly<Record<string, true>> = { orange: true, green: true, blu
 /** Enough problems to fix a bundle, few enough to read in a log line. */
 const MAX_PROBLEMS = 8;
 
+/** The longest key of a type a detail page names, in UTF-8 bytes (the bound `resourceType` has in the contract). */
+const TYPE_KEY_LIMIT = 1024;
+
+/** A type's key with both its parts: a provider, which holds no slash, and a type. */
+const TYPE_KEY = /^type:[^/]+\/./;
+
+/** The prefix of the page ids that are the host's. */
+const HOST_PAGE_PREFIX = 'omniview.';
+
+/** A page id that a message can say as it is. */
+const PLAIN_ID = /^[\w.$-]{1,64}$/;
+
+/** Control, format, unassigned and separator characters: what would break or reorder a line of a log. */
+const UNPRINTABLE = /[\p{C}\p{Zl}\p{Zp}]/gu;
+
+/** A page's id as a message says it. The id is the plugin's text: a plain one is said as it is, any other is cut, quoted and escaped. */
+function shownId(id: string): string {
+  if (PLAIN_ID.test(id)) {
+    return id;
+  }
+
+  return JSON.stringify(id.length > 64 ? `${id.slice(0, 64)}…` : id).replace(UNPRINTABLE, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
+}
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 const isFunction = (value: unknown): boolean => typeof value === 'function';
@@ -271,6 +295,11 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
   }
 
   if (page.kind === 'detail') {
+    const type = page.resourceType;
+    if (!(isVisualKey(type) && TYPE_KEY.test(type) && new TextEncoder().encode(type).byteLength <= TYPE_KEY_LIMIT)) {
+      problems.push(`${at}.resourceType is not the key of the type the page shows (type:<provider>/<type>, at most ${String(TYPE_KEY_LIMIT)} bytes of UTF-8): a detail page names one`);
+    }
+
     checkDetailDefinition(definition, `${at}.definition`, problems);
     return;
   }
@@ -682,11 +711,16 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
     problems.push('pages is not an object with a page in it');
   } else {
     for (const [id, page] of Object.entries(pages)) {
-      checkPage(page, `pages.${id}`, problems);
-      checkListOf(page, pages, `pages.${id}`, problems);
+      const at = `pages.${shownId(id)}`;
+      checkPage(page, at, problems);
+      checkListOf(page, pages, at, problems);
       if (id === '$home') {
         // The sentinel the host's route completion reads as "the plugin's home page" (`HOME_PAGE`): a page with this id could not be reached.
         problems.push('pages.$home is reserved for the home page of the plugin');
+      }
+
+      if (id.startsWith(HOST_PAGE_PREFIX)) {
+        problems.push(`${at} is reserved: page ids that begin "${HOST_PAGE_PREFIX}" are the host's`);
       }
     }
 

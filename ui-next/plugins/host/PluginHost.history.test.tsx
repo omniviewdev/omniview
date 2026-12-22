@@ -58,6 +58,7 @@ const view = (history: HistoryHostV1 | undefined): DetailView => ({
 
 const sprocketPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: ['bay'] }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],

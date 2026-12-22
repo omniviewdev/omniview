@@ -125,7 +125,7 @@ describe('admit', () => {
 
   it('refuses a detail page tile whose type is not the key of a type', () => {
     const detail = (type: unknown) => contribution({
-      pages: { widgets: page(), widget: { kind: 'detail', definition: { kind: 'Widget', tile: { icon: 'box', type }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] }, usePage: () => ({}) } },
+      pages: { widgets: page(), widget: { kind: 'detail', resourceType: 'type:acme/widgets', definition: { kind: 'Widget', tile: { icon: 'box', type }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] }, usePage: () => ({}) } },
     });
     expect(problemsOf(detail('type:acme/widgets'))).toEqual([]);
     expect(problemsOf(detail('conn:acme/north'))).toEqual(['pages.widget.definition.tile.type is not the key of a type (type:<provider>/<type>)']);
@@ -287,13 +287,61 @@ const detailDefinition = (patch: Loose = {}): Loose => ({
   ...patch,
 });
 
-const detailPage = (patch: Loose = {}): Loose => ({ kind: 'detail', definition: detailDefinition(), usePage: () => ({}), ...patch });
+const detailPage = (patch: Loose = {}): Loose => ({ kind: 'detail', resourceType: 'type:acme/widgets', definition: detailDefinition(), usePage: () => ({}), ...patch });
 
 describe('admit: the detail page (a minor addition to version 1)', () => {
   it('admits a contribution with a detail page beside its list page', () => {
     const value = contribution({ pages: { widgets: page(), widget: detailPage() } });
 
     expect(admit(exportsOf(value)).ok).toBe(true);
+  });
+
+  const unnamed = (at: string) => `${at}.resourceType is not the key of the type the page shows (type:<provider>/<type>, at most 1024 bytes of UTF-8): a detail page names one`;
+
+  it.each([
+    ['none', undefined],
+    ['a text that is no key', 'widgets'],
+    ['the key of a connection', 'conn:acme/north'],
+    ['a key with no type', 'type:acme/'],
+    ['a key with no provider', 'type:/widgets'],
+    ['a key on two lines', 'type:acme/\nwidgets'],
+    ['a key over 1024 bytes', `type:acme/${'台'.repeat(339)}`],
+    ['a number', 7],
+  ])('refuses a detail page whose resourceType is %s, and names the page', (_name, resourceType) => {
+    const value = contribution({ pages: { widgets: page(), widget: detailPage({ resourceType }) } });
+
+    expect(problemsOf(value)).toEqual([unnamed('pages.widget')]);
+  });
+
+  it('admits a detail page whose resourceType is a type key of 1024 bytes, with a slash in its type', () => {
+    for (const resourceType of ['type:acme/acme:things/widgets', `type:acme/${'w'.repeat(1014)}`]) {
+      expect(problemsOf(contribution({ pages: { widgets: page(), widget: detailPage({ resourceType }) } })), resourceType.slice(0, 30)).toEqual([]);
+    }
+  });
+
+  it('does not ask a list or a filtered list for a resourceType: a list without one is mixed, or not about a type', () => {
+    const filtered = page({ kind: 'filter-list', definition: definition({ filters: { fields: [] } }) });
+    const value = contribution({ pages: { widgets: page(), filtered, widget: detailPage() } });
+
+    expect(problemsOf(value).filter((problem) => problem.includes('resourceType'))).toEqual([]);
+    expect(admit(exportsOf(contribution())).ok).toBe(true);
+  });
+
+  it('says a page id that is not plain text quoted, cut and with nothing unprintable in it', () => {
+    const id = `a\n\u202eb\u2028c${'x'.repeat(5000)}`;
+    const [problem] = problemsOf(contribution({ pages: { widgets: page(), [id]: detailPage({ resourceType: undefined }) } }));
+
+    expect(problem).toBe(unnamed(`pages."a\\n\\u{202e}b\\u{2028}c${'x'.repeat(58)}…"`));
+  });
+
+  it('refuses a page id that begins "omniview.": those ids are the host\'s', () => {
+    for (const id of ['omniview.anything', 'omniview.schema', 'omniview.']) {
+      expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } })), id).toEqual([`pages.${id} is reserved: page ids that begin "omniview." are the host's`]);
+    }
+
+    for (const id of ['omniview', 'omniview-widgets', 'widgets.omniview.all']) {
+      expect(problemsOf(contribution({ pages: { widgets: page(), [id]: page() } })), id).toEqual([]);
+    }
   });
 
   it('still admits, unchanged, a contribution written before the detail page existed: list pages only, no route parameters, no member this host added', () => {

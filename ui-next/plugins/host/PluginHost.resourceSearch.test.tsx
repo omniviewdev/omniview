@@ -18,6 +18,7 @@ const acmeEntry = { id: 'acme', name: 'Acme', phase: 'ready' as const, contribut
 const entries: readonly PluginEntry[] = [acmeEntry];
 const widgetDetail: DetailPageV1 = {
   kind: 'detail',
+  resourceType: typeVisualKey('catalog', 'catalog::v1::Widget'),
   definition: {
     kind: 'Widget',
     tile: { icon: 'box', type: typeVisualKey('catalog', 'catalog::v1::Widget') },
@@ -340,6 +341,7 @@ describe('observed resources through the host palette', () => {
         ...acmeEntry.contribution.pages,
         widget: {
           kind: 'detail',
+          resourceType: typeVisualKey('catalog', 'catalog::v1::Widget'),
           definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name', facets: ['zone'] }, tabs: [{ id: 'overview', label: 'Overview' }] },
           usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
         },

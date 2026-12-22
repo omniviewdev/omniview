@@ -40,6 +40,7 @@ const view: DetailView = {
 /** What the page reports of the object it shows: `reference` is what the host reads the neighbourhood of. */
 const pageOf = (reference: ResourceReference | undefined): DetailPageV1 => ({
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: ['bay'] }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],
@@ -56,6 +57,7 @@ const plugins = (reference: ResourceReference | undefined) => {
 /** A detail page of the plugin that shows a gadget. The plugin's own mapping of an address to its page (`palette.resourceTarget`) gives it for a gadget, and none for any other kind. */
 const gadgetPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/gadgets',
   definition: { kind: 'Gadget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],

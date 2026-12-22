@@ -1,6 +1,24 @@
 # Migrate views
 
 Each entry names what was removed, why, and what replaces it.
+## A detail page names the type it shows (BREAKING)
+
+Two changes to what a contribution may say, in `@omniviewdev/runtime/ui/pages/v1` and in the admission of a bundle:
+
+- `DetailPageV1.resourceType` is new and required: the `typeVisualKey(provider, type)` of the one native resource type whose object the page shows, at most 1,024 bytes of UTF-8. The provider is the one the plugin's catalog answers with. Admission refuses a bundle with a detail page that has none, or whose value is not a type's key, and names the page. The `resourceType` of a `list` or `filter-list` page stays optional.
+- A page id that begins `omniview.` is the host's. Admission refuses a bundle that has one in its `pages`. The host's schema pages will use these ids.
+
+| Before | After |
+| --- | --- |
+| `{ kind: 'detail', definition, usePage }` | `{ kind: 'detail', resourceType: typeVisualKey(provider, type), definition, usePage }` |
+| a page id `omniview.…` | any other id |
+
+Admission checks the shape of the key. It cannot check that the type is in the plugin's catalog: the catalog is read from the plugin's backend after the bundle is admitted. A detail page that shows more than one type has no `resourceType` to give: make one page for each type.
+
+What a plugin changes: add `resourceType` to every detail page and build against the new types. A bundle built before this change is refused as a whole, with the contract failure ("This plugin does not describe its pages in a way this version understands"). The Kubernetes and AWS plugins must take their change with the host release that has this one.
+
+Why: the host needs to know which types a plugin already draws a page for (decision V5-7), so that it can serve its schema pages for the others.
+
 
 ## Apply uses a plugin's dry run and field patch
 

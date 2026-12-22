@@ -119,7 +119,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
     return { scope: lane, source: useSyncExternalStore(subscribe, () => source) };
   };
 
-  const page: DetailPageV1 = { kind: 'detail', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
+  const page: DetailPageV1 = { kind: 'detail', resourceType: 'type:acme/items', definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name', facets: ['region'] }, list: { page: 'widgets', label: 'Widgets' },
     tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: '~view/owner/panels/peer/inspect', label: 'Owner reserved' }] }, usePage };
   const landing: OverviewPageV1 = { kind: 'overview', definition: { title: 'Overview', tile: { icon: 'box' }, tabs: [{ id: 'main', label: 'Overview' }, { id: 'activity', label: 'Activity' }] }, usePage };
   const contribution = acme({ pages: { ...acme().pages, item: page, landing } });

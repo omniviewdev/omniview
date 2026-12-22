@@ -64,6 +64,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // older hooks ignore, no list page changes, and an older host answers a plugin that uses it with its named refusal, where a second export would have made the plugin build and keep
 // a list-only contribution for hosts that, on the feature channel, update together with their plugins.
 //
+// ONE member became required of an existing kind in version 1, against the rule above: `DetailPageV1.resourceType` (decision V5-7), which says what type a detail page shows. The host and the first-party plugins update together, so there is no second export: a bundle with a detail page
+// that names no type is refused at admission, by naming the page. The `resourceType` of a list stays optional. The page ids that begin `omniview.` became the host's in the same change.
+//
 // The rail entry (S2a) is minor on the same terms. `rail` grows from `true` to `true | RailV1`, a new optional shape that names the glyph, the name and the place of the plugin's entry in the
 // window's rail. (1) `true` and an absent `rail` are still accepted and read nothing new: the entry gets the host's own glyph and the plugin's name. (2) Every bundle written before it is
 // admitted, and drawn as before but for the entry the window now gives every plugin that contributes (`admit.test.ts` keeps one such bundle). (3) A host without it refuses a bundle that
@@ -567,6 +570,11 @@ export type DetailPageViewV1 = {
  */
 export type DetailPageV1 = {
   readonly kind: 'detail';
+  /**
+   * The exact `typeVisualKey` of the one native resource type whose object the page shows, at most 1,024 UTF-8 bytes. Required: admission refuses a detail page without it, by naming the page. The provider in the key is the one the plugin's catalog answers with.
+   * The host reads nothing by it alone, and a type that the plugin's catalog does not have is the page of no type there.
+   */
+  readonly resourceType: VisualKey;
   readonly definition: DetailPageDefinition;
   readonly usePage: (context: ContextV1) => DetailPageViewV1;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
