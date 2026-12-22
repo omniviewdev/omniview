@@ -8,6 +8,11 @@ export interface SurfaceIdentity {
   readonly native: string;
   readonly kind: readonly string[];
   readonly direction: 'provided' | 'produced';
+  /**
+   * For a produced surface: the types whose values the host supplies, which may gain required members. A type that is
+   * not named here is taken to be supplied by a plugin.
+   */
+  readonly hostSupplied?: readonly string[];
 }
 
 /** A snapshot file, with its members in the order `contract.MarshalSnapshot` writes them. */
@@ -36,16 +41,16 @@ export function itemsDigest(items: Snapshot['items']): string {
   return `sha256:${hash.digest('hex')}`;
 }
 
-function declarations(report: string, label: string): ts.SourceFile {
+function declarations(report: string, label: string, fileName = 'report.ts'): ts.SourceFile {
   const [start, end, extra] = report.matchAll(/^```(.*)$/gm);
   assert.ok(start && (start[1] === 'ts' || start[1] === 'typescript') && end && end[1] === '' && !extra,
     `Expected one fenced TypeScript block in ${label}`);
   // Parse as a module, not an ambient .d.ts where unexported declarations can be implicitly public.
-  return ts.createSourceFile('report.ts', report.slice(start.index + start[0].length, end.index), ts.ScriptTarget.Latest, true);
+  return ts.createSourceFile(fileName, report.slice(start.index + start[0].length, end.index), ts.ScriptTarget.Latest, true);
 }
 
-function isPublic(declaration: ts.Declaration, file: ts.SourceFile): boolean {
-  if (declaration.getSourceFile() !== file || (ts.getCombinedModifierFlags(declaration) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected))) {
+function isPublic(declaration: ts.Declaration, files: ReadonlySet<ts.SourceFile>): boolean {
+  if (!files.has(declaration.getSourceFile()) || (ts.getCombinedModifierFlags(declaration) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected))) {
     return false;
   }
   if (ts.isPropertyDeclaration(declaration) || ts.isMethodDeclaration(declaration) || ts.isGetAccessorDeclaration(declaration) || ts.isSetAccessorDeclaration(declaration)) {
@@ -54,20 +59,51 @@ function isPublic(declaration: ts.Declaration, file: ts.SourceFile): boolean {
   return true;
 }
 
+export interface ReportOptions {
+  /** The reports of the host's own entries that this one imports from, by specifier: their types decide what a picked or mapped member is. */
+  readonly imports?: Readonly<Record<string, string>>;
+  /** Also lists the members of each branch of a discriminated union, as `member:<Type>[<field>=<value>].<name>`. */
+  readonly branches?: boolean;
+}
+
+/** The values that a member of each branch can hold to tell the branches apart, or `undefined` when it cannot. */
+function tags(checker: ts.TypeChecker, parts: readonly ts.Type[], name: string, at: ts.Node): string[] | undefined {
+  const values = parts.map((part) => {
+    const property = part.getProperty(name);
+    const type = property && checker.getTypeOfSymbolAtLocation(property, at);
+    return type && type.flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.BooleanLiteral)
+      ? encodeURIComponent(checker.typeToString(type).replace(/^"(.*)"$/s, '$1')).replaceAll('.', '%2E')
+      : undefined;
+  });
+  return values.every((value) => value !== undefined) && new Set(values).size > 1 ? values : undefined;
+}
+
 /**
  * The items of an API report: `export:<name>` for each export, and `member:<Type>.<path>` for every member of every
  * shape that an export reaches: of the exported types, of the types the report declares and does not export, and of the
- * objects written inside them (`(0)` is a function's first parameter, `()` its result).
+ * objects written or computed inside them (`(0)` is a function's first parameter, `()` its result).
  */
-export function typescriptItems(report: string, label: string): SurfaceItems {
+export function typescriptItems(report: string, label: string, { imports = {}, branches = false }: ReportOptions = {}): SurfaceItems {
   const file = declarations(report, label);
-  // Only the report and TypeScript's utility types (Pick, Readonly, Record, ...) participate. The installed
+  // Only the reports and TypeScript's utility types (Pick, Readonly, Record, ...) participate. The installed
   // versions of imported packages must not contribute their members to a snapshot.
-  const options: ts.CompilerOptions = { strict: true, noResolve: true, types: [], lib: ['lib.es5.d.ts'], target: ts.ScriptTarget.ESNext };
+  const imported = new Map(Object.entries(imports).map(([specifier, text]) => {
+    const name = `${specifier.replaceAll(/\W/g, '-')}.ts`;
+    return [specifier, declarations(text, specifier, name)] as const;
+  }));
+  const sources = new Map([file, ...imported.values()].map((source) => [source.fileName, source]));
+  const reports = new Set(sources.values());
+  const own = new Set([file]);
+  const options: ts.CompilerOptions = { strict: true, types: [], lib: ['lib.es5.d.ts'], target: ts.ScriptTarget.ESNext };
   const host = ts.createCompilerHost(options);
   const program = ts.createProgram([file.fileName], options, {
     ...host,
-    getSourceFile: (name, ...args) => name === file.fileName ? file : host.getSourceFile(name, ...args),
+    getSourceFile: (name, ...args) => sources.get(name) ?? host.getSourceFile(name, ...args),
+    // Nothing else resolves: an import of any other package is `any`.
+    resolveModuleNameLiterals: (literals) => literals.map((literal) => {
+      const found = imported.get(literal.text);
+      return { resolvedModule: found && { resolvedFileName: found.fileName, extension: ts.Extension.Ts } };
+    }),
   });
   const errors = program.getSyntacticDiagnostics(file);
   if (errors.length > 0) {
@@ -86,32 +122,70 @@ export function typescriptItems(report: string, label: string): SurfaceItems {
   const entry = checker.getSymbolAtLocation(file);
   assert.ok(entry, `Expected a module in ${label}`);
   const keys = new Set<string>();
-  const required = new Set<string>();
+  // What the text of a declaration says, and what the resolved type says, which wins: `Partial<{ a: string }>` writes
+  // `a` without a `?` and has it optional. A key is required where any of its resolved shapes requires it.
+  const written = new Set<string>();
+  const resolved = new Map<string, boolean>();
 
-  function member(key: string, optional: boolean): void {
+  /** The properties of an object type that are declared in `files`, or have no declaration. */
+  const properties = (type: ts.Type, files: ReadonlySet<ts.SourceFile>): ts.Symbol[] =>
+    type.flags & ts.TypeFlags.Object
+      ? checker.getPropertiesOfType(type).filter((property) =>
+        // A mapped type such as Record<'a' | 'b', T> can supply named properties without declarations.
+        // A unique symbol's name carries a checker-made number; the declaration walk names it by its text.
+        !(property.flags & ts.SymbolFlags.Prototype) && !property.getName().startsWith('__@')
+        && (!property.declarations || property.declarations.some((d) => isPublic(d, files))))
+      : [];
+
+  function record(key: string, property: ts.Symbol): void {
     keys.add(key);
-    if (!optional) {
-      required.add(key);
-    }
+    resolved.set(key, resolved.get(key) === true || !(property.flags & ts.SymbolFlags.Optional));
   }
 
-  function members(owner: string, type: ts.Type): void {
+  function members(owner: string, type: ts.Type, files: ReadonlySet<ts.SourceFile>): void {
     // A consumer can narrow a union and use a member present on only one branch.
     if (type.isUnionOrIntersection()) {
       for (const part of type.types) {
-        members(owner, part);
+        members(owner, part, files);
       }
-    } else if (type.flags & ts.TypeFlags.Object) {
-      for (const property of checker.getPropertiesOfType(type)) {
-        // A mapped type such as Record<'a' | 'b', T> can supply named properties without declarations.
-        // A unique symbol's name carries a checker-made number; the declaration walk names it by its text.
-        if (property.flags & ts.SymbolFlags.Prototype || property.getName().startsWith('__@')
-          || (property.declarations && !property.declarations.some((d) => isPublic(d, file)))) {
-          continue;
-        }
-        member(`member:${owner}.${property.getName()}`, Boolean(property.flags & ts.SymbolFlags.Optional));
+      return;
+    }
+    for (const property of properties(type, files)) {
+      record(`member:${owner}.${property.getName()}`, property);
+    }
+  }
+
+  /** A member that one branch newly requires is new to that branch even when another branch has its name. */
+  function branchMembers(path: string, type: ts.Type): void {
+    if (!branches || !type.isUnion()) {
+      return;
+    }
+    const parts = type.types.filter((part) => !(part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)));
+    if (!parts.every((part) => part.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection))) {
+      return;
+    }
+    for (const field of parts[0]?.getProperties().map((property) => property.getName()).sort() ?? []) {
+      const values = tags(checker, parts, field, file);
+      if (values) {
+        parts.forEach((part, index) => {
+          for (const property of checker.getPropertiesOfType(part)) {
+            if (!property.getName().startsWith('__@') && (!property.declarations || property.declarations.some((d) => isPublic(d, reports)))) {
+              record(`member:${path}[${field}=${values[index]}].${property.getName()}`, property);
+            }
+          }
+        });
+        return;
       }
     }
+  }
+
+  /** Whether a type node's members exist only once it is computed: a utility type of the library, a mapped type, and the like. */
+  function computed(node: ts.Node): node is ts.TypeNode {
+    if (ts.isTypeReferenceNode(node)) {
+      const found = checker.getSymbolAtLocation(node.typeName);
+      return found !== undefined && resolve(found).declarations?.every((d) => !reports.has(d.getSourceFile())) === true;
+    }
+    return ts.isMappedTypeNode(node) || ts.isIntersectionTypeNode(node) || ts.isIndexedAccessTypeNode(node) || ts.isConditionalTypeNode(node);
   }
 
   const resolve = (symbol: ts.Symbol): ts.Symbol =>
@@ -136,8 +210,13 @@ export function typescriptItems(report: string, label: string): SurfaceItems {
     queue.push({ name: symbol.getName(), symbol });
   }
 
-  /** The members written in a type, and the declarations it names. `path` is the member path that leads to `node`. */
+  /** The members of a type, and the declarations it names. `path` is the member path that leads to `node`. */
   function walk(node: ts.Node, path: string): void {
+    if (computed(node)) {
+      members(path, checker.getTypeFromTypeNode(node), reports);
+    } else if (ts.isUnionTypeNode(node)) {
+      branchMembers(path, checker.getTypeFromTypeNode(node));
+    }
     if (ts.isTypeReferenceNode(node)) {
       reference(node.typeName);
     } else if (ts.isExpressionWithTypeArguments(node)) {
@@ -161,7 +240,10 @@ export function typescriptItems(report: string, label: string): SurfaceItems {
         const name = ts.isIdentifier(child.name) || ts.isStringLiteral(child.name) || ts.isNumericLiteral(child.name)
           ? child.name.text : child.name.getText(file);
         const inner = `${path}.${name}`;
-        member(`member:${inner}`, 'questionToken' in child && child.questionToken !== undefined);
+        keys.add(`member:${inner}`);
+        if (!('questionToken' in child && child.questionToken !== undefined)) {
+          written.add(`member:${inner}`);
+        }
         walk(child, inner);
       }
       return;
@@ -186,11 +268,13 @@ export function typescriptItems(report: string, label: string): SurfaceItems {
   // The queue grows while it is read: a declaration names others.
   for (const { name, symbol } of queue) {
     if (symbol.flags & ts.SymbolFlags.Type) {
-      members(name, checker.getDeclaredTypeOfSymbol(symbol));
+      const declared = checker.getDeclaredTypeOfSymbol(symbol);
+      members(name, declared, own);
+      branchMembers(name, declared);
     }
     // The value side includes enum members, static class members and exported objects.
     if (symbol.flags & ts.SymbolFlags.Value) {
-      members(name, checker.getTypeOfSymbolAtLocation(symbol, file));
+      members(name, checker.getTypeOfSymbolAtLocation(symbol, file), own);
     }
     if (symbol.flags & ts.SymbolFlags.Namespace) {
       for (const inner of checker.getExportsOfModule(symbol)) {
@@ -209,7 +293,7 @@ export function typescriptItems(report: string, label: string): SurfaceItems {
     }
   }
   assert.ok(keys.size > 0, `No exports in ${label}`);
-  return { keys, required };
+  return { keys, required: new Set([...keys].filter((key) => resolved.get(key) ?? written.has(key))) };
 }
 
 const maxSchemaDepth = 32;
@@ -276,7 +360,10 @@ export function moduleItems(module: object): SurfaceItems {
  */
 export interface OwnerApprovedRemoval {
   readonly surface: string;
-  /** Export names; for a type that is not exported, its name; for a schema surface, the key paths. */
+  /**
+   * Export names; for a type that is not exported, its name; for a schema surface, the key paths. One member that
+   * leaves while its owner stays is named by its path, `Row.label`, or `State[kind=ready].message` for one branch.
+   */
   readonly exports: readonly string[];
   readonly pr: number;
   readonly reason: string;
@@ -294,10 +381,15 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
   },
 ];
 
-/** The name that owns an item: `export:Name` and `member:Name.field` share it; a schema key owns itself. */
-function owner(key: string): string {
-  const name = key.slice(key.indexOf(':') + 1);
-  return key.startsWith('member:') ? name.slice(0, name.indexOf('.')) : name;
+/** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */
+const itemPath = (key: string): string => key.slice(key.indexOf(':') + 1);
+const branchTags = /\[[^\]]*=[^\]]*\]/g;
+
+/** Whether an approved name permits an item to leave: the item itself or what is inside it, in any branch or in the one it names. */
+function covers(name: string, key: string): boolean {
+  const path = itemPath(key);
+  return [path, path.replace(branchTags, '')].some((candidate) =>
+    candidate === name || (!key.startsWith('key:') && (candidate.startsWith(`${name}.`) || candidate.startsWith(`${name}[`))));
 }
 
 /** The names whose removal is permitted now, after every entry has been checked against the source and the snapshot. */
@@ -309,21 +401,21 @@ function permittedRemovals(
   last: number,
 ): Set<string> {
   const permitted = new Set<string>();
-  const current = new Set([...keys].map(owner));
-  const known = new Set([...history.keys()].map(owner));
+  const current = [...keys];
+  const known = [...history.keys()];
   for (const entry of removals.filter((candidate) => candidate.surface === surface)) {
-    assert.ok(entry.exports.length > 0 && entry.exports.every((name) => /^[\w$.[\]{}]+$/.test(name)), 'An approved removal must list exports');
+    assert.ok(entry.exports.length > 0 && entry.exports.every((name) => /^\S+$/.test(name)), 'An approved removal must list exports');
     assert.ok(Number.isSafeInteger(entry.pr) && entry.pr > 0 && entry.reason.length > 0, 'An approved removal needs a pull request and a reason');
     assert.ok(Number.isSafeInteger(entry.revision) && entry.revision > 0, 'An approved removal needs the revision that it produces');
     for (const name of entry.exports) {
-      assert.ok(!current.has(name), `Approved removal of ${name} from ${surface} names an export that still exists`);
+      assert.ok(!current.some((key) => itemPath(key) === name), `Approved removal of ${name} from ${surface} names an export that still exists`);
     }
     if (last >= entry.revision) {
       continue;
     }
     assert.equal(entry.revision, last + 1, `An approved removal for revision ${String(entry.revision)} cannot apply to revision ${String(last)}`);
     for (const name of entry.exports) {
-      assert.ok(known.has(name), `Approved removal of ${name} from ${surface} names an export that the snapshot never had`);
+      assert.ok(known.some((key) => covers(name, key)), `Approved removal of ${name} from ${surface} names an export that the snapshot never had`);
       permitted.add(name);
     }
   }
@@ -345,7 +437,18 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
     || [...history.keys()].some((known) => known.startsWith(`member:${container}.`));
 }
 
+/**
+ * Whether a plugin is who supplies a new member. A type the host supplies turns round at each function parameter (`(0)`):
+ * what a plugin passes to a host function is the plugin's to supply, and what the host passes to a callback is not.
+ */
+function pluginSupplies(key: string, hostSupplied: readonly string[]): boolean {
+  const segments = itemPath(key).split('.');
+  const host = hostSupplied.includes((segments[0] as string).replace(branchTags, ''));
+  return host === (segments.filter((segment) => /^\(\d+\)/.test(segment)).length % 2 === 1);
+}
+
 const itemKey = /^(?:export|member|key):[\x21-\x7e]+$/;
+
 const maxKeyBytes = 512;
 
 /**
@@ -358,8 +461,11 @@ export function contractSurface(
   previous?: Snapshot,
   removals: readonly OwnerApprovedRemoval[] = approvedRemovals,
 ): Snapshot {
-  const { id, native, kind, direction } = identity;
+  const { id, native, kind, direction, hostSupplied = [] } = identity;
   const { keys, required } = current;
+  for (const name of hostSupplied) {
+    assert.ok([...keys].some((key) => key.startsWith(`member:${name}.`)), `${name} is marked as host-supplied in ${id}, which has no such type`);
+  }
   const history = new Map<string, number>();
   let revision = 0;
   if (previous !== undefined) {
@@ -376,11 +482,11 @@ export function contractSurface(
     }
     const permitted = permittedRemovals(id, removals, keys, history, last);
     for (const key of history.keys()) {
-      assert.ok(keys.has(key) || permitted.has(owner(key)), `Removed ${key} from ${id}; a removal requires a new major`);
+      assert.ok(keys.has(key) || [...permitted].some((name) => covers(name, key)), `Removed ${key} from ${id}; a removal requires a new major`);
     }
     if (direction === 'produced') {
       for (const key of required) {
-        assert.ok(history.has(key) || !containerExisted(key, history),
+        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied),
           `New required member ${key} in ${id}; a plugin built before it does not supply it`);
       }
     }

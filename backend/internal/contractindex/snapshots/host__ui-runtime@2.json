@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:6cd6f93995a41deb9e6c8e98af0e1103a4b2cf6e392c21b1be00bd47399559a7",
+  "digest": "sha256:42c5ab621f02927dac6d1203e1a305b386a5e7524e0b19f5928dea146013be57",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1998,6 +1998,54 @@
       "since": 15
     },
     {
+      "key": "member:Connection.(0).Client",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).avatar",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).data",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).description",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).expiry_time",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).id",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).keys",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).labels",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).last_refresh",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).lifecycle",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).name",
+      "since": 19
+    },
+    {
+      "key": "member:Connection.(0).uid",
+      "since": 19
+    },
+    {
       "key": "member:Connection.Client",
       "since": 0
     },
@@ -2050,6 +2098,18 @@
       "since": 0
     },
     {
+      "key": "member:ConnectionAutoConnect.(0).enabled",
+      "since": 19
+    },
+    {
+      "key": "member:ConnectionAutoConnect.(0).retry",
+      "since": 19
+    },
+    {
+      "key": "member:ConnectionAutoConnect.(0).triggers",
+      "since": 19
+    },
+    {
       "key": "member:ConnectionAutoConnect.createFrom",
       "since": 0
     },
@@ -2090,6 +2150,14 @@
       "since": 0
     },
     {
+      "key": "member:ConnectionKey.(0).kind",
+      "since": 19
+    },
+    {
+      "key": "member:ConnectionKey.(0).value",
+      "since": 19
+    },
+    {
       "key": "member:ConnectionKey.createFrom",
       "since": 19
     },
@@ -2099,6 +2167,10 @@
     },
     {
       "key": "member:ConnectionKey.value",
+      "since": 19
+    },
+    {
+      "key": "member:ConnectionLifecycle.(0).auto_connect",
       "since": 19
     },
     {
@@ -2582,7 +2654,31 @@
       "since": 0
     },
     {
+      "key": "member:GraphActionRun.origin.checkID",
+      "since": 19
+    },
+    {
+      "key": "member:GraphActionRun.origin.checkVersion",
+      "since": 19
+    },
+    {
       "key": "member:GraphActionRun.origin.evidenceHash",
+      "since": 19
+    },
+    {
+      "key": "member:GraphActionRun.origin.findingID",
+      "since": 19
+    },
+    {
+      "key": "member:GraphActionRun.origin.fixID",
+      "since": 19
+    },
+    {
+      "key": "member:GraphActionRun.origin.kind",
+      "since": 19
+    },
+    {
+      "key": "member:GraphActionRun.origin.ofRun",
       "since": 19
     },
     {
@@ -4726,6 +4822,22 @@
       "since": 4
     },
     {
+      "key": "member:GraphProjectionEdge.edge.sense",
+      "since": 19
+    },
+    {
+      "key": "member:GraphProjectionEdge.edge.to",
+      "since": 19
+    },
+    {
+      "key": "member:GraphProjectionEdge.edge.type",
+      "since": 19
+    },
+    {
+      "key": "member:GraphProjectionEdge.edge.via",
+      "since": 19
+    },
+    {
       "key": "member:GraphProjectionEdge.id",
       "since": 4
     },
@@ -5202,6 +5314,18 @@
       "since": 0
     },
     {
+      "key": "member:HistoryDouble.change.(0).data",
+      "since": 19
+    },
+    {
+      "key": "member:HistoryDouble.change.(0).record",
+      "since": 19
+    },
+    {
+      "key": "member:HistoryDouble.change.(0).recording",
+      "since": 19
+    },
+    {
       "key": "member:HistoryDouble.host",
       "since": 0
     },
@@ -5548,6 +5672,26 @@
     {
       "key": "member:HostSourcePage.sourcePage",
       "since": 0
+    },
+    {
+      "key": "member:HostSourcePage.sourcePage.consistency",
+      "since": 19
+    },
+    {
+      "key": "member:HostSourcePage.sourcePage.count",
+      "since": 19
+    },
+    {
+      "key": "member:HostSourcePage.sourcePage.coverage",
+      "since": 19
+    },
+    {
+      "key": "member:HostSourcePage.sourcePage.nextCursor",
+      "since": 19
+    },
+    {
+      "key": "member:HostSourcePage.sourcePage.sourceRevision",
+      "since": 19
     },
     {
       "key": "member:HostSourceStatus.continuity",
@@ -6398,6 +6542,22 @@
       "since": 0
     },
     {
+      "key": "member:PluginGraphBinding.coverage",
+      "since": 19
+    },
+    {
+      "key": "member:PluginGraphBinding.find",
+      "since": 19
+    },
+    {
+      "key": "member:PluginGraphBinding.info",
+      "since": 19
+    },
+    {
+      "key": "member:PluginGraphBinding.neighbourhood",
+      "since": 19
+    },
+    {
       "key": "member:PluginGraphBinding.read",
       "since": 6
     },
@@ -6528,6 +6688,10 @@
     {
       "key": "member:PreparedMetricResult.resourceRoute",
       "since": 0
+    },
+    {
+      "key": "member:PreparedMetricResult.resourceRoute.connection",
+      "since": 19
     },
     {
       "key": "member:PreparedMetricResult.resourceToken",
@@ -7370,6 +7534,14 @@
       "since": 4
     },
     {
+      "key": "member:SceneNode.findings.count",
+      "since": 19
+    },
+    {
+      "key": "member:SceneNode.findings.severity",
+      "since": 19
+    },
+    {
       "key": "member:SceneNode.id",
       "since": 0
     },
@@ -7398,12 +7570,24 @@
       "since": 2
     },
     {
+      "key": "member:SceneOptions.fold.dock",
+      "since": 19
+    },
+    {
+      "key": "member:SceneOptions.fold.stackAt",
+      "since": 19
+    },
+    {
       "key": "member:SceneOptions.formatUnit",
       "since": 2
     },
     {
       "key": "member:SceneOptions.graphVisuals",
       "since": 2
+    },
+    {
+      "key": "member:SceneOptions.graphVisuals.get",
+      "since": 19
     },
     {
       "key": "member:SceneOptions.groupBy",
@@ -8278,6 +8462,34 @@
       "since": 19
     },
     {
+      "key": "member:defaultVersionRow.(3).parseInstant",
+      "since": 19
+    },
+    {
+      "key": "member:graphAttributes.(0).boundaries",
+      "since": 19
+    },
+    {
+      "key": "member:graphAttributes.(0).groupBy",
+      "since": 19
+    },
+    {
+      "key": "member:graphHintAttributes.(0).boundaries",
+      "since": 19
+    },
+    {
+      "key": "member:graphHintAttributes.(0).groupBy",
+      "since": 19
+    },
+    {
+      "key": "member:graphHintAttributes.(3).get",
+      "since": 19
+    },
+    {
+      "key": "member:graphLensChoices.(1).get",
+      "since": 19
+    },
+    {
       "key": "member:graphLenses.dependencies",
       "since": 1
     },
@@ -8294,6 +8506,26 @@
       "since": 1
     },
     {
+      "key": "member:idOfEdge.(0).from",
+      "since": 19
+    },
+    {
+      "key": "member:idOfEdge.(0).type",
+      "since": 19
+    },
+    {
+      "key": "member:instantOfVersionRow.(1).justBefore",
+      "since": 19
+    },
+    {
+      "key": "member:joinTail.(4).parseInstant",
+      "since": 19
+    },
+    {
+      "key": "member:joinVersions.(3).parseInstant",
+      "since": 19
+    },
+    {
       "key": "member:roleOf.().reverse",
       "since": 19
     },
@@ -8302,7 +8534,35 @@
       "since": 19
     },
     {
+      "key": "member:settledMillis.(0).settled",
+      "since": 19
+    },
+    {
+      "key": "member:settledMillis.(1).parseInstant",
+      "since": 19
+    },
+    {
+      "key": "member:useConnectionMetadata.().error",
+      "since": 19
+    },
+    {
+      "key": "member:useConnectionMetadata.().isLoading",
+      "since": 19
+    },
+    {
       "key": "member:useConnectionMetadata.().refresh",
+      "since": 19
+    },
+    {
+      "key": "member:useConnectionMetadata.().snapshot",
+      "since": 19
+    },
+    {
+      "key": "member:useConnectionMetadata.().supported",
+      "since": 19
+    },
+    {
+      "key": "member:useConnectionMetadata.().transportAvailable",
       "since": 19
     },
     {
@@ -8418,6 +8678,22 @@
       "since": 19
     },
     {
+      "key": "member:useResolvedResourceTarget.(0).representation",
+      "since": 19
+    },
+    {
+      "key": "member:useResolvedResourceTarget.(0).route",
+      "since": 19
+    },
+    {
+      "key": "member:useResolvedResourceTarget.(0).scope",
+      "since": 19
+    },
+    {
+      "key": "member:useResolvedResourceTarget.(0).type",
+      "since": 19
+    },
+    {
       "key": "member:useResourceTypes.().resourceTypes",
       "since": 19
     },
@@ -8431,6 +8707,14 @@
     },
     {
       "key": "member:useResourceTypes.(0).route",
+      "since": 19
+    },
+    {
+      "key": "member:versionAt.(2).parseInstant",
+      "since": 19
+    },
+    {
+      "key": "member:versionDetailOf.(3).diffRecords",
       "since": 19
     },
     {
@@ -8450,6 +8734,14 @@
       "since": 19
     },
     {
+      "key": "member:versionRowsOf.(0).kit.diffRecords",
+      "since": 19
+    },
+    {
+      "key": "member:versionRowsOf.(0).kit.parseInstant",
+      "since": 19
+    },
+    {
       "key": "member:versionRowsOf.(0).versions",
       "since": 19
     },
@@ -8463,6 +8755,10 @@
     },
     {
       "key": "member:versionsCompare.(2).b",
+      "since": 19
+    },
+    {
+      "key": "member:versionsCompare.(5).diffRecords",
       "since": 19
     },
     {

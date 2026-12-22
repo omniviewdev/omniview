@@ -7,7 +7,7 @@
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:eca08610ee7b96586798801f66ba2f462f4558f42b8bb2e18f629e73715b1e51",
+  "digest": "sha256:e359facfaa37d129163591ccbd1317028aeb49bde2380d3753fc6cc37f16e584",
   "items": [
     {
       "key": "export:CommandConfirmV1",
@@ -170,6 +170,26 @@
       "since": 0
     },
     {
+      "key": "member:CheckItem.when.0",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.1",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.2",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.3",
+      "since": 0
+    },
+    {
+      "key": "member:CheckItem.when.length",
+      "since": 0
+    },
+    {
       "key": "member:CheckOptions.action",
       "since": 0
     },
@@ -222,6 +242,10 @@
       "since": 0
     },
     {
+      "key": "member:CheckedDefinition.read.id",
+      "since": 0
+    },
+    {
       "key": "member:CheckedDefinition.read.row",
       "since": 0
     },
@@ -255,6 +279,14 @@
     },
     {
       "key": "member:CheckedTarget.when",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.point",
+      "since": 0
+    },
+    {
+      "key": "member:CheckedTargets.when",
       "since": 0
     },
     {
@@ -650,6 +682,38 @@
       "since": 0
     },
     {
+      "key": "member:OfferBuilder.(0).fields",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).id",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).kind",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).optional",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(0).published",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).label",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).requests",
+      "since": 0
+    },
+    {
+      "key": "member:OfferBuilder.(1).targets",
+      "since": 0
+    },
+    {
       "key": "member:OfferResult.action",
       "since": 0
     },
@@ -727,6 +791,26 @@
     },
     {
       "key": "member:OutletBuilder.().point",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).id",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).label",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).owner",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).placement",
+      "since": 0
+    },
+    {
+      "key": "member:OutletBuilder.(0).protocol",
       "since": 0
     },
     {
@@ -1486,6 +1570,90 @@
       "since": 0
     },
     {
+      "key": "member:PlacementKind.actions",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.caps",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.facts",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.hideable",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.hostPoint",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.kind",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.load",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.optional",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.orderable",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.placement",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.read",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.result",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementKind.scoped",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.context-menu",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.detail-tab",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.overview-section",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.settings-editor",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.settings-page",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.sidebar",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.status-bar",
+      "since": 0
+    },
+    {
+      "key": "member:PlacementOf.top-bar",
+      "since": 0
+    },
+    {
       "key": "member:Placements.item",
       "since": 0
     },
@@ -1518,7 +1686,39 @@
       "since": 0
     },
     {
+      "key": "member:PluginOffers.label",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.protocol",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.requests",
+      "since": 0
+    },
+    {
+      "key": "member:PluginOffers.targets",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.id",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.label",
+      "since": 0
+    },
+    {
       "key": "member:PluginPoints.owner",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.placement",
+      "since": 0
+    },
+    {
+      "key": "member:PluginPoints.protocol",
       "since": 0
     },
     {
@@ -1539,6 +1739,10 @@
     },
     {
       "key": "member:PointRef.id",
+      "since": 0
+    },
+    {
+      "key": "member:PointRef.label",
       "since": 0
     },
     {
@@ -1599,6 +1803,38 @@
     },
     {
       "key": "member:PublishedProtocol.published",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.context-menu",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.detail-tab",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.overview-section",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.settings-editor",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.settings-page",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.sidebar",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.status-bar",
+      "since": 0
+    },
+    {
+      "key": "member:ReadFree.top-bar",
       "since": 0
     },
     {
@@ -1834,7 +2070,23 @@
       "since": 0
     },
     {
+      "key": "member:SidebarFacts.id",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarFacts.label",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarFacts.owner",
+      "since": 0
+    },
+    {
       "key": "member:SidebarFacts.placement",
+      "since": 0
+    },
+    {
+      "key": "member:SidebarFacts.protocol",
       "since": 0
     },
     {
@@ -1898,6 +2150,38 @@
       "since": 0
     },
     {
+      "key": "member:defineItemOffer.(1).action",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).label",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).order",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).requests",
+      "since": 0
+    },
+    {
+      "key": "member:defineItemOffer.(1).when",
+      "since": 0
+    },
+    {
+      "key": "member:definePlugin.(0).id",
+      "since": 0
+    },
+    {
+      "key": "member:definePlugin.(0).offers",
+      "since": 0
+    },
+    {
+      "key": "member:definePlugin.(0).points",
+      "since": 0
+    },
+    {
       "key": "member:definePoint.().id",
       "since": 0
     },
@@ -1910,11 +2194,51 @@
       "since": 0
     },
     {
+      "key": "member:definePoint.(2).fields",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(2).id",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(2).kind",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(2).optional",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(2).published",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).label",
+      "since": 0
+    },
+    {
+      "key": "member:definePoint.(3).placement",
+      "since": 0
+    },
+    {
       "key": "member:defineProtocol.().id",
       "since": 0
     },
     {
       "key": "member:defineProtocol.().published",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).fields",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).kind",
+      "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).optional",
       "since": 0
     },
     {
@@ -2054,7 +2378,23 @@
       "since": 0
     },
     {
+      "key": "member:tabOutlet.id",
+      "since": 0
+    },
+    {
+      "key": "member:tabOutlet.label",
+      "since": 0
+    },
+    {
+      "key": "member:tabOutlet.owner",
+      "since": 0
+    },
+    {
       "key": "member:tabOutlet.placement",
+      "since": 0
+    },
+    {
+      "key": "member:tabOutlet.protocol",
       "since": 0
     }
   ]

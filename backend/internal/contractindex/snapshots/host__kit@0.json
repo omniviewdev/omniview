@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9ea56f95b718525ba45429123bb79cfe18e62c76f796dc6487e30421b19e3697",
+  "digest": "sha256:6d2ac69217267acb3100c6e277076607b2f4507233c213276cfcf70b027e03e7",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4410,6 +4410,14 @@
       "since": 0
     },
     {
+      "key": "member:ChoiceCardGroup.visual.icon",
+      "since": 0
+    },
+    {
+      "key": "member:ChoiceCardGroup.visual.tone",
+      "since": 0
+    },
+    {
       "key": "member:ChoiceCardOption.description",
       "since": 0
     },
@@ -4634,7 +4642,15 @@
       "since": 0
     },
     {
+      "key": "member:CodeEditorProps.hover.().end",
+      "since": 0
+    },
+    {
       "key": "member:CodeEditorProps.hover.().lines",
+      "since": 0
+    },
+    {
+      "key": "member:CodeEditorProps.hover.().start",
       "since": 0
     },
     {
@@ -4803,6 +4819,18 @@
     },
     {
       "key": "member:CollectionFooterProps.total",
+      "since": 0
+    },
+    {
+      "key": "member:CollectionFooterProps.total.kind",
+      "since": 0
+    },
+    {
+      "key": "member:CollectionFooterProps.total.loaded",
+      "since": 0
+    },
+    {
+      "key": "member:CollectionFooterProps.total.value",
       "since": 0
     },
     {
@@ -5315,6 +5343,78 @@
     },
     {
       "key": "member:DataViewProps.table",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.columns",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.getRowKey",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.groupStart",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.initialFit",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.layout",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.lines",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.maxHeight",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.onLayoutChange",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.onRowActivate",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.onRowFocus",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.onSortChange",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.pending",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowGlyph",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowMenu",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rows",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowsAreImmutable",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.selection",
+      "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.sort",
       "since": 0
     },
     {
@@ -6014,7 +6114,15 @@
       "since": 0
     },
     {
+      "key": "member:FacetVisual.icon",
+      "since": 0
+    },
+    {
       "key": "member:FacetVisual.image",
+      "since": 0
+    },
+    {
+      "key": "member:FacetVisual.tone",
       "since": 0
     },
     {
@@ -6207,6 +6315,26 @@
     },
     {
       "key": "member:FilterListItem.mark",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListItem.mark.description",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListItem.mark.detail",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListItem.mark.icon",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListItem.mark.label",
+      "since": 0
+    },
+    {
+      "key": "member:FilterListItem.mark.tone",
       "since": 0
     },
     {
@@ -7106,7 +7234,35 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.hues.amber",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.blue",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.cyan",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.gray",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.green",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.hues.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.purple",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.hues.red",
       "since": 0
     },
     {
@@ -7122,7 +7278,35 @@
       "since": 0
     },
     {
+      "key": "member:GraphPalette.status.attention",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.error",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.healthy",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.info",
+      "since": 0
+    },
+    {
       "key": "member:GraphPalette.status.ink",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.progress",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.running",
+      "since": 0
+    },
+    {
+      "key": "member:GraphPalette.status.stopped",
       "since": 0
     },
     {
@@ -7406,6 +7590,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphSceneEdge.status.role",
+      "since": 0
+    },
+    {
       "key": "member:GraphSceneEdge.to",
       "since": 0
     },
@@ -7518,6 +7706,14 @@
       "since": 0
     },
     {
+      "key": "member:GraphSceneNode.findings.count",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSceneNode.findings.severity",
+      "since": 0
+    },
+    {
       "key": "member:GraphSceneNode.form",
       "since": 0
     },
@@ -7611,6 +7807,14 @@
     },
     {
       "key": "member:GraphSceneNode.status",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSceneNode.status.label",
+      "since": 0
+    },
+    {
+      "key": "member:GraphSceneNode.status.role",
       "since": 0
     },
     {
@@ -11698,6 +11902,22 @@
       "since": 0
     },
     {
+      "key": "member:RailItemProps.status.defaults",
+      "since": 0
+    },
+    {
+      "key": "member:RailItemProps.status.id",
+      "since": 0
+    },
+    {
+      "key": "member:RailItemProps.status.owner",
+      "since": 0
+    },
+    {
+      "key": "member:RailItemProps.status.refines",
+      "since": 0
+    },
+    {
       "key": "member:RailItemProps.visual",
       "since": 0
     },
@@ -12787,6 +13007,18 @@
     },
     {
       "key": "member:SearchFieldProps.modes",
+      "since": 0
+    },
+    {
+      "key": "member:SearchFieldProps.modes.caseSensitive",
+      "since": 0
+    },
+    {
+      "key": "member:SearchFieldProps.modes.regex",
+      "since": 0
+    },
+    {
+      "key": "member:SearchFieldProps.modes.wholeWord",
       "since": 0
     },
     {
@@ -14198,6 +14430,18 @@
       "since": 0
     },
     {
+      "key": "member:ThemeAdmissionIssue.report.errors",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeAdmissionIssue.report.info",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeAdmissionIssue.report.warnings",
+      "since": 0
+    },
+    {
       "key": "member:ThemeAdmissionIssue.role",
       "since": 0
     },
@@ -14394,6 +14638,18 @@
       "since": 0
     },
     {
+      "key": "member:ThemeId.id",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeId.name",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeId.scheme",
+      "since": 0
+    },
+    {
       "key": "member:ThemeOwner.kind",
       "since": 0
     },
@@ -14427,6 +14683,18 @@
     },
     {
       "key": "member:ThemeProviderProps.themeId",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeScheme.id",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeScheme.name",
+      "since": 0
+    },
+    {
+      "key": "member:ThemeScheme.scheme",
       "since": 0
     },
     {
@@ -15458,6 +15726,18 @@
       "since": 0
     },
     {
+      "key": "member:UnitId.dimension",
+      "since": 0
+    },
+    {
+      "key": "member:UnitId.id",
+      "since": 0
+    },
+    {
+      "key": "member:UnitId.per",
+      "since": 0
+    },
+    {
       "key": "member:ValuePickerOption.description",
       "since": 0
     },
@@ -15611,6 +15891,26 @@
     },
     {
       "key": "member:ZoneToggleProps.zone",
+      "since": 0
+    },
+    {
+      "key": "member:chipRowRun.(0).chrome",
+      "since": 0
+    },
+    {
+      "key": "member:chipRowRun.(0).label",
+      "since": 0
+    },
+    {
+      "key": "member:createMatcher.(1).caseSensitive",
+      "since": 0
+    },
+    {
+      "key": "member:createMatcher.(1).regex",
+      "since": 0
+    },
+    {
+      "key": "member:createMatcher.(1).wholeWord",
       "since": 0
     },
     {

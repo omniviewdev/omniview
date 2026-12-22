@@ -2,11 +2,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generate, repository, surfaces } from './contract-index.ts';
-import { approvedRemovals, contractSurface, typescriptItems, type OwnerApprovedRemoval, type Snapshot } from './surface.ts';
+import { approvedRemovals, contractSurface, type OwnerApprovedRemoval, type Snapshot } from './surface.ts';
 
 const identity = surfaces.find(({ id }) => id === 'host/ui-runtime@2') as (typeof surfaces)[number];
+/** The runtime's surface as the table reads it, with `text` as its API report. */
 const runtimeSurface = (text: string, previous?: Snapshot, removals?: readonly OwnerApprovedRemoval[]): Snapshot =>
-  contractSurface(identity, typescriptItems(text, 'the report'), previous, removals);
+  contractSurface(identity, identity.items({
+    ...repository,
+    read: (file) => (file === 'packages/omniviewdev-runtime/api/ui-v2.api.md' ? text : repository.read(file)),
+  }), previous, removals);
 
 function report(declarations: string): string {
   return `## API Report File for "@omniviewdev/runtime"\n\n\`\`\`ts\n${declarations}\n\`\`\`\n`;
@@ -179,6 +183,11 @@ describe('runtime surface items', () => {
   });
 });
 
+it('refuses a host-supplied mark that names no type of the surface', () => {
+  const marked = { ...identity, direction: 'produced' as const, hostSupplied: ['Gone'] };
+  expect(() => contractSurface(marked, identity.items(repository))).toThrow('Gone is marked as host-supplied');
+});
+
 describe('every reachable shape', () => {
   const nested = report(`
     interface Hidden { kept: { deep: string }; }
@@ -221,6 +230,16 @@ describe('owner-approved removals', () => {
     expect(next.revision).toBe(approval.revision);
     expect(next.items.map(({ key }) => key)).toStrictEqual(['export:Row', 'member:Row.id', 'member:Row.label']);
     expect(runtimeSurface(withoutRow, next, [approval])).toStrictEqual(next);
+  });
+
+  it('permits one member of an owner that stays, with what is inside it, and nothing beside it', () => {
+    const full = runtimeSurface(report('export interface Row { id: string; label?: { text: string }; }'));
+    const one: OwnerApprovedRemoval = { ...approval, exports: ['Row.label'], revision: full.revision + 1 };
+    const next = runtimeSurface(report('export interface Row { id: string; }'), full, [one]);
+    expect(next.items.map(({ key }) => key)).toStrictEqual(['export:Row', 'member:Row.id']);
+    expect(() => runtimeSurface(report('export interface Row { label?: { text: string }; }'), full, [one])).toThrow('Row.label');
+    expect(() => runtimeSurface(report('export interface Row { x?: number; }'), full, [one])).toThrow();
+    expect(() => runtimeSurface(report('export interface Row { id: string; }'), full, [{ ...one, exports: ['Row.never'] }])).toThrow('Row.never');
   });
 
   it('refuses a removal that is not listed, even beside a listed one', () => {

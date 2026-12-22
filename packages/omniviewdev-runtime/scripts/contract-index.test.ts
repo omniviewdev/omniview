@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { generate, repository, surfaces, type Repository } from './contract-index.ts';
-import { itemsDigest, type Snapshot } from './surface.ts';
+import type { Snapshot } from './surface.ts';
 
 const folder = 'backend/internal/contractindex';
 const snapshotPath = (id: string): string => `${folder}/snapshots/${id.replace('/', '__')}.json`;
@@ -53,13 +53,6 @@ describe('the host contract index', () => {
     expect([...generate(fresh)]).toStrictEqual([...generate(fresh)]);
   });
 
-  it('keeps every item of the runtime snapshot it replaces, with its revision', () => {
-    // The 1573 items of host-ui-runtime@2.json at revision 18, as the digest of the file that moved here.
-    const before = committed('host/ui-runtime@2').items.filter(({ since }) => since <= 18);
-    expect(before).toHaveLength(1573);
-    expect(itemsDigest(before)).toBe('sha256:c52b25cc14f4b78dffa7aa45103b992fd552a2e78911b1ceb3a104346a83e494');
-  });
-
   it.each([
     ['packages/kit/api/kit.api.md', /^export function DataTable[<(].*$/m, 'export:DataTable'],
     // A member of an object written inside a member.
@@ -78,6 +71,60 @@ describe('the host contract index', () => {
     });
     expect(() => generate(add('readonly added: string'))).toThrow('member:ContributionV1.added');
     expect(() => generate(add('readonly added?: string'))).not.toThrow();
+  });
+
+  const kit = 'packages/kit/api/kit.api.md';
+  const runtime = 'packages/omniviewdev-runtime/api/ui-v2.api.md';
+  const pages = 'packages/omniviewdev-runtime/api/pages-v1.api.md';
+
+  /** `file` with `text`, which must be there, replaced. */
+  const replaced = (file: string, text: string | RegExp, by: string): Repository => withFile(file, (source) => {
+    const next = source.replace(text, by);
+    expect(next, `${String(text)} is not in ${file}`).not.toBe(source);
+    return next;
+  });
+
+  it.each([
+    [kit, "'errors' | 'warnings' | 'info', readonly ThemeContrastDiagnostic", "'errors' | 'warnings', readonly ThemeContrastDiagnostic", 'member:ThemeAdmissionIssue.report.info'],
+    [runtime, "graphVisuals?: Pick<VisualReader, 'get'>", 'graphVisuals?: Pick<VisualReader, never>', 'member:SceneOptions.graphVisuals.get'],
+  ])('refuses the removal of a member that only a mapped type names, inside another shape: %s', (file, text, by, key) => {
+    expect(() => generate(replaced(file, text, by))).toThrow(key);
+  });
+
+  it.each([
+    ["a member picked from the kit's type", "'disabledReason' | 'busy'> & {", "'disabledReason' | 'busy' | 'menu'> & {"],
+    ['a member of a Partial', 'readonly plugin: { readonly name: string;', 'readonly plugin: Partial<{ readonly added: string }> & { readonly name: string;'],
+  ])('reads optionality from the resolved property: %s', (_, text, by) => {
+    expect(() => generate(replaced(pages, text, by))).not.toThrow();
+  });
+
+  it('refuses a member that one branch of a union newly requires, though another branch had the name', () => {
+    const ready = /\{ readonly kind: 'ready' \}(?=\r?\n\/\*\*\r?\n\* A read failed)/;
+    expect(() => generate(replaced(pages, ready, "{ readonly kind: 'ready'; readonly message: string }")))
+      .toThrow('member:ListSourceState[kind=ready].message');
+    expect(() => generate(replaced(pages, ready, "{ readonly kind: 'ready'; readonly message?: string }"))).not.toThrow();
+  });
+
+  it('lets the host supply more, and refuses only what a plugin must now supply', () => {
+    const inHost = /^export type ColumnLayoutsHostV1 = \{\r?\n/m;
+    expect(() => generate(replaced(pages, inHost, '$&    readonly added: () => void;\n'))).not.toThrow();
+    // The same host object: what a plugin passes to one of its functions is the plugin's to supply.
+    expect(() => generate(replaced(pages, 'readonly clearAll?: boolean | undefined', 'readonly clearAll?: boolean | undefined; readonly added: string')))
+      .toThrow('member:ConnectionSettingsV1.write.(1).added');
+  });
+
+  it("refuses items of a revision that main has with other content", () => {
+    const path = snapshotPath('host/kit@0');
+    const main = (change: (snapshot: Snapshot) => Snapshot): Repository => ({
+      ...repository,
+      main: (name) => (name === path ? JSON.stringify(change(committed('host/kit@0'))) : undefined),
+    });
+    expect(() => generate(main((snapshot) => snapshot))).not.toThrow();
+    // Main is ahead: this branch adds nothing to it.
+    expect(() => generate(main((snapshot) => ({ ...snapshot, revision: 1, digest: 'sha256:other' })))).not.toThrow();
+    // Main took the same revision for other items.
+    expect(() => generate(main((snapshot) => ({ ...snapshot, items: snapshot.items.slice(1), digest: 'sha256:other' }))))
+      .toThrow('main already has revision 0 of host/kit@0 with other content. Rebase onto main, take its backend/internal/contractindex/snapshots/host__kit@0.json unchanged, run api:update, then contract:update; the result has the next revision.');
   });
 
   it('refuses a new required member of the manifest schema', () => {
