@@ -62,7 +62,7 @@ export const SCALE_GROUPS: readonly { id: string; label: string; pattern: RegExp
   { id: 'motion', label: 'Motion', pattern: /^--ov-(?:duration|easing)-/, description: 'How long a part takes to move and how it eases.' },
   { id: 'layout', label: 'Layout', pattern: /^--ov-(?:indent-|disclosure-size|row-inset|glyph-size|settings-|page-pad)/, description: 'The one indentation scale and the measures of a settings page: a row of a hierarchical list starts at the row inset plus its depth times the indent step.' },
   { id: 'density', label: 'Density', pattern: /^--ov-(?:row|table|control)-/, description: 'Row, table and control heights, which the density setting changes.' },
-  { id: 'surfaces', label: 'Surface fills', pattern: /^--ov-surface-/, description: 'Window, content, menu and sheet fills, which the material setting changes.' },
+  { id: 'surfaces', label: 'Surface fills', pattern: /^--ov-surface-/, description: 'Window, content, menu and sheet fills, which the material setting changes, and the opaque cover of each, for a part that content scrolls under.' },
 ];
 
 /** What the manifest says of each group of colour roles, from the JSDoc above the group. */
@@ -165,8 +165,11 @@ export function buildTokens({ revision, manifest, users, fallbackDescriptions }:
     ])),
   });
   values.set(prefixed('surface-backdrop'), { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors['bg-window'].slice(0, 7)])) });
+  // Its cover is the same plane, always opaque: what a sticky part paints.
   for (const [role, { colour }] of Object.entries(SURFACE_FILLS)) {
-    values.set(prefixed(`surface-${role}`), { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors[colour]])) });
+    const plane: TokenValues = { by: 'theme', values: Object.fromEntries(THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors[colour]])) };
+    values.set(prefixed(`surface-${role}`), plane);
+    values.set(prefixed(`surface-${role}-cover`), plane);
   }
 
   const unknown = [...values.keys()].filter((name) => !(TOKEN_NAMES as readonly string[]).includes(name));

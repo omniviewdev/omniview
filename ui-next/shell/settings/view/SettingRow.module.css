@@ -70,6 +70,7 @@
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-control);
     border-radius: var(--ov-radius-control);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a field's fill, as FormControl's (`--_bg`, control.module.css); fields move to the cover together, not one by one */
     background: var(--ov-bg-island);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

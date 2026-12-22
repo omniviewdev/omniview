@@ -33,7 +33,7 @@
   .root[data-ov-surface='bordered'] {
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .canvas {

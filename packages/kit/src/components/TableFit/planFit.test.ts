@@ -164,6 +164,27 @@ describe('a width the person gave', () => {
     expect(plan.offsets).toEqual([0, 46, 0]);
   });
 
+  it('leaves no room empty when it was the one flexible column: the last column the person did not size takes the rest, the commands keep their width and the pins stay', () => {
+    const commands: FitInput = { ...fixed('open', 40), trailing: true };
+    const resting = planFit([fixed('select', 46, true), identity(), fixed('age', 59), fixed('region', 120), commands], 1000);
+    const plan = planFit([fixed('select', 46, true), sized('name', 'id', 300), fixed('age', 59), fixed('region', 120), commands], 1000);
+    expect(plan.widths).toEqual([46, 300, 59, 1000 - 46 - 300 - 59 - 40, 40]);
+    expect(plan.total).toBe(1000);
+    expect(plan.pinned).toEqual(resting.pinned);
+  });
+
+  it('gives the rest to the last column the person sized when they sized every one, and in whole pixels that add up to the container', () => {
+    const plan = planFit([sized('name', 'id', 300), sized('group', 'flex', 150), { ...fixed('open', 40), trailing: true }], 1000.4);
+    expect(plan.widths).toEqual([300, 660, 40]);
+    expect(plan.total).toBe(1000);
+  });
+
+  it('leaves the room empty without stretch, and scrolls as before when the widths the person gave do not fit', () => {
+    expect(planFit([sized('name', 'id', 300), fixed('age', 59)], 1000, { stretch: false }).widths).toEqual([300, 59]);
+    const over = planFit([sized('name', 'id', 900), fixed('age', 59)], 600);
+    expect([over.scroll, over.widths, over.total]).toEqual([true, [900, 59], 959]);
+  });
+
   it('leaves a text column a text column: with a width of its own it is not pinned and does not take the identity\'s place', () => {
     const plan = planFit([fixed('select', 46, true), identity(), sized('group', 'flex', 150), fixed('age', 59)], 1000);
     expect(plan.pinned).toEqual([true, true, false, false]);
@@ -181,5 +202,19 @@ describe('no room to measure yet', () => {
 
   it('plans nothing for no columns', () => {
     expect(planFit([], 900).widths).toEqual([]);
+  });
+});
+
+describe('a column that cannot be resized', () => {
+  const sized = (id: string, natural: number): FitInput => ({ ...fixed(id, natural), kind: id === 'name' ? 'id' : 'fixed', user: true });
+  const locked = (id: string, natural: number): FitInput => ({ ...fixed(id, natural), locked: true });
+
+  it('takes no slack while another column can: an unsized one, else a sized one', () => {
+    expect(planFit([sized('name', 300), fixed('age', 60), locked('switch', 64)], 1000).widths).toEqual([300, 636, 64]);
+    expect(planFit([sized('name', 300), sized('age', 60), locked('switch', 64)], 1000).widths).toEqual([300, 636, 64]);
+  });
+
+  it('takes it when every column is locked: the last of them, so that the table still fills', () => {
+    expect(planFit([locked('on', 64), locked('switch', 64)], 500).widths).toEqual([64, 436]);
   });
 });

@@ -21,7 +21,7 @@
     padding: 0 var(--ov-spacing-8);
     border: 1px solid var(--ov-graph-ring);
     border-radius: var(--ov-radius-tab);
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
@@ -110,7 +110,7 @@
   :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item[data-ov-full-card] .art {
     width: 32px;
     height: 32px;
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
   }
 
   .sign {
@@ -309,7 +309,7 @@
   .item[data-ov-form='pill'] .verdict,
   :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item .verdict {
     border-radius: 50%;
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
   }
 
   /* Keep the end of a narrow docked name clear of both its activity and its status. */
@@ -318,7 +318,7 @@
     left: 0;
     bottom: -4px;
     border-radius: 50%;
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
   }
 
   .end {
@@ -355,7 +355,7 @@
     padding: var(--ov-spacing-2) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
     box-shadow: var(--ov-shadow-tooltip);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -569,7 +569,7 @@
   .item[data-ov-block] {
     --_px: calc(1px / var(--_zoom, 1));
 
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
   }
 
   .item[data-ov-block]:where(:not([data-ov-mark])) {
@@ -625,7 +625,7 @@
     width: var(--_size);
     height: var(--_size);
     border-radius: 50%;
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
     transform: translate(-50%, -50%) scale(calc(1 / var(--_zoom, 1)));
     pointer-events: none;
   }

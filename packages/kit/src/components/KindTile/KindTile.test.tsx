@@ -261,7 +261,7 @@ describe('the KindTile stylesheet', () => {
     expect(rule('.root').position).toBe('relative');
     expect(rule('.badge')).toMatchObject({
       position: 'absolute', 'inset-block-end': '-2px', 'inset-inline-end': '-2px', width: '8px', height: '8px', 'box-sizing': 'content-box',
-      border: '1px solid var(--ov-bg-island)', 'pointer-events': 'none',
+      border: '1px solid var(--ov-surface-content-cover)', 'pointer-events': 'none',
     });
     expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
     expect(rule('.mask[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });

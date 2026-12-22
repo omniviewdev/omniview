@@ -55,6 +55,7 @@ export function renderThemeRule<Colour extends string>(
   const backdrop = `    ${prefix}surface-backdrop: var(--_opaque-window);`;
   lines.push(`    --_opaque-window: ${theme.colors['bg-window'].slice(0, 7)};`);
   const solidFills: string[] = [];
+  const mixedCovers: string[] = [];
   if (!runtime || forceOpaque) {
     lines.push(backdrop);
   }
@@ -64,6 +65,10 @@ export function renderThemeRule<Colour extends string>(
     const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
     const rgb = channels.join(' ');
     let solid = rgb;
+    // A surface's cover is the opaque colour its fill composites to: what a sticky part paints
+    // so that the content passing under it stays hidden. Chrome lies on the window backdrop; every other surface lies on chrome. Where the
+    // backdrop is the desktop (glass, translucent) it is unknowable, and the opaque window colour stands in for it.
+    const base = role === 'chrome' ? 'var(--_cover-backdrop, var(--_opaque-window))' : `var(${prefix}surface-chrome-cover)`;
     if (runtime && hex.length === 9) {
       // Opaque backing removes window transparency, not the author's color mix.
       // Paint against the same bg-window backdrop as the contrast checker.
@@ -75,17 +80,25 @@ export function renderThemeRule<Colour extends string>(
         return Math.round(channel * alpha + behind * (1 - alpha));
       }).join(' ');
       if (!forceOpaque) {
-        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
       }
     }
 
     if (forceOpaque) {
-      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
     } else {
       const materialAlpha = `var(--_${opacity}-opacity, 100%)`;
       const alpha = hex.length === 9 ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)` : materialAlpha;
-      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / max(var(--_material-floor, 100%), ${alpha}));`);
+      const share = `max(var(--_material-floor, 100%), ${alpha})`;
+      // Without color-mix() (Safari below 16.2, macOS 13.0) a mixed cover is invalid at computed-value time and paints nothing: the default is solid.
+      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / ${share});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
+      mixedCovers.push(`    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`);
     }
+  }
+
+  // Every cover equals its surface here, so a sticky part has no reason to clear it, whatever the material.
+  if (forceOpaque) {
+    lines.push('    --_cover-at-rest: initial;');
   }
 
   for (const [property, value] of properties ?? []) {
@@ -93,6 +106,11 @@ export function renderThemeRule<Colour extends string>(
   }
 
   lines.push('  }');
+  if (mixedCovers.length) {
+    // Ahead of the runtime's solid fills below, which must still win.
+    lines.push('  @supports (color: color-mix(in srgb, red, blue)) {', `  ${selector} {`, ...mixedCovers, '  }', '  }');
+  }
+
   if (runtime && !forceOpaque) {
     // A runtime sheet comes last, but must leave the root's material rules in charge of its backdrop.
     lines.push(

@@ -38,7 +38,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, channels, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
 
 /** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
@@ -490,7 +490,7 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   check('the marker and the ghost are in the top layer, and the order is the model\'s own', d.layer?.open === true && (await order()) === rest, [d.layer?.open, await order()]);
   check('the marker is 2 px wide, as high as a face, 2 px from Page 2 on the strip', marker && Math.abs(marker.width - 2) < 0.1 && Math.abs(marker.height - 28) < 0.1 && Math.abs(marker.x - (r[1].right + 1)) < 0.6 && Math.abs(marker.y - r[0].y) < 0.6, { marker, page2: r[1] });
   check('the ghost is a face wide, 12 px from the pointer', d.layer?.ghost && Math.abs(d.layer.ghost.width - r[4].width) < 0.6 && Math.abs(d.layer.ghost.x - (r[1].right + 1 + 12)) < 0.6 && Math.abs(d.layer.ghost.y - (y + 12)) < 0.6, d.layer?.ghost);
-  check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && d.layer?.ghostFill === (await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
+  check('the tab is painted as one that is not on screen, and the ghost on the popup\'s plane', d.sourceFill === (await paint('--ov-selection-inactive')) && channels(d.layer?.ghostFill) === channels(await paint('--ov-bg-popup')), [d.sourceFill, d.layer?.ghostFill]);
   check('the faces have not moved', JSON.stringify(await faces()) === JSON.stringify(r), 'moved');
   await page.mouse.up();
   d = await drawn();
@@ -848,6 +848,8 @@ for (const engineName of engineNames) {
     // A window restored from a session with one tab (the host fixture's default): the tab is in the strip in the first frame, and the plugin loads after it.
     await here('', 'a frame with a lane', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     await here('lane=0', 'a frame without a lane', { lane: false });
+    // Rows that arrive after the empty table has been measured bring a vertical scrollbar (WebKit's takes room): the columns are planned again with no observer loop (`load` fails on any error of the page).
+    await here('rows=500&dataMs=500', 'rows that arrive after the table is measured', { rail: ['Alpha*'], sidebar: 'Alpha navigation' });
     // Two plugins, the second of which registers 700 ms after the first: the rail and the sidebar are chosen once both have settled, with the plugin of the tab on screen current, whether the late
     // one sorts after the first or before it: a tab is open the whole time, and no entry of the rail moves (S2a left this uncovered at 0.00006 in Chromium).
     await here('plugins=2&lateMs=700', 'a second plugin that registers late and sorts last', { rail: ['Alpha*', 'Beta'], sidebar: 'Alpha navigation' });

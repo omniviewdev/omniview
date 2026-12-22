@@ -64,7 +64,7 @@ export type DataTableColumn<TRow> = {
   readonly required?: boolean | undefined;
   /** The column is not drawn until the person shows it. It applies to a column they have not seen yet (see `DataTableLayout.order`): once they have, what they chose holds. */
   readonly defaultHidden?: true | undefined;
-  /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. */
+  /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. Spare room goes to another column while there is one. */
   readonly resizable?: false | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;

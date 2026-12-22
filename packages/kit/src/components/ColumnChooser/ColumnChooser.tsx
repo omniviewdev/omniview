@@ -29,7 +29,7 @@ export type ColumnChooserProps = {
  * The Columns command of a table: a button that opens a panel listing every column the table declares, each with a box that shows or hides it (a column the person cannot hide has no box and says "Required"), in the order the table
  * keeps them. A column moves by drag, or by Alt with Up or Down on its row; the identity column and what is declared before it stay in front, and the row's commands (the trailing column) are not listed. With more than 12 columns a search
  * field narrows the list by name, and a column the caller gives a `group` is listed under that group's heading and moves among the columns of its group. A column the person has chosen that the table does not declare now (it is not offered any more) is listed
- * as unavailable: it can be hidden, not shown, and it comes back where it was when the table declares it again. Reset forgets the choice of what is drawn and in which order, and keeps the widths.
+ * as unavailable: it can be hidden, not shown, and it comes back where it was when the table declares it again. Reset columns forgets the choice of what is drawn and in which order, and keeps the widths; Reset column widths forgets the widths alone.
  *
  * Columns the table does not declare yet are offered through `available`, asked for when the panel opens. With a `disabledReason` the panel still opens and shows the columns, and changes nothing.
  *
@@ -69,6 +69,7 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
         noun="columns"
         hint="Drag a column, or press Alt with Up or Down, to move it."
         reset={{ label: 'Reset columns', unchanged: 'The columns are as they are declared.' }}
+        widthReset={{ label: 'Reset column widths', unchanged: 'No column width is set.' }}
       />
     </Popover>
   );

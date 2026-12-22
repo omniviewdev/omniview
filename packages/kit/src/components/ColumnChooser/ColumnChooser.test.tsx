@@ -110,6 +110,7 @@ const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('chec
 const row = (id: string) => dialog().querySelector<HTMLElement>(`li[data-ov-column="${id}"]`);
 const rowIds = () => [...dialog().querySelectorAll('li[data-ov-column]')].map((one) => one.getAttribute('data-ov-column'));
 const reset = () => within(dialog()).getByRole('button', { name: 'Reset columns' });
+const resetWidths = () => within(dialog()).getByRole('button', { name: 'Reset column widths' });
 
 const key = (target: Element, init: KeyboardEventInit) => {
   const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
@@ -242,12 +243,12 @@ describe('ColumnChooser: the list', () => {
     expect(identity?.hasAttribute('data-ov-sortable-item')).toBe(false);
   });
 
-  it('is two Tab stops: the list, which is one, and the reset; the arrows, Home and End move between the boxes, past a row that has none', () => {
+  it('is three Tab stops: the list, which is one, and the two resets; the arrows, Home and End move between the boxes, past a row that has none', () => {
     render(<Chooser />);
     open();
 
     const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter((one) => one.tabIndex === 0);
-    expect(stops).toEqual([box('Kind'), reset()]);
+    expect(stops).toEqual([box('Kind'), reset(), resetWidths()]);
 
     box('Kind').focus();
     fireEvent.keyDown(box('Kind'), { key: 'ArrowDown' });
@@ -427,6 +428,24 @@ describe('ColumnChooser: reorder', () => {
 });
 
 describe('ColumnChooser: reset', () => {
+  it('forgets every stored width with its own command, and keeps what is drawn and in which order', () => {
+    const onChange = vi.fn();
+    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200, age: 70 } }} />);
+    open();
+    fireEvent.click(resetWidths());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] });
+    expect(resetWidths().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('has no width to reset when none is stored', () => {
+    const onChange = vi.fn();
+    render(<Chooser onChange={onChange} start={{ widths: {} }} />);
+    open();
+    expect(resetWidths().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(resetWidths());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('forgets what is drawn and in which order, keeps the widths, and says it once: the declared order is written with them, as a width is never a place', () => {
     const onChange = vi.fn();
     render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200, age: 70 } }} />);
@@ -684,7 +703,7 @@ describe('ColumnChooser: search', () => {
     expect(search()).toBeTruthy();
     // The field is the first Tab stop, then the list, then the reset.
     const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter((one) => one.tabIndex === 0);
-    expect(stops).toEqual([search(), box('Alpha'), reset()]);
+    expect(stops).toEqual([search(), box('Alpha'), reset(), resetWidths()]);
   });
 
   it('narrows the list by name, says how many are left, and starts empty each time the panel opens', () => {

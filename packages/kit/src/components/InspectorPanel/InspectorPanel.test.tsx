@@ -365,7 +365,9 @@ describe('InspectorPanel', () => {
 
 describe('the InspectorPanel stylesheet', () => {
   it('is a column that fills the box it is given, whose header and footer keep their size and whose body is the one scroller', () => {
-    expect(rule('.root')).toMatchObject({ display: 'flex', 'flex-direction': 'column', width: '100%', height: '100%', 'min-width': '0', 'min-height': '0', overflow: 'hidden', 'background-color': 'var(--ov-bg-island)' });
+    expect(rule('.root')).toMatchObject({ display: 'flex', 'flex-direction': 'column', width: '100%', height: '100%', 'min-width': '0', 'min-height': '0', overflow: 'hidden' });
+    // The host's region paints the surface (`--ov-surface-content`); a fill of its own would stay solid when the window is translucent.
+    expect(rule('.root')['background-color']).toBeUndefined();
     expect(rule('.header').flex).toBe('0 0 auto');
     expect(rule('.footer').flex).toBe('0 0 auto');
     expect(rule('.body')).toMatchObject({ flex: '1 1 auto', 'min-height': '0', overflow: 'auto' });

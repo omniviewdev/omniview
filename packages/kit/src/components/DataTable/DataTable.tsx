@@ -78,12 +78,16 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       lead: column.lead,
       trail: column.trail,
       trailing,
+      locked: column.resizable === false,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
   return hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
 }
+
+/** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
+const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
@@ -123,8 +127,9 @@ export function DataTable<TRow>({
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  const scrolledRef = useRef(false);
+  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
+  const [scrolled, setScrolled] = useState(0);
+  const scrolledRef = useRef(0);
   const pressedRef = useRef(false);
   // A cell press can leave the region itself focused. Keep the exact row for that fallback and a dialog's focus return.
   const pressedElementRef = useRef<Element | null>(null);
@@ -324,11 +329,11 @@ export function DataTable<TRow>({
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
-      data-ov-scrolled={scrolled ? '' : undefined}
+      data-ov-scrolled={SCROLLED_AXES[scrolled]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
-        const next = event.currentTarget.scrollLeft > 0;
+        const next = (event.currentTarget.scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
@@ -361,7 +366,7 @@ export function DataTable<TRow>({
           '--_pin-4': offset(4),
         }}
         aria-rowcount={sorted.length + 1}
-        data-ov-fits={!scrolled && width > 0 && plan.total <= width ? '' : undefined}
+        data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
         data-ov-loading={placeholder ? '' : undefined}
       >

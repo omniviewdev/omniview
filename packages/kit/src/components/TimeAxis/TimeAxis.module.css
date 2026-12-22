@@ -270,7 +270,7 @@
     inset-block-end: calc(var(--_height) - var(--_bottom));
     inset-inline-start: var(--_from);
     inline-size: var(--_span);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     opacity: 0.62;
     pointer-events: none;
   }

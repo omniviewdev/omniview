@@ -11,6 +11,7 @@
 // What the controller knows of the table it reads from `facts`, which the table writes in a layout effect: a drag reads what the last commit drew, and a
 // render never reads the controller (the React Compiler memoizes a render by its inputs, so a read of state that changes in a handler would be stale: T-10).
 import { readChoices, sized, type ColumnChooserColumn } from '../ColumnChooser/columnChoices';
+import { CELL_INSET, EDGE_INSET } from '../TableFit/fitColumns';
 import { planFit, type FitInput, type FitPlan } from '../TableFit/planFit';
 import type { DataTableLayout } from './types';
 
@@ -18,8 +19,8 @@ import type { DataTableLayout } from './types';
 const HANDLE_ATTRIBUTE = 'data-ov-resize';
 const HANDLE = `[${HANDLE_ATTRIBUTE}]`;
 
-/** What a handle says of its keys, as the mock's handle does. */
-export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter or Home fits content.';
+/** What a handle says of its keys and of a double click, as the mock's handle does. */
+export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content. Delete or Backspace returns it to its automatic width.';
 
 /** The widest the person makes a column, in px. */
 export const MAX_WIDTH = 800;
@@ -50,6 +51,9 @@ export type ResizeFacts = {
 export function planWith(inputs: readonly FitInput[], slot: number, width: number, available: number): FitPlan {
   return planFit(inputs.map((input, index) => (index === slot ? { ...input, natural: width, min: width, read: width, full: width, user: true } : input)), available);
 }
+
+/** The width the column in `slot` would be drawn at with `width` as the person's: more than `width` when it is the one that fills the table. */
+const drawnAt = ({ inputs, available }: ResizeFacts, slot: number, width: number) => planWith(inputs, slot, width, available).widths[slot];
 
 export type WidthLimits = {
   /** The narrowest the column goes: what it needs, its floor, so that a header is never cut; for a column that is pinned, no narrower than the width at which the pins it has would change. */
@@ -104,13 +108,110 @@ export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inpu
 
 const within = ({ floor, ceiling }: WidthLimits, width: number) => Math.max(floor, Math.min(ceiling, width));
 
+/** What a cell draws that takes room and has no text to measure instead: a glyph, an image, a control's box, an empty box (a dot, a half of a name the stylesheet draws). */
+const LEAF = 'svg, img, input, canvas, span:empty';
+
+/** Where the content of a node is, in px: the edges it is drawn between, and what it needs past `right` to be whole. */
+type Extent = { readonly left: number; readonly right: number; readonly more: number };
+
+const extentOf = (rect: DOMRect): Extent | null => (rect.width > 0 || rect.height > 0 ? { left: rect.left, right: rect.right, more: 0 } : null);
+
+/**
+ * What the content of `element` needs, whatever width its column has now. A box that holds other things is as wide as they are, not as wide as it was stretched. What a box cuts (a text past its end, an empty box that scrolls) is
+ * added to what stands after it, so that a mark or a `+N` keeps its width and its gap. A box of 1 px is a word that is visually hidden and takes no room. A meter fills whatever it is given, so it counts at the least its track
+ * takes, with its value beside it.
+ */
+function extent(element: Element, range: Range): Extent | null {
+  const box = element.getBoundingClientRect();
+  if (box.width > 0 && box.width <= 1 && box.height <= 1) {
+    return null;
+  }
+
+  if (element.matches('[data-ov-part="meter"]')) {
+    const track = element.querySelector('[data-ov-part="track"]');
+    if (track !== null) {
+      const value = element.querySelector('[data-ov-part="value"]')?.getBoundingClientRect();
+      const least = Number.parseFloat(track.ownerDocument.defaultView?.getComputedStyle(track).minWidth ?? '') || 0;
+      const beside = value === undefined ? 0 : value.left - track.getBoundingClientRect().right + value.width;
+      return { left: box.left, right: box.left + least + beside, more: 0 };
+    }
+  }
+
+  if (element.matches(LEAF)) {
+    const drawn = extentOf(box);
+    return drawn === null ? null : { ...drawn, more: Math.max(0, element.scrollWidth - element.clientWidth) };
+  }
+
+  const parts: Extent[] = [];
+  for (const node of element.childNodes) {
+    let part: Extent | null = null;
+    if (node instanceof Element) {
+      part = extent(node, range);
+    } else if (node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() !== '') {
+      range.selectNodeContents(node);
+      part = extentOf(range.getBoundingClientRect());
+    }
+
+    if (part !== null) {
+      parts.push(part);
+    }
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  let left = Infinity;
+  let drawn = -Infinity;
+  let needed = -Infinity;
+  for (const part of parts) {
+    let shift = 0;
+    for (const before of parts) {
+      // A px of slack: rects are fractional.
+      if (before !== part && before.right <= part.left + 1) {
+        shift += before.more;
+      }
+    }
+
+    left = Math.min(left, part.left);
+    drawn = Math.max(drawn, part.right);
+    needed = Math.max(needed, part.right + part.more + shift);
+  }
+
+  // A cell is not cut at its own box: its content is measured against the column it is in.
+  const right = box.width > 0 && element.tagName !== 'TD' ? Math.min(drawn, box.right) : drawn;
+  return { left, right, more: needed - right };
+}
+
+/**
+ * The width the content of the column in `slot` needs, in px: the widest of its mounted cells, each with the insets of the cell; 0 when there is nothing to measure. A cell aligned to the end needs its content's own width and both insets
+ * (a line too long for it starts at its start edge); any other needs what is from its start edge to the end of its content, and the inset after it. The rows in view are what the person sees, as a grid fits a column to its rendered
+ * cells. It is one pass of reads with no write between them, once for the gesture: no row renders and nothing is measured while the person drags or scrolls.
+ */
+function contentWidth(table: HTMLTableElement, slot: number, slots: number): number {
+  const range = table.ownerDocument.createRange();
+  const insetStart = slot === 0 ? EDGE_INSET : CELL_INSET;
+  const insetEnd = slot === slots - 1 ? EDGE_INSET : CELL_INSET;
+  let widest = 0;
+  for (const row of table.querySelectorAll(':scope > tbody > tr[data-ov-index]')) {
+    const cell = row.children[slot];
+    const content = cell === undefined ? null : extent(cell, range);
+    if (cell !== undefined && content !== null) {
+      const end = content.right + content.more;
+      widest = Math.max(widest, cell.getAttribute('data-ov-align') === 'end' ? end - content.left + insetStart + insetEnd : end - cell.getBoundingClientRect().left + insetEnd);
+    }
+  }
+
+  return Math.ceil(widest);
+}
+
 function slotOf(facts: ResizeFacts, id: string): number {
   const at = facts.columns.findIndex((column) => column.id === id);
   return at < 0 ? -1 : at + facts.lead;
 }
 
 /**
- * The layout with `width` for the column `id`, or with none for it when `width` is undefined. The other widths are kept, those of columns the table does not draw included. The order and the hidden list go with it, as the
+ * The layout with `width` for the column `id`, or with no width for it (it is sized by the table again). The other widths are kept, those of columns the table does not draw included. The order and the hidden list go with it, as the
  * chooser writes them: a width is never a place (`sized`).
  */
 function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): DataTableLayout {
@@ -326,14 +427,9 @@ export function createResize(): Resize {
 
       const { id, width, startWidth } = drag;
       stop();
-      if (width === startWidth) {
-        // A press and a release, or a drag that came back: nothing to tell, and the table is as it was.
-        clear();
-        return;
-      }
-
       const current = facts();
-      if (current === null) {
+      // A press and a release, a drag that came back, or a column that fills the table and is drawn as it was: nothing to tell, and the table is as it was.
+      if (current === null || width === startWidth || drawnAt(current, slotOf(current, id), width) === startWidth) {
         clear();
         return;
       }
@@ -418,6 +514,24 @@ export function createResize(): Resize {
       current.onChange(widthsWith(current, id, width));
     };
 
+    const nameOf = (current: ResizeFacts, id: string, slot: number) => current.columns[slot - current.lead]?.header ?? id;
+
+    /**
+     * Gives the column `width` and says so. A column that fills the table is drawn wider than a width under that: such a width would change nothing on screen and lose the one the person gave, so it is not taken.
+     */
+    const give = (current: ResizeFacts, id: string, slot: number, width: number, said: string) => {
+      const from = current.plan.widths[slot];
+      if (width !== from && drawnAt(current, slot, width) === from) {
+        say(current, `${nameOf(current, id, slot)} column fills the table at ${String(from)} pixels`);
+        return;
+      }
+
+      say(current, `${nameOf(current, id, slot)} column ${said} ${String(width)} pixels`);
+      if (current.layout?.widths?.[id] !== width) {
+        change(current, id, width);
+      }
+    };
+
     const nudge = (current: ResizeFacts, id: string, by: number) => {
       const slot = slotOf(current, id);
       const from = current.plan.widths[slot];
@@ -426,15 +540,42 @@ export function createResize(): Resize {
       }
 
       const width = within(widthLimits(current, slot), from + by);
-      say(current, `${current.columns[slot - current.lead]?.header ?? id} column width ${String(width)} pixels`);
-      if (width !== from) {
-        change(current, id, width);
+      // At a limit the key changes nothing, and a column the table sizes stays so.
+      if (width === from) {
+        say(current, `${nameOf(current, id, slot)} column width ${String(width)} pixels`);
+        return;
       }
+
+      give(current, id, slot, width, 'width');
     };
 
-    /** The width the person gave is dropped: the planner gives the column the width it gives a column of its kind. */
+    /**
+     * The column is made as wide as its content: its header (its floor never cuts it) and the widest of its rendered cells, held to the limits a drag is held to. The width is the person's, as a drag's is; a second fit finds
+     * the same width and tells nobody, as a double click on the divider of a list in Finder or of a sheet in Excel does. With no row mounted there is no content, and nothing changes.
+     */
     const fit = (current: ResizeFacts, id: string) => {
-      say(current, `${current.columns.find((column) => column.id === id)?.header ?? id} column fitted to its content`);
+      const slot = slotOf(current, id);
+      if (slot < 0) {
+        return;
+      }
+
+      const content = contentWidth(table, slot, current.inputs.length);
+      if (content === 0) {
+        say(current, `${nameOf(current, id, slot)} column has no content to fit`);
+        return;
+      }
+
+      give(current, id, slot, within(widthLimits(current, slot), content), 'fitted to its content,');
+    };
+
+    /** The column goes back to the width the table gives it: the one the person set is forgotten. */
+    const restore = (current: ResizeFacts, id: string) => {
+      const slot = slotOf(current, id);
+      if (slot < 0) {
+        return;
+      }
+
+      say(current, `${nameOf(current, id, slot)} column width is automatic`);
       if (current.layout?.widths !== undefined && Object.hasOwn(current.layout.widths, id)) {
         change(current, id, undefined);
       }
@@ -454,6 +595,9 @@ export function createResize(): Resize {
       } else if (event.key === 'Enter' || event.key === 'Home') {
         event.preventDefault();
         fit(current, target.id);
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        restore(current, target.id);
       }
     };
 

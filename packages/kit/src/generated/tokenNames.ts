@@ -557,10 +557,15 @@ export type TokenName =
   | '--ov-border-rest'
   | '--ov-surface-backdrop'
   | '--ov-surface-chrome'
+  | '--ov-surface-chrome-cover'
   | '--ov-surface-content'
+  | '--ov-surface-content-cover'
   | '--ov-surface-menu'
+  | '--ov-surface-menu-cover'
   | '--ov-surface-sheet'
-  | '--ov-surface-sheet-raised';
+  | '--ov-surface-sheet-cover'
+  | '--ov-surface-sheet-raised'
+  | '--ov-surface-sheet-raised-cover';
 export const TOKEN_NAMES = [
   '--ov-font-ui',
   '--ov-font-code',
@@ -755,8 +760,13 @@ export const TOKEN_NAMES = [
   '--ov-border-rest',
   '--ov-surface-backdrop',
   '--ov-surface-chrome',
+  '--ov-surface-chrome-cover',
   '--ov-surface-content',
+  '--ov-surface-content-cover',
   '--ov-surface-menu',
+  '--ov-surface-menu-cover',
   '--ov-surface-sheet',
+  '--ov-surface-sheet-cover',
   '--ov-surface-sheet-raised',
+  '--ov-surface-sheet-raised-cover',
 ] as const satisfies readonly TokenName[];

@@ -134,6 +134,7 @@
     overflow: hidden;
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-mark);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
     background-color: var(--ov-bg-window);
     forced-color-adjust: none;
   }

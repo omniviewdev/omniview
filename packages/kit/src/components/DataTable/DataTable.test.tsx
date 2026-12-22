@@ -146,6 +146,29 @@ describe('windowing', () => {
       }
     }
   });
+
+  it('names the axes it is scrolled on, so a sticky cell covers what passes under it only then', () => {
+    render(<DataTable label="Items" rows={items(200)} getRowKey={getRowKey} columns={columns} />);
+    const region = screen.getByRole('region');
+    let left = 0;
+    let top = 0;
+    Object.defineProperty(region, 'scrollLeft', { configurable: true, get: () => left });
+    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top });
+    const scrollTo = (x: number, y: number) => {
+      act(() => {
+        left = x;
+        top = y;
+        fireEvent.scroll(region);
+      });
+      return region.getAttribute('data-ov-scrolled');
+    };
+
+    expect(region.hasAttribute('data-ov-scrolled')).toBe(false);
+    expect(scrollTo(0, 48)).toBe('block');
+    expect(scrollTo(30, 48)).toBe('inline block');
+    expect(scrollTo(30, 0)).toBe('inline');
+    expect(scrollTo(0, 0)).toBeNull();
+  });
 });
 
 describe('sort', () => {

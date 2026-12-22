@@ -17,7 +17,7 @@
     min-width: 0;
     padding-inline: var(--ov-spacing-8);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .laneGroup,

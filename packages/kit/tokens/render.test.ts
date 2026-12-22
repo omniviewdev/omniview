@@ -40,9 +40,10 @@ describe('the generated token files', () => {
           blocks.push(rule);
         }
       });
-      expect(blocks, theme.id).toHaveLength(1);
+      // The theme block, and the block that upgrades its covers where the engine has color-mix().
+      expect(blocks.map((rule) => rule.parent?.type === 'atrule' && rule.parent.name), theme.id).toEqual(['layer', 'supports']);
       const names = (blocks[0]?.nodes ?? []).filter((node): node is postcss.Declaration => node.type === 'decl').map((decl) => decl.prop);
-      const expected = [...COLOR_ROLES, 'border-rest', 'surface-backdrop', ...Object.keys(SURFACE_FILLS).map((role) => `surface-${role}`)];
+      const expected = [...COLOR_ROLES, 'border-rest', 'surface-backdrop', ...Object.keys(SURFACE_FILLS).flatMap((role) => [`surface-${role}`, `surface-${role}-cover`])];
       expect(names.filter((prop) => prop.startsWith('--ov-')).sort(), theme.id).toEqual(expected.map((role) => `--ov-${role}`).sort());
       expect(names).toContain('color-scheme');
     }
@@ -89,6 +90,22 @@ describe('the generated token files', () => {
     }
   });
 
+  it('composites each cover onto the plane under its surface: chrome onto the backdrop, the rest onto chrome', () => {
+    const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
+    const [, solid, mixed] = css.split(`[data-ov-theme='${DEFAULT_THEME_ID}'] {`).map((part) => part.split('}')[0]);
+    const block = mixed;
+    const island = THEME_DEFINITIONS.find(({ id }) => id === DEFAULT_THEME_ID)?.colors['bg-island'] ?? '';
+    const rgb = [1, 3, 5].map((offset) => Number.parseInt(island.slice(offset, offset + 2), 16)).join(' ');
+    expect(block).toContain('--ov-surface-chrome-cover: color-mix(in srgb, rgb(');
+    expect(block).toContain(', var(--_cover-backdrop, var(--_opaque-window)));');
+    expect(block).toContain(`--ov-surface-content-cover: color-mix(in srgb, rgb(${rgb}) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));`);
+    // Without color-mix() (Safari below 16.2) a mixed cover is invalid and paints nothing, so the default is the solid plane.
+    expect(solid).toContain(`--ov-surface-content-cover: rgb(${rgb});`);
+    expect(solid).not.toContain('color-mix(');
+    expect(css).toMatch(/@supports \(color: color-mix\(in srgb, red, blue\)\) \{\s*(?::root,\s*)?\[data-ov-theme=/);
+    expect(css).toMatch(/\[data-ov-material="in-page"\]\) \{[^}]*--_cover-backdrop: var\(--ov-bg-feedback\);/);
+  });
+
   it('accepts whole percentages only; unselected values, including 100, use the solid default', () => {
     const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
     for (const role of ['chrome', 'content', 'menu', 'sheet']) {
@@ -111,6 +128,20 @@ describe('the generated token files', () => {
     for (const query of ['(forced-colors: active)', '(prefers-contrast: more)', '(prefers-reduced-transparency: reduce)']) {
       expect(overrides.get(query), query).toMatchObject({ '--_material-floor': '100%', '--ov-surface-backdrop': 'var(--_opaque-window)' });
     }
+  });
+
+  it('lets a sticky part clear its cover at rest only on glass and translucent, where no cover equals the surface', () => {
+    const at: Record<string, string> = {};
+    postcss.parse(renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID)).walkDecls('--_cover-at-rest', (decl) => {
+      const rule = decl.parent as postcss.Rule;
+      const scope = rule.parent;
+      at[`${scope?.type === 'atrule' && scope.name === 'media' ? `@media ${scope.params} ` : ''}${rule.selector}`] = decl.value;
+    });
+    expect(at).toEqual({
+      ':root:where([data-ov-material="glass"], [data-ov-material="translucent"])': 'transparent',
+      '[data-ov-theme^="high-contrast-"]': 'initial',
+      '@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) :root': 'initial',
+    });
   });
 
   it('keeps the scripted durations and the CSS ones the same, and zeroes every one under either reduced-motion gate', () => {

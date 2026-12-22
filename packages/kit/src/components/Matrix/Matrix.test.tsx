@@ -562,7 +562,8 @@ describe('the Matrix stylesheet', () => {
     expect(declarationsOf(css, '.root')).toMatchObject({ 'max-inline-size': '100%', 'overflow-x': 'auto' });
     expect(declarationsOf(css, '.table')['inline-size']).toBe('max-content');
     expect(declarationsOf(css, '.rowHeader').position).toBe('sticky');
-    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe('var(--ov-bg-island)');
+    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe('var(--ov-surface-content-cover)');
+    expect(declarationsOf(css, '.corner')['background-color']).toBe('var(--ov-surface-content-cover)');
     expect(declarationsOf(css, '.corner').position).toBe('sticky');
   });
 

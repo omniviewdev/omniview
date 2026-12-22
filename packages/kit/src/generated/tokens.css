@@ -283,10 +283,25 @@
     --_opaque-window: #26282C;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(38 40 44 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(38 40 44);
     --ov-surface-content: rgb(25 26 28 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(25 26 28);
     --ov-surface-menu: rgb(38 40 44 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(38 40 44);
     --ov-surface-sheet: rgb(25 26 28 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(25 26 28);
     --ov-surface-sheet-raised: rgb(38 40 44 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(38 40 44);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  :root,
+  [data-ov-theme='void'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(38 40 44) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(25 26 28) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(38 40 44) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(25 26 28) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(38 40 44) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='dark'] {
@@ -439,10 +454,24 @@
     --_opaque-window: #2B2D30;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(43 45 48 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(43 45 48);
     --ov-surface-content: rgb(30 31 34 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(30 31 34);
     --ov-surface-menu: rgb(43 45 48 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(43 45 48);
     --ov-surface-sheet: rgb(30 31 34 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(30 31 34);
     --ov-surface-sheet-raised: rgb(43 45 48 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(43 45 48);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='dark'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(43 45 48) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(30 31 34) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(43 45 48) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(30 31 34) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(43 45 48) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='light'] {
@@ -595,10 +624,24 @@
     --_opaque-window: #EDEEF0;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(237 238 240 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(237 238 240);
     --ov-surface-content: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(255 255 255);
     --ov-surface-menu: rgb(237 238 240 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(237 238 240);
     --ov-surface-sheet: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(255 255 255);
     --ov-surface-sheet-raised: rgb(237 238 240 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(237 238 240);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='light'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(237 238 240) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(237 238 240) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(237 238 240) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='obsidian'] {
@@ -751,10 +794,24 @@
     --_opaque-window: #161618;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(22 22 24 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(22 22 24);
     --ov-surface-content: rgb(15 15 16 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(15 15 16);
     --ov-surface-menu: rgb(22 22 24 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(22 22 24);
     --ov-surface-sheet: rgb(15 15 16 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(15 15 16);
     --ov-surface-sheet-raised: rgb(22 22 24 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(22 22 24);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='obsidian'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(22 22 24) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(15 15 16) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(22 22 24) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(15 15 16) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(22 22 24) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='carbon'] {
@@ -907,10 +964,24 @@
     --_opaque-window: #262A31;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(38 42 49 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(38 42 49);
     --ov-surface-content: rgb(28 31 36 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(28 31 36);
     --ov-surface-menu: rgb(38 42 49 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(38 42 49);
     --ov-surface-sheet: rgb(28 31 36 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(28 31 36);
     --ov-surface-sheet-raised: rgb(38 42 49 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(38 42 49);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='carbon'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(38 42 49) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(28 31 36) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(38 42 49) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(28 31 36) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(38 42 49) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='solarized-dark'] {
@@ -1063,10 +1134,24 @@
     --_opaque-window: #073642;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(7 54 66 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(7 54 66);
     --ov-surface-content: rgb(0 43 54 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(0 43 54);
     --ov-surface-menu: rgb(7 54 66 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(7 54 66);
     --ov-surface-sheet: rgb(0 43 54 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(0 43 54);
     --ov-surface-sheet-raised: rgb(7 54 66 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(7 54 66);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='solarized-dark'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(7 54 66) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(0 43 54) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(7 54 66) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(0 43 54) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(7 54 66) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='solarized-light'] {
@@ -1219,10 +1304,24 @@
     --_opaque-window: #EEE8D5;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(238 232 213 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(238 232 213);
     --ov-surface-content: rgb(253 246 227 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(253 246 227);
     --ov-surface-menu: rgb(238 232 213 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(238 232 213);
     --ov-surface-sheet: rgb(253 246 227 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(253 246 227);
     --ov-surface-sheet-raised: rgb(238 232 213 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(238 232 213);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='solarized-light'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(238 232 213) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(253 246 227) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(238 232 213) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(253 246 227) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(238 232 213) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='high-contrast-dark'] {
@@ -1375,10 +1474,24 @@
     --_opaque-window: #000000;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(0 0 0);
     --ov-surface-content: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(0 0 0);
     --ov-surface-menu: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(0 0 0);
     --ov-surface-sheet: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(0 0 0);
     --ov-surface-sheet-raised: rgb(0 0 0 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(0 0 0);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='high-contrast-dark'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(0 0 0) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(0 0 0) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(0 0 0) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(0 0 0) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(0 0 0) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   [data-ov-theme='high-contrast-light'] {
@@ -1531,20 +1644,36 @@
     --_opaque-window: #FFFFFF;
     --ov-surface-backdrop: var(--_opaque-window);
     --ov-surface-chrome: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)));
+    --ov-surface-chrome-cover: rgb(255 255 255);
     --ov-surface-content: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_content-opacity, 100%)));
+    --ov-surface-content-cover: rgb(255 255 255);
     --ov-surface-menu: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)));
+    --ov-surface-menu-cover: rgb(255 255 255);
     --ov-surface-sheet: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-cover: rgb(255 255 255);
     --ov-surface-sheet-raised: rgb(255 255 255 / max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)));
+    --ov-surface-sheet-raised-cover: rgb(255 255 255);
+  }
+  @supports (color: color-mix(in srgb, red, blue)) {
+  [data-ov-theme='high-contrast-light'] {
+    --ov-surface-chrome-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_chrome-opacity, 100%)), var(--_cover-backdrop, var(--_opaque-window)));
+    --ov-surface-content-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_content-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-menu-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_menu-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+    --ov-surface-sheet-raised-cover: color-mix(in srgb, rgb(255 255 255) max(var(--_material-floor, 100%), var(--_sheet-opacity, 100%)), var(--ov-surface-chrome-cover));
+  }
   }
 
   /* Material paints: no material attribute (including before the host is ready) means opaque. */
   :root:where([data-ov-material="glass"], [data-ov-material="translucent"]) {
     --_material-floor: 0%;
+    --_cover-at-rest: transparent;
     --ov-surface-backdrop: transparent;
   }
   :root:where([data-ov-material="in-page"]) {
     --_material-floor: 0%;
     --ov-surface-backdrop: var(--ov-bg-feedback);
+    --_cover-backdrop: var(--ov-bg-feedback);
   }
   :root[data-ov-chrome-opacity='0'] { --_chrome-opacity: 0%; }
   :root[data-ov-chrome-opacity='1'] { --_chrome-opacity: 1%; }
@@ -1948,11 +2077,13 @@
   :root[data-ov-sheet-opacity='99'] { --_sheet-opacity: 99%; }
   [data-ov-theme^="high-contrast-"] {
     --_material-floor: 100%;
+    --_cover-at-rest: initial;
     --ov-surface-backdrop: var(--_opaque-window);
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     :root {
       --_material-floor: 100%;
+      --_cover-at-rest: initial;
       --ov-surface-backdrop: var(--_opaque-window);
     }
   }
