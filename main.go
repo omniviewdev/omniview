@@ -53,6 +53,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -98,7 +99,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -140,9 +140,7 @@ func newUICapabilityControllers(
 	resourceController resource.Controller,
 	resourceUIRealm invocation.ContextScope,
 ) (exec.Controller, networker.Controller, pluginlogs.Controller, pluginlogsv2.Controller, pluginmetric.Controller) {
-	admitReference := func(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
-		return resourceController.AdmitReference(resourceUIRealm.Context(ctx), operation, pluginID, route, ref)
-	}
+	admitReference := uiReferenceAdmitter(resourceController, resourceUIRealm)
 	execController := exec.NewController(log, settingsProvider, resourceController)
 	networkerController := networker.NewController(log, settingsProvider, resourceController)
 	logsController := pluginlogs.NewController(log, settingsProvider, resourceController)
@@ -173,6 +171,7 @@ func boundServiceTypes() []any {
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
 		(*viewdata.Service)(nil),
+		(*signalsdesktop.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
@@ -944,7 +943,15 @@ func main() {
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
-	resourceController.SetConnectionChangeHook(metricController.BeginConnectionChange)
+	// The one signals hub reads under the same policy as the graph. It is told of each plugin stop and crash by the
+	// controller the manager runs, and of each connection change here.
+	signals, err := newHostSignals(log, graphAccess, authenticatedWindows, uiReferenceAdmitter(resourceController, resourceUIRealm))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
+		os.Exit(1)
+	}
+	app.OnShutdown(signals.close)
+	resourceController.SetConnectionChangeHook(signalsprovider.RetiringConnection(metricController.BeginConnectionChange, signals.hub.Retire))
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 
@@ -1004,7 +1011,7 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
-		signalsprovider.NewController(log),
+		signals.controller,
 		resourceBoundary,
 		nil,
 		settingsProvider,
@@ -1366,6 +1373,7 @@ func main() {
 			MutationWindows: authenticatedWindows,
 		}),
 		application.NewService(viewData),
+		application.NewService(signals.service),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),

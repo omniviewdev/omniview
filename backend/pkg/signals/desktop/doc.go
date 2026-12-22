@@ -1,0 +1,108 @@
+// Package desktop is the Wails service of signals: what a window asks the host's hub for, and what it is answered. The
+// runtime that a page reads signals with is written from this comment and from the goldens in testdata.
+//
+// # Calls
+//
+// Every method takes one string of JSON, at most 4 MiB, checked before it is decoded. It is decoded strictly: a member
+// that is not listed below, a member that comes twice and text after the request are refused. An answer is a value that
+// Wails sends as JSON. Every list is a list and never null, and every member of an answer is present.
+//
+//	Catalog(request) -> CatalogAnswer
+//	Query(request)   -> QueryAnswer
+//	Read(request)    -> ReadAnswer
+//
+// Every time and step is in microseconds since the Unix epoch, as in a frame.
+//
+// # Who is answered
+//
+// A call is made by the window the host's transport authenticated, and by nothing else: no member of a request and no
+// string of a page names a caller. A plugin's page shares the window it runs in, so its calls are that window's: these
+// methods do not separate a page from its window. The access rules of the host are asked for that window before the hub
+// reads and again before it answers.
+//
+// # Subjects
+//
+// A subject is written as a frame's subject table writes it, without its number and address key:
+//
+//	{"pluginId": "…", "route": {"connection": "…"}, "reference": <ResourceReference>, "part": {"kind": "…", "name": "…"}}
+//
+// reference and part are left out for the connection itself. A reference has an address (provider, authority, type,
+// scope, which is a list, and id) and may have an incarnation. Before the hub is asked, every reference of a call is
+// admitted against the resource catalog of its route. One refusal refuses the whole call.
+//
+// # Requests
+//
+// Catalog:
+//
+//	{"subject": <subject>}
+//
+// Query, with at most 256 subjects and 32 signal ids, each once, and exactly one window:
+//
+//	{"subjects": [<subject>], "signals": ["…"], "window": <window>}
+//
+// A window is one of
+//
+//	{"current": {"at": 0, "maxSampleAge": 0}}
+//	{"range": {"from": 0, "to": 0, "step": 0}}
+//	{"rows": {"since": 0, "until": 0, "limit": 500, "order": "newestFirst"}}
+//
+// A step of 0 asks for the source's own points, and a maxSampleAge of 0 for the source's own freshness rule. order is
+// newestFirst or oldestFirst. A rows window of Query takes one subject and one signal and reads the first page.
+//
+// Read takes the members of Query and these, each of which may be left out:
+//
+//	{"maxRows": 0, "cursor": "", "mode": ""}
+//
+// maxRows bounds the newest rows that are kept of a rows window and is 5,000 when it is 0, as is a rows limit of 0 here.
+// cursor is the nextCursor of an earlier Read of the same request by the same window, and is good for five minutes. mode
+// "summary", for a range window, answers one summary for each series in place of its frame. maxRows and cursor belong
+// to a rows window only.
+//
+// # Answers
+//
+// CatalogAnswer (testdata/catalog.json):
+//
+//	signals:  [{id, kind, unit, display, stream, minIntervalMs, source, provider, status, message, alternatives}]
+//	failures: [{provider, class, message}]
+//
+// kind is series, numeric, logs or events. source has the member names of a frame's source; provider is {pluginId,
+// connectionId}. A claim whose status is not ok describes a signal that cannot be read now. alternatives are the other
+// sources that claim the id, each with the members of the signal but its id and alternatives. No answer holds a recipe.
+// failures names each source that the window may read and that could not describe itself.
+//
+// QueryAnswer (testdata/query.json):
+//
+//	frames: [<frame>]
+//	noData: [{frame, subject, signal}]
+//
+// A frame is the window JSON of the SDK's pkg/signals (Frame.AppendJSON, FromJSON). A frame of no data has no field to
+// say which pair it answers, so noData names it: frame is an index into frames, and subject and signal into the request.
+//
+// ReadAnswer (testdata/read_page.json, testdata/read_summary.json): the members of QueryAnswer and
+//
+//	summaries:  [{header, signal, unit, labels, rows, gaps, min, max, mean, last, lastAt}]
+//	nextCursor: ""
+//	truncated:  {truncated, causes}
+//
+// header is a frame with no rows and no fields whose meta is the series': source, subject, window and truncation. labels
+// are [key, value] pairs. rows counts gaps, and when rows equals gaps the five numbers are zero. nextCursor is empty
+// when the source has no further page. truncated says what the host or a source cut; its causes are those of a frame.
+//
+// # Errors
+//
+// An error is the host's AppError. Its code and its detail come from the class of the hub's error, and its detail is the
+// sentence of the host's table (signals.Table): no text of a plugin and nothing of the request.
+//
+//	class        code
+//	unsupported  UNSUPPORTED
+//	denied       FORBIDDEN
+//	not found    NOT_FOUND
+//	invalid      INVALID_REQUEST
+//	unavailable  UNAVAILABLE
+//	deadline     TIMEOUT
+//	too large    RESOURCE_LIMIT
+//	failed       INTERNAL
+//
+// A call that the page cancels is CANCELLED. A source that fails a read is not an error: its pairs are answered by
+// frames of no data whose status and message say so, and a catalog lists it in failures.
+package desktop

@@ -15,7 +15,7 @@ type ReferenceAdmitter func(context.Context, string, string, resourcev2.AccessRo
 // AdmitReference is native-only; utilities supply their actual fixed operation.
 func (c *controller) AdmitReference(ctx context.Context, operation string, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) (admitted context.Context, retErr error) {
 	switch operation {
-	case "exec.CreateSession", "logs.CreateSession", "networker.StartResourcePortForwardingSession", "metric.Query", "metric.Subscribe":
+	case "exec.CreateSession", "logs.CreateSession", "networker.StartResourcePortForwardingSession", "metric.Query", "metric.Subscribe", "signals.Read":
 	default:
 		return ctx, resourcev2.NewError("INVALID_REQUEST", "Unsupported resource reference utility operation.")
 	}

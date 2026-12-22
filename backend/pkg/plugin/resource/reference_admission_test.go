@@ -72,6 +72,27 @@ func TestAdmitReferenceRejectsUnknownOperationAndUntrustedContext(t *testing.T) 
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 }
 
+// The signal service admits each reference of a read as its own operation, which the host's policy is asked about.
+func TestAdmitReferenceAdmitsASignalRead(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return canonicalTestCatalog("p1", "box"), nil
+	})
+	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "box", "restart")
+	var operations []string
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+		operations = append(operations, operation)
+		return nil
+	}))
+
+	_, err := ctrl.AdmitReference(testInvocationContext(), "signals.Read", "p1", input.Route, input.Reference)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"signals.Read", "signals.Read"}, operations)
+}
+
 func TestAdmitReferenceBoundsAcceptedCatalogRevision(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
