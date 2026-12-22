@@ -31,7 +31,7 @@ func BenchmarkCachedQuery(b *testing.B) {
 		) (context.Context, error) {
 			return ctx, nil
 		},
-		Batch:   func(ctx context.Context) context.Context { return ctx },
+		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
 		Current: func(context.Context) error { return nil },
 		Emit:    func(string, string) {},
 		Retired: func(func(*invocation.Scope)) {},

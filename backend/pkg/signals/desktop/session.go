@@ -32,14 +32,15 @@ type session struct {
 	// Guarded by Service.mu. queue is set before the hub is asked, and interest when the hub answered.
 	queue    *Queue
 	interest *hub.Interest
-	// gone says that the session was closed or its window retired: what is made for it afterwards is closed at once.
+	// gone says that the session was closed or its window retired: no call reaches it, and what is made for it afterwards is closed at once. Its id and its place stay held
+	// until what it sends has stopped.
 	gone bool
 	// refused says that the queue did not take an answer: the interest is to be closed.
 	refused bool
 }
 
 // reserve holds the id and a place of the window for a session that is about to be made. An id is one session's at a time, whichever window holds it, since its topic goes to
-// every window.
+// every window. The call that makes it is part of the work that a shutdown waits for, which it says it has finished with s.work.Done.
 func (s *Service) reserve(id string, scope *invocation.Scope) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -60,58 +61,75 @@ func (s *Service) reserve(id string, scope *invocation.Scope) (*session, error) 
 	}
 	made := &session{id: id, scope: scope, queue: nil, interest: nil, gone: false, refused: false}
 	s.sessions[id] = made
+	s.work.Add(1)
 	return made, nil
 }
 
-// find is the session of the id that the window of scope holds, or nil.
+// findLocked is the session of the id that the window of scope holds, or nil.
 func (s *Service) findLocked(id string, scope *invocation.Scope) *session {
-	if found := s.sessions[id]; found != nil && found.scope == scope {
+	if found := s.sessions[id]; found != nil && found.scope == scope && !found.gone {
 		return found
 	}
 	return nil
 }
 
-// takeLocked takes the session out of the service, and returns what is to be released of it.
-func (s *Service) takeLocked(taken *session) (*Queue, *hub.Interest) {
-	if s.sessions[taken.id] == taken {
-		delete(s.sessions, taken.id)
-	}
-	taken.gone = true
-	return taken.queue, taken.interest
+// ending is a session that was taken from its window, with what is to be released of it.
+type ending struct {
+	id       string
+	queue    *Queue
+	interest *hub.Interest
 }
 
-// release ends what a session holds, and returns when nothing more of it is sent. The queue is closed first, so that the end that the closing of the interest brings is told to
-// no one. It is called under no lock.
-func release(queue *Queue, interest *hub.Interest) {
-	if queue != nil {
-		queue.Close()
+// takeLocked takes the session from its window. The caller releases it, under no lock.
+func (s *Service) takeLocked(taken *session) ending {
+	taken.gone = true
+	s.work.Add(1)
+	return ending{id: taken.id, queue: taken.queue, interest: taken.interest}
+}
+
+// release ends what a session holds, and frees its id when nothing more of it is sent: what another session of the id is sent comes after. The queue is closed first, so that the
+// end that the closing of the interest brings is told to no one.
+func (s *Service) release(taken ending) {
+	defer s.work.Done()
+	if taken.queue != nil {
+		taken.queue.Close()
 	}
-	if interest != nil {
-		interest.Close()
+	if taken.interest != nil {
+		taken.interest.Close()
 	}
-	if queue != nil {
-		queue.Wait()
+	if taken.queue != nil {
+		taken.queue.Wait()
 	}
+	s.mu.Lock()
+	delete(s.sessions, taken.id)
+	s.mu.Unlock()
 }
 
 // releaseAll takes every session that matches and releases it.
 func (s *Service) releaseAll(matches func(*session) bool) {
-	type held struct {
-		queue    *Queue
-		interest *hub.Interest
-	}
-	var taken []held
+	var taken []ending
 	s.mu.Lock()
 	for _, found := range s.sessions {
-		if matches(found) {
-			queue, interest := s.takeLocked(found)
-			taken = append(taken, held{queue: queue, interest: interest})
+		if !found.gone && matches(found) {
+			taken = append(taken, s.takeLocked(found))
 		}
 	}
 	s.mu.Unlock()
 	for _, one := range taken {
-		release(one.queue, one.interest)
+		s.release(one)
 	}
+}
+
+// abandon releases a session whose watch was not made, unless its window already took it.
+func (s *Service) abandon(made *session) {
+	s.mu.Lock()
+	if made.gone {
+		s.mu.Unlock()
+		return
+	}
+	taken := s.takeLocked(made)
+	s.mu.Unlock()
+	s.release(taken)
 }
 
 // retire closes the sessions of a window that is gone.
@@ -119,13 +137,13 @@ func (s *Service) retire(scope *invocation.Scope) {
 	s.releaseAll(func(found *session) bool { return found.scope == scope })
 }
 
-// ServiceShutdown closes every session, makes no other, and returns when nothing of a session still runs.
+// ServiceShutdown closes every session, makes no other, and returns when nothing of a session still runs: no watch that was being made, no session that was being closed.
 func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
 	s.releaseAll(func(*session) bool { return true })
-	s.ends.Wait()
+	s.work.Wait()
 	return nil
 }
 
@@ -151,7 +169,7 @@ func (s *Service) Ack(ctx context.Context, id string, seq uint64) error {
 	return nil
 }
 
-// Close ends the session: the window is sent nothing more of it, and its id is free.
+// Close ends the session, and returns when the window is sent nothing more of it and its id is free.
 func (s *Service) Close(ctx context.Context, id string) error {
 	scope, err := s.scope(ctx)
 	if err != nil {
@@ -163,9 +181,9 @@ func (s *Service) Close(ctx context.Context, id string) error {
 		s.mu.Unlock()
 		return sessionError(hub.ClassNotFound, sentenceNoSession)
 	}
-	queue, interest := s.takeLocked(found)
+	taken := s.takeLocked(found)
 	s.mu.Unlock()
-	release(queue, interest)
+	s.release(taken)
 	return nil
 }
 
@@ -178,7 +196,7 @@ func (s *Service) ListSessions(ctx context.Context) ([]Session, error) {
 	out := []Session{}
 	s.mu.Lock()
 	for id, found := range s.sessions {
-		if found.scope == scope {
+		if found.scope == scope && !found.gone {
 			out = append(out, Session{ID: id})
 		}
 	}

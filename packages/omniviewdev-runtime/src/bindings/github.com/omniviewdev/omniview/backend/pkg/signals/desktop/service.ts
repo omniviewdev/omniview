@@ -32,7 +32,7 @@ export function Catalog(request: string): $CancellablePromise<$models.CatalogAns
 }
 
 /**
- * Close ends the session: the window is sent nothing more of it, and its id is free.
+ * Close ends the session, and returns when the window is sent nothing more of it and its id is free.
  */
 export function Close(id: string): $CancellablePromise<void> {
     return $Call.ByID(3578989126, id);

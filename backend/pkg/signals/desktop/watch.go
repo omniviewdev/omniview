@@ -29,21 +29,27 @@ func (s *Service) Watch(ctx context.Context, request string) error {
 	if err != nil {
 		return err
 	}
+	defer s.work.Done()
 	watching := false
 	defer func() {
 		if !watching {
-			s.mu.Lock()
-			queue, interest := s.takeLocked(made)
-			s.mu.Unlock()
-			release(queue, interest)
+			s.abandon(made)
 		}
 	}()
 	// The window may have been retired since it was admitted, before there was a session for its retirement to find.
-	if now, gone := s.scope(ctx); gone != nil || now != scope {
+	now, refused := s.scope(ctx)
+	if refused != nil {
+		return refused
+	}
+	if now != scope {
 		return windowError(invocation.ErrWindowUnavailable)
 	}
 	if err = s.watch(ctx, made, in); err != nil {
 		return err
+	}
+	// A page that cancelled the call does not know of the session.
+	if err = ctx.Err(); err != nil {
+		return appError(err)
 	}
 	watching = true
 	return nil
@@ -78,7 +84,7 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 		return sessionError(hub.ClassNotFound, sentenceNoSession)
 	}
 	// The sink can run before Observe returns.
-	interest, err := s.config.Hub.Observe(made.scope.Principal(), hub.ObserveRequest{
+	interest, err := s.observe(made.scope.Principal(), hub.ObserveRequest{
 		QueryRequest: query, Interval: time.Duration(in.IntervalMs) * time.Millisecond,
 	}, s.sink(made, queue))
 	if err != nil {
@@ -89,7 +95,7 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 	if !gone {
 		made.interest = interest
 		// Started under the lock, so that a shutdown waits for it.
-		s.ends.Go(func() {
+		s.work.Go(func() {
 			<-interest.Done()
 			queue.End(string(interest.Cause()))
 		})

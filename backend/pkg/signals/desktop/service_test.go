@@ -76,6 +76,7 @@ type fixture struct {
 	mu       sync.Mutex
 	admitted []admission
 	batches  int
+	released int
 	refused  map[string]error
 	// run is the run of the plugin whose resources are admitted. A restart is a new one.
 	run int
@@ -145,11 +146,15 @@ func newFixture(t *testing.T, o options) *fixture {
 			}
 			return nil
 		},
-		Batch: func(ctx context.Context) context.Context {
+		Batch: func(ctx context.Context) (context.Context, func()) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.batches++
-			return context.WithValue(ctx, batchKey{}, f.batches)
+			return context.WithValue(ctx, batchKey{}, f.batches), func() {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.released++
+			}
 		},
 	})
 	require.NoError(t, err)
@@ -157,6 +162,12 @@ func newFixture(t *testing.T, o options) *fixture {
 }
 
 func (f *fixture) window(t *testing.T) context.Context { return f.windows.Authenticate(t.Context()) }
+
+func (f *fixture) releasedBatches() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.released
+}
 
 func (f *fixture) restart() {
 	f.mu.Lock()
@@ -281,7 +292,7 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 		) (context.Context, error) {
 			return ctx, nil
 		},
-		Batch:   func(ctx context.Context) context.Context { return ctx },
+		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
 		Current: func(context.Context) error { return nil },
 		Emit:    func(string, string) {},
 		Retired: func(func(*invocation.Scope)) {},

@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -34,6 +35,8 @@ type realm struct {
 	mu      sync.Mutex
 	retired map[*invocation.Scope]bool
 	told    []func(*invocation.Scope)
+	// answers are what the next calls are answered with, one each, before the window is looked at.
+	answers []error
 }
 
 type windowKey struct{}
@@ -45,6 +48,13 @@ func (r *realm) AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *in
 	scope, ok := ctx.Value(windowKey{}).(*invocation.Scope)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(r.answers) > 0 {
+		answer := r.answers[0]
+		r.answers = r.answers[1:]
+		if answer != nil {
+			return none, nil, answer
+		}
+	}
 	if !ok || r.retired[scope] {
 		return none, nil, invocation.ErrWindowUnavailable
 	}
@@ -78,6 +88,19 @@ func (r *realm) retire(scope *invocation.Scope) {
 type events struct {
 	mu   sync.Mutex
 	sent []sentEvent
+	held map[string]chan struct{}
+}
+
+// hold keeps every payload of the session from being sent until the returned step is taken.
+func (e *events) hold(session string) (release func()) {
+	gate := make(chan struct{})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.held == nil {
+		e.held = map[string]chan struct{}{}
+	}
+	e.held["signals/"+session] = gate
+	return sync.OnceFunc(func() { close(gate) })
 }
 
 type sentEvent struct {
@@ -89,6 +112,12 @@ func (e *events) emit(topic, payload string) {
 	var read map[string]any
 	if err := json.Unmarshal([]byte(payload), &read); err != nil {
 		panic(err)
+	}
+	e.mu.Lock()
+	gate := e.held[topic]
+	e.mu.Unlock()
+	if gate != nil {
+		<-gate
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -472,6 +501,232 @@ func TestWatchesThatStartAndEndTogetherLeaveNothing(t *testing.T) {
 	})
 }
 
+// finished says whether the call that answers on done has returned, once nothing runs.
+func finished(done <-chan error) bool {
+	synctest.Wait()
+	return len(done) > 0
+}
+
+func inBackground(call func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	return done
+}
+
+// A closed session's id is held until its last payload has been sent, so that no other window's payload comes before it on the topic.
+func TestAClosingSessionKeepsItsIDUntilItHasSentItsLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		owner, _ := w.realm.window(t)
+		other, _ := w.realm.window(t)
+		release := w.events.hold(sessionOne)
+		defer release()
+		require.NoError(t, w.service.Watch(owner, loadWatch(sessionOne)))
+		settle()
+
+		closing := inBackground(func() error { return w.service.Close(owner, sessionOne) })
+		require.False(t, finished(closing), "Close waits for what is being sent")
+
+		taken := w.service.Watch(other, loadWatch(sessionOne))
+		assert.Equal(t, "INVALID_REQUEST", code(t, taken))
+		assert.Equal(t, "NOT_FOUND", code(t, w.service.Ack(owner, sessionOne, 1)))
+		assert.Equal(t, "NOT_FOUND", code(t, w.service.Close(owner, sessionOne)))
+		listed, err := w.service.ListSessions(owner)
+		require.NoError(t, err)
+		assert.Empty(t, listed)
+
+		release()
+		require.NoError(t, <-closing)
+		require.NoError(t, w.service.Watch(other, loadWatch(sessionOne)))
+		require.NoError(t, w.service.Close(other, sessionOne))
+	})
+}
+
+func TestShutdownWaitsForASessionThatIsBeingClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+		release := w.events.hold(sessionOne)
+		defer release()
+		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		settle()
+		closing := inBackground(func() error { return w.service.Close(window, sessionOne) })
+		require.False(t, finished(closing))
+
+		shutting := inBackground(w.service.ServiceShutdown)
+
+		assert.False(t, finished(shutting), "a payload is still being sent")
+		release()
+		require.NoError(t, <-shutting)
+		sent := w.events.count()
+		require.NoError(t, <-closing)
+		settle()
+		assert.Equal(t, sent, w.events.count())
+	})
+}
+
+func TestShutdownWaitsForAWatchThatIsStarting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		desktop.WrapObserve(w.service, func(observe desktop.Observe) desktop.Observe {
+			return func(caller invocation.Principal, request hub.ObserveRequest, sink hub.Sink) (*hub.Interest, error) {
+				interest, err := observe(caller, request, sink)
+				<-gate
+				return interest, err
+			}
+		})
+		starting := inBackground(func() error { return w.service.Watch(window, loadWatch(sessionOne)) })
+		require.False(t, finished(starting))
+
+		shutting := inBackground(w.service.ServiceShutdown)
+
+		assert.False(t, finished(shutting), "the watch's interest is not closed yet")
+		release()
+		require.NoError(t, <-shutting)
+		assert.Zero(t, w.pollers())
+		assert.Equal(t, "NOT_FOUND", code(t, <-starting))
+	})
+}
+
+// The window closes the session, or is retired, while the watch is being made.
+func TestASessionEndedWhileItsWatchStartsLeavesNothing(t *testing.T) {
+	for name, test := range map[string]struct {
+		during  string
+		retired bool
+	}{
+		"closed during admission":  {during: "admission"},
+		"closed during observe":    {during: "observe"},
+		"retired during observe":   {during: "observe", retired: true},
+		"retired during admission": {during: "admission", retired: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWatching(t)
+				window, scope := w.realm.window(t)
+				end := func() {
+					if test.retired {
+						w.realm.retire(scope)
+						return
+					}
+					assert.NoError(t, w.service.Close(window, sessionOne))
+				}
+				if test.during == "admission" {
+					w.admitting = func(string) { end() }
+				} else {
+					desktop.WrapObserve(w.service, func(observe desktop.Observe) desktop.Observe {
+						return func(caller invocation.Principal, request hub.ObserveRequest, sink hub.Sink) (*hub.Interest, error) {
+							interest, err := observe(caller, request, sink)
+							end()
+							return interest, err
+						}
+					})
+				}
+
+				err := w.service.Watch(window, loadWatch(sessionOne))
+				settle()
+
+				assert.Equal(t, "NOT_FOUND", code(t, err))
+				assert.Zero(t, w.pollers())
+				assert.Zero(t, w.events.count())
+				other, _ := w.realm.window(t)
+				listed, err := w.service.ListSessions(other)
+				require.NoError(t, err)
+				assert.Empty(t, listed)
+			})
+		})
+	}
+}
+
+func TestAnAnswerRefusedBeforeObserveReturnsClosesTheInterest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+		desktop.WrapObserve(w.service, func(observe desktop.Observe) desktop.Observe {
+			return func(caller invocation.Principal, request hub.ObserveRequest, sink hub.Sink) (*hub.Interest, error) {
+				interest, err := observe(caller, request, sink)
+				sink(t.Context(), hub.Answer{Frames: []signals.Frame{untakeableFrame(request.Subjects[0])}})
+				return interest, err
+			}
+		})
+
+		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		assert.Zero(t, w.pollers(), "closed by the time that Watch returns, not at a later answer")
+		settle()
+
+		assert.Equal(t, "failed", w.events.end(sessionOne))
+		require.NoError(t, w.service.Close(window, sessionOne))
+	})
+}
+
+// A call that the page cancelled is one whose session the page does not know: nothing of it is left.
+func TestAWatchCancelledAfterItsAdmissionStartsNoSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+		call, cancel := context.WithCancel(window)
+		defer cancel()
+		desktop.WrapObserve(w.service, func(observe desktop.Observe) desktop.Observe {
+			return func(caller invocation.Principal, request hub.ObserveRequest, sink hub.Sink) (*hub.Interest, error) {
+				cancel()
+				return observe(caller, request, sink)
+			}
+		})
+
+		err := w.service.Watch(call, loadWatch(sessionOne))
+		settle()
+
+		assert.Equal(t, "CANCELLED", code(t, err))
+		assert.Zero(t, w.pollers())
+		assert.Zero(t, w.events.count())
+		listed, err := w.service.ListSessions(window)
+		require.NoError(t, err)
+		assert.Empty(t, listed)
+	})
+}
+
+// A window that cannot be admitted for the moment is told so, and may call again.
+func TestAWatchKeepsTheRefusalOfItsSecondWindowCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+		w.realm.answers = []error{nil, invocation.ErrBrowserWindowPending}
+
+		err := w.service.Watch(window, loadWatch(sessionOne))
+
+		assert.Equal(t, "UNAVAILABLE", code(t, err))
+		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.service.Close(window, sessionOne))
+	})
+}
+
+// The admissions of a watch are kept for as long as it runs, so what their batch held is let go when they are made.
+func TestAWatchReleasesItsAdmissionBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatching(t)
+		window, _ := w.realm.window(t)
+
+		require.NoError(t, w.service.Watch(window, watchOf(sessionOne, subjectNamed("one"), `"load"`, currentWindow)))
+		assert.Equal(t, 1, w.releasedBatches())
+		require.NoError(t, w.service.Close(window, sessionOne))
+
+		w.refused["two"] = apperror.ForResource(resourcev2.NewError("FORBIDDEN", "no"), "request")
+		require.Error(t, w.service.Watch(window, watchOf(sessionOne, subjectNamed("two"), `"load"`, currentWindow)))
+		assert.Equal(t, 2, w.releasedBatches(), "a refused call keeps nothing either")
+	})
+}
+
+// untakeableFrame is a frame that the hub could give and a queue does not take: an event id that is not UTF-8.
+func untakeableFrame(subject signals.QuerySubject) signals.Frame {
+	frame := hubtest.EventsFrame(hubtest.Source(hubtest.Alpha), signals.Stream{}, subject, 946684800000000)
+	frame.Meta.Seq = nil
+	copy(frame.Fields[7].Blob, "\xff")
+	return frame
+}
+
 // An answer that the queue will not take ends the session as failed and its interest with it; the session stays the window's.
 func TestAnAnswerThatIsNotTakenClosesTheInterest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -481,10 +736,7 @@ func TestAnAnswerThatIsNotTakenClosesTheInterest(t *testing.T) {
 			Applies: signals.Applies{Connection: true, Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
 		}}})
 		w.provider.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-			frame := hubtest.EventsFrame(hubtest.Source(hubtest.Alpha), signals.Stream{}, request.Subjects[0], 946684800000000)
-			frame.Meta.Seq = nil
-			copy(frame.Fields[7].Blob, "\xff")
-			return signals.QueryResponse{Frames: []signals.Frame{frame}}, nil
+			return signals.QueryResponse{Frames: []signals.Frame{untakeableFrame(request.Subjects[0])}}, nil
 		})
 		window, _ := w.realm.window(t)
 

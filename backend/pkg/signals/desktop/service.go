@@ -34,8 +34,9 @@ type Config struct {
 	// Admit admits each reference of a call before the hub is asked about it.
 	Admit Admit
 	// Batch returns the context in which the references of one call are admitted, one after another, so that the
-	// catalog of a route is read once for all of them.
-	Batch func(context.Context) context.Context
+	// catalog of a route is read once for all of them, and what lets go of what it read. An admitted context can be
+	// kept for as long as a watch runs, so release is called when the references of the call have been admitted.
+	Batch func(context.Context) (batch context.Context, release func())
 	// Current says whether what admitted a reference is still there, for a context that Admit returned: the same run
 	// of the plugin, with the same source behind the route. The hub asks it before it tells a provider anything.
 	Current func(admitted context.Context) error
@@ -49,12 +50,15 @@ type Config struct {
 // contract of every call.
 type Service struct {
 	config Config
+	// observe is Config.Hub.Observe, which a test puts a step around.
+	observe func(invocation.Principal, hub.ObserveRequest, hub.Sink) (*hub.Interest, error)
 
 	mu       sync.Mutex
 	sessions map[string]*session
 	closed   bool
-	// ends are the goroutines that wait for the interests of watches to end.
-	ends sync.WaitGroup
+	// work is what a shutdown waits for: the watches that are being made, the sessions that are being released and the goroutines that wait for interests to end. It is added
+	// to under mu, and only while the service is open or for a session that is still there.
+	work sync.WaitGroup
 }
 
 // New returns the service over the ports of config.
@@ -63,7 +67,7 @@ func New(config Config) (*Service, error) {
 		config.Emit == nil || config.Retired == nil {
 		return nil, errors.New("signals: the window service needs a hub, windows and their retirement, an admission, its batch and its check, and what sends an event")
 	}
-	service := &Service{config: config, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, ends: sync.WaitGroup{}}
+	service := &Service{config: config, observe: config.Hub.Observe, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, work: sync.WaitGroup{}}
 	config.Retired(service.retire)
 	return service, nil
 }
@@ -176,7 +180,8 @@ func (s *Service) admit(ctx context.Context, requested []subjectRequest) ([]sign
 			return nil, nil, err
 		}
 	}
-	batch := s.config.Batch(ctx)
+	batch, release := s.config.Batch(ctx)
+	defer release()
 	subjects := make([]signals.QuerySubject, len(requested))
 	var admissions []context.Context
 	for i := range requested {

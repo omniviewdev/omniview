@@ -72,7 +72,7 @@ func newHostSignals(
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)
 	}
 	service, err := signalsdesktop.New(signalsdesktop.Config{
-		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithAdmissionBatch, Current: current,
+		Hub: hub, Windows: windows, Admit: signalsdesktop.Admit(admit), Batch: resource.WithReleasableAdmissionBatch, Current: current,
 		Emit: emit, Retired: retired,
 	})
 	if err != nil {

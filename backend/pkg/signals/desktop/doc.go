@@ -91,13 +91,20 @@
 //	failed        the host could not read or send it
 //	closed        the hub closed it
 //	denied        the window may no longer read a subject
-//	restarted     the plugin stopped or started again; watch again
+//	restarted     the plugin stopped or started again, or a connection changed and a poll met the change first; watch
+//	              again
 //	reconfigured  a connection changed; watch again
 //
 // A session is the window's that called Watch. To every other window it does not exist: Ack and Close of its id are
 // answered NOT_FOUND with the same words as for an id that nobody holds. An id is one session's at a time, whichever
 // window holds it, and a taken id is refused as INVALID_REQUEST. A window holds at most 64 sessions, and one more is
-// RESOURCE_LIMIT. A session that ended is listed and counted until it is closed. Close sends the window nothing more.
+// RESOURCE_LIMIT. A session that ended is listed and counted until it is closed: to read again after an end, Close the
+// session and then call Watch. Close returns when the session sends nothing more and its id is free. Each live watch
+// also holds its subjects times its signals of the 16,384 pairs that the hub keeps for a window.
+//
+// A Watch that the page cancelled is answered CANCELLED and leaves no session, but the cancellation can come too late
+// for that: a page that cancelled a Watch calls Close with its id, and takes NOT_FOUND to say that there was none.
+//
 // A window that is retired loses its sessions; a page that was loaded again is the same window, which lists its
 // sessions and closes them.
 //
