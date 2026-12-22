@@ -925,12 +925,12 @@ async function startHostOnce(work, port, built, write) {
       throw Object.assign(new Error(`the host exited while starting:\n${lines.join('').slice(-2000)}`), { built });
     }
 
-    try {
-      if ((await fetch(`http://127.0.0.1:${String(port)}/`)).ok) {
-        return { child, built, port, base: `http://127.0.0.1:${String(port)}`, tail: () => lines.join('').slice(-3000), output: () => lines.join(''), logFile };
-      }
-    } catch {
-      // not listening yet
+    // A refused fetch is a host that is not listening yet.
+    const base = `http://127.0.0.1:${String(port)}`;
+    if (await fetch(`${base}/`).then((response) => response.ok, () => false)) {
+      // A first run shows the consent sheet, a modal, ten seconds after a window's first page (`ui-next/shell/consent`): it would cover whatever a scenario presses by then. It is answered "Not now" here, as a person would.
+      await callBound(base, TELEMETRY_SERVICE, 'DismissConsent');
+      return { child, built, port, base, tail: () => lines.join('').slice(-3000), output: () => lines.join(''), logFile };
     }
 
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -948,6 +948,7 @@ const WINDOW_SERVICE = 'github.com/omniviewdev/omniview/backend/window.Service';
 const PLUGIN_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper';
 const PROCESS_SERVICE = 'github.com/omniviewdev/omniview/internal/processinfo.Service';
 const SETTINGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/settings.Binding';
+const TELEMETRY_SERVICE = 'github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding';
 const ACTIONS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 const RESOURCE_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 const ACTIVITY_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService';
@@ -14924,7 +14925,15 @@ async function checkExtensions(browser, engine, binary, work) {
     page = await freshPage(browser, host.base);
     PAGE_LABELS.set(page, "the window of scenario x, opened at the extension owner's list");
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    // A load of a new document cuts the calls the old one has in flight, which an engine reports as a page error (`CUT_BY_A_RELOAD`): from the call of a reload (`replacing`) to the commit of the new document that one kind is the
+    // page's going away, and any other error, or that kind at any other time, fails the scenario.
+    let replacing = false;
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) replacing = false;
+    });
+    page.on('pageerror', (error) => {
+      if (!(replacing && CUT_BY_A_RELOAD.test(error.message))) errors.push(error.message);
+    });
     const strip = page.getByRole('tablist', { name: 'Thing sections' });
     const overview = page.getByRole('tabpanel', { name: 'Overview', exact: true });
     const sidebar = page.getByRole('navigation', { name: 'Seam Extension Owner navigation' });
@@ -15640,7 +15649,10 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => assert.deepEqual([await drawn(), await said(), (await listed(PEER)).phase, await readable(fourth)], [OFF, true, 'Running', true], `${engine}: with the owner turned off the window draws none of the contributions, and says why in the place of the owner's page, while the contributor still runs and its module is still read`),
     );
+    // Told that the owner is turned on, the window loads it and reads its manifest. A reload takes the host's record of the plugin away for a moment, and a read that meets that moment is refused (422): the reload waits for the answer.
+    const manifestRead = page.waitForResponse((response) => (response.request().postData() ?? '').includes(`"methodID":${String(methodIdOf(PLUGIN_SERVICE, 'GetPluginMeta'))},"args":["${OWNER}"]`));
     await callBound(host.base, PLUGIN_SERVICE, 'SetPluginEnabled', OWNER, true);
+    await manifestRead;
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', OWNER);
     await waitUntil("the owner's connection to start again", async () => (await tryBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, NORTH_KEY)).status === 200, 30_000);
     await reaches(shown('one'), 'the window to draw the contributions again, with the owner back');
@@ -15720,6 +15732,7 @@ async function checkExtensions(browser, engine, binary, work) {
         }
       }).observe(document, { childList: true, subtree: true });
     });
+    replacing = true;
     await page.reload({ waitUntil: 'load' });
     await page.getByRole('link', { name: 'alpha', exact: true }).click();
     await reaches(WITHOUT_EDGES, 'a window opened afterwards to draw every contribution but the one offer that was turned off');
@@ -15844,13 +15857,15 @@ async function checkExtensions(browser, engine, binary, work) {
     const lobbyVerb = (name) => page.locator('main').getByRole('button', { name, exact: true });
     const settingsSheet = page.getByRole('dialog', { name: 'Settings' });
     const ownSettings = `plugin/${OWNER}`;
+    // The sidebar is the kit's Tree, one for the host's pages and one for the plugins': a row is its page's id, and the current one says `aria-selected`.
+    const settingsRows = '[data-settings-part="nav"] [role="treeitem"]';
     const settingsShown = async () => ({
-      current: await settingsSheet.locator(`${settingsTreeItems}[data-settings-page][aria-current="page"]`).evaluateAll((items) => items.map((item) => item.dataset.settingsPage)),
+      current: await settingsSheet.locator(`${settingsRows}[aria-selected="true"]`).evaluateAll((items) => items.map((item) => item.dataset.ovId)),
       shown: await settingsSheet.locator('[data-settings-part="page"]').evaluateAll((sections) => sections.map((section) => section.dataset.settingsPageId)),
     });
     await lobbyVerb('Settings').click();
     await waitUntil('Settings to open on a page', async () => (await settingsShown()).shown.length > 0, 30_000);
-    const ownSettingsItem = marking(settingsSheet.locator(`${settingsTreeItems}[data-settings-page="${ownSettings}"]`), 'aria-current', null);
+    const ownSettingsItem = marking(settingsSheet.locator(`${settingsRows}[data-ov-id="${ownSettings}"]`), 'aria-selected', 'false');
     await asserting(
       'lobby-settings',
       ownSettingsItem.perturb,
@@ -16444,13 +16459,11 @@ async function checkExtensions(browser, engine, binary, work) {
     await lobbySaying(page, 'Presses: 1');
     const savedHidden = lobbyHidden(page);
     await asserting('presses-saved', savedHidden.perturb, savedHidden.undo, async () => assert.deepEqual(await lobbySays(page), ['Presses: 1'], `${engine}: a press in the owner's lobby is kept by the host through the owner's own saved data: the lobby says 1`));
-    // The page is loaded again: `/` has no fragment, so going there is a load of a new document (a hash change would keep this one), and the lobby is asked for again. The load cuts the calls the old document has in flight (its own read after the press), which an engine reports as a page error
-    // ("due to access control checks" in WebKit): it is the page's going away and not the lobby's, so it is the one kind of error that this load may add, and any other still fails the scenario.
-    const beforeLoad = errors.length;
+    // The page is loaded again: `/` has no fragment, so going there is a load of a new document (a hash change would keep this one), and the lobby is asked for again. The load cuts the old document's own read after the press.
+    replacing = true;
     await open(page, host.base);
     await open(page, host.base, `#/${OWNER}/lobby`);
     await lobbySaying(page, 'Presses: 1');
-    errors.splice(beforeLoad, errors.length - beforeLoad, ...errors.slice(beforeLoad).filter((message) => !CUT_BY_A_RELOAD.test(message)));
     const keptHidden = lobbyHidden(page);
     await asserting(
       'presses-kept',
