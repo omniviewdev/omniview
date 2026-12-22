@@ -121,8 +121,6 @@ export type Relationship = {
   readonly refresh: () => void;
   /** The person's ask for the connections whose keys have no source of updates to list them again. */
   readonly relisting: Relisting;
-  /** The person turned on the probable links: what is drawn of them is as of the last read, and no watch tells a change that only they make. */
-  readonly probable: boolean;
 };
 
 /** What the hub says of the connection: the one read whose change says that what the host records of it changed. */
@@ -368,5 +366,5 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
   }
 
   useRelationshipActivity(said, binding !== undefined && failure === undefined, state, data);
-  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting, probable: weak };
+  return { state: said, live: state.freshness === 'live' && state.phase === 'ready', refresh, relisting };
 }

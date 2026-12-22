@@ -111,9 +111,48 @@ func TestTheLinksOfAnAnswerAreWatchedWhereTheyReachAndTheWeakOnesThroughTheWhole
 	off := readOf(t, "neighbourhood", `{"target":`+hubWidget+`,"links":"off"}`).follow(far)
 	assert.Empty(t, off.Changes.Connections, "a read that crosses no link names no connection but the root's")
 
+	// The watch of a read that crosses the weak links says so, and no other does: the hub matches a change of the live index against the weak rules for it alone.
+	for _, read := range []string{"neighbourhood", "changes"} {
+		assert.Equal(t, graphquery.LinksAll, readOf(t, read, `{"target":`+hubWidget+`,"links":"all"}`).follow(nil).Changes.Links, read)
+		assert.NotEqual(t, graphquery.LinksAll, readOf(t, read, `{"target":`+hubWidget+`,"links":"strong"}`).follow(nil).Changes.Links, read)
+	}
+
 	feed := readOf(t, "changes", `{"target":`+hubWidget+`}`).follow(far)
 	require.NotNil(t, feed.Changes.Root)
 	assert.Equal(t, far, feed.Changes.Connections, "the changes around a root follow the connections its links reach, as a neighbourhood does")
+}
+
+// Keys can join every resource of one side to every resource of the other. What a walk is compared by encodes each of them once, and holds no copy of them for each link.
+func TestAWalkIsDigestedByEncodingEachResourceOnce(t *testing.T) {
+	const side = 120
+	var walk graphquery.Neighbourhood
+	walk.Nodes = make([]graphquery.Node, 2*side)
+	for i := range walk.Nodes {
+		walk.Nodes[i].Resource = graphquery.Resource{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "c1"}, AddressKey: strconv.Itoa(i)}
+	}
+	for source := range side {
+		for target := range side {
+			walk.Edges = append(walk.Edges, graphquery.Edge{Source: source, Target: side + target, Type: "uses", Origin: graphquery.OriginKeys})
+		}
+	}
+	signal, err := signalOf(graphquery.Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "c1"}}, &walk)
+	require.NoError(t, err)
+	assert.Equal(t, 2*side, signal.resources)
+}
+
+// A list that says what the last said moves when its type was last listed and nothing else: that is no other walk.
+func TestWhenATypeWasLastListedIsNoPartOfWhatAWalkSays(t *testing.T) {
+	said := func(state graphquery.IndexState, listed graphquery.Instant) walkSignal {
+		var walk graphquery.Neighbourhood
+		walk.Coverage.Indexing = []graphquery.Indexing{{Plugin: "acme", Connection: "far", Type: "widgets", State: state, Polled: true, ListedAt: listed}}
+		signal, err := signalOf(graphquery.Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "c1"}}, &walk)
+		require.NoError(t, err)
+		assert.Equal(t, listed, walk.Coverage.Indexing[0].ListedAt, "the walk itself is left as it was read")
+		return signal
+	}
+	first := said(graphquery.IndexIndexed, "1")
+	assert.Equal(t, first.links, said(graphquery.IndexIndexed, "2").links)
+	assert.NotEqual(t, first.links, said(graphquery.IndexFailed, "1").links)
 }
 
 // A watch names at most as many connections, and types of a connection, as the hub holds one to: types over that are followed as the whole connection, and the links that reach more

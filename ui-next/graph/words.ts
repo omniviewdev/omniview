@@ -570,7 +570,6 @@ export const STATUS_LINE = {
     moreBeyond: (steps: number): Mark => ({ label: 'More beyond', description: `Everything within ${plural(steps, 'step', 'steps')} is shown. Some resources are connected further out.` }),
     partial: (kinds: readonly string[], others: boolean): string => (kinds.length === 0 ? 'Partly observed' : BANNER.notObserved(kinds, others)),
     beforeStart: (start: string): Mark => ({ label: `History starts ${start}`, description: 'Nothing is known about earlier times.' }),
-    probableRead: { label: 'Probable as read', description: 'Probable links are as of the last read: a change that only they make is not told. Switch Links to another choice and back to read them again.' },
     linksIndexing: { label: 'Links incomplete', description: 'The links that some connections make are not all known now.' },
     unresolved: 'Only referenced',
     replaced: 'Replaced',

@@ -399,7 +399,8 @@ func (u *Upkeep) AgentReachChanged(session string) {
 // It names the connection and the kinds, and nothing else: no value, no digest, no resource and no type, so that what the registry knows of a change is not what a read would tell, and
 // nothing that a nudge could carry. A watch that follows links is told when it may read the connection (its reach lists it, as one that reads, is not observed now or has nothing recorded:
 // the reach of this watch and no other's, which the boundary of the window that took it has narrowed) and when a rule that it follows joins one of the kinds: the strong rules of the
-// relationships it names, and every one of them when only the state of a list changed. A watch that cannot read the connection is told nothing, not even by the time at which the change
+// relationships it names, and the weak ones too for a watch of a read that crosses them ([WatchChanges.Links]), and every one of them when only the state of a list changed. A watch that
+// cannot read the connection is told nothing, not even by the time at which the change
 // comes. It is called from the goroutine of the source that fed the index, after the index let go of its locks; it takes the rules in force, which the host holds ready, and the registry's
 // lock, and waits for nothing.
 func (u *Upkeep) LinksChanged(plugin, connection string, kinds []string, state bool) {
@@ -819,7 +820,7 @@ func (r *registry) linksChanged(key access.Key, kinds []string, state bool) {
 		if root := e.changes.Root; root != nil {
 			relationships = root.Relationships
 		}
-		if followsKinds(rules, relationships, kinds, state) {
+		if followsKinds(rules, e.changes.Links, relationships, kinds, state) {
 			woke = r.holdLinkLocked(e, linkMark{key: key, order: r.seq, liveOrder: 0}) || woke
 		}
 	}
@@ -868,12 +869,12 @@ func readsReason(reason access.Reason) bool {
 	return reason == access.Reads || reason == access.NotObserved || reason == access.NeverRecorded
 }
 
-// followsKinds says whether a watch that follows the strong links of the relationships it names crosses a rule over one of the kinds, or, for a change of how far a list is known,
+// followsKinds says whether a watch that follows the links of a mode, over the relationships it names, crosses a rule over one of the kinds, or, for a change of how far a list is known,
 // any rule: with no rule in force, or none that the watch follows, a read follows no link, and a change of the index is nothing to it.
-func followsKinds(rules []graphhistory.KeyLinkRule, relationships, kinds []string, state bool) bool {
+func followsKinds(rules []graphhistory.KeyLinkRule, mode LinkMode, relationships, kinds []string, state bool) bool {
 	for i := range rules {
 		rule := &rules[i]
-		if !followed(rule, LinksStrong, relationships) {
+		if !followed(rule, mode, relationships) {
 			continue
 		}
 		if state || slices.Contains(kinds, rule.Kind) || (rule.Join == graphhistory.JoinPair && slices.Contains(kinds, rule.With)) ||
@@ -1506,7 +1507,7 @@ func (r *registry) addStateLocked(w *watch) {
 
 // cloneChanges copies what a request follows, so that the registry holds nothing the caller may change.
 func cloneChanges(changes *WatchChanges) WatchChanges {
-	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil}
+	clone := WatchChanges{Connections: make([]WatchConnection, len(changes.Connections)), Root: nil, Links: changes.Links}
 	for i := range changes.Connections {
 		clone.Connections[i] = WatchConnection{
 			PluginID: changes.Connections[i].PluginID, Connection: changes.Connections[i].Connection, Types: slices.Clone(changes.Connections[i].Types),
