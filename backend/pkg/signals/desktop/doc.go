@@ -12,6 +12,10 @@
 //	Query(request)      -> QueryAnswer
 //	Read(request)       -> ReadAnswer
 //	Watch(request)
+//	Open(request)
+//	UpdateSelection(id, request) -> SelectionAnswer
+//	ListSources(id, request)     -> SourcesAnswer
+//	ListFacetValues(id, request) -> FacetValuesAnswer
 //	Ack(id, seq)
 //	Close(id)
 //	ListSessions()      -> [{session}]
@@ -73,6 +77,23 @@
 // session is a UUID that the window chooses. intervalMs, at most a day, is how often the signals are read: the longest
 // of it, the signals' own shortest interval and 15 seconds is used.
 //
+// Open, which starts a live session of one logs or events signal of a subject:
+//
+//	{"session": "…", "subject": <subject>, "signal": "…", "selection": <selection>, "since": 0, "tail": 0,
+//	 "follow": true, "previous": false}
+//
+// since (microseconds) asks for what is since an instant and tail for the last lines of the whole view; 0 sets neither.
+// follow keeps the streams open, and previous asks for the previous instance of each source. A selection is
+//
+//	{"rules": [{"defaultsOnly": false, "text": "", "where": [{"key": "", "values": [""], "not": false}]}],
+//	 "include": [""], "exclude": [""], "limit": 0}
+//
+// An Open with no selection asks for the default sources; a selection with no rule and nothing included selects none.
+// A source is selected when it is not excluded and is included or kept by a rule; limit is how many stream at once.
+// UpdateSelection takes {"selection": <selection>} and is refused without one. ListSources takes
+// {"text": "", "where": [], "states": [], "cursor": "", "limit": 0} and ListFacetValues {"key": "", "text": "", "cursor": "", "limit": 0}; a limit of 0 is a page of 50, and
+// a page holds at most 200. A request and its lists and texts have the caps of the SDK's selection (pkg/signals).
+//
 // # Sessions
 //
 // A session is read for a window until the window closes it. The window subscribes to the topic "signals/<session>" and
@@ -107,6 +128,25 @@
 //
 // A window that is retired loses its sessions; a page that was loaded again is the same window, which lists its
 // sessions and closes them.
+//
+// # Live sessions
+//
+// A live session is opened for a window and for no other caller. It is sent payloads of rows, whose frames describe a
+// source before the first row that names it, and of events, which are the reports of the session: the state of a
+// source, the counts (summary), a retirement, that it is ready, and its end. A summary leaves out a count that the
+// provider does not know, dropped among them, and is never zero for it. The end says a cause of the list above and
+// nothing of what the provider said; restarted is also a stream of the plugin that broke. Nothing of the host opens a
+// session again. Lines, labels, the kind of a source, failureCode, failureMessage, endedMessage and the values of a
+// facet are the source's own text: they are not redacted, are untrusted, and are never markup.
+//
+// UpdateSelection answers when the provider has applied the selection. Lines that were sent before it did can follow
+// the answer on the topic. So a page shows lines by their source, which it filters by what it has selected, and never
+// by where they stand on the topic. It keeps the highest revision that it has seen, takes the answer of the last of
+// overlapping calls, and does not wait for a summary, which may have arrived before the answer.
+//
+// A call of a session that is a watch is UNSUPPORTED, and of one that has ended NOT_FOUND. A cancelled Open is
+// answered and left as a cancelled Watch is, and both have 64 sessions of a window between them. The hub gives a
+// provider 90 seconds to open a session and 15 to close one.
 //
 // # Answers
 //

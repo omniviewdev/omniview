@@ -1,0 +1,127 @@
+package desktop_test
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/signalstest/minimal"
+)
+
+// ofTheConnection is the SDK's smallest provider, with its live lines claimed for the connection itself, which needs no reference.
+type ofTheConnection struct{ *minimal.Provider }
+
+func (p ofTheConnection) Describe(_ context.Context, request signals.DescribeRequest) (signals.Catalog, error) {
+	return signals.Catalog{Epoch: "1", Descriptors: []signals.Descriptor{{
+		ID: minimal.Logs, Kind: signals.KindLogs, Display: "Lines", Applies: signals.Applies{Connection: true}, Stream: true,
+		Source: signals.Source{PluginID: minimal.PluginID, ConnectionID: request.Connection, Native: true},
+	}}}, nil
+}
+
+// wire is the host's service over a plugin that is served on a real gRPC connection in the process. Its tests wait for payloads, never for a time.
+type wire struct {
+	lines   *minimal.LineSource
+	server  *grpc.Server
+	service *desktop.Service
+	window  context.Context //nolint:containedctx // The context of the window's calls.
+	sent    chan string
+}
+
+func newWire(t *testing.T) wire {
+	t.Helper()
+	provider := minimal.New()
+	listener := bufconn.Listen(1 << 16)
+	server := grpc.NewServer()
+	signalsplugin.RegisterServer(server, ofTheConnection{provider})
+	var serving sync.WaitGroup
+	serving.Go(func() { _ = server.Serve(listener) })
+	connection, err := grpc.NewClient("passthrough:///signals",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	client := signalsplugin.NewClient(connection)
+	h, err := hub.New(hub.Config{Providers: hubtest.Providers{minimal.PluginID: client}, Policy: hubtest.Policy(nil)})
+	require.NoError(t, err)
+	windows := accesstest.NewWindows()
+	w := wire{lines: provider.Lines, server: server, service: nil, window: windows.Authenticate(t.Context()), sent: make(chan string, 64)}
+	w.service, err = desktop.New(desktop.Config{
+		Hub: h, Windows: windows,
+		Admit: func(
+			ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference,
+		) (context.Context, error) {
+			return ctx, nil
+		},
+		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
+		Current: func(context.Context) error { return nil },
+		Emit:    func(_, payload string) { w.sent <- payload },
+		Retired: func(func(*invocation.Scope)) {},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		assert.NoError(t, w.service.ServiceShutdown())
+		h.Close()
+		assert.NoError(t, client.Close(context.Background()))
+		assert.NoError(t, connection.Close())
+		server.Stop()
+		serving.Wait()
+	})
+	require.NoError(t, w.service.Open(w.window,
+		`{"session":"`+sessionOne+`","subject":{"pluginId":"`+minimal.PluginID+`","route":{"connection":"a"}},"signal":"`+minimal.Logs+`","follow":true}`))
+	return w
+}
+
+// next is the next payload of a type.
+func (w wire) next(t *testing.T, kind string) string {
+	t.Helper()
+	for {
+		select {
+		case payload := <-w.sent:
+			var read map[string]any
+			require.NoError(t, json.Unmarshal([]byte(payload), &read))
+			if read["type"] == kind {
+				return payload
+			}
+		case <-t.Context().Done():
+			t.Fatal("no payload of " + kind)
+		}
+	}
+}
+
+func TestLinesOfARealPluginArriveWithTheirSourceDescribedFirst(t *testing.T) {
+	w := newWire(t)
+
+	w.lines.Feed("hello \x1b[31mred\x1b[0m token=plugin-secret")
+
+	frames := framesIn(t, w.next(t, "rows"))
+
+	require.NotEmpty(t, frames)
+	require.Len(t, frames[0].Meta.Sources, 1, "the first frame describes the source that its rows name")
+	assert.Equal(t, "main", frames[0].Meta.Sources[0].ID)
+	assert.Equal(t, []string{"hello \x1b[31mred\x1b[0m token=plugin-secret"}, bodies(frames))
+}
+
+func TestAKilledPluginEndsTheSessionAsRestarted(t *testing.T) {
+	w := newWire(t)
+	w.lines.Feed("taken")
+	w.next(t, "rows")
+
+	w.server.Stop()
+
+	assert.JSONEq(t, `{"seq":2,"type":"event","event":{"kind":"ended","cause":"restarted"}}`, w.next(t, "event"))
+}

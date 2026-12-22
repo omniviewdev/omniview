@@ -39,12 +39,38 @@ export function Close(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ListFacetValues returns a page of the values of one dimension of the sources of a live session.
+ */
+export function ListFacetValues(id: string, request: string): $CancellablePromise<$models.FacetValuesAnswer | null> {
+    return $Call.ByID(3832628087, id, request).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * ListSessions lists the sessions of the window that calls, those that have ended and are not yet closed with them.
  */
 export function ListSessions(): $CancellablePromise<$models.Session[]> {
     return $Call.ByID(3400247611).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
+}
+
+/**
+ * ListSources returns a page of the sources of a live session.
+ */
+export function ListSources(id: string, request: string): $CancellablePromise<$models.SourcesAnswer | null> {
+    return $Call.ByID(4206255448, id, request).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
+ * Open starts a live session of one logs or events signal of a subject, and sends what it reads to the window on the topic of the session, which the window has subscribed
+ * to before it calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
+ */
+export function Open(request: string): $CancellablePromise<void> {
+    return $Call.ByID(573237122, request);
 }
 
 /**
@@ -52,7 +78,7 @@ export function ListSessions(): $CancellablePromise<$models.Session[]> {
  */
 export function Query(request: string): $CancellablePromise<$models.QueryAnswer | null> {
     return $Call.ByID(3159914822, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType9($result);
     });
 }
 
@@ -61,7 +87,17 @@ export function Query(request: string): $CancellablePromise<$models.QueryAnswer 
  */
 export function Read(request: string): $CancellablePromise<$models.ReadAnswer | null> {
     return $Call.ByID(4205532738, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType11($result);
+    });
+}
+
+/**
+ * UpdateSelection replaces the selection of a live session, and its limit unless it is zero. Lines that the source sent before it applied the selection can follow this
+ * answer on the topic.
+ */
+export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
+    return $Call.ByID(413571671, id, request).then(($result: any) => {
+        return $$createType13($result);
     });
 }
 
@@ -76,9 +112,15 @@ export function Watch(request: string): $CancellablePromise<void> {
 // Private type creation functions
 const $$createType0 = $models.CatalogAnswer.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.Session.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.QueryAnswer.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $models.ReadAnswer.createFrom;
+const $$createType2 = $models.FacetValuesAnswer.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = $models.Session.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $models.SourcesAnswer.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = $models.QueryAnswer.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);
+const $$createType10 = $models.ReadAnswer.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = $models.SelectionAnswer.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

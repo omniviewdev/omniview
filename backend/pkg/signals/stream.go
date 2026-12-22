@@ -22,6 +22,8 @@ type LiveRequest struct {
 	Tail      int64
 	Follow    bool
 	Previous  bool
+	// Current has the meaning of [QueryRequest.Current]. It is asked before the provider is told of the origin.
+	Current func() error
 }
 
 // LiveSink takes what one live session sends. Its calls are made one at a time and under no lock, and End is the last of them. None of them may block: the provider's credit
@@ -157,6 +159,10 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	streamer, ok := r.serving[source].(signals.Streamer)
 	if !ok {
 		return nil, NewError(ClassUnsupported)
+	}
+	// The reader holds the provider by now: one that is replaced from here on is retired from under it, which refuses the registration or ends the session.
+	if err = h.admitted(r, request.Current); err != nil {
+		return nil, err
 	}
 	// The provider receives its own connection, as a read does, and admission restores the origin's route.
 	ask.Connection, ask.Origin.Subject.Route.Connection = source.Connection, source.Connection

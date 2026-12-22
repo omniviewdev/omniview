@@ -106,6 +106,8 @@ func (e *events) hold(session string) func() {
 type sentEvent struct {
 	topic   string
 	payload map[string]any
+	// raw is the payload as it was sent, whose frames are read in the order that they were written in.
+	raw string
 }
 
 func (e *events) emit(topic, payload string) {
@@ -121,7 +123,7 @@ func (e *events) emit(topic, payload string) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.sent = append(e.sent, sentEvent{topic: topic, payload: read})
+	e.sent = append(e.sent, sentEvent{topic: topic, payload: read, raw: payload})
 }
 
 // of is the payloads that were sent on the topic of a session.

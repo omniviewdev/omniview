@@ -110,6 +110,99 @@ export class Claim {
 }
 
 /**
+ * Facet is the values of one dimension that come with a page of sources.
+ */
+export class Facet {
+    "key": string;
+    "values": FacetValue[];
+    "more": boolean;
+
+    /** Creates a new Facet instance. */
+    constructor($$source: Partial<Facet> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("values" in $$source)) {
+            this["values"] = [];
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Facet instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Facet {
+        const $$createField1_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("values" in $$parsedSource) {
+            $$parsedSource["values"] = $$createField1_0($$parsedSource["values"]);
+        }
+        return new Facet($$parsedSource as Partial<Facet>);
+    }
+}
+
+/**
+ * FacetValue is one value of a dimension. Count is left out when the source does not know it.
+ */
+export class FacetValue {
+    "value": string;
+    "count"?: number | null;
+
+    /** Creates a new FacetValue instance. */
+    constructor($$source: Partial<FacetValue> = {}) {
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FacetValue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FacetValue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FacetValue($$parsedSource as Partial<FacetValue>);
+    }
+}
+
+/**
+ * FacetValuesAnswer is one page of the values of a dimension.
+ */
+export class FacetValuesAnswer {
+    "values": FacetValue[];
+    "next": string;
+
+    /** Creates a new FacetValuesAnswer instance. */
+    constructor($$source: Partial<FacetValuesAnswer> = {}) {
+        if (!("values" in $$source)) {
+            this["values"] = [];
+        }
+        if (!("next" in $$source)) {
+            this["next"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FacetValuesAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FacetValuesAnswer {
+        const $$createField0_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("values" in $$parsedSource) {
+            $$parsedSource["values"] = $$createField0_0($$parsedSource["values"]);
+        }
+        return new FacetValuesAnswer($$parsedSource as Partial<FacetValuesAnswer>);
+    }
+}
+
+/**
  * Failure is a source that could not describe itself.
  */
 export class Failure {
@@ -200,8 +293,8 @@ export class QueryAnswer {
      * Creates a new QueryAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): QueryAnswer {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
+        const $$createField0_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -248,10 +341,10 @@ export class ReadAnswer {
      * Creates a new ReadAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadAnswer {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType10;
-        const $$createField4_0 = $$createType11;
+        const $$createField0_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
+        const $$createField2_0 = $$createType12;
+        const $$createField4_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("frames" in $$parsedSource) {
             $$parsedSource["frames"] = $$createField0_0($$parsedSource["frames"]);
@@ -298,6 +391,34 @@ export class Route {
 }
 
 /**
+ * SelectionAnswer is what UpdateSelection applied.
+ */
+export class SelectionAnswer {
+    "revision": number;
+    "limit": number;
+
+    /** Creates a new SelectionAnswer instance. */
+    constructor($$source: Partial<SelectionAnswer> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("limit" in $$source)) {
+            this["limit"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SelectionAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SelectionAnswer {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SelectionAnswer($$parsedSource as Partial<SelectionAnswer>);
+    }
+}
+
+/**
  * Session is one session of the window that asks.
  */
 export class Session {
@@ -318,6 +439,78 @@ export class Session {
     static createFrom($$source: any = {}): Session {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Session($$parsedSource as Partial<Session>);
+    }
+}
+
+/**
+ * SessionSource is one source of a live session, as a report and a page of sources say it.
+ */
+export class SessionSource {
+    "id": string;
+    "kind": string;
+    "label": string;
+    "labels": string[][];
+    "default": boolean;
+    "state": string;
+    "waitingReason": string;
+    "failureCode": string;
+    "failureMessage": string;
+    "endedMessage": string;
+    "selected": boolean;
+    "pinned": boolean;
+
+    /** Creates a new SessionSource instance. */
+    constructor($$source: Partial<SessionSource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("labels" in $$source)) {
+            this["labels"] = [];
+        }
+        if (!("default" in $$source)) {
+            this["default"] = false;
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("waitingReason" in $$source)) {
+            this["waitingReason"] = "";
+        }
+        if (!("failureCode" in $$source)) {
+            this["failureCode"] = "";
+        }
+        if (!("failureMessage" in $$source)) {
+            this["failureMessage"] = "";
+        }
+        if (!("endedMessage" in $$source)) {
+            this["endedMessage"] = "";
+        }
+        if (!("selected" in $$source)) {
+            this["selected"] = false;
+        }
+        if (!("pinned" in $$source)) {
+            this["pinned"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SessionSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SessionSource {
+        const $$createField3_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
+        }
+        return new SessionSource($$parsedSource as Partial<SessionSource>);
     }
 }
 
@@ -382,7 +575,7 @@ export class Signal {
     static createFrom($$source: any = {}): Signal {
         const $$createField6_0 = $$createType4;
         const $$createField7_0 = $$createType5;
-        const $$createField10_0 = $$createType13;
+        const $$createField10_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
@@ -438,6 +631,52 @@ export class Source {
     static createFrom($$source: any = {}): Source {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Source($$parsedSource as Partial<Source>);
+    }
+}
+
+/**
+ * SourcesAnswer is one page of the sources of a session. Total and Matching are left out when the source does not say.
+ */
+export class SourcesAnswer {
+    "sources": SessionSource[];
+    "next": string;
+    "revision": number;
+    "total"?: number | null;
+    "matching"?: number | null;
+    "facets": Facet[];
+
+    /** Creates a new SourcesAnswer instance. */
+    constructor($$source: Partial<SourcesAnswer> = {}) {
+        if (!("sources" in $$source)) {
+            this["sources"] = [];
+        }
+        if (!("next" in $$source)) {
+            this["next"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("facets" in $$source)) {
+            this["facets"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcesAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcesAnswer {
+        const $$createField0_0 = $$createType19;
+        const $$createField5_0 = $$createType21;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
+        }
+        if ("facets" in $$parsedSource) {
+            $$parsedSource["facets"] = $$createField5_0($$parsedSource["facets"]);
+        }
+        return new SourcesAnswer($$parsedSource as Partial<SourcesAnswer>);
     }
 }
 
@@ -549,13 +788,19 @@ const $$createType2 = Failure.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = Source.createFrom;
 const $$createType5 = Route.createFrom;
-const $$createType6 = $Create.Array($Create.Any);
-const $$createType7 = NoData.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = Summary.createFrom;
+const $$createType6 = FacetValue.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = NoData.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Truncation.createFrom;
-const $$createType12 = Claim.createFrom;
-const $$createType13 = $Create.Array($$createType12);
+const $$createType11 = Summary.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = Truncation.createFrom;
 const $$createType14 = $Create.Array($Create.Any);
 const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = Claim.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = SessionSource.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = Facet.createFrom;
+const $$createType21 = $Create.Array($$createType20);

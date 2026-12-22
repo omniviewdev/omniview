@@ -97,6 +97,9 @@ undecided: S0 records the proposal and builds nothing on it.
 | 88 | Whose is a session id? | Decided Dec 22 (S4) | One space of ids for all windows, since the topic of a session is sent to every window: an id that any window holds is refused to every other, in the same words. To a window, a session of another one is an id that nobody holds. |
 | 89 | What admits the references of a watch after its call has ended? | Decided Dec 22 (S4) | The hub asks `ReferenceCurrent` before every poll, with the context that admitted the reference and without the call's cancellation: a watch goes on while the run of the plugin and the source that admitted it do. |
 | 90 | When does a session stop counting? | Decided Dec 22 (S4) | When its window closes it or is retired. A session that has ended is listed and counts against the 64 until then. |
+| 91 | Which sources does an Open that names no selection ask for? | Decided Dec 23 (S4) | The default ones. A selection that is given is passed on as it is: an empty one selects none, as in the SDK. |
+| 92 | What does the host promise of the order of a selection change? | Decided Dec 23 (S4) | Its answer comes when the provider has applied it. The SDK's client hands an answer over ahead of the frames it has still to deliver, so lines of the old selection can follow the answer on the topic. A page filters lines by their source and never by where they stand, keeps the highest revision that it has seen and does not wait for a summary. |
+| 93 | What admits the reference of a live session? | Decided Dec 23 (S4) | The admission of the call, which ends with the call, the session and the open's deadline. The hub asks it once its reader holds the provider and before the provider is told anything; a restart or a changed connection from then on is `Retire`'s, which refuses the open or ends the session. |
 
 ## The listeners of the per-line plugin log event
 
