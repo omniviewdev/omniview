@@ -115,9 +115,17 @@ func TestEditorJSONSaysWhatIsReadOnlyAndWriteOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := decodeEditor(t, raw)
-	props := editorDefinition(t, doc, EditorRoot(schema))["properties"].(map[string]any)
+	props, ok := editorDefinition(t, doc, EditorRoot(schema))["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("the root has no properties")
+	}
 	node := func(name string) map[string]any {
-		return editorDefinition(t, doc, props[name].(map[string]any)["$ref"].(string))
+		member, _ := props[name].(map[string]any)
+		ref, isRef := member["$ref"].(string)
+		if !isRef {
+			t.Fatalf("%s is no reference: %v", name, props[name])
+		}
+		return editorDefinition(t, doc, ref)
 	}
 	for name, mark := range map[string]string{"owned": "readOnly", "ownedRef": "readOnly", "token": "writeOnly", "tokenRef": "writeOnly"} {
 		if node(name)[mark] != true {
