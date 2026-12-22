@@ -301,7 +301,7 @@ func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 	}
 	key := a.observation.key
 	key.stamp = catalog.Stamp
-	list, _, err := a.observation.registry.observeDescriptors(ctx, a.source, provider, key, catalog, true)
+	list, _, err := a.observation.registry.observeDescriptors(ctx, a.source, provider, key, catalog)
 	if err != nil {
 		return err
 	}

@@ -83,14 +83,12 @@ type descriptorReadResult struct {
 	reset        bool
 }
 
-// readDescriptorEvidence asks the provider and fingerprints its answer for the evidence of key, whose entry record makes
-// when there is none.
-func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog, record bool) (descriptorReadResult, error) {
+func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) (descriptorReadResult, error) {
 	var read descriptorReadResult
 	if err := verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
 		return read, err
 	}
-	read.version = r.beginDescriptorRead(key, record)
+	read.version = r.beginDescriptorRead(key)
 	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
 	read.list, read.reset = list, reset
 	if err != nil {
@@ -102,27 +100,16 @@ func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, pr
 
 // observeDescriptors records uncached reads, without letting those views warm
 // owner-specific execution entries or expose their discovery contexts.
-//
-// Without record the read makes no entry, so it evicts none, and it answers an
-// observation only where another read made one. It is held to the evidence there
-// is all the same: a changed or reset advertisement retires what waits on it.
-func (r *Registry) observeDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog, record bool) ([]sdkaction.Descriptor, ActionObservation, error) {
-	read, err := r.readDescriptorEvidence(ctx, source, provider, key, catalog, record)
+func (r *Registry) observeDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) ([]sdkaction.Descriptor, ActionObservation, error) {
+	read, err := r.readDescriptorEvidence(ctx, source, provider, key, catalog)
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if read.version.slot == nil {
-		// No entry was there to begin with. One that another read made meanwhile is held to this answer as any other is.
-		read.version.slot = r.observations[key]
-	}
 	if err != nil {
 		if read.reset {
 			r.retireDescriptorReadLocked(read.version)
 		}
 		return nil, ActionObservation{}, err
-	}
-	if read.version.slot == nil {
-		return read.list, ActionObservation{registry: nil, key: key, revision: nil, requestHash: ""}, nil
 	}
 	observed, err := r.publishDescriptorReadLocked(read.version, read.fingerprints, now)
 	if err != nil {
@@ -131,15 +118,12 @@ func (r *Registry) observeDescriptors(ctx context.Context, source Source, provid
 	return read.list, observed, nil
 }
 
-func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey, record bool) descriptorRead {
+func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey) descriptorRead {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	slot := r.observations[key]
 	if slot == nil {
-		if !record {
-			return descriptorRead{key: key, slot: nil, revision: nil}
-		}
 		slot = &descriptorEvidenceSlot{revision: nil, seen: now}
 		keepRegistryEntry(r.observations, key, slot, registryTypeLimit, func(e *descriptorEvidenceSlot) time.Time { return e.seen })
 	}
@@ -281,16 +265,21 @@ func (r *Registry) requiredObservation(ctx context.Context, key registryType, in
 }
 
 func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {
+	sameRoute := func(other descriptorEvidenceKey) bool {
+		return other.plugin == key.plugin && other.route == key.route && other.stamp == key.stamp
+	}
 	for other := range r.observations {
-		if other.plugin == key.plugin && other.route == key.route && other.stamp == key.stamp {
+		if sameRoute(other) {
 			delete(r.observations, other)
 		}
+	}
+	for listing := range r.listings {
+		listing.retired = listing.retired || sameRoute(listing.key)
 	}
 }
 
 func (r *Registry) retireDescriptorReadLocked(read descriptorRead) {
-	// A reset retires the whole route, whether or not the key that met it has an entry.
-	if slot := r.observations[read.key]; slot == read.slot && (slot == nil || slot.revision == read.revision) {
+	if slot := r.observations[read.key]; slot == read.slot && slot.revision == read.revision {
 		r.retireEvidenceLocked(read.key)
 	}
 }

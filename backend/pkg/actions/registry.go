@@ -159,6 +159,7 @@ type Registry struct {
 	descriptors  map[registryEntry]*descriptorSnapshot
 	observations map[descriptorEvidenceKey]*descriptorEvidenceSlot
 	flights      map[registryEntry]*registryFlight
+	listings     map[*descriptorListing]struct{} // The listings in flight, which a retirement marks.
 	loading      int
 	version      uint64
 	now          func() time.Time
@@ -172,6 +173,7 @@ func NewRegistry() *Registry {
 		descriptors:  make(map[registryEntry]*descriptorSnapshot),
 		observations: make(map[descriptorEvidenceKey]*descriptorEvidenceSlot),
 		flights:      make(map[registryEntry]*registryFlight),
+		listings:     make(map[*descriptorListing]struct{}),
 		loading:      0,
 		version:      0,
 		now:          time.Now,
@@ -228,12 +230,18 @@ func (r *Registry) invalidateLocked(matches func(registryRoute) bool) {
 			delete(r.descriptors, key)
 		}
 	}
-	for key := range r.observations {
+	evidenceMatches := func(key descriptorEvidenceKey) bool {
 		var route registryRoute
 		route.plugin, route.route = key.plugin, key.route
-		if matches(route) {
+		return matches(route)
+	}
+	for key := range r.observations {
+		if evidenceMatches(key) {
 			delete(r.observations, key)
 		}
+	}
+	for listing := range r.listings {
+		listing.retired = listing.retired || evidenceMatches(listing.key)
 	}
 	for key, flight := range r.flights {
 		if matches(key.registryRoute) {
@@ -592,7 +600,7 @@ func (r *Registry) actions(ctx context.Context, source Source, provider resource
 func (r *Registry) fetchActions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryEntry, catalog *catalogSnapshot, flight *registryFlight, expires time.Time) (*descriptorSnapshot, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, registryLoadTimeout)
 	proofKey := descriptorEvidenceKey{plugin: key.plugin, route: key.route, typ: key.typ, stamp: key.stamp}
-	read, err := r.readDescriptorEvidence(loadCtx, source, provider, proofKey, catalog.value, true)
+	read, err := r.readDescriptorEvidence(loadCtx, source, provider, proofKey, catalog.value)
 	var observation ActionObservation
 	if err == nil {
 		observation, err = r.publishFlightObservation(key, catalog, flight, read)
@@ -729,33 +737,12 @@ func (r *Registry) listRetainedActions(ctx context.Context, source Source, provi
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	list, observed, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, catalog.Stamp), catalog, true)
+	list, observed, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, catalog.Stamp), catalog)
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
 	// A retained discovery negotiates no features, so nothing proves that an action that borrows a connection could run.
 	return withoutBorrowing(cloneDescriptors(list)), observed, nil
-}
-
-// listUnrecorded is what listRetainedActions lists, for a caller that takes no observation of it (Hub.ListTypeActions).
-func (r *Registry) listUnrecorded(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
-	if !advertised {
-		return nil, actionRegistryUnsupported()
-	}
-	if err := resourcev2.ValidateActionCatalogResponse(route, typ, nil); err != nil {
-		return nil, err
-	}
-	key := actionRegistryKey(ctx, plugin, route, typ)
-	catalog, err := retainedCatalog(ctx, source, key)
-	if err != nil {
-		return nil, err
-	}
-	list, _, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, catalog.Stamp), catalog, false)
-	if err != nil {
-		return nil, err
-	}
-	return withoutBorrowing(cloneDescriptors(list)), nil
 }
 
 // retainedCatalog loads the catalog a retained discovery lists under: its stamp is the one the load began at.

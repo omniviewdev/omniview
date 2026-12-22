@@ -106,6 +106,68 @@ func TestAResetAListingMeetsRetiresTheOtherTypesEvidence(t *testing.T) {
 	require.False(t, observation.listCurrent())
 }
 
+// The plugin is asked only of a type that the catalog holds under an authority, as a run of it would be.
+func TestAListingAsksOnlyOfATypeInTheCatalog(t *testing.T) {
+	for name, change := range map[string]func(*registryFixture) string{
+		"a type the catalog does not hold": func(*registryFixture) string { return "not-in-the-catalog" },
+		"a type with no authority": func(f *registryFixture) string {
+			typ := f.catalog.Resource.Types[0].Type
+			delete(f.catalog.Authorities, typ)
+			return typ
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			hub, provider, window := newPipelineGuardHub(t, fixture, nil)
+			typ := change(fixture)
+
+			_, err := hub.ListTypeActions(window, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, typ)
+
+			requirePipelineCode(t, err, "NOT_FOUND")
+			require.Zero(t, provider.calls.Load())
+		})
+	}
+}
+
+// A listing names one type of a connection of the plugin. A policy that admits the agent admits no other shape: a listing
+// of no type would read the connection's actions past the check that keeps those from an agent's own read.
+func TestAListingNamesOneTypeOfAConnectionOfThePlugin(t *testing.T) {
+	admitAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, provider, _ := newPipelineGuardHub(t, fixture, admitAll)
+	agent := invocation.ForAgent("session").Context(t.Context())
+	route, typ := pipelineGuardRequest(fixture).Route, fixture.catalog.Resource.Types[0].Type
+	for name, list := range map[string]func() ([]sdkaction.Descriptor, error){
+		"no type": func() ([]sdkaction.Descriptor, error) {
+			return hub.ListTypeActions(agent, pipelineGuardPlugin, route, "")
+		},
+		"no connection": func() ([]sdkaction.Descriptor, error) {
+			return hub.ListTypeActions(agent, pipelineGuardPlugin, resourcev2.AccessRoute{Connection: ""}, typ)
+		},
+		"a borrowed connection": func() ([]sdkaction.Descriptor, error) {
+			return hub.ListTypeActions(WithBorrowedRoute(agent), pipelineGuardPlugin, route, typ)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := list()
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			require.Zero(t, provider.calls.Load())
+		})
+	}
+}
+
+// A type's action cannot borrow a connection: the answer that says one does is refused whole, so a listing holds none.
+func TestAListingRefusesATypeActionThatBorrows(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, window := newPipelineGuardHub(t, fixture, nil)
+	fixture.list[0].ConnectionOwner = "owner"
+
+	list, err := hub.ListTypeActions(window, pipelineGuardPlugin, pipelineGuardRequest(fixture).Route, fixture.catalog.Resource.Types[0].Type)
+
+	require.Error(t, err)
+	require.Empty(t, list)
+}
+
 // A listing is admitted as its caller's own read of the type: what the policy refuses it, it refuses before the plugin is
 // asked.
 func TestAListingIsAdmittedAsItsCaller(t *testing.T) {
