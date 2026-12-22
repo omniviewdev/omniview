@@ -50,14 +50,19 @@ describe('the CSS surface of the kit', { timeout: 120_000 }, () => {
     expect(() => cssItems(sheet, order)).toThrow('ov.plugin');
   });
 
-  it('holds every token that the kit declares, at its first revision', () => {
-    const text = repository.read('backend/internal/contractindex/snapshots/host__css-tokens@1.json');
-    expect(text).toBeDefined();
-    const snapshot = JSON.parse(text ?? '{}') as Snapshot;
-    const declared = new Set([...(repository.read(tokens) ?? '').matchAll(/(?<![\w-])(--ov-[\w-]+)\s*:/g)].map((match) => `token:${match[1]}`));
-    expect(snapshot.items.map(({ key }) => key)).toStrictEqual(['layer:ov.plugin', ...[...declared].sort()]);
-    expect(snapshot.revision).toBe(0);
-    expect(snapshot.items.every(({ since }) => since === 0)).toBe(true);
+  it('starts a surface with no history at revision 0, and gives a new token the next revision', () => {
+    const path = 'backend/internal/contractindex/snapshots/host__css-tokens@1.json';
+    const read = (from: Repository): Snapshot => JSON.parse(generate(from).get(path) ?? '{}') as Snapshot;
+    const without: Repository = { ...repository, read: (name) => (name === path ? undefined : repository.read(name)) };
+    const first = read(without);
+    expect(first.revision).toBe(0);
+    expect(first.items.filter(({ since }) => since !== 0)).toStrictEqual([]);
+
+    const added = withFile(tokens, (text) => text.replace(/^\s*--ov-radius-mark:.*$/m, '$&\n    --ov-added: 1px;\n    --ov-plugin-added: 1px;\n    /* --ov-commented: 1px; */'));
+    const next = read({ ...added, read: (name) => (name === path ? JSON.stringify(first) : added.read(name)) });
+    expect(next.revision).toBe(1);
+    expect(next.items.filter(({ since }) => since !== 0)).toStrictEqual([{ key: 'token:--ov-added', since: 1 }]);
+    expect(next.items).toHaveLength(first.items.length + 1);
   });
 
   it('refuses the removal of a token, and of the plugin layer', () => {
