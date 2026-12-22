@@ -43,7 +43,7 @@ const STUB = `#!/usr/bin/env node
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const seen = { home: process.env.HOME, channel: process.env.OMNIVIEW_CHANNEL, host: process.env.WAILS_SERVER_HOST, port: process.env.WAILS_SERVER_PORT, kubeconfig: process.env.KUBECONFIG ?? null };
+const seen = { home: process.env.HOME, channel: process.env.OMNIVIEW_CHANNEL, host: process.env.WAILS_SERVER_HOST, port: process.env.WAILS_SERVER_PORT, kubeconfig: process.env.KUBECONFIG ?? null, proxy: process.env.HTTPS_PROXY ?? null };
 fs.writeFileSync(path.join(process.env.HOME, '..', 'seen.json'), JSON.stringify(seen));
 http.createServer((request, response) => response.end('ok')).listen(Number(process.env.WAILS_SERVER_PORT), '127.0.0.1');
 `;
@@ -103,7 +103,8 @@ test('host.sh start installs the plugin directory whole under the id its plugin.
     const home = path.join(work, 'with-plugin', 'home');
     assert.equal(fs.readFileSync(path.join(home, '.kube', 'config'), 'utf8'), fs.readFileSync(kubeconfig, 'utf8'));
     assert.equal(fs.statSync(path.join(home, '.kube', 'config')).mode & 0o777, 0o600);
-    assert.deepEqual(seen('with-plugin'), { home, channel: 'feature-ui-next', host: '127.0.0.1', port: String(port), kubeconfig: null });
+    // Its HTTPS goes to a port nothing listens on: a feature-channel host would else replace the installed plugin with the registry's newest release, and the check would read that one.
+    assert.deepEqual(seen('with-plugin'), { home, channel: 'feature-ui-next', host: '127.0.0.1', port: String(port), kubeconfig: null, proxy: 'http://127.0.0.1:9' });
   } finally {
     run('stop', 'with-plugin');
     fs.rmSync(base, { recursive: true, force: true });
