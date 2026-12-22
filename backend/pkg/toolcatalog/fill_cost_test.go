@@ -3,10 +3,9 @@ package toolcatalog
 import (
 	"context"
 	"fmt"
-	"runtime"
-	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -17,11 +16,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Connections whose reads hang are read after the others, also when the pass that saw them hang was overtaken.
-func TestConnectionsThatHungAreReadLast(t *testing.T) {
+// A connection whose read hung is read after the others, also when the pass that saw it hang was overtaken.
+func TestAConnectionThatHungIsReadLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		source := newFakeSource()
-		source.connect(fixturePlugin, []string{"c", "d", "z"}, resourceType("widgets"))
+		source.connect(fixturePlugin, []string{"c", "z"}, resourceType("widgets"))
 		hang := func(release <-chan struct{}) func(context.Context, string) error {
 			return func(_ context.Context, route string) error {
 				if route == "fixture-plugin/z" {
@@ -199,56 +198,173 @@ func TestVariantsOfOneIDAreEachCounted(t *testing.T) {
 	assert.Equal(t, 3, b.Snapshot().Omitted[fixturePlugin])
 }
 
-// selected is what one selection of the fixture plugin's resource entries costs, by allocations and by bytes.
-func selected(b *Builder) (float64, uint64) {
-	once := func() {
-		b.publish.Lock()
-		defer b.publish.Unlock()
-		b.resources = nil
-		_, _ = b.resourceParts(confirmedOnly(b.inventory, b.confirmed), b.names, b.plugins, 1)
+// factsHeld is how many facts the fill holds of the fixture plugin.
+func factsHeld(b *Builder) int {
+	b.publish.Lock()
+	defer b.publish.Unlock()
+	var count int
+	if facts := b.fill.facts[fixturePlugin]; facts != nil {
+		for _, of := range facts.types {
+			count += len(of)
+		}
 	}
-	allocations := testing.AllocsPerRun(5, once)
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	once()
-	runtime.ReadMemStats(&after)
-	return allocations, after.TotalAlloc - before.TotalAlloc
+	return count
 }
 
-// What does not fit the plugin's room is neither built nor joined: a selection costs what fits, over any number of
-// connections.
-func TestASelectionCostsWhatFitsThePlugin(t *testing.T) {
+// manyAlike is a source of connections that declare one type each, alike unless vary says otherwise.
+func manyAlike(vary bool) (*fakeSource, []string) {
 	connections := make([]string, 300)
 	for i := range connections {
 		connections[i] = fmt.Sprintf("c%03d", i)
 	}
-	t.Run("variants", func(t *testing.T) {
-		source := newFakeSource()
-		source.connect(fixturePlugin, connections, resourceType("widgets"))
+	source := newFakeSource()
+	source.connect(fixturePlugin, connections, resourceType("widgets"))
+	if vary {
 		for i, connection := range connections {
 			declared := resourceType("widgets")
-			declared.ShortNames = []string{"w" + strings.Repeat("x", i%7) + strconv.Itoa(i)}
+			declared.ShortNames = []string{"w" + strconv.Itoa(i)}
 			source.types["fixture-plugin/"+connection] = typesOf("1", declared)
 		}
+	}
+	return source, connections
+}
+
+// What is held of a plugin is one fact for each id and content, over any number of connections, and no more than its room.
+func TestWhatIsHeldIsBoundedByThePluginsRoom(t *testing.T) {
+	t.Run("alike", func(t *testing.T) {
+		source, connections := manyAlike(false)
+		b := newBuilder(t, source)
+		b.limits.connections = 2
+		held(t, b)
+
+		assert.Equal(t, 3, factsHeld(b), "one action and two operations")
+		get := byID(t, b.Snapshot(), "fixture-plugin/op/widgets/get")
+		assert.Equal(t, connections[:2], get.Connections)
+		assert.Equal(t, len(connections)-2, get.MoreConnections)
+	})
+	t.Run("variants", func(t *testing.T) {
+		source, _ := manyAlike(true)
 		b := newBuilder(t, source)
 		b.limits.perPlugin = 1
 		held(t, b)
 
-		allocations, _ := selected(b)
-
-		assert.Less(t, allocations, 200.0)
+		assert.Equal(t, 1, factsHeld(b))
+		assert.Len(t, resourceEntries(b.Snapshot()), 1)
+		assert.Equal(t, 3*300-1, b.Snapshot().Omitted[fixturePlugin])
 	})
-	t.Run("alike", func(t *testing.T) {
-		source := newFakeSource()
-		source.connect(fixturePlugin, connections, resourceType("widgets"))
-		b := newBuilder(t, source)
-		b.limits.connections = 2
-		held(t, b)
-		entries := resourceEntries(b.Snapshot())
-		require.True(t, slices.Contains(entries, "fixture-plugin/op/widgets/get"))
+}
 
-		_, bytes := selected(b)
+// A read that is denied leaves nothing of what was held of the type, also of a type that is read again for room.
+func TestADeniedReadOfACutTypeLeavesNothingOfIt(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("gears"))
+	source.types["fixture-plugin/c2"] = typesOf("1", resourceType("widgets"))
+	actions := []sdkaction.Descriptor{resourceAction("x"), resourceAction("y"), resourceAction("z")}
+	source.typeActions["fixture-plugin/c1/gears"] = actions
+	source.typeActions["fixture-plugin/c2/widgets"] = actions
+	var reads atomic.Int32
+	source.onTypeActions = func(_ context.Context, route, _ string) error {
+		if route == "fixture-plugin/c2" && reads.Add(1) > 1 {
+			return resourcev2.NewError("FORBIDDEN", "no")
+		}
+		return nil
+	}
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 4
+	held(t, b)
+	require.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/x")
 
-		assert.Less(t, bytes, uint64(100<<10))
-	})
+	source.mu.Lock()
+	source.inventory.Configured[fixturePlugin] = []string{"c2"}
+	source.inventory.Connected[fixturePlugin] = []string{"c2"}
+	source.mu.Unlock()
+	b.Build(t.Context())
+	b.Wait()
+
+	require.EqualValues(t, 2, reads.Load())
+	assert.NotContains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/x")
+}
+
+// What a mark keeps out of the publication takes no room: what was cut for it comes back.
+func TestMarkedActionsTakeNoRoom(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("gears"))
+	source.types["fixture-plugin/c2"] = typesOf("1", resourceType("widgets"))
+	source.typeActions["fixture-plugin/c2/widgets"] = []sdkaction.Descriptor{resourceAction("check")}
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 1
+	held(t, b)
+	require.Equal(t, []string{"fixture-plugin/action/gears/check"}, resourceEntries(b.Snapshot()))
+
+	source.mu.Lock()
+	source.onTypes = func(_ context.Context, route string) error {
+		if route == "fixture-plugin/c1" {
+			return resourcev2.NewError("UNAVAILABLE", "no")
+		}
+		return nil
+	}
+	source.mu.Unlock()
+	b.Invalidate(fixturePlugin, "c1")
+	b.Wait()
+
+	assert.Equal(t, []string{"fixture-plugin/action/widgets/check"}, resourceEntries(b.Snapshot()))
+}
+
+// An id with several contents keeps the suffix of the one that fits the room.
+func TestAVariantThatFitsTheRoomKeepsItsSuffix(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	other := resourceAction("check")
+	other.Label = "Check again"
+	source.typeActions["fixture-plugin/c2/widgets"] = []sdkaction.Descriptor{other}
+	b := newBuilder(t, source)
+	b.limits.perPlugin = 1
+	held(t, b)
+
+	entries := resourceEntries(b.Snapshot())
+	require.Len(t, entries, 1)
+	assert.NotEqual(t, "fixture-plugin/action/widgets/check", entries[0])
+	assert.True(t, strings.HasPrefix(entries[0], "fixture-plugin/action/widgets/check"), entries[0])
+
+	// Also when the connection of the variant that is kept is read again and the other is not.
+	for _, connection := range []string{"c1", "c2"} {
+		b.Invalidate(fixturePlugin, connection)
+		b.Wait()
+		again := resourceEntries(b.Snapshot())
+		require.Len(t, again, 1, connection)
+		assert.NotEqual(t, "fixture-plugin/action/widgets/check", again[0], connection)
+	}
+}
+
+// A connection that has nothing to show still has what it leaves out counted.
+func TestAConnectionWithNothingToShowIsCounted(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	source.types["fixture-plugin/c2"] = typesOf("1", resourceType("a\u200b"))
+	b := newBuilder(t, source)
+	held(t, b)
+
+	assert.Equal(t, 1, b.Snapshot().Omitted[fixturePlugin])
+}
+
+// BenchmarkResourceSelection measures one selection over many connections.
+func BenchmarkResourceSelection(b *testing.B) {
+	for name, vary := range map[string]bool{"alike": false, "variants": true} {
+		b.Run(name, func(b *testing.B) {
+			source, _ := manyAlike(vary)
+			builder := New(Options{Source: source})
+			defer builder.Close()
+			builder.limits.perPlugin = 4
+			builder.Build(b.Context())
+			defer builder.HoldResources()()
+			builder.Wait()
+			b.ReportAllocs()
+			for b.Loop() {
+				builder.publish.Lock()
+				builder.resources = nil
+				_, _ = builder.resourceParts(confirmedOnly(builder.inventory, builder.confirmed), builder.names, builder.plugins, 1)
+				builder.publish.Unlock()
+			}
+		})
+	}
 }

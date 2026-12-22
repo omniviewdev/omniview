@@ -158,39 +158,49 @@ func TestTheFillReadsOnlyWhileHeldAndEachThingOnce(t *testing.T) {
 	assert.False(t, described)
 }
 
-func TestNoMoreThanTwoActionReadsAreInFlight(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		source := newFakeSource()
-		types := make([]resourcev2.ResourceType, 6)
-		for i := range types {
-			types[i] = resourceType(fmt.Sprintf("t%d", i))
-		}
-		source.connect(fixturePlugin, []string{"c1", "c2"}, types...)
-		var inFlight, most atomic.Int32
-		release := make(chan struct{})
-		source.onTypeActions = func(context.Context, string, string) error {
-			now := inFlight.Add(1)
-			for seen := most.Load(); now > seen; seen = most.Load() {
-				if most.CompareAndSwap(seen, now) {
-					break
+func TestOneReadOfAPluginIsInFlightAndTwoOverPlugins(t *testing.T) {
+	for name, want := range map[string]struct {
+		plugins []string
+		most    int32
+	}{"one plugin": {[]string{fixturePlugin}, 1}, "three plugins": {[]string{fixturePlugin, "other-plugin", "third-plugin"}, fillReads}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				source := newFakeSource()
+				types := make([]resourcev2.ResourceType, 6)
+				for i := range types {
+					types[i] = resourceType(fmt.Sprintf("t%d", i))
 				}
-			}
-			<-release
-			inFlight.Add(-1)
-			return nil
-		}
-		b := New(Options{Source: source})
-		defer b.Close()
-		b.Build(t.Context())
-		b.HoldResources()
-		synctest.Wait()
-		assert.Equal(t, int32(2), inFlight.Load())
-		close(release)
-		b.Wait()
-		assert.Equal(t, int32(2), most.Load())
-		_, actions := source.reads()
-		assert.Len(t, actions, 12)
-	})
+				for _, plugin := range want.plugins {
+					source.connect(plugin, []string{"c1", "c2"}, types...)
+				}
+				var inFlight, most atomic.Int32
+				release := make(chan struct{})
+				read := func() {
+					now := inFlight.Add(1)
+					for seen := most.Load(); now > seen; seen = most.Load() {
+						if most.CompareAndSwap(seen, now) {
+							break
+						}
+					}
+					<-release
+					inFlight.Add(-1)
+				}
+				source.onTypes = func(context.Context, string) error { read(); return nil }
+				source.onTypeActions = func(context.Context, string, string) error { read(); return nil }
+				b := New(Options{Source: source})
+				defer b.Close()
+				b.Build(t.Context())
+				b.HoldResources()
+				synctest.Wait()
+				assert.Equal(t, want.most, inFlight.Load())
+				close(release)
+				b.Wait()
+				assert.Equal(t, want.most, most.Load())
+				_, actions := source.reads()
+				assert.Len(t, actions, 12*len(want.plugins))
+			})
+		})
+	}
 }
 
 // A build that changed nothing reads the catalogs again, and no actions. A type whose declaration moved has its actions read
@@ -337,9 +347,9 @@ func TestReleasingTheHoldDropsTheEntriesAndStopsTheReads(t *testing.T) {
 		other()
 		b.Wait()
 		assert.Empty(t, resourceEntries(b.Snapshot()))
-		assert.Equal(t, int32(2), ended.Load(), "the reads under way end")
+		assert.Equal(t, int32(1), ended.Load(), "the read under way ends")
 		_, actions := source.reads()
-		assert.Len(t, actions, 2, "and no other starts")
+		assert.Len(t, actions, 1, "and no other starts")
 		source.forgetReads()
 		b.Build(t.Context())
 		b.Wait()
@@ -918,10 +928,10 @@ func TestTheRoomOfAPluginBoundsTheActionsKept(t *testing.T) {
 
 	b.publish.Lock()
 	var kept []string
-	for _, state := range b.fill.routes {
-		for _, typ := range state.types {
-			for _, action := range typ.actions {
-				kept = append(kept, action.id)
+	for _, of := range b.fill.facts[fixturePlugin].types {
+		for key, fact := range of {
+			if fact.action != nil {
+				kept = append(kept, key.id)
 			}
 		}
 	}

@@ -64,21 +64,23 @@ type routeState struct {
 type typeState struct {
 	id     string
 	digest [sha256.Size]byte
-	ops    []opFact
-	// facet is what the type's entries say of it, with ActionsIndexed set.
+	// opsKey tells the operations apart: they also follow what the host has of the type.
+	opsKey string
+	// ops, facet and keywords are what a read of the types says, until they are facts (facts.go): facet and keywords stay
+	// only while the actions are to be read.
+	ops      []opFact
 	facet    *ResourceFacet
 	keywords []string
 	// face is the digest of what the entries say of the type, apart from whether its actions are indexed.
 	face string
-	// within says that the type is one of the first maxIndexedTypes. pending says that its actions are to be read, and
-	// indexed that nothing of them is missing.
-	within, pending, indexed bool
-	actions                  []actionFact
+	// within says that the type is one of the first maxIndexedTypes, and actionable that it declares actions. pending says
+	// that they are to be read, and indexed that nothing of them is missing.
+	within, actionable, pending, indexed bool
 	// left are the actions that have no entry.
 	left omissions
 	// failed orders the types whose last read may succeed later: 0 for one that did not fail so.
 	failed uint64
-	// trimmed says that actions of it were cut for the plugin's room: they are read again when there is room.
+	// trimmed says that facts of it were cut for the plugin's room: they are read again when there is room.
 	trimmed bool
 }
 
@@ -109,8 +111,6 @@ func (o *omissions) addKey(key [sha256.Size]byte) {
 	}
 	o.keys[key] = struct{}{}
 }
-
-func (o omissions) clone() omissions { return omissions{keys: maps.Clone(o.keys), more: o.more} }
 
 func (o omissions) equal(other omissions) bool {
 	return o.more == other.more && maps.Equal(o.keys, other.keys)
@@ -181,19 +181,9 @@ func admitTypes(plugin string, answer ResourceTypes, l limits) *routeState {
 		state.within = i < l.indexed
 		state.pending = state.within && state.pending
 		// A type within the bound that declares no action has all of them.
-		state.setIndexed(state.within && state.indexed)
+		state.indexed = state.within && state.indexed
 	}
 	return out
-}
-
-// setIndexed says whether nothing of the type's actions is missing, in the type and in what its entries say of it.
-func (t *typeState) setIndexed(indexed bool) {
-	t.indexed = indexed
-	if t.facet.ActionsIndexed != indexed {
-		facet := *t.facet
-		facet.ActionsIndexed = indexed
-		t.facet = &facet
-	}
 }
 
 // declaredType encodes a type as it is declared: its own encoding refuses a declaration that breaks an author's rule, and
@@ -216,8 +206,9 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, 
 		ActionsIndexed: true,
 	}
 	state := &typeState{
-		id: t.Type, digest: sha256.Sum256(encoded), ops: nil, facet: facet, keywords: keywordList(t.Keywords), face: "",
-		within: false, pending: false, indexed: true, actions: nil, left: omissions{keys: nil, more: 0}, failed: 0, trimmed: false,
+		id: t.Type, digest: sha256.Sum256(encoded), opsKey: "", ops: nil, facet: facet, keywords: keywordList(t.Keywords), face: "",
+		within: false, actionable: false, pending: false, indexed: true, left: omissions{keys: nil, more: 0}, failed: 0,
+		trimmed: false,
 	}
 	var names []string
 	var get, actionable bool
@@ -266,8 +257,9 @@ func admitType(plugin string, t *resourcev2.ResourceType, answer ResourceTypes, 
 	for _, name := range names {
 		state.ops = append(state.ops, opFact{name: name, id: resourceID(plugin, LaneOp, t.Type, name), digest: contentDigest(name, said)})
 	}
+	state.opsKey = contentDigest(names...)
 	// pending and indexed are what they are within the bound: admitTypes drops them past it.
-	state.pending, state.indexed = actionable, !actionable
+	state.actionable, state.pending, state.indexed = actionable, actionable, !actionable
 	return state, true
 }
 

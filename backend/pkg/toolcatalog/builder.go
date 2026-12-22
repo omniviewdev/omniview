@@ -359,7 +359,7 @@ func (b *Builder) construct(read reading, hostRead uint64, families []Family) ge
 	for id, actions := range read.actions {
 		plugins[id] = pluginPart(id, actions, b.plugins[id].entries, b.limits.connections, number)
 	}
-	b.trimHeld()
+	b.trimHeld(read.inventory)
 	resources, selected := b.resourceParts(confirmedOnly(read.inventory, read.confirmed), read.names, plugins, number)
 	snapshot := b.compose(number, read.names, host, plugins, resources)
 	snapshot.Reads, snapshot.Inventory, snapshot.Actions, snapshot.Families = b.reads+1, read.inventory, read.lists, hosted
@@ -407,9 +407,7 @@ func (b *Builder) prune(inventory Inventory, names map[string]string) {
 	for route := range b.fill.routes {
 		_, running := names[route.plugin]
 		if !running || inventory.Complete && !slices.Contains(inventory.Configured[route.plugin], route.connection) {
-			delete(b.fill.routes, route)
-			delete(b.fill.failed, route)
-			b.changed(route.plugin)
+			b.forgetRoute(route)
 		}
 	}
 }
@@ -702,7 +700,7 @@ func (b *Builder) publishResources() {
 // publishOver publishes a generation of the last build's read of the source, with the host part given and the resource
 // entries as they are now. publish is held.
 func (b *Builder) publishOver(host part, applied uint64, hosted []Family) {
-	b.trimHeld()
+	b.trimHeld(b.inventory)
 	for {
 		if b.tryPublishOver(host, applied, hosted) {
 			return

@@ -43,9 +43,6 @@ func (p *failingActions) GetActions(ctx context.Context, route resourcev2.Access
 // catalog answers, as the hub's index read does.
 type overTransport struct {
 	*retiringService
-	// one keeps the catalog reads apart. The SDK keeps one catalog of a plugin, and two reads that cross can each be sent
-	// it again whatever their order: what is counted here is what the order of the reads costs.
-	one    *sync.Mutex
 	plugin interface {
 		Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 		GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
@@ -53,13 +50,11 @@ type overTransport struct {
 }
 
 func (s overTransport) Catalog(ctx context.Context, _ string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	s.one.Lock()
-	defer s.one.Unlock()
 	return s.plugin.Catalog(ctx, request)
 }
 
 func (s overTransport) IndexActions(ctx context.Context, _ string, route resourcev2.AccessRoute, typ string, _ resourcev2.Catalog) ([]sdkaction.Descriptor, error) {
-	catalog, err := s.Catalog(ctx, "fixture", resourcev2.CatalogRequest{Route: route, Refresh: false})
+	catalog, err := s.plugin.Catalog(ctx, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +78,6 @@ func pluginOverTransport(t *testing.T, provider resourcev2.Provider, connections
 		configured[i] = sdktypes.Connection{ID: id, Name: id}
 	}
 	service := overTransport{
-		one: new(sync.Mutex),
 		retiringService: &retiringService{hubFake: &hubFake{declared: map[string][]sdkaction.Descriptor{"fixture": nil}, fakeConnections: &fakeConnections{
 			connections: map[string][]sdktypes.Connection{"fixture": configured},
 			states:      map[string][]resource.ConnectionState{},
@@ -125,9 +119,8 @@ func (p *stableCatalogs) Catalog(ctx context.Context, request resourcev2.Catalog
 	return *catalog, nil
 }
 
-// The transport keeps one catalog of a plugin, so the fill's reads stay on one connection while it has some: a catalog is
-// sent a few times for each connection (its types, its actions, one first read beside another connection's), not once for
-// each read.
+// The transport keeps one catalog of a plugin, and the fill reads a plugin one read at a time, one connection after
+// another: a catalog is sent twice for each connection, for its types and for its actions, not once for each read.
 func TestTheFillDoesNotMakeThePluginSendItsCatalogForEachRead(t *testing.T) {
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
@@ -158,7 +151,7 @@ func TestTheFillDoesNotMakeThePluginSendItsCatalogForEachRead(t *testing.T) {
 	}
 	require.Equal(t, 30, actions)
 	t.Log("full catalogs sent:", sent.Load())
-	assert.LessOrEqual(t, sent.Load(), int32(4*len(connections)))
+	assert.LessOrEqual(t, sent.Load(), int32(2*len(connections)))
 }
 
 // A read of a type's actions that the transport timed out, ended or lost says nothing of the type: it is made again.
