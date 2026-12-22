@@ -245,6 +245,41 @@ func TestSourceViewChangesOverflowResnapshots(t *testing.T) {
 	require.Len(t, v.snapshot, 1)
 }
 
+// A batch of changes that one event cannot hold is told in several, in order. It says nothing about how fast the reader is, so it is no overflow.
+func TestSourceViewChangesLargerThanABatchAreSplit(t *testing.T) {
+	v := boundedSourceViewFixture(t, 0, 1)
+	defer v.close()
+	v.syncLocked("")
+	observation, err := materializeSourceMember(v.session.members["0"])
+	require.NoError(t, err)
+	record := fullTestSourceRecord(observation.Record)
+	gone := record.Reference
+	record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"large": {Kind: "string", String: strings.Repeat("x", 96<<10)}}}
+	members, want := make([]sourceMember, 20), []string(nil)
+	for i := range members {
+		record.Reference.Address.ID = fmt.Sprintf("pod-%02d", i)
+		member, _, memberErr := makeTestSourceMember(resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}, defaultSourceStagingBytes)
+		require.NoError(t, memberErr)
+		members[i], want = member, append(want, record.Reference.Address.ID)
+	}
+	generation := v.generation
+	v.changesLocked(members, []resourcev2.ResourceReference{gone})
+	require.Nil(t, v.control)
+	require.Equal(t, generation, v.generation)
+	require.Greater(t, len(v.queue), 1)
+	var told []string
+	for i, queued := range v.queue {
+		require.LessOrEqual(t, queued.bytes, viewdata.BatchBytes)
+		event, materializeErr := queued.materialize(v.ctrl, v.owner, v.targetID)
+		require.NoError(t, materializeErr)
+		require.Equal(t, i == 0, len(event.Removes) == 1, "the removal goes with the first event")
+		for _, upsert := range event.Upserts {
+			told = append(told, upsert.Record.Reference.Address.ID)
+		}
+	}
+	require.Equal(t, want, told)
+}
+
 func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	v := boundedSourceViewFixture(t, 32<<10, 1)
 	defer v.close()
