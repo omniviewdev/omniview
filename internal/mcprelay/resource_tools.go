@@ -132,6 +132,7 @@ type catalogObserver interface {
 	ObserveCatalog(context.Context, string, resourcev2.AccessRoute) (resourcev2.Catalog, resource.Observation, error)
 	ResolveToolTarget(context.Context, string, resourcev2.AccessRoute, string) (resourcev2.ReadTarget, error)
 	ObserveActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, actions.ActionObservation, error)
+	ListTypeActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 }
 
 // Resource names hash a length-delimited tuple, never concatenate user names.
@@ -149,7 +150,7 @@ func BuildResourceCatalog(ctx context.Context, service resource.Service, routes 
 func BuildResourceCatalogWithReaders(
 	ctx context.Context, service resource.Service, routes []ResourceRoute, readers ResourceReaders,
 ) ([]ToolInfo, error) {
-	return buildResourceCatalog(ctx, service, routes, readers, resourceActionSelection{all: true, exactType: "", notOffered: nil})
+	return buildResourceCatalog(ctx, service, routes, readers, resourceActionSelection{all: true, exactType: "", listing: false, listedType: "", notOffered: nil})
 }
 
 // In an invocation, action observation is restricted to the selected type.
@@ -157,8 +158,32 @@ func BuildResourceCatalogWithReaders(
 type resourceActionSelection struct {
 	all       bool
 	exactType string
+	// listing is the catalog operation: its actions are read and no run is made of them, so they are listed with no
+	// observation and record no evidence (Hub.ListTypeActions). listedType, when set, is the only type whose are listed.
+	listing    bool
+	listedType string
 	// notOffered, when it is set, counts what is left out.
 	notOffered *notOffered
+}
+
+// actionsOf says whether the actions of the type are read.
+func (s resourceActionSelection) actionsOf(resourceType string) bool {
+	if s.listing {
+		return s.listedType == "" || s.listedType == resourceType
+	}
+	return s.all || s.exactType != ""
+}
+
+// readActions reads the actions of one type as the selection uses them. A listing has no observation: what is built of it
+// can be listed and not run.
+func (s resourceActionSelection) readActions(
+	ctx context.Context, observer catalogObserver, route ResourceRoute, resourceType string,
+) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	if s.listing {
+		descriptors, err := observer.ListTypeActions(ctx, route.PluginID, route.Route, resourceType)
+		return descriptors, actions.ActionObservation{}, err
+	}
+	return observer.ObserveActions(ctx, route.PluginID, route.Route, resourceType)
 }
 
 // notOffered counts what a catalog does not offer because an identifier of it, which a caller would send back, cannot be
@@ -282,10 +307,10 @@ func buildResourceCatalog(
 					binding.Operation = opResourceMutate
 					binding.Verb = "delete"
 				case resourcev2.OperationAction:
-					if !selection.all && selection.exactType == "" {
+					if !selection.actionsOf(descriptor.Type) {
 						continue
 					}
-					descriptors, observedActions, actionErr := observer.ObserveActions(retained, route.PluginID, route.Route, descriptor.Type)
+					descriptors, observedActions, actionErr := selection.readActions(retained, observer, route, descriptor.Type)
 					if actionErr != nil {
 						// An undescribed lane has nothing to project. Keep other operations.
 						if resourcev2.ErrorCode(actionErr) != codeUnsupported {

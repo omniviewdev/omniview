@@ -57,6 +57,12 @@ func (s *laneService) ObserveActions(
 ) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
 	return s.observer.ObserveActions(ctx, pluginID, route, resourceType)
 }
+
+func (s *laneService) ListTypeActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
+) ([]sdkaction.Descriptor, error) {
+	return s.observer.ListTypeActions(ctx, pluginID, route, resourceType)
+}
 func (s *laneService) Get(_ context.Context, _ string, request resource.HostGetRequest) (viewdata.HostRecord, error) {
 	s.gets++
 	address := request.Request.Reference.Address

@@ -150,6 +150,10 @@ func (s *actionBaselineSnapshot) ObserveActions(_ context.Context, _ string, _ r
 	return s.actions[resourceType], hostactions.ActionObservation{}, nil
 }
 
+func (s *actionBaselineSnapshot) ListTypeActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
+	return s.actions[resourceType], nil
+}
+
 func BenchmarkActionBaselineMCPProjection(b *testing.B) {
 	benchmarkMCPProjection(b, newActionBaselineSource(b))
 }

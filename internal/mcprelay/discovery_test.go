@@ -65,6 +65,10 @@ func (w *watchedConnections) ObserveActions(ctx context.Context, plugin string, 
 	return w.declared().ObserveActions(ctx, plugin, route, typ)
 }
 
+func (w *watchedConnections) ListTypeActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	return w.declared().ListTypeActions(ctx, plugin, route, typ)
+}
+
 func (w *watchedConnections) ObserveCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute) (resourcev2.Catalog, resource.Observation, error) {
 	return w.declared().ObserveCatalog(ctx, plugin, route)
 }

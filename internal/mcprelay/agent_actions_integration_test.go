@@ -155,6 +155,10 @@ func (c *itConnections) ObserveActions(ctx context.Context, plugin string, route
 	return c.hub.ObserveActions(ctx, plugin, route, typ)
 }
 
+func (c *itConnections) ListTypeActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	return c.hub.ListTypeActions(ctx, plugin, route, typ)
+}
+
 func (c *itConnections) Action(ctx context.Context, plugin string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	return c.hub.Action(ctx, plugin, request)
 }

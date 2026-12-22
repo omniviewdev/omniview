@@ -71,8 +71,8 @@ type descriptorEvidenceSlot struct {
 }
 
 type descriptorRead struct {
-	key      descriptorEvidenceKey
-	slot     *descriptorEvidenceSlot
+	key descriptorEvidenceKey
+	// revision is the entry's when the read began, nil if it had no answer.
 	revision *descriptorEvidence
 }
 
@@ -89,13 +89,40 @@ func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, pr
 		return read, err
 	}
 	read.version = r.beginDescriptorRead(key)
-	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
-	read.list, read.reset = list, reset
-	if err != nil {
-		return read, err
-	}
-	read.fingerprints, err = fingerprintDescriptors(list)
+	var err error
+	read.list, read.fingerprints, read.reset, err = r.answerDescriptors(ctx, source, provider, key, catalog)
 	return read, err
+}
+
+// answerDescriptors asks the provider for the descriptors of key and fingerprints an answer that is a valid advertisement.
+// One that cannot then be held to the route (the source moved, or the caller gave up) is given to no one, and is still
+// compared with the evidence, which rule 4 (publishDescriptorReadLocked) only removes.
+func (r *Registry) answerDescriptors(
+	ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog,
+) ([]sdkaction.Descriptor, map[string]actionEvidence, bool, error) {
+	list, reset, err := askActionDescriptors(ctx, provider, key.route, key.typ, catalog)
+	if err != nil {
+		return nil, nil, reset, err
+	}
+	fingerprints, err := fingerprintDescriptors(list)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if err = verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.removeContradictedLocked(key, fingerprints)
+		return nil, nil, false, err
+	}
+	return list, fingerprints, false, nil
+}
+
+// removeContradictedLocked is rule 4 for an answer that is recorded nowhere: an entry of key that holds another answer is
+// removed. An entry with no answer yet holds nothing to compare with.
+func (r *Registry) removeContradictedLocked(key descriptorEvidenceKey, fingerprints map[string]actionEvidence) {
+	if slot := r.observations[key]; slot != nil && slot.revision != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
+		delete(r.observations, key)
+	}
 }
 
 // observeDescriptors records uncached reads, without letting those views warm
@@ -107,7 +134,7 @@ func (r *Registry) observeDescriptors(ctx context.Context, source Source, provid
 	defer r.mu.Unlock()
 	if err != nil {
 		if read.reset {
-			r.retireDescriptorReadLocked(read.version)
+			r.retireEvidenceLocked(key)
 		}
 		return nil, ActionObservation{}, err
 	}
@@ -127,7 +154,7 @@ func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey) descriptorRead
 		slot = &descriptorEvidenceSlot{revision: nil, seen: now}
 		keepRegistryEntry(r.observations, key, slot, registryTypeLimit, func(e *descriptorEvidenceSlot) time.Time { return e.seen })
 	}
-	return descriptorRead{key: key, slot: slot, revision: slot.revision}
+	return descriptorRead{key: key, revision: slot.revision}
 }
 
 // Digest only admitted metadata, once per acquisition rather than per menu or
@@ -147,19 +174,37 @@ func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvide
 	return fingerprints, nil
 }
 
-// A late response cannot replace a newer observation. An identical validated
-// read can join the current revision; unchanged IDs retain their own epochs
-// even when another action changes.
+// What a read of the descriptors of a type does to the evidence when it ends. A read is a recording one (a discovery that
+// observes, the read of a run's plan) or a listing, which records nothing; a plan that its provider rejects has met a reset
+// too. The rules fail closed: a reset or a removal ends approvals, and the person is asked again.
+//
+//  1. Its result equals the entry: nothing changes.
+//  2. There is no entry: a recording read records, a listing does nothing.
+//  3. Its result differs from the entry, and it is a recording read that saw this revision of the entry when it began: it
+//     advances the entry, and the approvals of the actions that did not change stand.
+//  4. Its result differs from the entry in any other case (another revision, or an entry made after the read began): the
+//     entry is removed. A recording read is refused. A listing records nothing, so its answer is safe and is given.
+//  5. It met a provider reset: the evidence of the whole route under the read's source stamp is retired, always. A reset
+//     under an old stamp retires nothing that is current.
+//
+// A recording read makes its entry when it begins, and an entry with no answer yet is no entry to compare with. A recording
+// read whose entry is gone when it ends records nothing and is refused: what it began with was retired or removed.
+//
+// An answer that may not be recorded (its flight was retired, its route catalog replaced, or it could not be held to the
+// route once it was there) is compared all the same: what it contradicts is removed.
+//
+// Unchanged IDs retain their own epochs even when another action changes.
 func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints map[string]actionEvidence, now time.Time) (ActionObservation, error) {
-	if r.observations[read.key] != read.slot {
+	slot := r.observations[read.key]
+	if slot == nil || slot.revision == nil && read.revision != nil {
 		return ActionObservation{}, errRegistryChanged
 	}
-	slot := read.slot
 	if sameDescriptorEvidence(slot.revision, fingerprints) {
 		slot.seen = now
 		return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
 	}
 	if slot.revision != read.revision {
+		delete(r.observations, read.key)
 		return ActionObservation{}, errRegistryChanged
 	}
 	r.version++
@@ -269,11 +314,5 @@ func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {
 		if other.plugin == key.plugin && other.route == key.route && other.stamp == key.stamp {
 			delete(r.observations, other)
 		}
-	}
-}
-
-func (r *Registry) retireDescriptorReadLocked(read descriptorRead) {
-	if slot := r.observations[read.key]; slot == read.slot && slot.revision == read.revision {
-		r.retireEvidenceLocked(read.key)
 	}
 }

@@ -149,6 +149,11 @@ func (f *hubFake) ObserveActions(ctx context.Context, plugin string, route resou
 	return f.ObserveAgentActions(ctx, plugin, route)
 }
 
+func (f *hubFake) ListTypeActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
+	list, _, err := f.ObserveAgentActions(ctx, plugin, route)
+	return list, err
+}
+
 func (f *hubFake) forgetRoutes() {
 	f.mu.Lock()
 	defer f.mu.Unlock()

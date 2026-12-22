@@ -369,7 +369,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	selection.notOffered = &left
 	switch op.operation {
 	case "resource.Catalog":
-		selection.all = true
+		selection.listing, selection.listedType = true, request.ResourceType
 	case opResourceAction:
 		selection.exactType = request.ResourceType
 	}

@@ -1220,6 +1220,12 @@ func (s *laneHTTPConnections) ObserveActions(
 	return s.observer.ObserveActions(ctx, pluginID, route, typ)
 }
 
+func (s *laneHTTPConnections) ListTypeActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string,
+) ([]sdkaction.Descriptor, error) {
+	return s.observer.ListTypeActions(ctx, pluginID, route, typ)
+}
+
 func (s *laneHTTPConnections) ResolveToolTarget(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
 ) (resourcev2.ReadTarget, error) {

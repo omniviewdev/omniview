@@ -390,9 +390,8 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Invalidate: func() {
 			r.mu.Lock()
 			current := entry.observation.currentLocked(id)
-			if current {
-				r.retireEvidenceLocked(entry.observation.key)
-			}
+			// A rejected plan is a reset (rule 5 at publishDescriptorReadLocked).
+			r.retireEvidenceLocked(entry.observation.key)
 			// Legacy revalidation can publish newer descriptor evidence before
 			// rejecting the plan. Retire the route behind the rejected cache
 			// entry, but never a replacement already admitted into that cache.
@@ -618,10 +617,13 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 		}
 	}
 	err = r.finishLoadLocked(key, flight, err, retry)
+	if read.reset {
+		// The reset is the route's, whatever became of this flight.
+		r.retireEvidenceLocked(proofKey)
+	}
 	if read.reset && currentFlight {
 		// Another owner may already have retired the shared descriptor
 		// evidence. This provider reset still rejects our route catalog.
-		r.retireDescriptorReadLocked(read.version)
 		r.retireCatalogLocked(key.registryCatalog, catalog)
 	}
 	r.mu.Unlock()
@@ -636,6 +638,8 @@ func (r *Registry) publishFlightObservation(key registryEntry, catalog *catalogS
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.flights[key] != flight || r.catalogs[key.registryCatalog] != catalog {
+		// Nothing of this read is recorded, and what it contradicts ends all the same.
+		r.removeContradictedLocked(read.version.key, read.fingerprints)
 		return ActionObservation{}, errRegistryChanged
 	}
 	return r.publishDescriptorReadLocked(read.version, read.fingerprints, now)
@@ -725,23 +729,32 @@ func (r *Registry) check(ctx context.Context, source Source, key registryEntry, 
 }
 
 func (r *Registry) listRetainedActions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryType) ([]sdkaction.Descriptor, ActionObservation, error) {
-	stamp, err := actionCatalogStamp(ctx, source, key.route)
+	catalog, err := retainedCatalog(ctx, source, key)
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	catalog, err := loadActionCatalog(ctx, source, key.route, key.typ, stamp)
-	if err != nil {
-		return nil, ActionObservation{}, err
-	}
-	if catalog.Stamp != stamp {
-		return nil, ActionObservation{}, errRegistryChanged
-	}
-	list, observed, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, stamp), catalog)
+	list, observed, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, catalog.Stamp), catalog)
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
 	// A retained discovery negotiates no features, so nothing proves that an action that borrows a connection could run.
 	return withoutBorrowing(cloneDescriptors(list)), observed, nil
+}
+
+// retainedCatalog loads the catalog a retained discovery lists under: its stamp is the one the load began at.
+func retainedCatalog(ctx context.Context, source Source, key registryType) (Catalog, error) {
+	stamp, err := actionCatalogStamp(ctx, source, key.route)
+	if err != nil {
+		return Catalog{}, err
+	}
+	catalog, err := loadActionCatalog(ctx, source, key.route, key.typ, stamp)
+	if err != nil {
+		return Catalog{}, err
+	}
+	if catalog.Stamp != stamp {
+		return Catalog{}, errRegistryChanged
+	}
+	return catalog, nil
 }
 
 func actionCatalogStamp(ctx context.Context, source Source, route resourcev2.AccessRoute) (Stamp, error) {
@@ -843,9 +856,22 @@ func verifyActionCatalog(ctx context.Context, source Source, route resourcev2.Ac
 	return source.Verify(ctx, Catalog{Resource: header, Authorities: nil, Stamp: value.Stamp, Digest: value.Digest})
 }
 
-// Only a provider reset retires cached evidence. A caller with a conflicting
-// retained observation or catalog pin must not evict another caller's catalog.
-func fetchActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
+// fetchActionDescriptors is an answer of the provider that still holds to the route once it is there.
+func fetchActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, error) {
+	list, _, err := askActionDescriptors(ctx, provider, route, typ, catalog)
+	if err == nil {
+		err = verifyActionCatalog(ctx, source, route, catalog)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// askActionDescriptors asks the provider and holds its answer to what an advertisement may be. It says whether the
+// provider answered with a reset. Only that retires cached evidence: a caller with a conflicting retained observation or
+// catalog pin must not evict another caller's catalog.
+func askActionDescriptors(ctx context.Context, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
 	ctx = catalogContext(ctx, route, catalog.Resource.Revision)
 	list, err := provider.GetActions(ctx, route, typ)
 	if err != nil {
@@ -861,9 +887,6 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 		if err = admitBorrowingDescriptor(&list[i]); err != nil {
 			return nil, false, err
 		}
-	}
-	if err = verifyActionCatalog(ctx, source, route, catalog); err != nil {
-		return nil, false, err
 	}
 	return list, false, nil
 }
