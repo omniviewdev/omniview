@@ -18,6 +18,25 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// A catalog proves its own input whatever members it has: an integer (the count of declarations a decoder dropped, a
+// presentation column's priority) is part of the proof like any other value, so the same catalog gives the same proof
+// and a different count gives another.
+func TestInventoryCatalogFingerprintProvesIntegerMembers(t *testing.T) {
+	catalog := epochTestCatalog("hint")
+	catalog.Types[0].Presentation = &resourcev2.TypePresentation{Columns: []resourcev2.ColumnHint{
+		{ID: "name", Title: "Name", Path: resourcev2.FieldPath{"metadata", "name"}, Cell: resourcev2.CellKindText, Priority: 1},
+	}}
+	first, proved := inventoryCatalogFingerprint(catalog)
+	require.True(t, proved, "a catalog with integer members is proved")
+	again, _ := inventoryCatalogFingerprint(catalog)
+	require.Equal(t, first, again)
+
+	catalog.Dropped.Presentation = 1
+	dropped, proved := inventoryCatalogFingerprint(catalog)
+	require.True(t, proved)
+	require.NotEqual(t, first, dropped, "a count is part of the proof")
+}
+
 func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

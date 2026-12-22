@@ -15,9 +15,9 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -51,7 +51,7 @@ func installConnectionsFixture(t *testing.T) string {
 // startConnectionsFixture is a host controller on state, over a new process of the fixture.
 func startConnectionsFixture(t *testing.T, state *appstate.Service, directory string) *controller {
 	t.Helper()
-	handshake := (&config.PluginMeta{ID: fixtureID}).GenerateHandshakeConfig()
+	handshake := sdk.HandshakeConfig(fixtureID)
 	sockets, err := os.MkdirTemp("/tmp", "names-fixture-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })

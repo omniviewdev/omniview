@@ -14,7 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
@@ -85,12 +84,12 @@ func verifyPluginVisuals(dir string) (derived.DataPackReport, error) {
 		return empty, devcontract.Fail(verifyExitUnavailable, "unreadable_manifest", fmt.Sprintf("plugin.yaml must be a readable, regular non-executable file of at most %d bytes", theme.MaxFileSize))
 	}
 	var meta config.PluginMeta
-	if meta.Load(bytes.NewReader(raw)) != nil || meta.Validate() != nil {
-		return empty, devcontract.Fail(verifyExitInvalid, "invalid_manifest", "plugin.yaml must contain one valid plugin declaration")
-	}
-	// The sentence of the rule the id breaks, as an install says it. It holds no text of the id.
-	if err = ident.CheckPluginID(meta.ID); err != nil {
+	if err = meta.Load(bytes.NewReader(raw)); errors.Is(err, config.ErrInvalidPluginID) {
+		// The loader's sentence of the rule the id breaks. It holds no text of the id.
 		return empty, devcontract.Fail(verifyExitInvalid, "invalid_plugin_id", err.Error())
+	}
+	if err != nil || meta.Validate() != nil {
+		return empty, devcontract.Fail(verifyExitInvalid, "invalid_manifest", "plugin.yaml must contain one valid plugin declaration")
 	}
 	report, err := derived.ValidateDataPacksWithReport(meta, visualPackReader(root, len(raw)))
 	if err != nil {

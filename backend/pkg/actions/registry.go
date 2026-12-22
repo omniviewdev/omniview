@@ -963,6 +963,10 @@ func ownResourceType(typ resourcev2.ResourceType) resourcev2.ResourceType {
 		history.WithholdLabelValues = slices.Clone(history.WithholdLabelValues)
 		typ.History = &history
 	}
+	typ.ShortNames = slices.Clone(typ.ShortNames)
+	typ.Categories = slices.Clone(typ.Categories)
+	typ.Keywords = slices.Clone(typ.Keywords)
+	typ.Presentation = typ.Presentation.Clone()
 	return typ
 }
 

@@ -10,14 +10,14 @@ Each file supports at most eight variants, 256 palette entries, 2,048 combined d
 
 ### Start from the command line
 
-`ov-theme` is the SDK’s standalone author tool. In a host checkout, `omniview-dev theme` exposes the same commands.
+`ov theme` is the theme group of `ov`, the SDK’s author tool (build it with `go build ./cmd/ov` in the SDK). `omniview-dev` has no theme commands.
 
 ```sh
-ov-theme new tideglass --variants dark,light,hc-dark,hc-light
-ov-theme lint tideglass --json
-ov-theme report tideglass
-ov-theme preview tideglass
-ov-theme pack tideglass
+ov theme new tideglass --variants dark,light,hc-dark,hc-light
+ov theme lint tideglass --json
+ov theme report tideglass
+ov theme preview tideglass
+ov theme pack tideglass
 ```
 
 Use `report` to distinguish authored, inherited and derived roles. Use `preview` to render the actual gallery for every variant. A recipient needs only the archive, not the author tools. A high-contrast variant has separate selected-text, fill and edge paints: keep text readable on the fill and make `border-control` distinguish the selected row from its neighbors.
@@ -30,7 +30,7 @@ In ui-next, open **Settings → Appearance → Customize**. Start from a built-i
 
 Personal families live under `themes/<family-id>.theme.json` in the host’s state directory. Renaming changes the display name, not the file’s ID. A personal theme can inherit an installed plugin variant. Removing that plugin uses the scheme default; installing it again restores inheritance.
 
-For sharing, export from the desktop editor and choose a destination directory. The new plugin folder contains `plugin.yaml` and a standalone family. It does not require the original plugin or a binary. Run `omniview-dev theme lint <folder>` before packaging; add `--json` for structured results. Install Node before authoring: scaffold, lint, report, pack, preview, export, VS Code import and DTCG import with `--base` use the theme compiler. Installing or running a theme needs no Node runtime. Directory lint and pack expect a theme-only bundle; for a mixed-capability plugin, lint its individual family files and use workspace packaging. Personal themes, portable packs and built-in palettes must meet the same required contrast thresholds.
+For sharing, export from the desktop editor and choose a destination directory. The new plugin folder contains `plugin.yaml` and a standalone family. It does not require the original plugin or a binary. Run `ov theme lint <folder>` before packaging; add `--json` for structured results. Install Node before authoring: scaffold, lint, report, pack, preview, export, VS Code import and DTCG import with `--base` use the theme compiler. Installing or running a theme needs no Node runtime. Directory lint and pack expect a theme-only bundle; for a mixed-capability plugin, lint its individual family files and use workspace packaging. Personal themes, portable packs and built-in palettes must meet the same required contrast thresholds.
 
 ### Color contract
 
@@ -94,7 +94,7 @@ Keep the plugin, family and variant IDs stable across releases. A same-ID update
 Create the plugin listing under your publisher first. Set `OMNIVIEW_MARKETPLACE_API_KEY` in your environment to a publisher key with the publish scope. From the theme plugin folder, pack once and submit the platform-neutral archive:
 
 ```sh
-ov-theme pack . --out theme.tar.gz
+ov theme pack . --out theme.tar.gz
 registry-cli submit-theme theme.tar.gz --publisher my-team
 ```
 

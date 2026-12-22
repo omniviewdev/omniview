@@ -334,9 +334,6 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 	pm.records[id] = record
 	pm.setExtensionLocked(record, linked)
 	pm.recordsMu.Unlock()
-	if ctrl, ok := pm.connlessControllers[capability.Tools].(interface{ Refresh() }); ok {
-		ctrl.Refresh()
-	}
 
 	// Sync the state machine to Running.
 	if record.StateMachine != nil {
@@ -689,7 +686,7 @@ func (pm *pluginManager) createBackend(
 	// process (credentialLaunch); any other is launched, and spoken to, exactly as it was before the host could bind one.
 	plugins, dialOptions := credentialLaunch(metadata, versionedPlugins(), sdk.GRPCDialOptions())
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig: metadata.GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
 		// Every protocol number up to a ceiling, so that go-plugin names the protocol of any plugin instead of refusing it with a string, and the host decides from the number (protocol.go).
 		VersionedPlugins: plugins,
 		// Reuse the process listener for callback services. Separate broker
@@ -945,13 +942,6 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 
 	ctx := context.Background()
 	pluginID := record.ID
-	// Retire the previous process advertisement before any replacement startup
-	// can fail, including capability detection and manager initialization.
-	if ctrl := pm.connlessControllers[capability.Tools]; ctrl != nil {
-		if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
-			return fmt.Errorf("retire previous tools controller: %w", err)
-		}
-	}
 	var started []plugintypes.LifecycleController
 	committed := false
 	defer func() {
@@ -1058,12 +1048,15 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 // declares. Two rules stay as they were. Settings is registered by the SDK for a plugin that has settings, and no
 // manifest declares it, so a reported settings is active. Credential has no controller: its own path binds it from
 // the manifest (declaresCredential), and it is listed here only when declared. What a process reports that the
-// manifest does not declare is returned apart, in the order reported; a name in it is on the host's list.
+// manifest does not declare is returned apart, in the order reported; a name in it is on the host's list. A declared
+// capability that the host serves nothing for (plugintypes.HostServes) is in neither list: it is not active, and it is no mismatch.
 func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) ([]capability.Capability, []capability.Capability) {
 	var active, undeclared []capability.Capability
 	for _, c := range reported {
 		if c == capability.Settings || slices.Contains(meta.Capabilities, string(c)) {
-			active = append(active, c)
+			if plugintypes.HostServes(c) {
+				active = append(active, c)
+			}
 			continue
 		}
 		undeclared = append(undeclared, c)

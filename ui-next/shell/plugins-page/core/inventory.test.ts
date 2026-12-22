@@ -26,7 +26,6 @@ const entry = (patch: Partial<Omit<InventoryEntry, 'metadata'>> & { readonly met
       repository: 'https://example.test/alpha',
       website: '',
       tags: ['metrics'],
-      dependencies: [],
       capabilities: ['resource', 'log'],
       ...metadata,
     },
@@ -60,7 +59,7 @@ describe('installedOf', () => {
       repository: 'https://example.test/alpha',
       website: '',
       tags: ['metrics'],
-      dependencies: [],
+      requires: [],
       capabilities: ['resource', 'log'],
       hasSettings: false,
       builtin: false,
@@ -94,12 +93,12 @@ describe('installedOf', () => {
   });
 
   it('reads the lists Go sends as null as empty, and keeps only the words that are text', () => {
-    const hostile = entry({ metadata: { capabilities: null as unknown as string[], tags: null as unknown as string[], dependencies: ['beta', 7 as unknown as string, '', '  '] } });
+    const hostile = entry({ metadata: { capabilities: null as unknown as string[], tags: null as unknown as string[], requires: { connections: [{ plugin: 'beta' }, { plugin: 7 as unknown as string }, { plugin: '' }, { plugin: '  ' }, { plugin: 'beta' }] } } });
     const read = installedOf(hostile);
 
     expect(read.capabilities).toEqual([]);
     expect(read.tags).toEqual([]);
-    expect(read.dependencies).toEqual(['beta']);
+    expect(read.requires).toEqual(['beta']);
   });
 
   it('cuts the text of a plugin to what a row and a card can hold, with an ellipsis, and the lists to a few', () => {

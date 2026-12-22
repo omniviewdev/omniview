@@ -122,7 +122,7 @@ func TestPluginVerifyRejectsIncompleteOrInvalidChecks(t *testing.T) {
 	}
 }
 
-// verify holds the plugin id to the rule that an install holds it to, and says the same sentence: the rule the id breaks, never the id.
+// verify holds the plugin id to the rule that an install holds it to, and says the loader's sentence: the rule the id breaks, never the id.
 func TestPluginVerifyRefusesAPluginIDThatBreaksTheRule(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: development tooling")
@@ -140,7 +140,7 @@ func TestPluginVerifyRefusesAPluginIDThatBreaksTheRule(t *testing.T) {
 			if code == 0 || json.Unmarshal(out.Bytes(), &failure) != nil || failure.Error.Code != "invalid_plugin_id" {
 				t.Fatalf("exit %d: %s", code, &out)
 			}
-			if want := ident.CheckPluginID(id).Error(); failure.Error.Message != want || strings.Contains(out.String(), "\""+id+"\"") {
+			if want := "plugin.yaml: id: " + ident.CheckPluginID(id).Error(); failure.Error.Message != want || strings.Contains(out.String(), "\""+id+"\"") {
 				t.Fatalf("want the rule's sentence %q, got %s", want, &out)
 			}
 		})

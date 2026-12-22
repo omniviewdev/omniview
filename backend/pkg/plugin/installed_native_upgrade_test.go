@@ -17,9 +17,10 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -62,7 +63,7 @@ func TestInstalledNativeUpgradeChildProcess(t *testing.T) {
 	})
 	require.NoError(t, err)
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(id),
 		Plugins: goplugin.PluginSet{
 			"resource": &resourceplugin.GRPCPlugin{Impl: provider},
 			"lifecycle": &lc.Plugin{Impl: &lc.Server{
@@ -191,7 +192,7 @@ func assertInstalledWire3Receipt(t *testing.T, id string) {
 	require.NoError(t, err, "rejection must reach the native wire-version gate")
 	var receipt installedNativeReceipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
-	require.Equal(t, resource.WireVersion, receipt.Version)
+	require.Equal(t, contract.ResourceWire, receipt.Version)
 	require.Positive(t, receipt.PID)
 	require.NotEqual(t, os.Getpid(), receipt.PID)
 }

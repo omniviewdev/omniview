@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -181,7 +181,7 @@ func (f *credentialForeign) Negotiate(context.Context, *pb.Features) (*pb.Featur
 	if f.mode == credentialModeHostilePresentation {
 		features = append(features, string(protocol.FeaturePresentation))
 	}
-	return &pb.Features{Version: protocol.Version, Features: features}, nil
+	return &pb.Features{Version: contract.CredentialWire, Features: features}, nil
 }
 
 func (f *credentialForeign) Declarations(context.Context, *pb.Version) (*pb.Inventory, error) {
@@ -192,7 +192,7 @@ func (f *credentialForeign) Declarations(context.Context, *pb.Version) (*pb.Inve
 	}
 	token := owner + ".token/v1"
 	inventory := &pb.Inventory{
-		Version: protocol.Version,
+		Version: contract.CredentialWire,
 		Types:   []*pb.Type{{Id: token, Fields: []*pb.Field{{Name: "token", Secret: true, Required: true}}}},
 		Slots:   []*pb.Slot{{Name: "api", Accepts: []string{token}}},
 	}
@@ -211,7 +211,7 @@ func (f *credentialForeign) Bind(ctx context.Context, _ *pb.BindRequest) (*pb.Ve
 	credentialChildHeard("bind")
 	switch f.mode {
 	case credentialModeWrongVersion:
-		return &pb.Version{Version: protocol.Version + 1}, nil
+		return &pb.Version{Version: contract.CredentialWire + 1}, nil
 	case credentialModeStall:
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -289,7 +289,7 @@ func serveCredentialByHand(id, mode string) {
 		plugins[credential.PluginID] = &credentialForeignPlugin{service: &credentialForeign{id: id, mode: mode}}
 	}
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig:  (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
+		HandshakeConfig:  sdk.HandshakeConfig(id),
 		VersionedPlugins: map[int]goplugin.PluginSet{plugintypes.CurrentProtocolVersion: plugins},
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			if recording {

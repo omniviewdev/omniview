@@ -290,6 +290,10 @@ func cloneResourceType(t resourcev2.ResourceType) resourcev2.ResourceType {
 		history.WithholdLabelValues = slices.Clone(t.History.WithholdLabelValues)
 		out.History = &history
 	}
+	out.ShortNames = slices.Clone(t.ShortNames)
+	out.Categories = slices.Clone(t.Categories)
+	out.Keywords = slices.Clone(t.Keywords)
+	out.Presentation = t.Presentation.Clone()
 	return out
 }
 

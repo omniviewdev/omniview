@@ -1,6 +1,7 @@
 package signals_test
 
 import (
+	"bytes"
 	"slices"
 	"strconv"
 	"testing"
@@ -278,7 +279,8 @@ func TestAdmitBoundsTheRefusalOfTooManyEmptyFrames(t *testing.T) {
 
 func TestAdmitAccountsForTheBytesOfReplacementFrames(t *testing.T) {
 	subject := pods("a")[0]
-	line := make([]byte, signals.MaxLogBodyBytes)
+	// Printable bytes: the SDK repairs a control character in a log body, which would change the body's size.
+	line := bytes.Repeat([]byte("a"), signals.MaxLogBodyBytes)
 	full := logsOf(t, subject, micro(0), line)
 	overhead := full.Size() - len(line)
 	last := logsOf(t, subject, micro(0), line[:len(line)-4*overhead])

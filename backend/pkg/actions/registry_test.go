@@ -136,6 +136,22 @@ func (f *registryFixture) request() resourcev2.ActionRequest {
 	}
 }
 
+// A cached catalog owns the search metadata and the presentation of its types: a change to what a caller holds never reaches it.
+func TestACachedCatalogOwnsSearchMetadataAndPresentation(t *testing.T) {
+	declared := resourcev2.ResourceType{
+		Type: "t", ShortNames: []string{"po"}, Categories: []string{"all"}, Keywords: []string{"pod"},
+		Presentation: &resourcev2.TypePresentation{StatusField: resourcev2.FieldPath{"status", "phase"}},
+	}
+	owned := ownResourceType(declared)
+	owned.ShortNames[0], owned.Categories[0], owned.Keywords[0] = "x", "x", "x"
+	owned.Presentation.StatusField[0] = "x"
+
+	require.Equal(t, []string{"po"}, declared.ShortNames)
+	require.Equal(t, []string{"all"}, declared.Categories)
+	require.Equal(t, []string{"pod"}, declared.Keywords)
+	require.Equal(t, resourcev2.FieldPath{"status", "phase"}, declared.Presentation.StatusField)
+}
+
 func TestRegistryOwnsObservationsAndPlan(t *testing.T) {
 	ctx := t.Context()
 	fixture := newRegistryFixture(t, 1, 2)

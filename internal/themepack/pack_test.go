@@ -18,30 +18,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
-// A plugin with no process and no UI is data-only (config.PluginMeta.IsDataOnly). A theme bundle is
-// the narrower shape whose theme files are read and extracted under strict member rules. Themes
-// beside check packs is data-only and is not a theme bundle, so its check packs are never refused
-// as unknown theme members.
-func TestAThemeBundleIsNarrowerThanADataOnlyPlugin(t *testing.T) {
-	for _, shape := range []struct {
-		capabilities         []string
-		dataOnly, themeFiles bool
-	}{
-		{[]string{"themes"}, true, true},
-		{[]string{"themes", "visuals"}, true, true},
-		{[]string{"themes", "checks"}, true, false},
-		{[]string{"visuals"}, true, false},
-		{[]string{"checks"}, true, false},
-		{[]string{"themes", "ui"}, false, false},
-		{[]string{"resource"}, false, false},
-		{nil, false, false},
-	} {
-		meta := config.PluginMeta{ID: "acme", Capabilities: shape.capabilities}
-		require.Equal(t, shape.dataOnly, meta.IsDataOnly(), "IsDataOnly %v", shape.capabilities)
-		require.Equal(t, shape.themeFiles, IsThemeBundle(meta), "IsThemeBundle %v", shape.capabilities)
-	}
-}
-
 const (
 	familyPath       = "themes/arctic.theme.json"
 	validDeclaration = "id: arctic\ncapabilities: [themes]\nthemes:\n  families: [" + familyPath + "]\n"

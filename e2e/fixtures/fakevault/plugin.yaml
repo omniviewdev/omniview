@@ -6,7 +6,5 @@ description: Test-only issuer of fake bearer tokens, shaped as a secrets vault's
 license: Apache-2.0
 author:
   name: Omniview
-schema_version: 1
-sdk_protocol_version: 1
 capabilities:
   - credential

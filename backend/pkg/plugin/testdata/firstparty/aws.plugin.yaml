@@ -1,0 +1,31 @@
+# The AWS plugin's plugin.yaml as published, copied unchanged from
+# github.com/omniviewdev/omniview-plugin-aws at 65c5afb9e0741fea71fc8fdca83b0e0a0f4c7e31
+# (branch main), a plugin built on SDK v0.58.0. Replace it with a newer copy; never edit it.
+id: aws
+version: 0.1.4
+name: AWS
+icon: SiAmazonwebservices
+icon_url: assets/icon.svg
+description: Amazon Web Services (AWS) is the world's most comprehensive and broadly adopted cloud, offering over 200 fully featured services from data centers globally
+repository: github.com/omniviewdev/omniview-plugin-aws
+website: https://aws.amazon.com/
+category: cloud
+license: AGPL-3.0
+author:
+    name: Omniview
+    email: info@omniview.dev
+    url: https://omniview.dev
+maintainers:
+    - name: Omniview Maintainers
+      email: info@omniview.dev
+tags:
+    - aws
+    - cloud
+capabilities:
+    - ui
+    - resource
+    - credential
+    - metric
+accent:
+    colors:
+        primary: '#FF9900'

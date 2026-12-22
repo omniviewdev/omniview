@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,15 +20,44 @@ import (
 	"github.com/hashicorp/yamux"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 	sdkcrash "github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
+	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
+
+// foreignLifecycle serves the SDK's lifecycle service without the SDK's own check of the capability names, as the process
+// of a plugin built on another release of the SDK does: it reports names that this host's list may not have.
+type foreignLifecycle struct {
+	goplugin.NetRPCUnsupportedPlugin
+	server *lc.Server
+	names  []string
+}
+
+type foreignLifecycleServer struct {
+	*lc.Server
+	names []string
+}
+
+func (s foreignLifecycleServer) GetCapabilities(context.Context, *emptypb.Empty) (*lifecyclepb.GetCapabilitiesResponse, error) {
+	return &lifecyclepb.GetCapabilitiesResponse{Capabilities: s.names}, nil
+}
+
+func (p *foreignLifecycle) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
+	lifecyclepb.RegisterPluginLifecycleServer(s, foreignLifecycleServer{Server: p.server, names: p.names})
+	return nil
+}
+
+func (*foreignLifecycle) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
+	return nil, errors.New("foreignLifecycle serves the plugin side only")
+}
 
 // The plugin of S4's tests (docs/ui-next/status/S4.md): a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a
 // plugin the host refuses may: never answer the request go-plugin makes to stop it, accept a connection and never speak, present another certificate than the one it advertised. It writes down what the host says to it
@@ -187,7 +217,10 @@ func TestProtocolChildProcess(t *testing.T) {
 		"lifecycle": &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil}},
 	}
 	if mode == modeReportsUnknown {
-		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: []string{"resource", "gadgets"}}}
+		plugins["lifecycle"] = &foreignLifecycle{
+			server: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil},
+			names:  []string{"resource", "gadgets"},
+		}
 	}
 	if mode == modeHangForward || mode == modeForward {
 		plugins["lifecycle"] = &lc.Plugin{Impl: &lc.Server{PluginID: id, SDKProtocolVersion: int32(protocol), Capabilities: nil, Activities: &activity.Binding{}}}
@@ -198,7 +231,7 @@ func TestProtocolChildProcess(t *testing.T) {
 		plugins["networker"] = &networker.Plugin{Impl: shutdownForwards{}}
 	}
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig:  (&config.PluginMeta{ID: id}).GenerateHandshakeConfig(),
+		HandshakeConfig:  sdk.HandshakeConfig(id),
 		VersionedPlugins: map[int]goplugin.PluginSet{protocol: plugins},
 		GRPCServer: func(options []grpc.ServerOption) *grpc.Server {
 			return grpc.NewServer(append(options, protocolChildInterceptors(mode)...)...)

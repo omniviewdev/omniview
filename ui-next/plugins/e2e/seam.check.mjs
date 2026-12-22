@@ -62,9 +62,9 @@
 //      learns it from the inventory and shows the plugin failed from the first. The Retry asks the host: the plugin starts again, fails
 //      again, and the window is back in the failed state, never in a spinner. With the process told to hang, Retry shows the plugin starting again (a spinner, no Retry to press twice) for as long as the host waits, and the
 //      load ends as failed with the cause `timeout` within the loader's own start timeout (15 s); the sentence says it took too long. With the file gone, Retry runs the plugin: the host says it runs, and the window shows
-//      one of everything again with no reload (SEAM_SHOTS=<dir> writes WebKit's pictures of the five states). The same process then speaks ANOTHER PLUGIN PROTOCOL (S4): the fixture's manifest says `sdk_protocol_version: 2`, the SDK's own override, so
+//      one of everything again with no reload (SEAM_SHOTS=<dir> writes WebKit's pictures of the five states). The same process then speaks ANOTHER PLUGIN PROTOCOL (S4): the file `start-mode` says `protocol-2`, so
 //      the real process serves protocol 2 and the host refuses it by the number the handshake negotiated: `plugin/unloaded` says `incompatible` with the two numbers and no other member, the rail says update required, the tab says the host's sentence
-//      and both versions and draws NO Retry (asking again cannot help) and no page, the host lists the plugin as Failed with the same two numbers, and a window opened then shows the same from the inventory; with the manifest put back the host
+//      and both versions and draws NO Retry (asking again cannot help) and no page, the host lists the plugin as Failed with the same two numbers, and a window opened then shows the same from the inventory; with the file gone the host
 //      reloads the plugin and it runs again with no reload. SEAM_CONTROL=failed-load runs p alone with every perturbation of its controls (FAILED_CONTROLS) made in turn just before the assertion each must trip; SEAM_CONTROL=<one of them>
 //      makes that one only, and SEAM_REMOVE=<one of them> leaves that control's assertion out, which must let its perturbation pass undetected (the proof that each control trips its own assertion and no other)
 //
@@ -3008,7 +3008,7 @@ function withControls(group, table) {
  * its binary (`fixture/process`, `start-mode`): `exit` ends it before it says it is ready, `hang` keeps it silent. The host is asked to reload the plugin (`ReloadPlugin`, the call a rebuild makes) and the load fails; the frames of the window's
  * event socket are the evidence of what the host said, and the page is what the window did with it. Then Retry, in the tab, asks the host: the load fails again and the window returns to the failed state. With the process told to hang,
  * Retry shows the plugin starting again for as long as the host waits and the load ends as failed with the cause `timeout`, within the loader's own start timeout (15 s). With the file gone, Retry runs the plugin and the window shows one of
- * everything again, with no reload. Then the same process speaks another plugin protocol (S4: the fixture's manifest says `sdk_protocol_version: 2`) and the host refuses it by number: the window is told `incompatible` with two numbers, shows the
+ * everything again, with no reload. Then the same process speaks another plugin protocol (S4: `start-mode` says `protocol-2`) and the host refuses it by number: the window is told `incompatible` with two numbers, shows the
  * sentence and both versions with no Retry, and a window opened then shows the same from the inventory. Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`withControls`; FAILED_CONTROLS).
  */
 async function checkFailedLoad(browser, engine, binary, work) {
@@ -3289,10 +3289,8 @@ async function checkFailedLoad(browser, engine, binary, work) {
     assert.equal(await spinners(), 0, `${engine}: and nothing is loading`);
     await shot('recovered');
 
-    // The same process on another plugin protocol: the manifest says it, the SDK serves it, and the host refuses it by the number the handshake negotiated (S4). Asking again cannot help, so there is no Retry; the page says why.
-    const manifestFile = path.join(stateRoot(dir), 'plugins', OK, 'plugin.yaml');
-    const manifestOf = await readFile(manifestFile, 'utf8');
-    await writeFile(manifestFile, `${manifestOf}sdk_protocol_version: 2\n`);
+    // The same process on another plugin protocol: the file next to its binary says it, the process serves it, and the host refuses it by the number the handshake negotiated (S4). Asking again cannot help, so there is no Retry; the page says why.
+    await writeFile(mode, 'protocol-2');
     const fifth = frames.length;
     const refusing = tryBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', OK);
     await page.getByRole('button', { name: 'Seam Fixture, update required' }).waitFor({ timeout: 30_000 });
@@ -3333,8 +3331,8 @@ async function checkFailedLoad(browser, engine, binary, work) {
     assert.match(await page.getByRole('alert').innerText(), new RegExp(escaped(REFUSED_SAYS)), `${engine}: a window that opens while the plugin is refused shows the sentence and the versions from the first (the sentence)`);
     assert.equal(await retry.count(), 0, `${engine}: a window that opens while the plugin is refused shows the sentence and the versions from the first (no Retry)`);
     assert.equal(await spinners(), 0, `${engine}: a window that opens while the plugin is refused shows the sentence and the versions from the first (no spinner)`);
-    // The manifest put back, the host reloads the plugin and it runs: the window shows one of everything again, with no reload.
-    await writeFile(manifestFile, manifestOf);
+    // The file gone, the host reloads the plugin and it runs: the window shows one of everything again, with no reload.
+    await rm(mode);
     const sixth = frames.length;
     assert.equal((await tryBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', OK)).status, 200, `${engine}: the host reloaded the plugin on the protocol it runs`);
     await page.getByRole('button', { name: 'Seam Fixture', exact: true }).waitFor({ timeout: 30_000 });
