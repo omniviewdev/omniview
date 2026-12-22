@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphPoint, GraphScenePath } from './engine';
-import { pathArrow, pathData, pathPoint, pathPolyline } from './path';
+import { cubicRange, pathArrow, pathData, pathPoint, pathPolyline } from './path';
 
 const start = { x: 0, y: 0 };
 const corner = { x: 40, y: 0 };
@@ -90,5 +90,21 @@ describe('scene paths', () => {
       expect(pathArrow(path)).toEqual([end, end, end]);
       expect(pathData(path)).not.toMatch(/NaN|Infinity/);
     }
+  });
+
+  it('measures how far a painted cubic reaches, not its controls', () => {
+    const cubics = [[0, 100, 100, 0], [0, -400, -400, 90], [0, 300, -300, 0], [10, 20, 30, 40], [5, 5, 5, 5], [0, 90, 10, 100], [0, 120, 40, 60], [0, 0, 100, 0], [0, 200, 0, 0]] as const;
+    for (const [a, b, c, d] of cubics) {
+      const painted = Array.from({ length: 2001 }, (_, i) => {
+        const t = i / 2000;
+        const s = 1 - t;
+        return s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
+      });
+      const [low, high] = cubicRange(a, b, c, d);
+      expect(low, `least of ${[a, b, c, d].join(', ')}`).toBeCloseTo(Math.min(...painted), 2);
+      expect(high, `most of ${[a, b, c, d].join(', ')}`).toBeCloseTo(Math.max(...painted), 2);
+    }
+
+    expect(cubicRange(0, 100, 100, 0)).toEqual([0, 75]);
   });
 });

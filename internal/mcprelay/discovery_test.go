@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -308,7 +309,7 @@ func newDiscoveryFixture(t *testing.T) *discoveryFixture {
 		}
 		o.Clock = f.clock
 		o.Connections = f.connections
-		o.HostTools = []actions.HostFamily{f.family}
+		o.HostTools = []toolcatalog.HostTools{f.family}
 		o.BorrowedConnections = f.grant.read
 		o.BorrowedChanged = f.grant.subscribe
 	})

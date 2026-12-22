@@ -121,6 +121,7 @@ function detailSource(phase: DetailPhase): DetailSource {
 
 const thing: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/widgets',
   definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: detailSource(phases.detail.use()) }),
 };

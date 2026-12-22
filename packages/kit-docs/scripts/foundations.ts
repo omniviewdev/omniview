@@ -306,21 +306,20 @@ export function buildScales({ revision, textCss, spacingNotes }: ScalesInput): S
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Icons
 
-export type IconSource = 'Int UI' | 'Lucide' | 'Kit';
+export type IconSource = 'Lucide' | 'Kit';
 
 /** Where each source's glyphs come from, and under what licence: the header of `glyphs.ts` says it. */
 export const ICON_SOURCES: Readonly<Record<IconSource, { label: string; license: string }>> = {
-  'Int UI': { label: 'JetBrains Int UI icons', license: 'Apache-2.0' },
   Lucide: { label: 'Lucide', license: 'ISC' },
   Kit: { label: 'Drawn for Kit', license: 'Apache-2.0' },
 };
 
 export type Glyph = {
   name: string;
-  /** The artboard: 16 for a glyph drawn for a line of text, 24 for one drawn for a toolbar. */
+  /** The artboard, in the units of the glyph's path data. */
   box: number;
   source: IconSource;
-  /** The glyph in its source: an Int UI file (`general/down_dark.svg`) or a Lucide name. Absent for a glyph drawn for Kit. */
+  /** The glyph's name in Lucide. Absent for a glyph drawn for Kit. */
   origin?: string;
   /** The glyph has paint of its own (a chevron's grey, a status glyph's colour): it does not follow the colour of its context. */
   fixed?: true;
@@ -356,10 +355,8 @@ export function readGlyphs(source: string): Omit<Glyph, 'tags'>[] {
     const comment = ts.getLeadingCommentRanges(source, property.getFullStart())?.at(-1);
     if (comment) {
       const line = source.slice(comment.pos, comment.end).replace(/^\/\*\s*|\s*\*\/$/g, '').replace(/\s+/g, ' ');
-      const intUi = /^Int UI (\S+\.svg)\./.exec(line);
       const lucide = /^Lucide ([\w-]+)/.exec(line);
-      if (intUi) provenance = { source: 'Int UI', origin: intUi[1]! };
-      else if (lucide) provenance = { source: 'Lucide', origin: lucide[1]! };
+      if (lucide) provenance = { source: 'Lucide', origin: lucide[1]! };
       else if (/drawn for the kit/i.test(line)) provenance = { source: 'Kit' };
       else throw new Error(`Cannot tell where the glyph "${name}" comes from: ${line.slice(0, 80)}`);
     }

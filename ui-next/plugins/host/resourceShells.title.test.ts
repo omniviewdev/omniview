@@ -23,6 +23,7 @@ const item = 'orders-api';
 
 const page: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/items',
   definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'main', label: 'Overview' }] },
   usePage: () => {
     throw new Error('A resource shell must not mount the foreground page');

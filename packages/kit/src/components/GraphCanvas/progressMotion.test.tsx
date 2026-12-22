@@ -231,7 +231,7 @@ describe('visible graph progress', () => {
     const { running, show } = browser();
     const member = card('member');
     const folded: GraphSceneNode = {
-      ...card('summary'), form: 'summary', state: 'group', rollup: { role: 'progress', total: 1, affected: 1 },
+      ...card('summary'), form: 'summary', state: 'group', rollup: { role: 'progress', observed: 1, total: 1, affected: 1 },
       members: [{ ...member, kind: 'item', step: 1 }],
     };
     const { rerender } = render(<Cards nodes={[folded]} />);

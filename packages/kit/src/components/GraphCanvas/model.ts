@@ -113,7 +113,7 @@ export function sameVisual(a: CanvasNode['visual'], b: CanvasNode['visual']): bo
 
 /** Only status can change without reconsidering a fold. Activity, in particular, can protect a member from being folded. */
 export function sameNodeExceptStatus(a: CanvasNode, b: CanvasNode): boolean {
-  return a.id === b.id && a.kind === b.kind && a.label === b.label && a.sublabel === b.sublabel && a.step === b.step
+  return a.id === b.id && a.kind === b.kind && a.label === b.label && a.sublabel === b.sublabel && a.reason === b.reason && a.step === b.step
     && a.state === b.state && a.stateLabel === b.stateLabel && a.activity === b.activity && a.mark === b.mark && a.dimmed === b.dimmed
     && a.hiddenConnections === b.hiddenConnections && a.live === b.live && a.groupId === b.groupId && a.tier === b.tier && a.form === b.form
     && sameVisual(a.visual, b.visual);

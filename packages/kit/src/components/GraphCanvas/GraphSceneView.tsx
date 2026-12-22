@@ -62,10 +62,10 @@ type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'size' | 'motion'> & 
 
 const NO_CARDS: GraphScene['nodes'] = [];
 
-type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeHover' | 'edgeLabels' | 'detail' | 'zoom' | 'waiting'> & { readonly edges: GraphScene['edges'] };
+type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedId' | 'hoveredId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeHover' | 'edgeLabels' | 'detail' | 'zoom' | 'waiting'> & { readonly edges: GraphScene['edges'] };
 
 /** The lines and their words need no reconciliation when only a node's paint changes. */
-const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom, waiting }: EdgeLayersProps) {
+const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedId, hoveredId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom, waiting }: EdgeLayersProps) {
   const lines: ReactElement[] = [];
   const words: ReactElement[] = [];
   const readable = zoom === undefined || zoom === 'full';
@@ -93,6 +93,7 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
         picked={picked}
         hovered={hovered}
         focused={focused}
+        endLit={edge.quiet === true && [selectedId, focusedId, hoveredId].some((id) => id === edge.from || id === edge.to)}
         data-ov-muted={muted}
         data-ov-with-word={showWord && edge.status !== undefined ? 'true' : undefined}
         data-ov-hit={hit ? 'true' : undefined}
@@ -172,6 +173,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           hovered={hovered}
           muted={muted}
           inGap={time === 'gap'}
+          framed={decoration?.framed.has(node.id)}
           onImageError={onImageError}
         />,
       );
@@ -217,7 +219,7 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
           <FrameFills groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} overview={overview} />
         ) : null}
         {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
-        <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeHover={edgeHover} edgeLabels={edgeLabels} detail={detail} zoom={zoom} waiting={waiting} />
+        <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedId={focusedId} hoveredId={hoveredId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeHover={edgeHover} edgeLabels={edgeLabels} detail={detail} zoom={zoom} waiting={waiting} />
         {decoration !== undefined && (decoration.groups.length > 0 || decoration.runs.length > 0) ? (
           <FrameLayer groups={decoration.groups} choices={decoration.choices} runs={decoration.runs} crossings={decoration.crossings} overview={overview} interactive={decoration.onCollapse !== undefined} />
         ) : null}

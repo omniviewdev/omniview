@@ -45,6 +45,8 @@ export function edgeWordVisible(edge: GraphSceneEdge, selected: boolean, picked:
 export type HitIndex = {
   /** What is at `(x, y)` in the graph's units when the drawing is at scale `k`: a pill before a node (of two nodes the nearer), a node before the word on a connection, a word before a line, and of two lines the nearer. */
   at(x: number, y: number, k: number, words?: WordState, zoom?: GraphZoom): GraphTarget | undefined;
+  /** The nearest line, or the count on one, whatever is drawn over it: the pointer's strokes along lines that run close together overlap, and the top one is not always the one under the pointer. */
+  edgeAt(x: number, y: number, k: number, zoom?: GraphZoom): string | undefined;
 };
 
 const cellOf = (value: number): number => Math.floor(value / CELL);
@@ -73,6 +75,10 @@ export function buildHitIndex(nodes: GraphLayout['nodes'], edges?: readonly Grap
     at(x, y, k, words, zoom) {
       index ??= indexNow(nodes, edges, docked);
       return index.at(x, y, k, words, zoom);
+    },
+    edgeAt(x, y, k, zoom) {
+      index ??= indexNow(nodes, edges, docked);
+      return index.edgeAt(x, y, k, zoom);
     },
   };
 }
@@ -212,5 +218,6 @@ function indexNow(nodes: GraphLayout['nodes'], edges: readonly GraphSceneEdge[] 
     at(x, y, k, words, zoom = graphZoom(k)) {
       return nodeAt(x, y, k, zoom) ?? lineAt(x, y, k, zoom, words);
     },
+    edgeAt: (x, y, k, zoom = graphZoom(k)) => lineAt(x, y, k, zoom)?.id,
   };
 }

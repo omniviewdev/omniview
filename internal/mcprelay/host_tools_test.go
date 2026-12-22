@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -44,27 +45,27 @@ func (f *fakeFamily) SetPluginGate(allowed func(pluginID string) bool) {
 	f.mu.Unlock()
 }
 
-func (f *fakeFamily) Tools() []actions.MCPHostTool {
+func (f *fakeFamily) Tools() []toolcatalog.HostTool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.offered {
 		return nil
 	}
-	return []actions.MCPHostTool{
+	return []toolcatalog.HostTool{
 		{
 			Descriptor: sdkaction.Descriptor{
 				ID: fakeEchoID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
-			Handler: func(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+			Handler: func(_ context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 				var request struct {
 					Word string `json:"word"`
 				}
 				if err := json.Unmarshal(arguments, &request); err != nil {
-					return actions.MCPHostResult{}, err
+					return toolcatalog.HostResult{}, err
 				}
-				reply, err := actions.MCPJSONReply(map[string]string{"said": request.Word})
-				return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+				reply, err := toolcatalog.JSONReply(map[string]string{"said": request.Word})
+				return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 			},
 		},
 		{
@@ -72,16 +73,16 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 				ID: fakeWipeID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
-			Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
+			Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
 				f.mu.Lock()
 				f.writes++
 				failed := f.wipeFails
 				f.mu.Unlock()
 				if failed {
-					reply, err := actions.MCPJSONReply(map[string]string{"diagnostic": "could not complete the wipe"})
-					return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeFailed}, err
+					reply, err := toolcatalog.JSONReply(map[string]string{"diagnostic": "could not complete the wipe"})
+					return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeFailed}, err
 				}
-				return actions.MCPHostResult{MCPReply: textReply("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
+				return toolcatalog.HostResult{Reply: textReply("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
 			},
 		},
 	}
@@ -103,7 +104,7 @@ func (f *fakeFamily) offer(on bool) {
 }
 
 // hostHarness is a relay over the family, and over the connection and plugin actions that plugins declare (none for nil).
-func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string][]sdkaction.Descriptor, configure ...func(*Options)) *harness {
+func hostHarness(t *testing.T, family toolcatalog.HostTools, plugins map[string][]sdkaction.Descriptor, configure ...func(*Options)) *harness {
 	t.Helper()
 	if plugins == nil {
 		plugins = map[string][]sdkaction.Descriptor{}
@@ -113,7 +114,7 @@ func hostHarness(t *testing.T, family actions.HostFamily, plugins map[string][]s
 	activity := newRelayActivity(t)
 	options := Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Connections: hub,
-		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []actions.HostFamily{family},
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []toolcatalog.HostTools{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
 	}
 	for _, apply := range configure {
@@ -213,12 +214,12 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 	d := sdkaction.Descriptor{ID: "omniview/fixture.count.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
 	tool := toolInfo(ident.HostPlugin, "Omniview", d, hostTool)
 	calls := 0
-	call, ok := compileHostCall(actions.MCPHostTool{
+	call, ok := compileHostCall(toolcatalog.HostTool{
 		Descriptor: d,
-		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
 			calls++
-			reply, err := actions.MCPJSONReply(map[string]any{"n": json.Number("9007199254740992")})
-			return actions.MCPHostResult{MCPReply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+			reply, err := toolcatalog.JSONReply(map[string]any{"n": json.Number("9007199254740992")})
+			return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
 	}, tool.descriptorDigest, tool.outputValidator)
 	require.True(t, ok)

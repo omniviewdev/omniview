@@ -78,7 +78,7 @@ func TestACrashRetiresTheSourceBeforeAnythingIsToldOrRecovered(t *testing.T) {
 		requireNoSource(t, pm, "flux", generation, "a crash")
 	})
 
-	pm.HandlePluginCrash("flux")
+	pm.reportCrash("flux")
 
 	require.True(t, announced)
 }

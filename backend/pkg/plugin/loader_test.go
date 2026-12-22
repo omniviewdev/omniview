@@ -48,6 +48,17 @@ func newTestManagerWithState(t *testing.T) (*pluginManager, *appstate.Service) {
 	}, svc
 }
 
+// reportCrash makes the report that a controller makes of the process the manager holds for the plugin now.
+func (pm *pluginManager) reportCrash(id string) {
+	pm.recordsMu.RLock()
+	var backend plugintypes.PluginBackend
+	if record := pm.records[id]; record != nil {
+		backend = record.Backend
+	}
+	pm.recordsMu.RUnlock()
+	pm.HandlePluginCrash(id, backend)
+}
+
 // installPluginFixture creates a plugin directory with plugin.yaml and optional binary.
 func installPluginFixture(t *testing.T, pm *pluginManager, id string, caps []string, withBinary bool) {
 	t.Helper()

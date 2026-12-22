@@ -12,6 +12,9 @@ import { isVisualKey } from './visualRef.js';
 // What it cannot check, and who does: that an `icon` is a glyph the kit has (the kit exports no list of names, so a name from a newer kit renders
 // nothing useful and its component throws: the sidebar's boundary contains it); that a hook behaves (the boundary around the page); that the types the
 // plugin was compiled against are the types it runs with (the API report, strategy R11).
+//
+// What routes are made from (`pages`, `home`, `landing`) is read ONCE, as data, into the host's own copy: no getter runs and no member is inherited. The copy inherits nothing from the bundle's objects, and holds every member routes are made from as its own,
+// an absent one as `undefined`, so nothing the bundle defines later is read in its place. The checks read the copy, and so does everything after admission.
 
 /** The export of contract v1 in a bundle. */
 export const CONTRIBUTION_EXPORT_V1 = 'contributionV1';
@@ -22,11 +25,181 @@ const ACCENTS: Readonly<Record<string, true>> = { orange: true, green: true, blu
 /** Enough problems to fix a bundle, few enough to read in a log line. */
 const MAX_PROBLEMS = 8;
 
+/** The longest key of a type a detail page names (the bound `resourceType` has in the contract; the key is ASCII, so characters are bytes). */
+const TYPE_KEY_LIMIT = 1024;
+
+/** A type's key: a provider, then a type of one or more parts joined by slashes, in the ASCII that native type names are written in. No space, control or format character, and no empty part, so no URL. */
+const TYPE_KEY = /^type:[\w.-]+(?:\/[\w.:-]+)+$/;
+
+/** A part of a type's key that is dots only: a step in a path. */
+const DOT_PART = /(?:^type:|\/)\.+(?:\/|$)/;
+
+/** A plugin's page id: ASCII letters and digits, in parts joined by one separator. */
+const PAGE_ID = /^[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/;
+const PAGE_ID_LIMIT = 128;
+
+/** The prefix of the page ids that are the host's, in any case. */
+const HOST_PAGE_PREFIX = 'omniview.';
+
+/** The members that routes are made from, of the contribution and of what it holds: the host's copy has each as its own. */
+const ROUTED = ['pages', 'home', 'landing'] as const;
+const ROUTED_OF_PAGE = ['kind', 'scope', 'subject', 'resourceType', 'definition'] as const;
+const ROUTED_OF_DEFINITION = ['identity', 'list'] as const;
+const ROUTED_OF_HELD = { identity: ['name', 'facets'], list: ['page', 'label'] } as const;
+
+/** A page id that a message can say as it is. */
+const PLAIN_ID = /^[\w.$:/-]{1,64}$/;
+
+/** How much of a text of the plugin's a message says. */
+const SAID_LIMIT = 64;
+
+/** Control, format, unassigned and separator characters: what would break or reorder a line of a log. */
+const UNPRINTABLE = /[\p{C}\p{Zl}\p{Zp}]/gu;
+
+/** A text of the plugin's as a message says it: cut, quoted and escaped. A value that is no text is said by its type when saying it would run the plugin's code. */
+function quoted(value: unknown): string {
+  const text = typeof value === 'function' || (typeof value === 'object' && value !== null) ? typeof value : String(value);
+  return JSON.stringify(text.length > SAID_LIMIT ? `${text.slice(0, SAID_LIMIT)}…` : text).replace(UNPRINTABLE, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
+}
+
+/** An id that is part of a member's path in a message: a plain one as it is, any other quoted. */
+const shownId = (id: string): string => (PLAIN_ID.test(id) ? id : quoted(id));
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 const isFunction = (value: unknown): boolean => typeof value === 'function';
 
 type Problems = string[];
+
+type Members = Record<string, unknown>;
+
+/**
+ * The host's copy of a plain object whose members are all data, each read once through its descriptor, one that is not enumerable as every other. A member of `routed` that the object does not have is the copy's own `undefined`. `undefined` for an object that
+ * has an accessor, or that has more above it than the root of its realm, from which it would inherit.
+ */
+function copyOf(value: object, routed: readonly string[]): Members | undefined {
+  const above: object | null = Object.getPrototypeOf(value) as object | null;
+  if (above !== null && Object.getPrototypeOf(above) !== null) {
+    return undefined;
+  }
+
+  const copy: Members = {};
+  for (const key of Reflect.ownKeys(value)) {
+    const member = Object.getOwnPropertyDescriptor(value, key);
+    if (member === undefined || !('value' in member)) {
+      return undefined;
+    }
+
+    Object.defineProperty(copy, key, { value: member.value as unknown, enumerable: true, writable: true, configurable: true });
+  }
+
+  for (const name of routed) {
+    if (!Object.hasOwn(copy, name)) {
+      copy[name] = undefined;
+    }
+  }
+
+  return copy;
+}
+
+/** The items of a list as data: it ends at the first that is a hole or an accessor, which is left `undefined` for the list's own check to refuse. */
+function itemsOf(list: readonly unknown[]): readonly unknown[] {
+  const items: unknown[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = Object.getOwnPropertyDescriptor(list, index);
+    if (item === undefined || !('value' in item)) {
+      items.push(undefined);
+      break;
+    }
+
+    items.push(item.value);
+  }
+
+  return Object.freeze(items);
+}
+
+/** The host's copy of a page, of its definition, and of the definition's identity and list, which routes are made from. `undefined` when one of them is not plain data. */
+function pageCopy(page: object): Members | undefined {
+  const copy = copyOf(page, ROUTED_OF_PAGE);
+  if (copy === undefined || !isRecord(copy.definition)) {
+    return copy && Object.freeze(copy);
+  }
+
+  const definition = copyOf(copy.definition, ROUTED_OF_DEFINITION);
+  if (definition === undefined) {
+    return undefined;
+  }
+
+  for (const name of ROUTED_OF_DEFINITION) {
+    const held = definition[name];
+    if (!isRecord(held)) {
+      continue;
+    }
+
+    const own = copyOf(held, ROUTED_OF_HELD[name]);
+    if (own === undefined) {
+      return undefined;
+    }
+
+    if (name === 'identity' && Array.isArray(own.facets)) {
+      own.facets = itemsOf(own.facets);
+    }
+
+    definition[name] = Object.freeze(own);
+  }
+
+  copy.definition = Object.freeze(definition);
+  return Object.freeze(copy);
+}
+
+/** The host's copy of `pages`: every page that is a member of `pages` itself, enumerable or not. A page that cannot be copied is a problem and is not in the copy. */
+function pagesCopy(pages: Readonly<Members>, problems: Problems): Readonly<Members> {
+  const copy = Object.create(null) as Members;
+  for (const id of Object.getOwnPropertyNames(pages)) {
+    const member = Object.getOwnPropertyDescriptor(pages, id);
+    const page: unknown = member !== undefined && 'value' in member ? member.value : undefined;
+    const own = isRecord(page) ? pageCopy(page) : page;
+    if (member === undefined || !('value' in member) || (isRecord(page) && own === undefined)) {
+      problems.push(`pages.${shownId(id)} is not plain data: it and its definition are plain objects, with no accessor and no inherited member`);
+    } else {
+      copy[id] = own;
+    }
+  }
+
+  for (const id in pages) {
+    if (!Object.hasOwn(pages, id)) {
+      problems.push(`pages.${shownId(id)} is inherited: a page is a member of pages itself`);
+    }
+  }
+
+  return Object.freeze(copy);
+}
+
+/** The contribution the host reads: an object with no prototype that holds the bundle's own members, the ones routes are made from as the host's copy of them. */
+function routedCopy(value: Readonly<Members>, problems: Problems): Readonly<Members> {
+  const members: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(value);
+  for (const name of ROUTED) {
+    const member = members[name];
+    if (member === undefined ? name in value : !('value' in member)) {
+      problems.push(`${name} is not a plain data member`);
+    }
+
+    members[name] = { value: member !== undefined && 'value' in member ? (member.value as unknown) : undefined, enumerable: true };
+  }
+
+  for (const name in value) {
+    if (!Object.hasOwn(members, name)) {
+      problems.push(`${shownId(name)} is inherited: a member of the contribution is its own`);
+    }
+  }
+
+  const pages: unknown = members.pages?.value;
+  if (isRecord(pages)) {
+    members.pages = { value: pagesCopy(pages, problems), enumerable: true };
+  }
+
+  return Object.create(null, members) as Members;
+}
 
 /**
  * What an entry's count may be: absent, a number (as it always was), `null` (the entry has a count slot and no number yet) or an approximate count. Whether a number is a count (a whole number of at least zero) is not
@@ -56,7 +229,7 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
     if (!isText(id)) {
       problems.push(`${at}.id is not a non-empty string`);
     } else if (seen.has(id)) {
-      problems.push(`${at}.id "${id}" is used twice`);
+      problems.push(`${at}.id ${quoted(id)} is used twice`);
     } else {
       seen.add(id);
     }
@@ -127,7 +300,7 @@ function checkTabs(definition: Readonly<Record<string, unknown>>, at: string, pr
     if (!isRecord(tab) || !isText(tab.id) || !isText(tab.label)) {
       problems.push(`${at}.tabs[${String(index)}] needs an id and a label`);
     } else if (seen.has(tab.id)) {
-      problems.push(`${at}.tabs[${String(index)}].id "${tab.id}" is used twice`);
+      problems.push(`${at}.tabs[${String(index)}].id ${quoted(tab.id)} is used twice`);
     } else {
       seen.add(tab.id);
     }
@@ -174,7 +347,7 @@ function checkOverviewDefinition(definition: Readonly<Record<string, unknown>>, 
 /** What a custom page must say: where it is read, its tab's words and glyph, who scrolls it (optional) and the component that draws it. It has no definition and no data hook: the plugin draws the whole page. */
 function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (page.scope !== 'plugin' && page.scope !== 'connection') {
-    problems.push(`${at}.scope is "${String(page.scope)}", and a custom page is read in the "plugin" or in a "connection"`);
+    problems.push(`${at}.scope is ${quoted(page.scope)}, and a custom page is read in the "plugin" or in a "connection"`);
   }
 
   if (!isText(page.title)) {
@@ -216,7 +389,7 @@ function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at
   const target = page.definition.list.page;
   const listed = typeof target === 'string' && Object.hasOwn(pages, target) ? pages[target] : undefined;
   if (isText(target) && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
-    problems.push(`${at}.definition.list.page "${target}" is not a list page of this contribution`);
+    problems.push(`${at}.definition.list.page ${quoted(target)} is not a list page of this contribution`);
   }
 }
 
@@ -225,9 +398,8 @@ function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at
  * know, has its own problem and is not said again here.
  */
 function checkLanding(landing: unknown, pages: Readonly<Record<string, unknown>>, problems: Problems): void {
-  const said = String(landing);
   if (typeof landing !== 'string' || !Object.hasOwn(pages, landing)) {
-    problems.push(`landing "${said}" is not one of the pages`);
+    problems.push(`landing ${quoted(landing)} is not one of the pages`);
     return;
   }
 
@@ -237,9 +409,9 @@ function checkLanding(landing: unknown, pages: Readonly<Record<string, unknown>>
   }
 
   if (page.kind === 'list' || page.kind === 'filter-list' || page.kind === 'detail' || page.kind === 'overview') {
-    problems.push(`landing "${landing}" is ${page.kind === 'overview' ? 'an overview' : `a ${page.kind}`} page: a landing is a custom page of scope "plugin"`);
+    problems.push(`landing ${quoted(landing)} is ${page.kind === 'overview' ? 'an overview' : `a ${page.kind}`} page: a landing is a custom page of scope "plugin"`);
   } else if (page.kind === 'custom' && page.scope === 'connection') {
-    problems.push(`landing "${landing}" is a custom page of scope "connection": a landing is read in no connection, so its scope is "plugin"`);
+    problems.push(`landing ${quoted(landing)} is a custom page of scope "connection": a landing is read in no connection, so its scope is "plugin"`);
   }
 }
 
@@ -250,7 +422,7 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
   }
 
   if (page.kind !== 'list' && page.kind !== 'filter-list' && page.kind !== 'detail' && page.kind !== 'overview' && page.kind !== 'custom') {
-    problems.push(`${at}.kind is "${String(page.kind)}", and this version draws "list", "filter-list", "detail", "overview" and "custom" pages`);
+    problems.push(`${at}.kind is ${quoted(page.kind)}, and this version draws "list", "filter-list", "detail", "overview" and "custom" pages`);
   }
 
   if (page.kind === 'custom') {
@@ -271,6 +443,11 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
   }
 
   if (page.kind === 'detail') {
+    const type = page.resourceType;
+    if (!(typeof type === 'string' && type.length <= TYPE_KEY_LIMIT && TYPE_KEY.test(type) && !DOT_PART.test(type))) {
+      problems.push(`${at}.resourceType is not the key of the type the page shows (type:<provider>/<type>, at most ${String(TYPE_KEY_LIMIT)} bytes of UTF-8): a detail page names one`);
+    }
+
     checkDetailDefinition(definition, `${at}.definition`, problems);
     return;
   }
@@ -378,11 +555,11 @@ function checkPanel(panel: unknown, problems: Problems): void {
       for (const id of ids) {
         if (id.trim() === '' || id.includes(':')) {
           // The host makes the id the panel knows a tool by from the plugin's id and this one, joined with a colon.
-          problems.push(`panel.tools.${id} is not a tool id: no colon, not empty`);
+          problems.push(`panel.tools.${shownId(id)} is not a tool id: no colon, not empty`);
           continue;
         }
 
-        checkPanelTool(tools[id], `panel.tools.${id}`, problems);
+        checkPanelTool(tools[id], `panel.tools.${shownId(id)}`, problems);
       }
     }
   }
@@ -393,14 +570,14 @@ function checkPanel(panel: unknown, problems: Problems): void {
     } else {
       for (const [id, kind] of Object.entries(sessions)) {
         if (!isRecord(kind)) {
-          problems.push(`panel.sessions.${id} is not an object`);
+          problems.push(`panel.sessions.${shownId(id)} is not an object`);
         } else {
           if (kind.card !== undefined && !isFunction(kind.card)) {
-            problems.push(`panel.sessions.${id}.card is not a function`);
+            problems.push(`panel.sessions.${shownId(id)}.card is not a function`);
           }
 
           if (kind.useMenuOutlet !== undefined && (id !== 'terminal' || !isFunction(kind.useMenuOutlet))) {
-            problems.push(`panel.sessions.${id}.useMenuOutlet must be a terminal session hook`);
+            problems.push(`panel.sessions.${shownId(id)}.useMenuOutlet must be a terminal session hook`);
           }
         }
       }
@@ -420,7 +597,7 @@ function checkPaletteProvider(provider: unknown, at: string, problems: Problems)
 
   const { kind, section, filter, supports } = provider;
   if (kind !== 'match' && kind !== 'search') {
-    problems.push(`${at}.kind is "${String(kind)}", and this version draws "match" and "search" providers`);
+    problems.push(`${at}.kind is ${quoted(kind)}, and this version draws "match" and "search" providers`);
     return;
   }
 
@@ -475,11 +652,11 @@ function checkPalette(palette: unknown, problems: Problems): void {
       for (const id of ids) {
         if (!isLocalId(id, PALETTE_LIMITS.providerId)) {
           // The host makes the id the palette knows a provider by from the plugin's id and this one, joined with a colon.
-          problems.push(`palette.providers.${id} is not a provider id: no colon, not empty, at most ${String(PALETTE_LIMITS.providerId)} characters`);
+          problems.push(`palette.providers.${shownId(id)} is not a provider id: no colon, not empty, at most ${String(PALETTE_LIMITS.providerId)} characters`);
           continue;
         }
 
-        checkPaletteProvider(providers[id], `palette.providers.${id}`, problems);
+        checkPaletteProvider(providers[id], `palette.providers.${shownId(id)}`, problems);
       }
     }
   }
@@ -490,11 +667,11 @@ function checkPalette(palette: unknown, problems: Problems): void {
     } else {
       for (const [id, command] of Object.entries(commands)) {
         if (!isLocalId(id, PALETTE_LIMITS.commandId)) {
-          problems.push(`palette.commands.${id} is not a command id: no colon, not empty, at most ${String(PALETTE_LIMITS.commandId)} characters`);
+          problems.push(`palette.commands.${shownId(id)} is not a command id: no colon, not empty, at most ${String(PALETTE_LIMITS.commandId)} characters`);
         } else if (!isRecord(command)) {
-          problems.push(`palette.commands.${id} is not an object`);
+          problems.push(`palette.commands.${shownId(id)} is not an object`);
         } else if (!isFunction(command.run)) {
-          problems.push(`palette.commands.${id}.run is not a function`);
+          problems.push(`palette.commands.${shownId(id)}.run is not a function`);
         }
       }
     }
@@ -545,7 +722,7 @@ function checkScopes(scopes: unknown, problems: Problems): void {
     if (!isBounded(name, SCOPE_LIMITS.name)) {
       problems.push(`${at}.dimension is not a non-empty string of at most ${String(SCOPE_LIMITS.name)} characters`);
     } else if (named.has(name)) {
-      problems.push(`${at}.dimension "${name}" is used twice`);
+      problems.push(`${at}.dimension ${quoted(name)} is used twice`);
     } else {
       named.add(name);
     }
@@ -558,7 +735,7 @@ function checkScopes(scopes: unknown, problems: Problems): void {
       problems.push(`${at}.icon is not a glyph name of at most ${String(SCOPE_LIMITS.icon)} characters`);
     } else if (!isIconName(dimension.icon)) {
       // The kit draws its own glyphs and throws for a name it does not have, where nothing catches it between the lane and the window's root.
-      problems.push(`${at}.icon "${dimension.icon}" is not a glyph the kit has`);
+      problems.push(`${at}.icon ${quoted(dimension.icon)} is not a glyph the kit has`);
     }
 
     const { words } = dimension;
@@ -599,22 +776,21 @@ function checkStatusRefinements(value: unknown, pluginId: string | undefined, pr
     } else if (pluginId === undefined) {
       problems.push(`${at}.owner cannot be verified without the installed plugin ID`);
     } else if (refinement.owner !== pluginId) {
-      problems.push(`${at}.owner must match the installed plugin ID "${pluginId}"`);
+      problems.push(`${at}.owner must match the installed plugin ID ${quoted(pluginId)}`);
     } else if (ids.has(refinement.id)) {
-      problems.push(`${at}.id "${refinement.id}" is used twice`);
+      problems.push(`${at}.id ${quoted(refinement.id)} is used twice`);
     } else {
       ids.add(refinement.id);
     }
   }
 }
 
-function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: string | undefined): Problems {
-  const problems: Problems = [];
+function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: string | undefined, problems: Problems): void {
   const plugin = value.plugin;
   if (!isRecord(plugin) || !isText(plugin.name)) {
     problems.push('plugin.name is not a non-empty string');
   } else if (plugin.accent !== undefined && !(typeof plugin.accent === 'string' && Object.hasOwn(ACCENTS, plugin.accent))) {
-    problems.push(`plugin.accent "${typeof plugin.accent === 'string' ? plugin.accent : typeof plugin.accent}" is not one of the shell's colours`);
+    problems.push(`plugin.accent ${quoted(typeof plugin.accent === 'string' ? plugin.accent : typeof plugin.accent)} is not one of the shell's colours`);
   }
 
   const rail = value.rail;
@@ -682,34 +858,37 @@ function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: s
     problems.push('pages is not an object with a page in it');
   } else {
     for (const [id, page] of Object.entries(pages)) {
-      checkPage(page, `pages.${id}`, problems);
-      checkListOf(page, pages, `pages.${id}`, problems);
+      const at = `pages.${shownId(id)}`;
+      checkPage(page, at, problems);
+      checkListOf(page, pages, at, problems);
       if (id === '$home') {
         // The sentinel the host's route completion reads as "the plugin's home page" (`HOME_PAGE`): a page with this id could not be reached.
         problems.push('pages.$home is reserved for the home page of the plugin');
+      } else if (!(id.length <= PAGE_ID_LIMIT && PAGE_ID.test(id))) {
+        problems.push(`${at} is not a page id: ASCII letters and digits, in parts joined by one of ".", "_", "-" or "/", at most ${String(PAGE_ID_LIMIT)} characters`);
+      } else if (id.toLowerCase().startsWith(HOST_PAGE_PREFIX)) {
+        problems.push(`${at} is reserved: page ids that begin "${HOST_PAGE_PREFIX}" are the host's`);
       }
     }
 
     for (const leaf of leaves) {
       if (!Object.hasOwn(pages, leaf.page)) {
-        problems.push(leaf.page === leaf.id ? `the sidebar entry "${leaf.id}" opens no page` : `the sidebar entry "${leaf.id}" opens no page "${leaf.page}"`);
+        problems.push(leaf.page === leaf.id ? `the sidebar entry ${quoted(leaf.id)} opens no page` : `the sidebar entry ${quoted(leaf.id)} opens no page ${quoted(leaf.page)}`);
       } else if (isDetail(pages[leaf.page])) {
-        problems.push(`the sidebar entry "${leaf.id}" opens a detail page, which needs an object`);
+        problems.push(`the sidebar entry ${quoted(leaf.id)} opens a detail page, which needs an object`);
       }
     }
 
     if (typeof value.home !== 'string' || !Object.hasOwn(pages, value.home)) {
-      problems.push(`home "${String(value.home)}" is not one of the pages`);
+      problems.push(`home ${quoted(value.home)} is not one of the pages`);
     } else if (isDetail(pages[value.home])) {
-      problems.push(`home "${value.home}" is a detail page, which needs an object: the window could not open it`);
+      problems.push(`home ${quoted(value.home)} is a detail page, which needs an object: the window could not open it`);
     }
 
     if (value.landing !== undefined) {
       checkLanding(value.landing, pages, problems);
     }
   }
-
-  return problems.slice(0, MAX_PROBLEMS);
 }
 
 export type Admission =
@@ -722,14 +901,16 @@ export function admit(exports: unknown, pluginId?: string): Admission {
     return { ok: false, problems: [`the bundle exports no ${CONTRIBUTION_EXPORT_V1}`] };
   }
 
-  const value = exports[CONTRIBUTION_EXPORT_V1];
-  if (!isRecord(value)) {
+  const raw = exports[CONTRIBUTION_EXPORT_V1];
+  if (!isRecord(raw)) {
     return { ok: false, problems: [`${CONTRIBUTION_EXPORT_V1} is not an object`] };
   }
 
-  const problems = checkContribution(value, pluginId);
+  const problems: Problems = [];
+  const value = routedCopy(raw, problems);
+  checkContribution(value, pluginId, problems);
   // Every check above is what makes `value` a ContributionV1: the cast is the one place the host takes the bundle's word for a type, after reading it.
-  return problems.length === 0 ? { ok: true, contribution: value as unknown as ContributionV1 } : { ok: false, problems };
+  return problems.length === 0 ? { ok: true, contribution: value as unknown as ContributionV1 } : { ok: false, problems: problems.slice(0, MAX_PROBLEMS) };
 }
 
 /**

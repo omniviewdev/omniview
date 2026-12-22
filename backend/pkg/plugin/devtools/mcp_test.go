@@ -14,12 +14,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
-func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
-	out := map[string]actions.MCPHostTool{}
+func toolsByName(tools *Tools) map[string]toolcatalog.HostTool {
+	out := map[string]toolcatalog.HostTool{}
 	for _, tool := range tools.Tools() {
 		out[tool.ID] = tool
 	}
@@ -28,18 +29,18 @@ func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
 
 // call runs a tool the way the MCP relay does: the host's context, and the
 // arguments as the agent sent them.
-func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostResult {
+func call(t *testing.T, tools *Tools, name, arguments string) toolcatalog.HostResult {
 	t.Helper()
 	tool, ok := toolsByName(tools)[name]
 	require.True(t, ok, "no tool %s", name)
 	// The person's size at the most: what these tests read is the answers whole. The tests of the size are in fit_test.go.
 	result, err := tool.Handler(agentout.WithResponseBytes(context.Background(), agentout.MaxResponseBytes), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
-	require.NotNil(t, result.MCPReply)
+	require.NotNil(t, result.Reply)
 	return result
 }
 
-func text(result actions.MCPHostResult) string {
+func text(result toolcatalog.HostResult) string {
 	if len(result.Content) == 0 {
 		return ""
 	}
@@ -83,6 +84,9 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 		// A dry-run declaration would silently remove a tool from agents: the relay offers only tools with no preview.
 		assert.Empty(t, tool.Preview, id)
 		assert.NotNil(t, tool.ParamsSchema, id)
+		assert.NotEmpty(t, tool.Keywords, id)
+		assert.NoError(t, sdkaction.ValidateKeywords(tool.Keywords), id)
+		assert.NoError(t, sdkaction.Validate(tool.Descriptor), id)
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())

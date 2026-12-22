@@ -184,7 +184,7 @@ func TestHandlePluginCrashSpanClassifiesExit(t *testing.T) {
 	record.Backend = &exitedBackend{}
 	pm.records["crashy"] = record
 
-	pm.HandlePluginCrash("crashy")
+	pm.reportCrash("crashy")
 
 	span := lifecycleSpanByName(t, recorder, "plugin.Crash")
 	exit, ok := lifecycleSpanAttr(span, "exit_class")

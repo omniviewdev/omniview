@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -21,26 +22,26 @@ import (
 )
 
 // idFamily is a host family that declares the tools it is given.
-type idFamily struct{ declared []actions.MCPHostTool }
+type idFamily struct{ declared []toolcatalog.HostTool }
 
-func (idFamily) ID() string                     { return ident.HostPlugin }
-func (idFamily) Name() string                   { return "Omniview" }
-func (f idFamily) Tools() []actions.MCPHostTool { return f.declared }
-func (idFamily) Subscribe(func()) func()        { return func() {} }
+func (idFamily) ID() string                      { return ident.HostPlugin }
+func (idFamily) Name() string                    { return "Omniview" }
+func (f idFamily) Tools() []toolcatalog.HostTool { return f.declared }
+func (idFamily) Subscribe(func()) func()         { return func() {} }
 
 // hostToolOf declares a tool with the given id and effect. It takes no argument and answers with its own id.
-func hostToolOf(id string, effect sdkaction.Effect) actions.MCPHostTool {
-	return actions.MCPHostTool{
+func hostToolOf(id string, effect sdkaction.Effect) toolcatalog.HostTool {
+	return toolcatalog.HostTool{
 		Descriptor: sdkaction.Descriptor{ID: id, Scope: sdkaction.ScopePlugin, Effect: effect, ParamsSchema: closedFixtureSchema(nil)},
-		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
-			return actions.MCPHostResult{MCPReply: textReply(id), Outcome: sdkaction.OutcomeSucceeded}, nil
+		Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
+			return toolcatalog.HostResult{Reply: textReply(id), Outcome: sdkaction.OutcomeSucceeded}, nil
 		},
 	}
 }
 
 // hostFamilyOf is a host family of reads, one for each id.
 func hostFamilyOf(ids ...string) idFamily {
-	declared := make([]actions.MCPHostTool, len(ids))
+	declared := make([]toolcatalog.HostTool, len(ids))
 	for i, id := range ids {
 		declared[i] = hostToolOf(id, sdkaction.EffectRead)
 	}
@@ -61,7 +62,7 @@ func TestAHostFamilysToolsAreNamedByTheirHostIDs(t *testing.T) {
 		"omniview/graph.action_runs.v1": "omniview_graph_action_runs",
 		"omniview/fixture.echo.v12":     "omniview_fixture_echo",
 	}
-	catalog, calls := hostCatalog([]actions.HostFamily{hostFamilyOf(slices.Sorted(maps.Keys(names))...)})
+	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(slices.Sorted(maps.Keys(names))...)})
 
 	require.Len(t, catalog, len(names))
 	for _, info := range catalog {
@@ -87,7 +88,7 @@ func TestAHostDescriptorWithoutAHostIDIsNotOffered(t *testing.T) {
 		"omniview/Dev.plugins.v1", "omniview/dev.actionRuns.v1", "acme/dev.plugins.v1",
 		"omniview/" + strings.Repeat("a", 60) + ".b.v1", // The name in MCP would pass 64 bytes.
 	}
-	catalog, calls := hostCatalog([]actions.HostFamily{hostFamilyOf(refused...)})
+	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(refused...)})
 
 	require.Len(t, catalog, len(refused))
 	for _, info := range catalog {
@@ -148,7 +149,7 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 	short.ID = "omniview_x_y"
 	require.NoError(t, validAgentTool(short, pluginTool), "the document fits under the MCP name, which has no major")
 
-	catalog, calls := hostCatalog([]actions.HostFamily{idFamily{declared: []actions.MCPHostTool{tool}}})
+	catalog, calls := hostCatalog([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{tool}}})
 	require.Len(t, catalog, 1)
 	require.Equal(t, StatusInvalidSchema, catalog[0].Status)
 	require.Empty(t, calls)
@@ -156,7 +157,7 @@ func TestHostToolDocumentLimitUsesTheDeclaredID(t *testing.T) {
 
 // A name does not say which id it came from. A family that writes one name twice is not offered either tool, so that a call by name never reaches the handler of the other.
 func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
-	catalog, calls := hostCatalog([]actions.HostFamily{hostFamilyOf(
+	catalog, calls := hostCatalog([]toolcatalog.HostTools{hostFamilyOf(
 		"omniview/fixture.echo.v1", "omniview/fixture.echo.v2", // Two majors of one id.
 		"omniview/fixture_a.b.v1", "omniview/fixture.a_b.v1", // An underscore in two places.
 		"omniview/fixture.alone.v1",
@@ -180,7 +181,7 @@ func TestTwoHostIDsThatWriteOneNameAreNeitherOffered(t *testing.T) {
 
 // A plugin's action cannot take a name of a host tool, whichever way it writes it: the plugin that bears the family's id, or one whose id and action id join to the same name.
 func TestAPluginActionCannotTakeTheNameOfADevTool(t *testing.T) {
-	hosted, _ := hostCatalog([]actions.HostFamily{hostFamilyOf("omniview/dev.plugins.v1")})
+	hosted, _ := hostCatalog([]toolcatalog.HostTools{hostFamilyOf("omniview/dev.plugins.v1")})
 	catalog := actionCatalog(map[string][]sdkaction.Descriptor{
 		ident.HostPlugin: {optedIn(hostToolOf("dev_plugins", sdkaction.EffectRead).Descriptor)},
 		"omniview_dev":   {optedIn(hostToolOf("plugins", sdkaction.EffectRead).Descriptor)},
@@ -202,7 +203,7 @@ func TestAPluginActionCannotTakeTheNameOfADevTool(t *testing.T) {
 // The host catalog and the relay read one family. A tool that has no handler, and the delete a family may not declare, are not in the catalog's list; the relay still lists the tool with its
 // status and refuses the delete's name, and both offer the good tool.
 func TestTheHostCatalogAndTheRelayReadAFamilyAlike(t *testing.T) {
-	family := idFamily{declared: []actions.MCPHostTool{
+	family := idFamily{declared: []toolcatalog.HostTool{
 		hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead), brokenHostTool("omniview/fixture.bad.v1"),
 	}}
 
@@ -215,7 +216,7 @@ func TestTheHostCatalogAndTheRelayReadAFamilyAlike(t *testing.T) {
 	}
 	require.Equal(t, []string{"omniview/fixture.echo.v1"}, listed)
 
-	relayCatalog, calls := hostCatalog([]actions.HostFamily{family})
+	relayCatalog, calls := hostCatalog([]toolcatalog.HostTools{family})
 	status := map[string]string{}
 	for _, info := range relayCatalog {
 		status[info.Name] = info.Status
@@ -227,7 +228,7 @@ func TestTheHostCatalogAndTheRelayReadAFamilyAlike(t *testing.T) {
 }
 
 // actionNameHarness is a relay over a host family and over a plugin that declares one action, opted in to agents, on the connections given.
-func actionNameHarness(t *testing.T, family actions.HostFamily, plugin string, connections []sdktypes.Connection, descriptor sdkaction.Descriptor) (*harness, *hubFake) {
+func actionNameHarness(t *testing.T, family toolcatalog.HostTools, plugin string, connections []sdktypes.Connection, descriptor sdkaction.Descriptor) (*harness, *hubFake) {
 	t.Helper()
 	hub := &hubFake{
 		declared:        map[string][]sdkaction.Descriptor{plugin: {optedIn(descriptor)}},
@@ -235,7 +236,7 @@ func actionNameHarness(t *testing.T, family actions.HostFamily, plugin string, c
 		reply:           fixtureReply,
 	}
 	h := newHarnessWith(t, func(o *Options) {
-		o.HostTools = []actions.HostFamily{family}
+		o.HostTools = []toolcatalog.HostTools{family}
 		o.Connections = hub
 	})
 	t.Cleanup(func() { require.NoError(t, h.relay.ServiceShutdown()) })
@@ -336,7 +337,7 @@ func TestPluginActionActivityUsesItsFullMCPName(t *testing.T) {
 // that advertises an id of the host's namespace before the relay sees it.
 func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 	t.Run("a host family", func(t *testing.T) {
-		catalog, calls := hostCatalog([]actions.HostFamily{idFamily{declared: []actions.MCPHostTool{
+		catalog, calls := hostCatalog([]toolcatalog.HostTools{idFamily{declared: []toolcatalog.HostTool{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
 		}}})
 		status := map[string]string{}
@@ -392,7 +393,7 @@ func TestTheHostsDeleteIsOfferedByNoLane(t *testing.T) {
 		plugins := map[string][]sdkaction.Descriptor{"acme": {
 			optedIn(hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive).Descriptor), optedIn(hostToolOf("check", sdkaction.EffectRead).Descriptor),
 		}}
-		family := idFamily{declared: []actions.MCPHostTool{
+		family := idFamily{declared: []toolcatalog.HostTool{
 			hostToolOf(actions.DeleteActionID, sdkaction.EffectDestructive), hostToolOf("omniview/fixture.echo.v1", sdkaction.EffectRead),
 		}}
 		h := hostHarness(t, family, plugins)

@@ -14,9 +14,10 @@ import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds } from '../testing';
+import { CHOSE_RINGS, actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds, HOST_FACTS } from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import { graphPageOf } from '../page';
+import { FACTS_GAP_MS } from '../core/model';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -85,7 +86,7 @@ type Mounted = {
 };
 
 /** A window with one Graph tab on `params`, over fakes, in a tab that is shown or hidden. */
-function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
+function mount(params: Record<string, string> = paramsOf(REQUEST), memory: unknown = { ...CHOSE_RINGS, details: 'open' }): Mounted {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -104,6 +105,8 @@ function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
+  // Most of these tests are of a graph kept current in Rings: a tab whose person chose it.
+  tabs.setPageState(tabId, memory);
   const body = (mode: 'visible' | 'hidden') => <MenuHost><Activity mode={mode}>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity></MenuHost>;
   const view = render(body('visible'));
   return {
@@ -509,6 +512,59 @@ describe('the Graph page, told nothing', () => {
     expect(screen.queryByRole('img', { name: /^Updating/ })).toBeNull();
     expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
     expectNoProse(made.container);
+  });
+});
+
+/** A tab that chose nothing, so Structure: its graph carries facts and is read again for changes. */
+async function structured(): Promise<Mounted> {
+  const made = mount(paramsOf(REQUEST), {});
+  await act(async () => {
+    made.history.calls.info[0]?.resolve(info());
+    await settle();
+  });
+  // As in Rings, the first page of the feed that is bound after the read began is covered by one more read.
+  for (let read = 0; read < 2; read += 1) {
+    await act(async () => {
+      made.history.calls.neighbourhood[read]?.resolve({ ...READ, settled: instant(1_000) });
+      await settle();
+    });
+    await pass(FACTS_GAP_MS);
+  }
+
+  return made;
+}
+
+describe('the Graph page as a tab starts, in Structure', () => {
+  it('reads the graph again for a change, once, and draws what the read says', async () => {
+    const made = await structured();
+    const reads = made.history.calls.neighbourhood.length;
+    await tells(made);
+    await pass(FACTS_GAP_MS);
+    expect(made.history.calls.neighbourhood).toHaveLength(reads + 1);
+    expect(made.history.calls.neighbourhood.at(-1)?.request.attributes).toEqual(HOST_FACTS);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
+      await settle();
+    });
+    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
+  });
+
+  it('reads nothing while the tab is hidden, and reads the graph with its facts when it is shown again', async () => {
+    const made = await structured();
+    await act(async () => {
+      made.show('hidden');
+      await settle();
+    });
+    const before = counts(made);
+    await tells(made);
+    await pass(TEN_MINUTES);
+    expect(counts(made)).toEqual(before);
+    await act(async () => {
+      made.show('visible');
+      await settle();
+    });
+    expect(made.history.calls.neighbourhood).toHaveLength((before.neighbourhood ?? 0) + 1);
+    expect(made.history.calls.neighbourhood.at(-1)?.request.attributes).toEqual(HOST_FACTS);
   });
 });
 

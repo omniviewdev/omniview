@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -15,24 +16,17 @@ const MCPConnectionID = "connection_id"
 
 const mcpInputArgument = "input"
 
-// MCPEligible reports whether a descriptor can be offered to a finite MCP caller.
-// It does not authorize execution, and it looks at no id: each lane that names a
-// tool holds its ids to its own rule, so an id that breaks it is not offered.
-func MCPEligible(d *sdkaction.Descriptor) bool {
-	return d != nil && !d.Streaming && d.AgentEligible()
-}
-
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.
 func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
-	return MCPEligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
+	return toolcatalog.Eligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
 }
 
 // MCPConnectionActionEligible reports whether a connection or plugin action is offered to a finite MCP caller. Its plugin
 // must have opted in: Presentation.Agent is a pointer to true. Nil is not enough for these two scopes, as it is for a
 // resource action: such actions were written for a window, and an agent must not get one because a field was absent. A
-// stream and an open-ui action are never offered. Like MCPEligible it authorizes nothing.
+// stream and an open-ui action are never offered. Like toolcatalog.Eligible it authorizes nothing.
 func MCPConnectionActionEligible(d *sdkaction.Descriptor) bool {
-	return MCPEligible(d) && (d.Scope == sdkaction.ScopeConnection || d.Scope == sdkaction.ScopePlugin) &&
+	return toolcatalog.Eligible(d) && (d.Scope == sdkaction.ScopeConnection || d.Scope == sdkaction.ScopePlugin) &&
 		d.Effect != sdkaction.EffectOpenUI && d.Presentation != nil && d.Presentation.Agent != nil && *d.Presentation.Agent
 }
 

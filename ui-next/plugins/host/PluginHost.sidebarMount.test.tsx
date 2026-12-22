@@ -68,7 +68,7 @@ const standalone: Route = { plugin: peer, contribution: 'manager', params: { con
 const managerBody = 'Manager Body {"input":{}}';
 const custom = (title: string, scope: 'plugin' | 'connection' = 'connection'): CustomPageV1 => ({ kind: 'custom', title, scope, icon: 'box', Body: () => <p>{title} standalone</p> });
 const deployment: DetailPageV1 = {
-  kind: 'detail', definition: { kind: 'Deployment', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'deployments', label: 'Deployments' },
+  kind: 'detail', resourceType: 'type:acme/deployments', definition: { kind: 'Deployment', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'deployments', label: 'Deployments' },
     tabs: [{ id: 'overview', label: 'Overview' }, { id: 'notes', label: 'Notes' }] },
   usePage: () => ({ scope: [{ role: 'connection', label: 'Connection', icon: 'server', text: 'West cluster' }], source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
     view: { tabs: { overview: { kind: 'overview', sections: [] }, notes: { kind: 'custom', content: 'Owner notes' } } } } }),

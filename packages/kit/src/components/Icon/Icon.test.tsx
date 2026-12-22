@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import * as examples from './Icon.examples';
-import { GLYPHS, type IconName } from './glyphs';
+import { GLYPHS, STROKE, type IconName } from './glyphs';
 import { Icon, type IconProps } from './Icon';
 
 const names = Object.keys(GLYPHS) as IconName[];
@@ -47,112 +47,30 @@ describe('Icon', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('draws at 16 unless it is told 12, 20 or 24, on the artboard of its glyph', () => {
+  it('draws at 16 unless it is told 12, 20 or 24, on the 24 artboard', () => {
     const { container, rerender } = render(<Icon name="refresh" />);
     expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '16');
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
-    rerender(<Icon name="box" size={12} />);
-    expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '12');
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
-    rerender(<Icon name="plus" size={20} />);
-    expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '20');
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
-    // The rail's glyph: 24 px, on the artboard of its glyph like the others.
-    rerender(<Icon name="box" size={24} />);
-    expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '24');
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
-  });
-
-  it('draws every per-kind glyph (G1) at the three sizes of the scale, on the 24 artboard', () => {
-    const kinds: IconName[] = [
-      'activity', 'arrow-up-wide-narrow', 'blocks', 'brick-wall', 'calendar-clock', 'clipboard-check', 'cpu', 'database', 'file-cog', 'gauge', 'globe', 'hard-drive',
-      'hard-drive-download', 'hourglass', 'key-round', 'layout-template', 'list-ordered', 'network', 'repeat', 'rocket', 'ruler', 'scaling', 'server-cog', 'settings-2',
-      'shield', 'shield-check', 'split', 'target', 'umbrella', 'waypoints',
-    ];
-    for (const name of kinds) {
-      for (const size of [12, 16, 20] as const) {
-        const { container, unmount } = render(<Icon name={name} size={size} />);
-        const svg = container.querySelector('svg');
-        expect(svg?.getAttribute('data-ov-glyph'), name).toBe(name);
-        expect(svg?.getAttribute('viewBox'), name).toBe('0 0 24 24');
-        expect(svg?.getAttribute('data-ov-size'), name).toBe(String(size));
-        const paths = [...container.querySelectorAll('path')];
-        expect(paths.length, name).toBe(GLYPHS[name].layers.length);
-        for (const path of paths) {
-          expect(path.getAttribute('d'), name).toMatch(/^M/);
-          expect(path.getAttribute('stroke'), name).toBe('currentColor');
-          expect(path.getAttribute('stroke-width'), name).toBe('2');
-        }
-
-        unmount();
-      }
+    for (const size of [12, 20, 24] as const) {
+      rerender(<Icon name="refresh" size={size} />);
+      expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', String(size));
+      expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
     }
   });
 
-  it('draws the six notification centre glyphs (O1b-2) at the three sizes of the scale, each on its own artboard', () => {
-    const centre: ReadonlyArray<readonly [IconName, 16 | 24]> = [['bell', 16], ['bell-off', 24], ['check-check', 24], ['list-filter', 24], ['trash', 16], ['undo', 16]];
-    for (const [name, box] of centre) {
-      for (const size of [12, 16, 20] as const) {
-        const { container, unmount } = render(<Icon name={name} size={size} />);
-        const svg = container.querySelector('svg');
-        expect(svg?.getAttribute('data-ov-glyph'), name).toBe(name);
-        expect(svg?.getAttribute('viewBox'), name).toBe(`0 0 ${box} ${box}`);
-        expect(svg?.getAttribute('data-ov-size'), name).toBe(String(size));
-        const paths = [...container.querySelectorAll('path')];
-        expect(paths.length, name).toBe(GLYPHS[name].layers.length);
-        for (const path of paths) {
-          expect(path.getAttribute('d'), name).toMatch(/^M/);
-        }
-
-        unmount();
+  it('draws every line of every glyph at the one stroke width, with round caps and joins', () => {
+    for (const name of names) {
+      const { container, unmount } = render(<Icon name={name} />);
+      expect(container.querySelector('svg')?.getAttribute('viewBox'), name).toBe('0 0 24 24');
+      const paths = container.querySelectorAll('path');
+      for (const [index, layer] of GLYPHS[name].layers.entries()) {
+        const stroked = layer.stroke !== undefined;
+        expect(paths[index]?.getAttribute('stroke-width'), name).toBe(stroked ? String(STROKE) : null);
+        expect(paths[index]?.getAttribute('stroke-linecap'), name).toBe(stroked ? 'round' : null);
+        expect(paths[index]?.getAttribute('stroke-linejoin'), name).toBe(stroked ? 'round' : null);
       }
+
+      unmount();
     }
-  });
-
-  it('draws the seven glyphs of G3 at the three sizes of the scale, each on its own artboard, the Int UI ones as one even-odd ink fill', () => {
-    const asked: ReadonlyArray<readonly [IconName, 16 | 24]> = [
-      ['circle-check', 24], ['external-link', 16], ['filter-x', 24], ['paste', 16], ['select-all', 24], ['triangle-alert', 16], ['whole-word', 24],
-    ];
-    for (const [name, box] of asked) {
-      for (const size of [12, 16, 20] as const) {
-        const { container, unmount } = render(<Icon name={name} size={size} />);
-        const svg = container.querySelector('svg');
-        expect(svg?.getAttribute('data-ov-glyph'), name).toBe(name);
-        expect(svg?.getAttribute('viewBox'), name).toBe(`0 0 ${box} ${box}`);
-        expect(svg?.getAttribute('data-ov-size'), name).toBe(String(size));
-        expect(container.querySelectorAll('path').length, name).toBe(1);
-        if (box === 16) {
-          expect(container.querySelector('path')?.getAttribute('fill-rule'), name).toBe('evenodd');
-        }
-
-        unmount();
-      }
-    }
-  });
-
-  it('draws the eleven glyphs of the shell (G2) at the three sizes of the scale, each on its own artboard, and the screen of the terminal and the gear with the paints of their artwork', () => {
-    const shell: ReadonlyArray<readonly [IconName, 16 | 24]> = [
-      ['beaker', 24], ['code', 24], ['package', 24], ['paintbrush', 24], ['power', 24], ['power-off', 24], ['puzzle', 24], ['rotate-ccw', 24], ['rotate-cw', 24], ['settings', 16], ['square-terminal', 16],
-    ];
-    for (const [name, box] of shell) {
-      for (const size of [12, 16, 20] as const) {
-        const { container, unmount } = render(<Icon name={name} size={size} />);
-        const svg = container.querySelector('svg');
-        expect(svg?.getAttribute('data-ov-glyph'), name).toBe(name);
-        expect(svg?.getAttribute('viewBox'), name).toBe(`0 0 ${box} ${box}`);
-        expect(svg?.getAttribute('data-ov-size'), name).toBe(String(size));
-        expect(container.querySelectorAll('path').length, name).toBe(GLYPHS[name].layers.length);
-        unmount();
-      }
-    }
-
-    const screen = render(<Icon name="square-terminal" />).container.querySelectorAll('path');
-    expect(screen[0]?.getAttribute('fill')).toBe('#43454A');
-    expect(screen[0]?.getAttribute('stroke')).toBe('currentColor');
-    expect(screen[1]?.getAttribute('stroke-width')).toBe('1.2');
-    const gear = render(<Icon name="settings" />).container.querySelector('path[fill-rule="evenodd"]');
-    expect(gear?.getAttribute('fill')).toBe('currentColor');
-    expect(gear?.getAttribute('stroke')).toBeNull();
   });
 
   it('names the glyph it draws, for the stylesheet and for tests', () => {
@@ -170,35 +88,33 @@ describe('Icon', () => {
     }
   });
 
-  it('paints ink with currentColor, a role through the stylesheet, and a literal colour as itself', () => {
-    const ink = render(<Icon name="close" />).container.querySelector('path');
+  it('paints ink with currentColor and a role through the stylesheet', () => {
+    const ink = render(<Icon name="settings" />).container.querySelector('path');
     expect(ink?.getAttribute('stroke')).toBe('currentColor');
     expect(ink?.getAttribute('fill')).toBe('none');
     expect(ink?.hasAttribute('data-ov-stroke')).toBe(false);
 
-    const chevron = render(<Icon name="chevron-down" />).container.querySelector('path');
-    expect(chevron?.getAttribute('data-ov-stroke')).toBe('chevron');
-    expect(chevron?.hasAttribute('stroke')).toBe(false);
-    expect(chevron?.getAttribute('fill')).toBe('none');
+    for (const [name, role] of [['chevron-down', 'chevron'], ['play', 'run']] as const) {
+      const path = render(<Icon name={name} />).container.querySelector('path');
+      expect(path?.getAttribute('data-ov-stroke'), name).toBe(role);
+      expect(path?.hasAttribute('stroke'), name).toBe(false);
+      expect(path?.getAttribute('fill'), name).toBe('none');
+    }
 
     const success = render(<Icon name="status-success" />).container.querySelectorAll('path');
     expect(success[0]?.getAttribute('data-ov-fill')).toBe('success');
+    expect(success[0]?.getAttribute('data-ov-stroke')).toBe('success');
     expect(success[0]?.hasAttribute('fill')).toBe(false);
     expect(success[1]?.getAttribute('stroke')).toBe('#FFFFFF');
-    expect(success[1]?.getAttribute('stroke-width')).toBe('2');
-    expect(success[1]?.getAttribute('stroke-linecap')).toBe('round');
-    expect(success[1]?.getAttribute('stroke-linejoin')).toBe('round');
 
-    const play = render(<Icon name="play" />).container.querySelector('path');
-    expect(play?.getAttribute('fill')).toBe('#253627');
-    expect(play?.getAttribute('data-ov-stroke')).toBe('success');
-  });
+    const screen = render(<Icon name="square-terminal" />).container.querySelectorAll('path');
+    expect(screen).toHaveLength(1);
+    expect(screen[0]?.getAttribute('fill')).toBe('none');
+    expect(screen[0]?.getAttribute('stroke')).toBe('currentColor');
 
-  it('keeps the even-odd rule of the artwork that needs it', () => {
-    const arrow = render(<Icon name="arrow-up" />).container.querySelector('path');
-    expect(arrow?.getAttribute('fill-rule')).toBe('evenodd');
-    const close = render(<Icon name="close" />).container.querySelector('path');
-    expect(close?.hasAttribute('fill-rule')).toBe(false);
+    const dot = render(<Icon name="dot" />).container.querySelector('path');
+    expect(dot?.getAttribute('fill')).toBe('currentColor');
+    expect(dot?.hasAttribute('stroke')).toBe(false);
   });
 
   it('passes data-* attributes through and nothing else', () => {

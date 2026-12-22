@@ -23,6 +23,12 @@ export type ShapeInput = {
   readonly budget?: number | undefined;
 };
 
+/** A stack or docked set the person opened: the originals that came out. A docked set's card is their owner. */
+export type GraphOpening = { readonly members: readonly string[]; readonly docked: boolean };
+
+/** The canvas's own input: what the person opened, by the card it opened from. `expanded` holds their ids. */
+export type OpenedInput = ShapeInput & { readonly openings?: ReadonlyMap<string, GraphOpening> | undefined };
+
 /** The drawing and its index back to the original flow. No synthetic id is a live target. */
 export type ShapedGraph = {
   readonly nodes: readonly CanvasNode[];
@@ -43,6 +49,21 @@ export type ShapedGraph = {
   readonly overflow: readonly string[];
   readonly groupForSummary: ReadonlyMap<string, string>;
 };
+
+/** For each opening, the originals that would fold if it were closed now, without docked rows of a stack. The selection and verdicts are not applied: they change without a new shape. */
+export type OpenedShape = ShapedGraph & { readonly refold?: ReadonlyMap<string, readonly string[]> | undefined };
+
+/** An opened budget card: what closing it would fold is known only once the budget has said which cards are drawn. */
+type Reopened = {
+  readonly id: string;
+  readonly leaves: readonly Item[];
+  readonly alone: readonly Item[];
+  readonly largest: number;
+  /** The places its own stacks save, and the places it then takes: a stack is one. */
+  readonly saved: number;
+  readonly units: number;
+};
+type Refold = { readonly openings: ReadonlyMap<string, GraphOpening>; readonly members: Map<string, string[]>; readonly families: Reopened[] };
 
 const DEFAULT_STACK_AT = 4;
 export const DRAW_LIMIT = 250;
@@ -413,10 +434,12 @@ function protectPaths(centre: Item, items: readonly Item[], links: Uint32Array, 
   }
 }
 
-function dock(items: readonly Item[], links: Uint32Array): void {
+/** Returns the opened cards that would have leaves docked were they not open. */
+function dock(items: readonly Item[], links: Uint32Array, refold: Refold | undefined): ReadonlySet<Item> {
+  const reopenable = new Set<Item>();
   for (const leaf of items) {
     const { fold, form } = leaf.sample;
-    if (leaf.parent !== NO_PARENT || leaf.pinned || leaf.opened || fold?.dock === false || (form !== undefined && form !== 'pill') || leaf.degree === 0) {
+    if (leaf.parent !== NO_PARENT || fold?.dock === false || (form !== undefined && form !== 'pill') || leaf.degree === 0) {
       continue;
     }
 
@@ -438,13 +461,53 @@ function dock(items: readonly Item[], links: Uint32Array): void {
     }
 
     if (owner.opened) {
+      reopenable.add(owner);
+      if (refold?.openings.get(owner.id)?.docked === true) {
+        const leaves = refold.members.get(owner.id);
+        if (leaves === undefined) {
+          refold.members.set(owner.id, [leaf.id]);
+        } else {
+          leaves.push(leaf.id);
+        }
+      }
+
       leaf.opened = true;
+      continue;
+    }
+
+    if (leaf.pinned || leaf.opened) {
       continue;
     }
 
     (owner.pills ??= []).push(leaf.id);
     absorb(owner, leaf);
     owner.docked += 1;
+  }
+
+  return reopenable;
+}
+
+/** A stack's opening folds the cohort it names, as large as it now is, whatever is open in it. A member with leaves of its own set open has other links and sits in another cohort: the opening's list finds it. */
+function reportStacks(refold: Refold, leaves: readonly Item[], family: Span, name: string, cohorts: ReadonlyMap<string, Span>, reopenable: ReadonlySet<Item>): void {
+  const prefix = `stack:${name}:`;
+  for (const [id, { members, docked }] of refold.openings) {
+    if (docked || !id.startsWith(prefix)) {
+      continue;
+    }
+
+    const named = cohorts.get(id);
+    const listed = new Set(members);
+    const found: Item[] = [];
+    for (let i = family.start; i < family.end; i += 1) {
+      const leaf = leaves[i]!;
+      if ((named !== undefined && i >= named.start && i < named.end) || (reopenable.has(leaf) && listed.has(leaf.id))) {
+        found.push(leaf);
+      }
+    }
+
+    if (found.length > 0 && found.length >= stackAtOf(found[0]!)) {
+      refold.members.set(id, found.map((leaf) => leaf.id));
+    }
   }
 }
 
@@ -634,7 +697,7 @@ function open(leaves: readonly Item[], span: Span): void {
   }
 }
 
-function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>, expanded: ShapeInput['expanded'], limit: number): Siblings {
+function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>, expanded: ShapeInput['expanded'], limit: number, refold: Refold | undefined, reopenable: ReadonlySet<Item>): Siblings {
   const leaves = siblings(items, links);
   const families: Family[] = [];
   const named: Array<{ key: string; name: string; family: Family; cohorts: Cohort[] | undefined }> = [];
@@ -705,6 +768,10 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
     family.id = cardId(`siblings:${name}`, reserved);
     if (leaves[family.start]!.frame?.outer === undefined && expanded?.has(family.id)) {
       open(leaves, family);
+      if (refold?.openings.has(family.id) === true) {
+        refold.families.push(reopened(family.id, leaves, family, links));
+      }
+
       continue;
     }
 
@@ -712,8 +779,10 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
       continue;
     }
 
+    const drawnIds = refold === undefined ? undefined : new Map<string, Span>();
     for (const cohort of cohorts.sort(byId)) {
       const id = cardId(`stack:${name}:${fingerprint(cohort.id)}`, reserved);
+      drawnIds?.set(id, cohort);
       if (leaves[cohort.start]!.frame?.outer === undefined && expanded?.has(id)) {
         open(leaves, cohort);
       } else if (cohort.stackable) {
@@ -728,9 +797,39 @@ function stackSiblings(items: Item[], links: Uint32Array, reserved: Set<string>,
         healthy.length = 0;
       }
     }
+
+    if (refold !== undefined && leaves[family.start]!.frame?.outer === undefined) {
+      reportStacks(refold, leaves, family, name, drawnIds!, reopenable);
+    }
   }
 
   return { leaves, families, links };
+}
+
+/** The family as closing its card would leave it: the cohorts that stack on their own, and all that the budget could put on one card. */
+function reopened(id: string, leaves: readonly Item[], family: Span, links: Uint32Array): Reopened {
+  const alone: Item[] = [];
+  let largest = 0;
+  let saved = 0;
+  for (let i = family.start, next = i; i < family.end; i = next) {
+    next = i + 1;
+    while (next < family.end && byLinks(leaves[i]!, leaves[next]!, links) === 0) {
+      next += 1;
+    }
+
+    const healthy = leaves.slice(i, next).filter((leaf) => !leaf.pinned);
+    if (next - i >= stackAtOf(leaves[i]!) && healthy.length > 1) {
+      for (const leaf of healthy) {
+        alone.push(leaf);
+      }
+
+      largest = Math.max(largest, healthy.length);
+      saved += healthy.length - 1;
+    }
+  }
+
+  const healthy = leaves.slice(family.start, family.end).filter((leaf) => !leaf.pinned);
+  return { id, leaves: healthy, alone, largest, saved, units: healthy.length - saved };
 }
 
 /** Only protection, not remembered expansion, can pull a member out of the outermost closed frame. */
@@ -835,8 +934,13 @@ function budgetSample(items: readonly Item[], leaves: readonly Item[], links: Ui
   return first;
 }
 
+type Candidate = { readonly id: string; readonly units: number; readonly largest: number };
+
+/** The order in which the budget folds families. */
+const byWorth = (a: Candidate, b: Candidate): number => b.largest - a.largest || b.units - a.units || byId(a, b);
+
 /** Relax matching side connections only within the same kind, tier, frame, spine parent and fold threshold. */
-function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, excess: number): number {
+function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, excess: number, refold: Refold | undefined): number {
   const candidates = [];
   for (const family of grouped.families) {
     const leaves: Item[] = [];
@@ -854,11 +958,27 @@ function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, e
 
     if (leaves.length > 1) {
       const id = family.id ?? cardId(`siblings:${fingerprint(familyKey(items, leaves[0]!))}`, reserved);
-      candidates.push({ id, leaves, largest });
+      candidates.push({ id, leaves, units: leaves.length, largest });
     }
   }
 
-  candidates.sort((a, b) => b.largest - a.largest || b.leaves.length - a.leaves.length || byId(a, b));
+  candidates.sort(byWorth);
+  // An opened family's turn comes where it would were its card closed: after the families worth more, with its own stacks already made.
+  for (const family of refold?.families ?? []) {
+    let over = excess - family.saved;
+    for (const candidate of candidates) {
+      if (byWorth(candidate, family) >= 0) {
+        break;
+      }
+
+      over -= candidate.units - 1;
+    }
+
+    if (over > 0 && family.units > 1) {
+      refold!.members.set(family.id, family.leaves.map((leaf) => leaf.id));
+    }
+  }
+
   for (const { id, leaves } of candidates) {
     // The enlarged card represents the whole family. Its id must open every absorbed cohort.
     stack(items, id, leaves, budgetSample(items, leaves, grouped.links));
@@ -871,7 +991,7 @@ function budgetStacks(items: Item[], grouped: Siblings, reserved: Set<string>, e
   return excess;
 }
 
-function budget(items: Item[], frames: ReadonlyMap<string, Frame>, grouped: Siblings, reserved: Set<string>, limit: number): void {
+function budget(items: Item[], frames: ReadonlyMap<string, Frame>, grouped: Siblings, reserved: Set<string>, limit: number, refold: Refold | undefined): void {
   let excess = -limit;
   for (const child of items) {
     if (child.into !== undefined) {
@@ -891,7 +1011,7 @@ function budget(items: Item[], frames: ReadonlyMap<string, Frame>, grouped: Sibl
 
   excess = budgetFrames(items, frames, reserved, excess);
   if (excess > 0) {
-    excess = budgetStacks(items, grouped, reserved, excess);
+    excess = budgetStacks(items, grouped, reserved, excess, refold);
   }
 
   if (excess > 0) {
@@ -1029,8 +1149,46 @@ function project(items: readonly Item[], originals: ReadonlyMap<string, Item>, f
   };
 }
 
+/** What shaping is told to keep open. */
+export function openedIds(openings: ReadonlyMap<string, GraphOpening>): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const [id, { members }] of openings) {
+    ids.add(id);
+    for (const member of members) {
+      ids.add(member);
+    }
+  }
+
+  return ids;
+}
+
+/** The openings left once `id` is closed. A docked set opened on a member would keep that member out of its stack, so closing a stack closes those too. */
+export function closeOpening(openings: ReadonlyMap<string, GraphOpening>, id: string): ReadonlyMap<string, GraphOpening> | undefined {
+  const closed = openings.get(id);
+  const next = new Map(openings);
+  next.delete(id);
+  if (closed?.docked === false) {
+    for (const member of closed.members) {
+      next.delete(member);
+    }
+  }
+
+  return next.size === 0 ? undefined : next;
+}
+
 /** Shape a flow without changing its input. The list uses the original objects and the returned ownership index. */
+export function shapeOpened(input: OpenedInput): OpenedShape {
+  const refold: Refold | undefined = input.openings === undefined ? undefined : { openings: input.openings, members: new Map(), families: [] };
+  const shaped = fold(input, refold);
+  return refold === undefined ? shaped : { ...shaped, refold: refold.members };
+}
+
+/** `shapeOpened` as a plugin has it: nothing is open by a card. */
 export function shapeGraph(input: ShapeInput): ShapedGraph {
+  return shapeOpened(input);
+}
+
+function fold(input: ShapeInput, refold: Refold | undefined): ShapedGraph {
   const nodes = ordered(input.nodes);
   const groups = orderedGroups(input.groups ?? []);
   const reserved = new Set<string>();
@@ -1046,16 +1204,23 @@ export function shapeGraph(input: ShapeInput): ShapedGraph {
   }
 
   const index = indexEdges(input, items, originals, reserved);
-  dock(items, index.links);
+  const reopenable = dock(items, index.links, refold);
   const requested = input.budget;
   const limit = requested !== undefined && Number.isFinite(requested) ? Math.max(0, Math.floor(requested)) : DRAW_LIMIT;
-  const grouped = stackSiblings(items, index.links, reserved, input.expanded, limit);
+  const grouped = stackSiblings(items, index.links, reserved, input.expanded, limit, refold, reopenable);
   if (groups.some((group) => group.collapsed === true)) {
     collapse(items, reserved);
   }
 
   if (nodes.length > limit) {
-    budget(items, frames, grouped, reserved, limit);
+    budget(items, frames, grouped, reserved, limit, refold);
+  }
+
+  // A family the budget has no need of still stacks what stacks on its own.
+  for (const family of refold?.families ?? []) {
+    if (!refold!.members.has(family.id)) {
+      refold!.members.set(family.id, family.alone.map((leaf) => leaf.id));
+    }
   }
 
   return project(items, originals, frames, index, nodes, groups);

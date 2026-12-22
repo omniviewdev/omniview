@@ -190,6 +190,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	}
 	record := recordFollow{key: key, mark: sourceReadWatermark{epoch: "", revision: 0}, touched: false}
 	if err = record.baseline(admitted, interest); err != nil {
+		interest.refuseDenied(err)
 		c.sources.releaseInterest(interest)
 		return nil, err
 	}
@@ -198,6 +199,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	go func() {
 		defer close(done)
 		if ended := followRecordChanges(loop, interest, &record, func() { changed(nil) }); loop.Err() == nil {
+			interest.refuseDenied(ended)
 			changed(ended)
 		}
 	}()
@@ -213,16 +215,15 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 
 // followRecordChanges reads the interest whenever its session says that something changed, and calls changed when the record at the address key has a new revision, appeared or is gone. The
 // first read that the session has synchronized is the baseline: what the record was is no change. A session that says it lost its place says the record may have changed, and the next read
-// is the baseline again. A follow of a point read holds no view, so its principal is asked again for the record before every read (readmitPoint): a follow that may no
-// longer read it ends. A follow of a collection read is admitted as it always was, when it opens. It returns the error that ended the interest, and nothing when its
-// context did.
+// is the baseline again. A follow holds no view, so its principal is asked again before every read (readmit): a follow that may no longer read what it follows ends.
+// It returns the error that ended the interest, and nothing when its context did.
 func followRecordChanges(ctx context.Context, interest *sourceInterest, follow *recordFollow, changed func()) error {
 	changes := interest.changes()
 	for {
 		if err := waitForRecord(ctx, interest, changes); err != nil {
 			return err
 		}
-		if err := interest.readmitPoint(); err != nil {
+		if err := interest.readmit(); err != nil {
 			return err
 		}
 		follow.touched = false
@@ -260,6 +261,10 @@ type recordFollow struct {
 func (f *recordFollow) baseline(ctx context.Context, interest *sourceInterest) error {
 	changes := interest.changes()
 	for {
+		// The wait for the source can be long: the follower is asked again before every read, this one included.
+		if err := interest.readmit(); err != nil {
+			return err
+		}
 		if err := interest.view(ctx, f.consume); err != nil {
 			return err
 		}

@@ -284,7 +284,7 @@ const (
 	AttrReportTraceIds = attribute.Key("omniview.report.trace_ids")
 	// AttrResourceID is string, class local. Note: legacy, object name.
 	AttrResourceID = attribute.Key("omniview.resource.id")
-	// AttrResourceKindSafe is enum, class technical. Note: Built-in resource category only. Custom and unknown kinds collapse to other.
+	// AttrResourceKindSafe is string, class technical. Note: Provider-declared telemetry alias only. Unknown types collapse to other.
 	AttrResourceKindSafe = attribute.Key("omniview.resource.kind")
 	// AttrResourceKindClass is enum, class technical. Note: contract key (plans/00 section 5).
 	AttrResourceKindClass = attribute.Key("omniview.resource.kind_class")
@@ -746,24 +746,6 @@ const (
 // ReportModeValues lists the values of omniview.report.mode.
 var ReportModeValues = []string{"retro", "record"}
 
-// Values of omniview.resource.kind.
-const (
-	ResourceKindSafePod         = "pod"
-	ResourceKindSafeDeployment  = "deployment"
-	ResourceKindSafeCronjob     = "cronjob"
-	ResourceKindSafeStatefulset = "statefulset"
-	ResourceKindSafeDaemonset   = "daemonset"
-	ResourceKindSafeReplicaset  = "replicaset"
-	ResourceKindSafeJob         = "job"
-	ResourceKindSafeService     = "service"
-	ResourceKindSafeNamespace   = "namespace"
-	ResourceKindSafeNode        = "node"
-	ResourceKindSafeOther       = "other"
-)
-
-// ResourceKindSafeValues lists the values of omniview.resource.kind.
-var ResourceKindSafeValues = []string{"pod", "deployment", "cronjob", "statefulset", "daemonset", "replicaset", "job", "service", "namespace", "node", "other"}
-
 // Values of omniview.resource.kind_class.
 const (
 	ResourceKindClassCore  = "core"
@@ -1150,7 +1132,6 @@ const (
 	SpanKubernetesConnectionRequest                                  = "kubernetes.connection.request"
 	SpanKubernetesConnectionResponse                                 = "kubernetes.connection.response"
 	SpanKubernetesConnectionRetry                                    = "kubernetes.connection.retry"
-	SpanKubernetesResourceRequest                                    = "kubernetes.resource.request"
 	SpanLogsCloseSession                                             = "logs.close_session"
 	SpanLogsCreateSession                                            = "logs.create_session"
 	SpanLogsGetSession                                               = "logs.get_session"
@@ -1419,6 +1400,7 @@ const (
 	SpanResourceLoadConnections                                      = "resource.load_connections"
 	SpanResourceMutate                                               = "resource.mutate"
 	SpanResourceNativeQuery                                          = "resource.native_query"
+	SpanResourceProviderRequest                                      = "resource.provider.request"
 	SpanResourceQueryOnce                                            = "resource.query_once"
 	SpanResourceRefreshConnectionMetadata                            = "resource.refresh_connection_metadata"
 	SpanResourceRemoveConnection                                     = "resource.remove_connection"
@@ -1578,7 +1560,6 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanKubernetesConnectionRequest:                                  {},
 	SpanKubernetesConnectionResponse:                                 {},
 	SpanKubernetesConnectionRetry:                                    {},
-	SpanKubernetesResourceRequest:                                    {AttrAttempt, AttrErrorType, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorCode, AttrOpName, AttrOutcome, AttrResourceKindSafe, AttrPluginIDSnake},
 	SpanLogsCloseSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
 	SpanLogsCreateSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
 	SpanLogsGetSession:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
@@ -1847,6 +1828,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanResourceLoadConnections:                                      {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceMutate:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
 	SpanResourceNativeQuery:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
+	SpanResourceProviderRequest:                                      {AttrAttempt, AttrErrorType, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorCode, AttrOpName, AttrOutcome, AttrResourceKindSafe, AttrPluginIDSnake},
 	SpanResourceQueryOnce:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanResourceRefreshConnectionMetadata:                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanResourceRemoveConnection:                                     {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
@@ -1896,7 +1878,7 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanToolsOnPluginStop:                                            {AttrErrorType, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanUIInteraction:                                                {AttrUIInteractionType, AttrUISurface, AttrUIMeasureSource, AttrSamplingReason},
 	SpanViewdataClose:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanViewdataOpen:                                                 {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrConnectionPresent, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrResourceTypeSnake},
+	SpanViewdataOpen:                                                 {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrConnectionPresent, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrReason, AttrResourceTypeSnake},
 	SpanViewdataRefresh:                                              {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanViewdataSync:                                                 {AttrAttempt, AttrErrorType, AttrErrorClassSnake, AttrHTTPResponseStatusCode, AttrErrorCode, AttrErrorGoType, AttrOutcome, AttrResourceKindSafe, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanViewdataVisible:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},

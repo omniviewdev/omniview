@@ -366,7 +366,7 @@ func TestEachBoundProcessHasOneGoroutineThatWaitsForItsBindAndEveryRetirementEnd
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel() // the manager's own retry gives up at once
 			pm.ctx = ctx
-			pm.HandlePluginCrash(credentialPluginID)
+			pm.reportCrash(credentialPluginID)
 		},
 		"a fatal source transport": func(pm *pluginManager, record *plugintypes.PluginRecord) {
 			pm.markFatalSourceTransport(credentialPluginID, record.Backend, func(commit func()) bool { commit(); return true })
@@ -581,7 +581,7 @@ func TestTheReportOfACrashOfAPluginWhoseLostBindIsBeingRecoveredIsNotASecondCras
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		f.pm.HandlePluginCrash(credentialPluginID)
+		f.pm.reportCrash(credentialPluginID)
 	}()
 	receive(t, reported, "the report of the crash, which is the crash that the host is recovering")
 
@@ -634,7 +634,7 @@ func TestAReportOfACrashThatIsDroppedAsTheReportOfALostBindChangesNothingOfThePl
 		f.pm.endCredential(credentialPluginID, lost)
 		requireStopsReturn(t, f.pm)
 
-		f.pm.HandlePluginCrash(credentialPluginID)
+		f.pm.reportCrash(credentialPluginID)
 
 		require.NoError(t, bound.extension.life.Err(), "the plugin's extension was retired by a report that was dropped")
 		require.Zero(t, bound.stops.Load(), "and so was its activity producer")
@@ -648,7 +648,7 @@ func TestAReportOfACrashThatIsDroppedAsTheReportOfALostBindChangesNothingOfThePl
 		f.exhaustAttempts()
 		bound := bindWhatTheCrashHandlerRetires(t, f.pm)
 
-		f.pm.HandlePluginCrash(credentialPluginID)
+		f.pm.reportCrash(credentialPluginID)
 
 		require.Error(t, bound.extension.life.Err(), "the plugin's extension is retired by the report of a crash")
 		require.EqualValues(t, 1, bound.stops.Load(), "and so is its activity producer")
@@ -660,7 +660,7 @@ func TestTheLossOfABindThatTheHostEndedAsPartOfACrashIsNotAnotherCrash(t *testin
 	f := newLostBindFixture(t)
 	f.exhaustAttempts()
 
-	f.pm.HandlePluginCrash(credentialPluginID)
+	f.pm.reportCrash(credentialPluginID)
 	f.fake.lose()
 	requireBindWatchers(t, f.pm, 0, "the goroutine that waited for the bind ended")
 	f.awaitHandOverEnded()
@@ -680,21 +680,29 @@ func TestACrashAndTheLossOfItsBindAtTheSameTimeAreOneRecovery(t *testing.T) {
 		release := f.holdLifecycle()
 		t.Cleanup(release)
 		start := make(chan struct{})
+		waiting, reported := make(chan struct{}), make(chan struct{})
+		f.pm.crashReported = func() { close(waiting) }
 		var wg sync.WaitGroup
-		wg.Add(2)
+		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
 			f.fake.lose()
 		}()
 		go func() {
-			defer wg.Done()
+			defer close(reported)
 			<-start
-			f.pm.HandlePluginCrash(credentialPluginID)
+			f.pm.reportCrash(credentialPluginID)
 		}()
 		close(start)
 		wg.Wait()
+		// The report either waits for the lifecycle lock or was dropped because the loss arrived first.
+		select {
+		case <-waiting:
+		case <-reported:
+		}
 		release()
+		receive(t, reported, "the report of the crash")
 
 		f.awaitEvent(EventCrashRecoveryFailed)
 		requireBindWatchers(t, f.pm, 0, "the goroutine that waited for the bind ended")

@@ -323,6 +323,17 @@ describe('GraphCanvas motion', () => {
     }
   });
 
+  it('keeps a quiet line quiet in the copy that draws it as it leaves', () => {
+    const nodes = [node('hub'), node('a'), node('b')];
+    const lines = [edge('a'), edge('b')];
+    const uses = { id: 'uses', from: 'a', to: 'b', role: 'reference', state: 'present' } as const;
+    const { rerender } = render(<GraphCanvas {...ready(nodes, [...lines, uses], { centreId: 'hub' })} animate />);
+    expect(drawing().querySelector('g[data-ov-id="uses"]')!.getAttribute('data-ov-quiet')).toBe('true');
+    rerender(<GraphCanvas {...ready(nodes, lines, { centreId: 'hub' })} animate />);
+    const copy = drawing().querySelector('[data-ov-outgoing][data-ov-art="edge"]')!;
+    expect(copy.matches('[data-ov-quiet="true"]') || copy.querySelector('[data-ov-quiet="true"]') !== null).toBe(true);
+  });
+
   it.each(['OS', 'app'] as const)('honors the %s gate when it changes during playback', async (gate) => {
     const { before, after } = liveBatch();
     const { rerender } = render(<GraphCanvas {...before} animate />);

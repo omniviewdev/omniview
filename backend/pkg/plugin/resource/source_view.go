@@ -821,7 +821,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 	// Envelope construction can fail on the delivery worker after Sync returned.
 	if v.syncParent.IsValid() {
 		ctx := trace.ContextWithSpanContext(context.Background(), v.syncParent)
-		_, span := startSourceSpan(ctx, telemetrykeys.SpanViewdataSync, v.session.pluginID, v.snapshotTarget.Type)
+		_, span := tracer.Start(ctx, telemetrykeys.SpanViewdataSync)
 		endSourceSpan(span, "SOURCE_SYNC_FAILED")
 	}
 	if v.ctrl != nil && v.ctrl.logger != nil {

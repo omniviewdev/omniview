@@ -196,6 +196,9 @@ function withGlyph(locator) {
   };
 }
 
+/** The colours a glyph is painted in, from its `fill|stroke` records. Which property carries a colour is the artwork's (the mock's status marks are filled shapes, the kit's are lines), so the colours are compared. */
+const glyphColours = (records) => [...new Set((records ?? []).flatMap((record) => record.split('|')).filter((value) => value !== 'none'))].sort();
+
 // ---- parity -------------------------------------------------------------------------------------------------------------------
 function readExtras(el, kinds) {
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -286,7 +289,7 @@ async function parity(page, where, vpName, engineName) {
 
         if ('glyph' in wantExtras) {
           tick(where, 'parity');
-          if (JSON.stringify(wantExtras.glyph) !== JSON.stringify(gotExtras.glyph)) fail('parity', where, `${where2}/extras.glyph`, `glyph paints: mock ${JSON.stringify(wantExtras.glyph)} kit ${JSON.stringify(gotExtras.glyph)}`);
+          if (JSON.stringify(glyphColours(wantExtras.glyph)) !== JSON.stringify(glyphColours(gotExtras.glyph))) fail('parity', where, `${where2}/extras.glyph`, `glyph paints: mock ${JSON.stringify(wantExtras.glyph)} kit ${JSON.stringify(gotExtras.glyph)}`);
           if (wantExtras.shapes !== gotExtras.shapes) report.notes.push(`${where} ${where2}: path/circle count mock ${wantExtras.shapes} kit ${gotExtras.shapes}`);
         }
 
@@ -533,7 +536,8 @@ async function themes(page, where, engineName) {
         const keys = ['color', 'bg', 'image', 'border', ...(state === 'focus' ? ['outline'] : []), 'icon', 'glyph'];
         for (const k of keys) {
           tick(themeWhere, 'themes');
-          if (JSON.stringify(want[k]) !== JSON.stringify(got[k])) fail('themes', where, `${themeId} ${id}/${state} ${k}`, `${k}: mock ${JSON.stringify(want[k])} kit ${JSON.stringify(got[k])}`);
+          const read = (value) => (k === 'glyph' ? glyphColours(value) : value);
+          if (JSON.stringify(read(want[k])) !== JSON.stringify(read(got[k]))) fail('themes', where, `${themeId} ${id}/${state} ${k}`, `${k}: mock ${JSON.stringify(want[k])} kit ${JSON.stringify(got[k])}`);
         }
       }
     }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { GLYPHS, type GlyphPaint, type IconName } from './glyphs';
+import { GLYPHS, STROKE, type GlyphPaint, type IconName } from './glyphs';
 import styles from './Icon.module.css';
 
 /** The sizes of the closed icon scale, in pixels: 16 is the glyph beside text, 12 the one inside a header, a path or a chevron, 20 the one in a toolbar button's face, 24 the one on the rail. */
@@ -14,18 +14,14 @@ export type IconProps = {
   readonly motion?: 'spin' | 'pulse' | undefined;
 } & DataAttributes;
 
-/** The paint a presentation attribute carries: ink is the text colour of the context, a literal is part of the artwork; a role is the stylesheet's. Kit-internal (not exported from the package): a part that draws a glyph as a node does, as `Icon` does. */
+/** The paint a presentation attribute carries: ink is the text colour of the context; a literal is part of the artwork; a role is the stylesheet's. Kit-internal (not exported from the package): a part that draws a glyph as a node does, as `Icon` does. */
 export function attributePaint(paint: GlyphPaint | undefined): string | undefined {
-  if (paint === undefined) {
-    return undefined;
-  }
-
-  return paint === 'ink' ? 'currentColor' : paint.startsWith('#') ? paint : undefined;
+  return paint === 'ink' ? 'currentColor' : paint?.startsWith('#') ? paint : undefined;
 }
 
 /** The role a stylesheet rule resolves to a theme token. Kit-internal, with `attributePaint`. */
 export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
-  return paint === undefined || paint === 'ink' || paint.startsWith('#') ? undefined : paint;
+  return paint === 'ink' || paint?.startsWith('#') ? undefined : paint;
 }
 
 // A zero-duration pulse also finishes. Re-enabling motion must not announce the same observation twice.
@@ -57,10 +53,9 @@ export function Icon({ name, size = 16, motion, ...rest }: IconProps) {
       data-ov-fill={rolePaint(layer.fill)}
       stroke={attributePaint(layer.stroke)}
       data-ov-stroke={rolePaint(layer.stroke)}
-      strokeWidth={layer.width}
+      strokeWidth={layer.stroke === undefined ? undefined : STROKE}
       strokeLinecap={layer.cap}
       strokeLinejoin={layer.join}
-      fillRule={layer.evenodd === true ? 'evenodd' : undefined}
     />
   ));
   return (

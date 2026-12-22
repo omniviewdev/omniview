@@ -13,6 +13,7 @@ func coverageSpec() spec {
 		label: "Read how far the history can be trusted",
 		description: "Say how far the recorded history of some connections can be trusted: since when each population was observed, and when it was not. " +
 			"An answer that lacks what you expect may be empty because nobody was looking.",
+		keywords:  []string{"coverage", "gaps", wordHistory, "observed", "trust"},
 		operation: graphquery.OperationCoverage,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argConnections: connectionsSchema("The connections to read, at least one. The first is the one the call is about: a session that may not read it is refused. " +

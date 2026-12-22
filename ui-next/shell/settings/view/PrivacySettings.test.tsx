@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadMarkdown } from '../../../testing/markdown';
 import { mount, settle, teardown, type Mounted } from '../testing';
 import { PrivacyActionsContext, type PrivacyActions } from './privacyActions';
 import { effectiveLevelOf, LevelReaderContext, type EffectiveLevel, type LevelReader } from './telemetryLevel';
@@ -8,6 +9,8 @@ import { effectiveLevelOf, LevelReaderContext, type EffectiveLevel, type LevelRe
 // The Privacy & Diagnostics page over the real session and form, with a host in memory and a level reader the test drives: the first read and the
 // `telemetry/level` events the host publishes after it.
 
+// The catalogue sheet draws Markdown.
+beforeAll(loadMarkdown);
 afterEach(teardown);
 
 function fakeReader(first: EffectiveLevel | undefined) {

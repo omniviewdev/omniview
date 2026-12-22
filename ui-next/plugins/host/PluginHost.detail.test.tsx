@@ -66,6 +66,7 @@ const sourceOf = (name: string): DetailSource => {
 
 const sprocketPage: DetailPageV1 = {
   kind: 'detail',
+  resourceType: 'type:acme/sprockets',
   definition: {
     kind: 'Sprocket',
     tile: { icon: 'box' },

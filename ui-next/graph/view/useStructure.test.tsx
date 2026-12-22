@@ -31,16 +31,16 @@ describe('the canvas a structure binding gives', () => {
     expect(result.current.canvas.groups).toEqual(closed);
   });
 
-  it('gives the layout alone in rings, and for a flow that has no drawing yet', () => {
+  it('starts in Structure, and gives the layout alone for a flow that has no drawing yet and in rings', () => {
     const { result } = renderHook(() => {
       const binding = useStructure('query');
       return { binding, undrawn: useStructureCanvas(binding, undefined), drawn: useStructureCanvas(binding, drawing) };
     });
-    expect(result.current.drawn).toEqual({ layout: 'rings', viewToggle: 'external' });
-    act(() => {
-      result.current.binding.structure.onLayoutChange('flow');
-    });
     expect(result.current.undrawn).toEqual({ layout: 'flow', viewToggle: 'external' });
     expect(result.current.drawn.groups).toBe(frames);
+    act(() => {
+      result.current.binding.structure.onLayoutChange('rings');
+    });
+    expect(result.current.drawn).toEqual({ layout: 'rings', viewToggle: 'external' });
   });
 });

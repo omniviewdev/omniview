@@ -193,6 +193,34 @@ type pluginTarget struct {
 	metric *pluginMetricDecl
 }
 
+func (in *frontendBatch) loadedDeclarations(id string) *pluginDecls {
+	if in.pluginDecls == nil || !frontendIDPattern.MatchString(id) {
+		return nil
+	}
+	if decls, seen := in.pluginSeen[id]; seen {
+		return decls
+	}
+	decls := in.pluginDecls(id)
+	if in.pluginSeen == nil {
+		in.pluginSeen = map[string]*pluginDecls{}
+	}
+	in.pluginSeen[id] = decls
+	return decls
+}
+
+// A page can call the binding directly. Only a running provider's manifest
+// can authorize an alias; never infer a category from the native type.
+func (in *frontendBatch) declaredSourceKind(r *frontendRecord) bool {
+	id, _ := r.Attrs["plugin_id"].(string)
+	kind, _ := r.Attrs["omniview.resource.kind"].(string)
+	decls := in.loadedDeclarations(id)
+	if decls == nil || decls.spans["source_view.sync"] == nil {
+		return false
+	}
+	_, ok := decls.spans["source_view.sync"].attrs["plugin.resource.kind"].values[kind]
+	return ok
+}
+
 // pluginRecordTarget finds the declaration of a plugin.<id>.<name> record of the given kind in a
 // loaded plugin's manifest. The id is the segment after plugin., which has no dot, so no
 // two plugins' names collide. ok is false when the id is not loaded or does not declare the name.
@@ -202,14 +230,7 @@ func (in *frontendBatch) pluginRecordTarget(sig registry.Signal, name string) (p
 	if !found || id == "" || rel == "" || in.pluginDecls == nil {
 		return noPluginTarget, false
 	}
-	decls, seen := in.pluginSeen[id]
-	if !seen {
-		decls = in.pluginDecls(id)
-		if in.pluginSeen == nil {
-			in.pluginSeen = map[string]*pluginDecls{}
-		}
-		in.pluginSeen[id] = decls
-	}
+	decls := in.loadedDeclarations(id)
 	if decls == nil {
 		return noPluginTarget, false
 	}

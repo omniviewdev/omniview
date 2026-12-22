@@ -36,7 +36,9 @@ describe('flow cards', () => {
     expect(drawn.textContent).toMatch(/….*4x7b2$/u);
     expect(drawn.querySelector('[data-ov-glyph="status-warning"]')).not.toBeNull();
     rerender(<FlowCard {...props} zoom="overview" />);
-    expect(drawn.childNodes).toHaveLength(0);
+    // The block keeps only the glyph of its verdict.
+    expect(drawn.textContent).toBe('');
+    expect(drawn.querySelector('[data-ov-glyph="status-warning"]')).not.toBeNull();
     expect(drawn.getAttribute('aria-label')).toBe(spoken);
     expect(drawn.getAttribute('style')).toBe(placement);
   });
@@ -121,5 +123,90 @@ describe('flow cards', () => {
     rerender(<FlowCard node={node} zoom="full" inGap onImageError={onImageError} />);
     expect(drawn.querySelector('[data-ov-glyph="clock"]')).toBeNull();
     expect(drawn.getAttribute('aria-label')).toContain('Last seen');
+  });
+});
+
+describe('what a card says at a glance', () => {
+  const overview = (node: GraphSceneNode) => render(<FlowCard node={node} zoom="overview" onImageError={vi.fn()} />).container.querySelector('[data-ov-id]')!;
+
+  it('fills a block of the overview only by a verdict, and marks a failing or attention one with its glyph', () => {
+    for (const [change, tone, glyph] of [
+      [{}, null, null],
+      [{ activity: 'healthy' }, 'healthy', null],
+      [{ status: { role: 'running', label: 'Running' } }, null, null],
+      [{ activity: 'attention' }, 'attention', 'status-warning'],
+      [{ activity: 'healthy', status: { role: 'error', label: 'Crashed' } }, 'error', 'status-error'],
+    ] as const) {
+      const block = overview({ ...card, ...change });
+      expect(block.getAttribute('data-ov-tone')).toBe(tone);
+      expect(block.querySelector('[data-ov-part="alarm"] [data-ov-glyph]')?.getAttribute('data-ov-glyph') ?? null).toBe(glyph);
+    }
+  });
+
+  it('puts the reason first on the second line and leaves the sublabel last', () => {
+    const { container } = render(<FlowCard node={{ ...card, reason: 'Restarting · 14 restarts', sublabel: 'shop', fullSublabel: 'shop' }} zoom="full" onImageError={vi.fn()} />);
+    expect(container.textContent).toContain('Restarting · 14 restarts · Worker · East · shop');
+    expect(screen.getByRole('img', { name: /Restarting · 14 restarts · Worker · East · shop/ })).toBeTruthy();
+  });
+
+  it('says a reason once where the card already says it, on the line and aloud', () => {
+    const { container } = render(<FlowCard node={{ ...card, reason: 'Last known · 3/3 ready', stateLabel: 'Last known · 3/3 ready' }} zoom="full" onImageError={vi.fn()} />);
+    expect(screen.getByRole('img').getAttribute('aria-label')!.split('Last known · 3/3 ready')).toHaveLength(2);
+    expect(container.textContent).toContain('Last known · 3/3 ready');
+  });
+
+  it('keeps the name of a drawn frame aloud and leaves it off the line', () => {
+    const { container } = render(<FlowCard node={card} framed zoom="full" onImageError={vi.fn()} />);
+    expect(container.textContent).not.toContain('East');
+    expect(screen.getByRole('img', { name: /East/ })).toBeTruthy();
+  });
+
+  it('says how many of the affected are of how many, and how many were observed when not all were', () => {
+    const node = (affected: number, observed: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: affected === 0 ? 'healthy' as const : 'error' as const, affected, observed, total: 12 } });
+    const { container, rerender } = render(<FlowCard node={node(3, 12)} zoom="full" onImageError={vi.fn()} />);
+    const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
+    expect(count().textContent).toBe('3 of 12');
+    expect(count().querySelector('[data-ov-glyph="eye-off"]')).toBeNull();
+    rerender(<FlowCard node={node(0, 3)} zoom="full" onImageError={vi.fn()} />);
+    // The total and a mark that not all were seen: the words would cut the stack's name and status.
+    expect(count().textContent).toBe('12');
+    expect(count().querySelector('[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(count().getAttribute('data-ov-tip')).toBe('0 of 12 not healthy, 3 of 12 observed');
+    expect(screen.getByRole('img', { name: /3 of 12 observed/ })).toBeTruthy();
+  });
+
+  it('claims no health for a stack whose members do not all have that verdict', () => {
+    render(<FlowCard node={{ ...folded('stack', [member(0), member(1)]), rollup: { affected: 0, observed: 5, total: 5 } }} zoom="full" onImageError={vi.fn()} />);
+    const stack = screen.getByRole('img', { name: /0 of 5 with problems/ });
+    expect(stack.getAttribute('aria-label')).not.toMatch(/healthy|observed/i);
+    expect(stack.querySelector('[data-ov-part="status-rollup"]')!.textContent).toBe('5');
+    expect(stack.querySelector('[data-ov-glyph="status-success"]')).toBeNull();
+  });
+
+  it('says a member’s reason in the tip of its square', () => {
+    const { container } = render(<FlowCard node={folded('stack', [{ ...member(0, 'error'), reason: 'Cannot reach replica' }])} zoom="full" onImageError={vi.fn()} />);
+    expect(container.querySelector('[data-ov-member]')!.getAttribute('data-ov-tip')).toContain('Cannot reach replica');
+  });
+
+  it('counts a stack with nothing affected plainly, and otherwise names the number affected beside the glyph', () => {
+    const node = (affected: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: affected === 0 ? 'healthy' as const : 'error' as const, affected, observed: 12, total: 12 } });
+    const { container, rerender } = render(<FlowCard node={node(0)} zoom="full" onImageError={vi.fn()} />);
+    const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
+    expect(count().textContent).toBe('12');
+    expect(count().querySelector('[data-ov-glyph]')).toBeNull();
+    expect(screen.getByRole('img', { name: /0 of 12 not healthy/ })).toBeTruthy();
+    rerender(<FlowCard node={node(3)} zoom="full" onImageError={vi.fn()} />);
+    expect(count().textContent).toBe('3 of 12');
+    expect(count().querySelector('[data-ov-glyph="status-error"]')).not.toBeNull();
+    expect(screen.getByRole('img', { name: /3 of 12 not healthy/ })).toBeTruthy();
+  });
+
+  it('leaves the second line without a tip of its own when the card has a hover card', () => {
+    const node: GraphSceneNode = { ...card, reason: 'Store unreachable', status: { role: 'error', label: 'Failed' } };
+    const { container, rerender } = render(<FlowCard node={node} zoom="full" onImageError={vi.fn()} />);
+    const tips = () => [...container.querySelectorAll('[data-ov-part="status"], [data-ov-part="status"] ~ span')].map((each) => each.getAttribute('data-ov-tip'));
+    expect(tips()).toEqual(['Failed', 'Store unreachable · Worker · East']);
+    rerender(<FlowCard node={node} zoom="full" hover onImageError={vi.fn()} />);
+    expect(tips()).toEqual([null, null]);
   });
 });

@@ -47,6 +47,8 @@ export type InstallOptions<B extends Record<string, unknown>> = {
   readonly resolvePlugin?: (scriptUrl: string) => string | undefined;
   /** The plugin whose code is executing now, from the host's placement/loader bookkeeping. */
   readonly currentPlugin?: () => string | undefined;
+  /** Only aliases declared by the loaded provider; never record native type keys. */
+  readonly sourceTelemetryKind?: (pluginId: string, resourceType: string) => string | undefined;
   readonly onError?: (report: ErrorReport) => void;
   /** Services not wrapped. Default: the telemetry and diagnostics bindings themselves. */
   readonly exclude?: readonly string[];
@@ -208,6 +210,7 @@ export function installUiTelemetry<B extends Record<string, unknown>>(opts: Inst
 
   const runtimeRecorder = adaptRuntimeSpans({
     recorder, contexts, ids, enabled: on, currentPlugin: opts.currentPlugin, tracer: tracerOptions,
+    sourceTelemetryKind: opts.sourceTelemetryKind,
     retainInteraction: (parent) => {
       interactions.retainOnError(parent);
     },

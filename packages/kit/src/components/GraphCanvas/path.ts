@@ -144,6 +144,33 @@ function measure(path: GraphScenePath): Measurement {
   return result;
 }
 
+/** The least and the greatest value that one coordinate of a cubic takes on the painted line. Its controls can lie several times further out. */
+export function cubicRange(a: number, b: number, c: number, d: number): readonly [number, number] {
+  let low = a < d ? a : d;
+  let high = a < d ? d : a;
+  if (b >= low && b <= high && c >= low && c <= high) {
+    return [low, high];
+  }
+
+  // The derivative over three: p t² + 2 q t + r.
+  const p = d - a + 3 * (b - c);
+  const q = a - 2 * b + c;
+  const r = b - a;
+  const root = Math.sqrt(Math.max(0, q * q - p * r));
+  // The stable pair of roots: neither subtracts two numbers of one size.
+  const sum = q < 0 ? root - q : -root - q;
+  for (const t of [sum / p, r / sum]) {
+    if (t > 0 && t < 1) {
+      const s = 1 - t;
+      const value = s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
+      low = value < low ? value : low;
+      high = value > high ? value : high;
+    }
+  }
+
+  return [low, high];
+}
+
 /** Endpoints and samples along the painted line, in order, for picking. */
 export function pathPolyline(path: GraphScenePath): readonly GraphPoint[] {
   return path.points.length <= 2 ? path.points : measure(path).points;

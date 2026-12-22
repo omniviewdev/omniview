@@ -114,6 +114,13 @@ func ingestFlushed(t *testing.T, rig *ingestRig, pods scriptedSourceOpen, marker
 	return ingestUpdatesOf(rig.sink, "pods")
 }
 
+// ingestPassReported returns once the pass that listed the pods has logged what it left out. A source logs that after the
+// sink has taken the end of the listing, and before the pass that sends a later change.
+func ingestPassReported(t *testing.T, rig *ingestRig, pods scriptedSourceOpen) {
+	t.Helper()
+	ingestFlushed(t, rig, pods, ingestPod(pods, "marker", nil, nil))
+}
+
 func TestIngestRecordsEachLabelAsTheDeclarationOfItsPluginAllows(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	rig.provider.declare("pods", ingestPodFacts(), &resourcev2.HistoryPolicy{Sensitive: false, WithholdLabelValues: []string{"owner", "*-hash"}})

@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -440,7 +441,7 @@ func TestHostTextNamesOnlyToolsOfTheCatalog(t *testing.T) {
 	}}}, quietDevServers{}, nil).MCPTools()
 	unlinked := devtools.New(devPlugins{}, quietDevServers{}, nil).MCPTools()
 
-	names := func(families ...actions.HostFamily) []string {
+	names := func(families ...toolcatalog.HostTools) []string {
 		catalog, _ := hostCatalog(families)
 		var out []string
 		for _, tool := range catalog {

@@ -5,6 +5,7 @@ import { typeDetailsOf, whenText, type Say } from '../core/present';
 import { GRAPH_KIT } from '../kit';
 import { subjectKey } from '../route';
 import { dimensionLabel, endReasonWord, HISTORY, INSPECTOR, LANDMARK } from '../words';
+import type { DetailsPaneProps } from './GraphPage';
 import styles from './Page.module.css';
 import { RecordedFacts } from './RecordedFacts';
 import { Screen } from './States';
@@ -126,10 +127,10 @@ function Version({ model, state, say, timeZone, detail }: Props & { readonly det
   );
 }
 
-export function VersionPane({ model, state, say, timeZone }: Props) {
+export function VersionPane({ model, state, say, timeZone, pane }: Props & { readonly pane: DetailsPaneProps }) {
   const { selected } = state.history;
   return (
-    <aside className={styles.details} aria-label={LANDMARK.version}>
+    <aside {...pane} className={styles.details} aria-label={LANDMARK.version}>
       {selected === undefined ? <EmptyState compact icon="history" title={HISTORY.pane.empty} /> : <Version model={model} state={state} say={say} timeZone={timeZone} detail={selected} />}
     </aside>
   );

@@ -306,6 +306,7 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
               const canExpand = row.hidden !== 0 && onExpand !== undefined;
               const canOpen = node.live === true && onActivate !== undefined;
+              const state = row.reason === undefined ? row.state : `${row.state} · ${row.reason}`;
               // The focused command if the row still has it; its name otherwise.
               const here = tracked && targetEdgeId === undefined && node.id === targetId;
               const nameTarget = here && (targetAction === undefined || (targetAction === 'open' ? !canOpen : !canExpand));
@@ -338,9 +339,9 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                   <td>{row.kind}</td>
                   {grouped ? <td id={groupId}>{row.group ?? ''}</td> : null}
                   <td>
-                    {node.activity === undefined ? row.state : (
+                    {node.activity === undefined ? state : (
                       <Status role={node.activity} motion={time === 'live' && node.state === 'present' && index <= limit ? 'auto' : 'still'}>
-                        {row.state}
+                        {state}
                       </Status>
                     )}
                     {row.mark === undefined ? null : ` · ${row.mark}`}

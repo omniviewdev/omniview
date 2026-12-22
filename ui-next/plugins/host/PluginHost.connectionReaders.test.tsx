@@ -46,6 +46,7 @@ const racks: ScopeDimensionV1 = { dimension: 'rack', label: 'Racks', icon: 'laye
 const Body: CustomPageV1['Body'] = () => null;
 const detail = (facets: readonly string[]): DetailPageV1 => ({
   kind: 'detail',
+  resourceType: 'type:acme/widgets',
   definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name', facets: [...facets] }, tabs: [{ id: 'overview', label: 'Overview' }] },
   usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
 });

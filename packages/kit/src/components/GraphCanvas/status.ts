@@ -3,7 +3,7 @@ import type { GraphModel } from './model';
 import type { ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole } from './types';
 
-type Rollup = { readonly role: StatusRole; readonly affected: number; readonly total: number };
+type Rollup = { readonly role?: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
 type Failures = { readonly role: StatusRole; readonly count: number };
 type EdgeStatus = NonNullable<CanvasEdge['status']>;
 
@@ -57,6 +57,9 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     const stack = !shaped.groupForSummary.has(id);
     let total = 0;
     let affected = 0;
+    let observed = 0;
+    let judged = 0;
+    let worded = false;
     let role: StatusRole | undefined;
     for (const member of members) {
       if (stack && leaves?.has(member)) {
@@ -64,8 +67,17 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       }
 
       total += 1;
-      const known = nodeStatus(model.byId.get(member)!)?.role;
+      const node = model.byId.get(member)!;
+      // Seen now, with or without a verdict of its own.
+      if (node.state === 'present') {
+        observed += 1;
+      }
+
+      const status = nodeStatus(node);
+      worded ||= status !== undefined;
+      const known = status?.role;
       if (known !== undefined) {
+        judged += 1;
         role = worse(role, known);
         // A member that runs, waits, is stopped or only informs is no fault: only a problem is counted, as the failures below a card are.
         if (known === 'attention' || known === 'error') {
@@ -74,8 +86,11 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       }
     }
 
-    if (role !== undefined) {
-      rollups.set(id, { role, affected, total });
+    // With no status at all, as with live status off, the fold has nothing to say of its members.
+    if (worded && (role !== undefined || observed < total)) {
+      // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
+      const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
+      rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, observed, total });
     }
   }
 
@@ -369,6 +384,7 @@ export function graphStatus(originals: GraphModel, shaped?: ShapedGraph, spine: 
   const originalEdges = facts ?? new Map<string, EdgeStatus>();
   const leaves = stackLeaves(shaped);
   const rollups = hasNode && shaped !== undefined && shaped.members.size > 0 ? rollupsOf(originals, shaped, leaves) : new Map<string, Rollup>();
+
   const failures = hasFailure && originals.edges.length > 0 && spine.length > 0 ? failuresOf(originals, shaped, spine, ink, originalEdges) : new Map<string, Failures>();
   return { rollups, failures, originalEdges, edges: bundleStatuses(originals, shaped, originalEdges), stackLeaves: leaves };
 }

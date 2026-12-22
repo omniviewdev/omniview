@@ -271,6 +271,8 @@ export type GraphModel = {
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
+  /** The person's choice about the details pane of the view that is shown (History keeps its own); until they make one the page decides. */
+  readonly setDetails: (details: 'open' | 'closed') => void;
   /** How the graph is shown: drawn, or as the list that is its text alternative. */
   readonly setDisplay: (display: UiState['display']) => void;
   /**
@@ -354,7 +356,7 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', links: 'strong', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', links: 'strong', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, details: undefined, historyDetails: undefined, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE, resultView: 'auto' });
 
 /** What a statement tab that is not open keeps of its last run: in the page only, never in the memory of the tab. */
 type Parked = {
@@ -382,6 +384,8 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       hiddenKinds: isStrings(memory.hiddenKinds) ? memory.hiddenKinds : [],
       hiddenRelationships: isStrings(memory.hiddenRelationships) ? memory.hiddenRelationships : [],
       showRemoved: memory.showRemoved !== false,
+      details: memory.details === 'open' || memory.details === 'closed' ? memory.details : undefined,
+      historyDetails: memory.historyDetails === 'open' || memory.historyDetails === 'closed' ? memory.historyDetails : undefined,
       axisHidden: memory.axisHidden === true,
       zone: memory.zone === 'utc' ? 'utc' : 'local',
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
@@ -3467,6 +3471,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     },
     setShowRemoved: (show) => {
       press((held) => ({ ...held, showRemoved: show }));
+    },
+    setDetails: (details) => {
+      press((held) => (request.view === 'history' ? { ...held, historyDetails: details } : { ...held, details }));
     },
     setAxisHidden: (hidden) => {
       press((held) => ({ ...held, axisHidden: hidden }));
