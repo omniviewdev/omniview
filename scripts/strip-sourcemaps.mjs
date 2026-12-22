@@ -3,14 +3,17 @@
 //   node scripts/strip-sourcemaps.mjs [--dir <build output>] [--keep <directory>]     exit 0 when no *.map file is left in the output, 1 otherwise
 //
 // The production ui-next build writes hidden source maps (vite.config.ts: `sourcemap: 'hidden'`: the maps exist, the bundles do not point at them). This step moves each *.map file out of the
-// output into the keep directory (default `<dir>-sourcemaps`, ignored by git), then checks that none is left and that no bundle still carries a sourceMappingURL comment.
+// output into the keep directory (default `<dir>-sourcemaps`, ignored by git) and removes the comment that ends a bundle and names a map (a dependency's prebuilt worker, copied as it is, has one),
+// then checks that no map is left and that no bundle still carries a sourceMappingURL comment.
 // Nothing uploads the kept maps. A release workflow that uploads build artifacts may add that directory as a private artifact.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BUNDLE = /\.(?:m?js|cjs|css)$/;
 const MAP_COMMENT = /^\s*(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/m;
+// Only the comment that ends the file points a browser at a map: code that writes one (the TypeScript emitter in ts.worker) holds the same words further up.
+const TRAILING_MAP_COMMENT = /(^|\n)[ \t]*(?:\/\/[#@][ \t]*sourceMappingURL=[^\n]*|\/\*[#@][ \t]*sourceMappingURL=[^\n]*?\*\/)\s*$/;
 
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -20,14 +23,19 @@ function* walk(dir) {
   }
 }
 
-/** Moves every *.map out of `dir` into `keep`. Returns the problems left in `dir`, one line each. */
+/** Moves every *.map out of `dir` into `keep` and unlinks the bundles from their maps. Returns the problems left in `dir`, one line each. */
 export function stripSourceMaps(dir, keep) {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return [`${dir}: build output directory is missing`];
   for (const file of [...walk(dir)]) {
-    if (!file.endsWith('.map')) continue;
-    const target = path.join(keep, path.relative(dir, file));
-    mkdirSync(path.dirname(target), { recursive: true });
-    renameSync(file, target);
+    if (file.endsWith('.map')) {
+      const target = path.join(keep, path.relative(dir, file));
+      mkdirSync(path.dirname(target), { recursive: true });
+      renameSync(file, target);
+    } else if (BUNDLE.test(file)) {
+      const source = readFileSync(file, 'utf8');
+      const unlinked = source.replace(TRAILING_MAP_COMMENT, '$1');
+      if (unlinked !== source) writeFileSync(file, unlinked);
+    }
   }
   return checkNoSourceMaps(dir);
 }
