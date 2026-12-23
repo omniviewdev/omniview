@@ -2,9 +2,12 @@ package resource
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -15,8 +18,14 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// maxReadNodes is the most values of a body that are looked at to clear the reads of one fix.
-const maxReadNodes = 10_000
+const (
+	// maxReadNodes is the most values that are looked at to clear the reads of one fix.
+	maxReadNodes = 10_000
+	// maxReadDocuments is how many documents held in strings may lie inside one another.
+	maxReadDocuments = 2
+	// minEncodedBytes is the shortest text that is read as base64.
+	minEncodedBytes = 8
+)
 
 // clearedCalls is what the fixes of a subject would call, less the params of those that may read a secret, which are
 // forbidden. subject is the one that was judged, held as it was judged.
@@ -45,96 +54,264 @@ func clearedCalls(ctx context.Context, subject checks.Subject, offer checks.Judg
 		if call.Reason != "" {
 			continue
 		}
-		if secret, _ := mayReadSecret(call.Reads, body, offer.Bind); secret {
+		if secret, _ := mayReadSecret(call.Reads, subject.Facts, body, offer.Bind); secret {
 			call.Params, call.Rollback, call.Reason = nil, nil, check.ReasonForbidden
 		}
 	}
 	return offer.Calls
 }
 
-// mayReadSecret says a param of a fix may hold a secret, from what the params read, and how many values of the body it
-// looked at. What cannot be told or looked at whole counts as a secret.
-func mayReadSecret(reads eval.ParamReads, body func() (resourcev2.Value, error), bindings map[string]check.Binding) (bool, int) {
+// mayReadSecret says a param of a fix may hold a secret, from what the params read, and how many values it looked at.
+// What cannot be told, looked up or looked at whole counts as a secret.
+func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (resourcev2.Value, error), bindings map[string]check.Binding) (bool, int) {
 	switch {
-	case !reads.Known || slices.ContainsFunc(reads.Facts, agentout.SecretKey):
+	case !reads.Known || slices.ContainsFunc(reads.Facts, agentout.CredentialKey):
 		return true, 0
 	case slices.ContainsFunc(reads.Bindings, func(name string) bool { return bindings[name].Metric == nil }):
 		return true, 0
-	case len(reads.Body) == 0:
-		return false, 0
+	}
+	walk := readWalk{looked: 0, own: ""}
+	for _, name := range reads.Facts {
+		value, found := factRead(facts, name)
+		if !found || walk.secretWhole(value, 0) {
+			return true, walk.looked
+		}
+	}
+	if len(reads.Body) == 0 {
+		return false, walk.looked
 	}
 	root, err := body()
 	if err != nil {
-		return true, 0
+		return true, walk.looked
 	}
-	walk := readWalk{looked: 0}
+	if facts != nil {
+		if name, found := facts.Lookup("name"); found && name.String != nil {
+			walk.own = *name.String
+		}
+	}
 	for _, path := range reads.Body {
-		named := func(segment string) bool { return segment != eval.EveryElement && agentout.SecretKey(segment) }
-		if slices.ContainsFunc(path, named) || walk.secretOn(root, path) {
+		named := func(segment string) bool { return segment != eval.EveryElement && agentout.CredentialKey(segment) }
+		if slices.ContainsFunc(path, named) || walk.secretOn(root, path, walk.ownName(root, path)) {
 			return true, walk.looked
 		}
 	}
 	return false, walk.looked
 }
 
-// readWalk looks at the values of a body that a fix reads.
-type readWalk struct{ looked int }
+// factRead is a fact of the subject as a value of a body.
+func factRead(facts checks.FactReader, name string) (resourcev2.Value, bool) {
+	if facts == nil {
+		return resourcev2.Value{}, false
+	}
+	fact, found := facts.Lookup(name)
+	if !found {
+		return resourcev2.Value{}, false
+	}
+	var native any
+	switch fact.Kind() {
+	case resourcev2.FactKindString:
+		native = *fact.String
+	case resourcev2.FactKindStrings:
+		items := make([]any, len(fact.Strings))
+		for i, item := range fact.Strings {
+			items[i] = item
+		}
+		native = items
+	case resourcev2.FactKindStringMap:
+		members := make(map[string]any, len(fact.StringMap))
+		for key, item := range fact.StringMap {
+			members[key] = item
+		}
+		native = members
+	case resourcev2.FactKindBool:
+		native = *fact.Bool
+	case resourcev2.FactKindNumber:
+		native = *fact.Number
+	default:
+		return resourcev2.Value{}, false
+	}
+	value, err := resourcev2.ValueFromNative(native)
+	return value, err == nil
+}
+
+// readWalk looks at the values that a fix reads.
+type readWalk struct {
+	looked int
+	// own is the name of the subject.
+	own string
+}
+
+// ownName is the member of the metadata of the body that holds the name of the object, when the path goes through the
+// metadata to a member: the name of an object says what the object is, not that what is beside it is a secret. It is
+// empty when there is no such member, or metadata holds a value that the name could tell of.
+func (w *readWalk) ownName(root resourcev2.Value, path []string) string {
+	if w.own == "" || len(path) < 2 || path[0] != "metadata" || path[1] == eval.EveryElement {
+		return ""
+	}
+	metadata := root.Map["metadata"]
+	for name := range metadata.Map {
+		if strings.EqualFold(name, "value") {
+			return ""
+		}
+	}
+	if member := metadata.Map["name"]; member.Kind != valueKindString || member.String != w.own {
+		return ""
+	}
+	return "name"
+}
 
 // secretOn says a secret may be among what the path reads of the value: a member name that stands for a segment, a name
-// that lies beside what is read, or anything under the end of the path.
-func (w *readWalk) secretOn(value resourcev2.Value, path []string) bool {
+// that lies beside what is read, or anything under the end of the path. own is the member of the metadata that is not
+// read as a name beside a value.
+func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) bool {
 	if len(path) == 0 {
-		return w.secretUnder(value) || changedByRedaction(value)
+		return w.secretWhole(value, 0)
 	}
-	if w.looked++; w.looked > maxReadNodes || namedBeside(value) {
+	if w.looked++; w.looked > maxReadNodes || namedBeside(value, "") || listsAName(value.List) {
 		return true
 	}
 	segment, rest := path[0], path[1:]
 	if segment != eval.EveryElement {
 		member, held := value.Map[segment]
-		return held && w.secretOn(member, rest)
+		if !held {
+			// A list that is read at an index is told as every element of it.
+			return false
+		}
+		if own != "" && segment == "metadata" {
+			return w.secretInMetadata(member, rest, own)
+		}
+		return w.secretOn(member, rest, "")
 	}
 	for name, member := range value.Map {
-		if agentout.SecretKey(name) || w.secretOn(member, rest) {
+		if agentout.CredentialKey(name) || w.secretOn(member, rest, "") {
 			return true
 		}
 	}
-	return slices.ContainsFunc(value.List, func(item resourcev2.Value) bool { return w.secretOn(item, rest) })
+	return slices.ContainsFunc(value.List, func(item resourcev2.Value) bool { return w.secretOn(item, rest, "") })
+}
+
+// secretInMetadata is secretOn at the metadata of the body, whose member own is not a name beside a value.
+func (w *readWalk) secretInMetadata(metadata resourcev2.Value, path []string, own string) bool {
+	if w.looked++; w.looked > maxReadNodes || namedBeside(metadata, own) {
+		return true
+	}
+	member, held := metadata.Map[path[0]]
+	return held && w.secretOn(member, path[1:], "")
+}
+
+// secretWhole says a secret may be in a value that is read whole. documents is how many strings it lies inside.
+func (w *readWalk) secretWhole(value resourcev2.Value, documents int) bool {
+	return w.secretUnder(value, documents) || changedByRedaction(value)
 }
 
 // secretUnder looks at everything that is read whole.
-func (w *readWalk) secretUnder(value resourcev2.Value) bool {
-	if w.looked++; w.looked > maxReadNodes || namedBeside(value) {
+func (w *readWalk) secretUnder(value resourcev2.Value, documents int) bool {
+	if w.looked++; w.looked > maxReadNodes || namedBeside(value, "") || listsAName(value.List) {
 		return true
 	}
 	switch value.Kind {
 	case valueKindString:
-		return strings.Contains(value.String, devdiag.Placeholder) || strings.Contains(value.String, resourcecatalog.Withheld)
+		return w.secretText(value.String, documents)
 	case "bytes":
 		// What bytes hold has no shape that is known.
 		return true
 	}
 	for name, member := range value.Map {
-		if agentout.SecretKey(name) || w.secretUnder(member) {
+		if agentout.CredentialKey(name) || w.secretUnder(member, documents) {
 			return true
 		}
 	}
-	return slices.ContainsFunc(value.List, w.secretUnder)
+	return slices.ContainsFunc(value.List, func(item resourcev2.Value) bool { return w.secretUnder(item, documents) })
 }
 
-// namedBeside says an object holds a member that tells its other members are a secret, as {name, value} and {Key,
-// Value} pairs do.
-func namedBeside(value resourcev2.Value) bool {
+// secretText says a secret may be in a string: a mark that something was withheld, or what a document or base64 that it
+// holds says.
+func (w *readWalk) secretText(text string, documents int) bool {
+	if strings.Contains(text, devdiag.Placeholder) || strings.Contains(text, resourcecatalog.Withheld) {
+		return true
+	}
+	trimmed := strings.TrimSpace(text)
+	if holdsDocument(trimmed) {
+		if documents == maxReadDocuments {
+			return true
+		}
+		value, read := readDocument(trimmed)
+		return !read || w.secretUnder(value, documents+1)
+	}
+	decoded, encoded := readBase64(trimmed)
+	if !encoded {
+		return false
+	}
+	return documents == maxReadDocuments || agentout.Redact(decoded) != decoded || w.secretText(decoded, documents+1)
+}
+
+// holdsDocument says a text begins as a JSON object or array does.
+func holdsDocument(text string) bool {
+	if len(text) < 2 || text[0] != '{' && text[0] != '[' {
+		return false
+	}
+	rest := strings.TrimLeft(text[1:], " \t\r\n")
+	if text[0] == '{' {
+		return rest != "" && (rest[0] == '"' || rest[0] == '}')
+	}
+	return rest != "" && (rest[0] == '"' || rest[0] == '{' || rest[0] == '[' || rest[0] == ']') || json.Valid([]byte(text))
+}
+
+func readDocument(text string) (resourcev2.Value, bool) {
+	if !json.Valid([]byte(text)) {
+		return resourcev2.Value{}, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var native any
+	if err := decoder.Decode(&native); err != nil {
+		return resourcev2.Value{}, false
+	}
+	value, err := resourcev2.ValueFromNative(native)
+	return value, err == nil
+}
+
+// readBase64 is the text that a string holds as base64, when it is one that a person could read.
+func readBase64(text string) (string, bool) {
+	if len(text) < minEncodedBytes {
+		return "", false
+	}
+	encoding := base64.RawStdEncoding
+	if strings.ContainsAny(text, "-_") {
+		encoding = base64.RawURLEncoding
+	}
+	decoded, err := encoding.DecodeString(strings.TrimRight(text, "="))
+	if err != nil || !utf8.Valid(decoded) {
+		return "", false
+	}
+	out := string(decoded)
+	unreadable := func(r rune) bool { return !unicode.IsPrint(r) && !unicode.IsSpace(r) }
+	return out, !strings.ContainsFunc(out, unreadable)
+}
+
+// namedBeside says an object holds a member that tells its other members are a secret, as {name, value}, {Key, Value}
+// and {ParameterKey, ParameterValue} pairs do. The member called but is not asked.
+func namedBeside(value resourcev2.Value, but string) bool {
 	for name, member := range value.Map {
-		if member.Kind != valueKindString {
+		if member.Kind != valueKindString || name == but && but != "" {
 			continue
 		}
-		if (strings.EqualFold(name, "name") || strings.EqualFold(name, "key") || strings.EqualFold(name, "type")) &&
-			agentout.SecretKey(member.String) {
+		if (endsFold(name, "name") || endsFold(name, "key") || endsFold(name, "type")) && agentout.CredentialKey(member.String) {
 			return true
 		}
 	}
 	return false
+}
+
+func endsFold(text, suffix string) bool {
+	return len(text) >= len(suffix) && strings.EqualFold(text[len(text)-len(suffix):], suffix)
+}
+
+// listsAName says a list holds a word that names a secret, which the item beside it may then be.
+func listsAName(list []resourcev2.Value) bool {
+	return slices.ContainsFunc(list, func(item resourcev2.Value) bool {
+		return item.Kind == valueKindString && !strings.ContainsFunc(item.String, unicode.IsSpace) && agentout.CredentialKey(item.String)
+	})
 }
 
 // changedByRedaction says the host's redaction would take something out of a value that is read whole: a credential in
