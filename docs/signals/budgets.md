@@ -642,6 +642,24 @@ BenchmarkThroughput/plain-120B
 CASES
 ```
 
+## Providers and recipes (S5)
+
+`BenchmarkHubRecipeQuery` in `backend/pkg/signals` is the hub's uncached current read where the values are a recipe
+that another plugin's provider evaluates, for 256 subjects and 2 signals. Its `over-coalesce-ns` is the time above the
+25 ms coalescing window, as in [Hub (S3)](#hub-s3).
+
+None of the rows below is recorded. The machine was loaded (load average above 50) and no run was made in the 2-CPU
+container of "How the numbers were taken".
+
+| Path | Budget | Now | How to record it |
+|------|--------|-----|------------------|
+| Hub overhead, uncached read with recipes, 256 subjects | at most 2 ms | Not recorded: loaded machine | `go test ./backend/pkg/signals -run '^$' -bench '^BenchmarkHubRecipeQuery$' -benchtime 500ms -count 5 -cpu 2 -benchmem`; read `over-coalesce-ns` |
+| Cache hit, window round trip | p95 at most 5 ms | Not recorded: loaded machine | `go test ./backend/pkg/signals/desktop -run '^$' -bench '^BenchmarkCachedQuery$' -benchtime 500ms -count 5 -cpu 2` |
+| `promql` decode, 10,000 points | at most 2 ms | Not recorded: loaded machine | in plugin-sdk at the pinned version, `go test ./pkg/signals/promql -run '^$' -bench '^BenchmarkDecode$' -count 5 -cpu 2` |
+| Compile a recipe for 256 subjects | none set | Not recorded: the SDK has no benchmark of it | needs one in plugin-sdk, `pkg/signals/promql/recipe` |
+| Kubernetes native current read | the limits of K8G-29, 31 and 33, unchanged | Not recorded: needs a cluster | the Kubernetes plugin's repository |
+| Kubernetes logs follow | no worse than logs v2 | Not recorded: needs a cluster | the Kubernetes plugin's repository |
+
 ## Rows that cannot be measured today
 
 | Plan row or suite row | Why |
