@@ -2,13 +2,15 @@ import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListPageProps } from '../../page';
 import { useMaybeNotices } from '../../shell/notices/context';
+import { openResource } from '@omniviewdev/runtime/api';
+import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import type { CustomPageContextV1, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
 import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
+import { contributedMenu, linkedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
@@ -42,7 +44,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
-  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget): readonly MenuItem[] | MenuSource => {
+  const open = useCallback((outlet: Outlet, key: string, own: readonly MenuItem[], aboutConnection: boolean, about: string | undefined, detail?: RowTarget, object?: () => ResourceReference | undefined): readonly MenuItem[] | MenuSource => {
     // A menu that was made and never shown, and one that has ended, are done. A menu that is on screen, or whose chosen item is being answered, is not touched by a call that may be no menu's.
     for (const old of openings) {
       if (!old.shown || !old.menu.live()) {
@@ -67,10 +69,20 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     const acts = detail && connection !== undefined
       ? rowActs(authority, reach, sidebar, { entry, connection, extensionScopeKey: detail.key, route: { page: detail.page, params: detail.params }, ...heldOf({ entry, route, connections }, connection) })
       : sidebar;
+    // A row that the list may name an object for offers what opens its links, and the rest of them are on the object's own page.
+    const linked = object && connection !== undefined ? linkedMenu(() => {
+      const reference = object();
+      return reference && { plugin: owner, connection, reference };
+    }, () => {
+      const reference = object();
+      if (reference) {
+        openResource({ plugin: owner, connection, reference });
+      }
+    }) : undefined;
     const menu = contributedMenu(authority, own, {
       owner, ownerGeneration: generation, point: outlet.point, context: outlet.context, subject: aboutConnection ? (place.connection ?? owner) : owner,
       connection: place.connection, scopeKey: key, visit: place.visit, about,
-    }, acts);
+    }, linked ? { ...acts, linked } : acts);
     if (!menu) {
       return own;
     }
@@ -220,6 +232,8 @@ export function useRowMenu<TRow>(
   definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet' | 'rowDetail' | 'rowLabel'>,
   rows: readonly TRow[] | undefined,
   menuScope?: string,
+  /** The object of a row, where the list's records name it. */
+  objectOf?: (row: TRow) => ResourceReference | undefined,
 ): ListPageProps<TRow>['extendRowMenu'] {
   const { getRowKey } = definition;
   const rowOutlet = rows === undefined ? undefined : definition.rowOutlet;
@@ -247,8 +261,8 @@ export function useRowMenu<TRow>(
     }
 
     const key = getRowKey(row);
-    return open(outlet, key, own, false, labelOf(entry, route.contribution, definition, row), targetOf(entry, route.contribution, definition, row, key));
-  }, [open, outletOfRow, getRowKey, entry, route, definition]);
+    return open(outlet, key, own, false, labelOf(entry, route.contribution, definition, row), targetOf(entry, route.contribution, definition, row, key), objectOf && (() => objectOf(row)));
+  }, [open, outletOfRow, getRowKey, entry, route, definition, objectOf]);
   return rowOutlet === undefined ? undefined : extend;
 }
 

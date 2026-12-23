@@ -121,6 +121,7 @@ export type CommandConfirmV1 = { readonly title: string; readonly body: string; 
 export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
+  | { readonly kind: 'openLinked' }
   | MenuActionItemV1;
 // The kinds of action an item may carry are the catalogue's (`actions`) at the point its protocol is published for.
 type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, { readonly kind: (typeof PLACEMENTS)[Extract<HostPoint, { readonly protocol: P }>['placement']]['actions'][number] }>;

@@ -33,10 +33,11 @@ const (
 
 // The kinds of action an offer may carry.
 const (
-	ActionInfo     = "info"
-	ActionOpenView = "openView"
-	ActionCommand  = "command"
-	ActionAction   = "action"
+	ActionInfo       = "info"
+	ActionOpenView   = "openView"
+	ActionOpenLinked = "openLinked"
+	ActionCommand    = "command"
+	ActionAction     = "action"
 )
 
 // When a placement's code may load.
@@ -50,7 +51,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "236648ae1145c1fd"
+const HostGeneration = "63c88f851a8f25c9"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -138,7 +139,7 @@ func (e Entry) clone() Entry {
 
 var catalogue = []Entry{
 	{Placement: "overview-section", Kind: "section", Actions: []string{}, Linked: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
-	{Placement: "context-menu", Kind: "menu", Actions: []string{"info", "openView", "command", "action"}, Linked: false, Scoped: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "context-menu", Kind: "menu", Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 	{Placement: "detail-tab", Kind: "view", Actions: []string{}, Linked: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
 	{Placement: "sidebar", Kind: "view", Actions: []string{}, Linked: false, Scoped: false, Caps: Caps{Surface: 16, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 	{Placement: "status-bar", Kind: "item", HostPoint: &HostPoint{ID: "status-bar", Protocol: "host/status-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string"}, Optional: []string{"plugin", "connection", "resourceType", "resourceKey"}, Result: &Result{Name: "ItemV1", Members: []ResultMember{{Name: "text", Type: "text", Max: 48}, {Name: "icon", Vocabulary: "icon", Optional: true}, {Name: "tone", Vocabulary: "tone", Optional: true}, {Name: "tip", Type: "text", Max: 256, Optional: true}, {Name: "busy", Type: "flag", Optional: true}}}, Actions: []string{"info", "openView", "command"}, Linked: false, Scoped: false, Caps: Caps{Surface: 8, Contributor: 2, EdgeWindow: 32}, Load: "idle-after-paint", Orderable: true, Hideable: true},

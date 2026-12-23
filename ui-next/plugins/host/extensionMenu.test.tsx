@@ -686,3 +686,47 @@ describe('a command item', () => {
     expect(run).toHaveBeenCalledOnce(); // The refused choice did not leave the item running.
   });
 });
+
+describe('a menu item that opens what the subject is linked to', () => {
+  const opening_: ExtensionSource = { id: 'alpha', generation: 'alpha-life', ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'alpha', points: [], offers: [{ ...menu, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [{ offer: 'open', target: 'owner/actions', when: [{ linked: 'widgets' }] }] }) };
+  const widget = (id: string) => ({ resource: { pluginID: 'alpha', route: { connection: 'north' }, reference: { address: { provider: 'alpha', authority: 'a', type: 'widgets', scope: [], id } } }, depth: 1, state: 'live', unresolved: false });
+  const answering = (names: readonly string[], linked: 'yes' | 'no' | 'unknown' = names.length ? 'yes' : 'no') => vi.fn<NonNullable<MenuActs['linked']>['read']>(async (_contributor, asks) => {
+    const answer: unknown = {
+      asks: asks.map(({ id }) => ({ id, linked, nodes: names.map(widget), edges: [], truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } })),
+    };
+    return answer as never;
+  });
+
+  it('draws one entry for each linked resource, five at most and then how many more, and opens what is chosen', async () => {
+    const read = answering(['w1', 'w2\u202e', 'w3', 'w4', 'w5', 'w6', 'w7']);
+    const open = vi.fn();
+    const more = vi.fn();
+    const { show, user } = await trigger([opening_], surface({ linked: { read, open, more } }).acts);
+    await show();
+
+    await waitFor(() => {
+      expect(drawn()).toEqual(['Copy name', 'Describe', 'Open w1', 'Open w2', 'Open w3', 'Open w4', 'Open w5', '+2 more']);
+    });
+    expect(read).toHaveBeenCalledWith('alpha', [{ id: expect.any(String), kinds: ['widgets'] }]);
+    await user.click(screen.getByRole('menuitem', { name: 'Open w3' }));
+    expect(open).toHaveBeenCalledWith('alpha', 'north', widget('w3').resource.reference);
+    expect(more).not.toHaveBeenCalled();
+  });
+
+  it('draws nothing where the condition does not hold, or the surface has no subject to read links of', async () => {
+    const read = answering([], 'unknown');
+    const none = await trigger([opening_], surface({ linked: { read, open: vi.fn(), more: vi.fn() } }).acts);
+    await none.show();
+    await waitFor(() => {
+      expect(read).toHaveBeenCalled();
+    });
+    await act(async () => undefined);
+    expect(drawn()).toEqual(['Copy name', 'Describe']);
+    cleanup();
+
+    const without = await trigger([opening_], surface().acts);
+    await without.show();
+    expect(drawn()).toEqual(['Copy name', 'Describe']);
+  });
+});

@@ -1,4 +1,8 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
+import { openResource, PluginGraphClient } from '@omniviewdev/runtime/api';
+import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { LinkedEntry } from './openLinked';
+import type { RelationshipsRequest } from './relationships/read';
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction } from './actions/project/extension';
@@ -64,6 +68,8 @@ export type MenuActs = {
   readonly action?: BackendActions;
   /** What a contributor is called, for the metadata of each of its items. */
   readonly name: (contributor: string) => string;
+  /** The object the menu is of; absent where the surface does not know its reference, which then offers no item that opens what is linked. */
+  readonly linked?: LinkedMenu | undefined;
 };
 
 /** The contributed items of one opening, as a source that keeps an open menu current (it only dismisses it, and says which commands run), and the end of the opening. */
@@ -77,6 +83,33 @@ export type Contributed = MenuSource & {
   readonly replace: (context: unknown) => void;
 };
 
+/**
+ * The object a menu is of, where the surface may know its reference: what an item that opens what is linked to it (`openLinked`) reads as the contributor, how it opens one of the answers, and where the rest of them are.
+ */
+export type LinkedMenu = {
+  readonly read: (contributor: string, asks: PluginGraphClient.LinkedAsk[]) => PromiseLike<Pick<PluginGraphClient.ContributionAnswer, 'asks'>>;
+  readonly open: (plugin: string, connection: string, reference: ResourceReference) => void;
+  readonly more: () => void;
+};
+
+/** The menu's object, asked for when a menu reads and not before (the object may not be known yet, and naming it costs something), as the window's own reads and opens reach it: `more` is what the surface does for the rest of the links. */
+export function linkedMenu(object: () => RelationshipsRequest | undefined, more: () => void): LinkedMenu {
+  return {
+    // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+    read: (contributor, asks) => {
+      const of = object();
+      return of === undefined ? Promise.resolve({ asks: [] })
+        : PluginGraphClient.Contribution(contributor, { pluginID: of.plugin, route: { connection: of.connection }, reference: of.reference }, { asks });
+    },
+    open: (plugin, connection, reference) => {
+      openResource({ plugin, connection, reference });
+    },
+    more,
+  };
+}
+
+const opensLinked = ({ declaration }: ExtensionBinding) => declaration.kind === 'menu' && declaration.action.kind === 'openLinked';
+
 const contributorOf = (binding: ExtensionBinding) => binding.offer.slice(0, binding.offer.indexOf('/'));
 const SEPARATOR: MenuItem = { id: 'extension:separator', kind: 'separator' };
 
@@ -86,7 +119,7 @@ type MenuTargets = {
 };
 
 /** Screen before applying placement caps. An opening pins its exact destination or catalog observation. */
-export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action'>, pinned?: MenuTargets): (binding: ExtensionBinding) => boolean {
+export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'command' | 'action' | 'linked'>, pinned?: MenuTargets): (binding: ExtensionBinding) => boolean {
   return binding => {
     const { declaration } = binding;
     if (!acts.current() || declaration.kind !== 'menu') {
@@ -95,6 +128,7 @@ export function menuScreen(acts: Pick<MenuActs, 'current' | 'destination' | 'com
 
     switch (declaration.action.kind) {
       case 'info': return true;
+      case 'openLinked': return acts.linked !== undefined;
       case 'command': return acts.command !== undefined;
       case 'openView': {
         const destination = acts.destination(binding);
@@ -209,7 +243,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   let holding = false;
 
   // A stale item does nothing: beginning its demand is the authority's recheck of the lease, the facts and the surface's screen, as it is for every choice.
-  const choose = (binding: ExtensionBinding) => {
+  const choose = (binding: ExtensionBinding, linked?: LinkedEntry) => {
     const command = runnerOf(binding);
     const item = actionItems?.get(binding);
     if (item?.disabledReason !== undefined) {
@@ -242,7 +276,11 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
     demand.signal.addEventListener('abort', over, { once: true });
     const { declaration } = binding;
-    if (command && end) {
+    if (linked) {
+      // The demand was the recheck that the item is still offered; nothing of the contributor runs.
+      authority.endDemand(demand);
+      linked.open();
+    } else if (command && end) {
       holding = true;
       command.run(binding, demand, { release: end, about: opening.about });
     } else if (item && end && acts.action) {
@@ -258,10 +296,19 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
   const reserved = new Set(own.flatMap(item => 'label' in item && typeof item.label === 'string' ? [item.label] : []));
   const rows = offered.map(binding => ({ binding, label: bindingLabel(binding, offered, reserved), metadata: acts.name(contributorOf(binding)) }));
-  const itemsNow = (): MenuItem[] => rows.map(({ binding, label, metadata }): MenuItem => {
+  // What an item that opens what is linked lists, once its read has answered; nothing of it is drawn before.
+  const linkedItems = new Map<ExtensionBinding, readonly LinkedEntry[]>();
+  const itemsNow = (): MenuItem[] => rows.flatMap(({ binding, label, metadata }): MenuItem | MenuItem[] => {
+    const id = `extension:${binding.point}:${binding.offer}`;
+    if (opensLinked(binding)) {
+      return (linkedItems.get(binding) ?? []).map(entry => ({ id: `${id}:${entry.id}`, kind: 'action', label: entry.label, metadata, onSelect: () => {
+        choose(binding, entry);
+      } }));
+    }
+
     const backend = actionItems?.get(binding);
     return {
-      id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
+      id, kind: 'action', label, metadata,
       disabled: busy(binding) ? 'Running…' : backend?.disabledReason,
       destructive: backend?.descriptor.effect === 'destructive',
       onSelect: () => {
@@ -277,8 +324,26 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     const now = runningNow();
     if (!ended && update !== undefined && now !== drawn) {
       drawn = now;
-      update([...own, SEPARATOR, ...itemsNow()]);
+      update(itemsNow());
     }
+  };
+
+  // Read once for an opening that is on screen. A read that fails draws nothing, as a condition that is not known to hold.
+  const readLinked = (binding: ExtensionBinding) => {
+    const { linked } = acts;
+    if (!linked || linkedItems.has(binding)) {
+      return;
+    }
+
+    linkedItems.set(binding, []);
+    void import('./openLinked')
+      .then(async ({ linkedEntries }) => linkedEntries(linked, contributorOf(binding), authority.linkedKinds(binding)))
+      .then(entries => {
+        if (!ended && entries.length > 0) {
+          linkedItems.set(binding, entries);
+          update?.(itemsNow());
+        }
+      }, () => undefined);
   };
 
   return {
@@ -303,6 +368,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       }
 
       update = notify;
+      offered.filter(opensLinked).forEach(readLinked);
       stops.push(authority.subscribePoint(point, check), acts.watch(check));
       if (acts.command) {
         stops.push(acts.command.commands.subscribe(redraw));
@@ -328,7 +394,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
       redraw(); // A run may have started or ended since the items were made.
       return (selected) => {
         update = undefined;
-        if (!items.some(item => item.id === selected)) {
+        if (!itemsNow().some(item => item.id === selected)) {
           retire();
         }
       };
@@ -336,9 +402,15 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 }
 
-/** The owner's items, a separator, then the contributed ones. The source is the contributed one's: it dismisses, and draws the items again when a command starts or ends. */
+/** The owner's items, a separator, then the contributed ones. The source is the contributed one's: it dismisses, and draws the items again when a command starts or ends, or the links are read. */
 export function withContributions(own: readonly MenuItem[], contributed: Contributed): MenuSource {
-  return { items: [...own, SEPARATOR, ...contributed.items], subscribe: contributed.subscribe };
+  const joined = (added: readonly MenuItem[]) => (added.length === 0 ? own : [...own, SEPARATOR, ...added]);
+  return {
+    items: joined(contributed.items),
+    subscribe: update => contributed.subscribe(added => {
+      update(added && joined(added));
+    }),
+  };
 }
 
 /** Another menu opens: every opening of `openings` but `except` ends, unless a command it chose has not started yet, and the ones that ended are forgotten. */

@@ -58,6 +58,11 @@ const nativeActions = vi.hoisted(() => ({
   callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(), GetHostActions: async () => ({ revision: 0, actions: [] }),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
 }));
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...nativeActions }));
 
 const nativeCatalog = vi.hoisted(() => ({
@@ -287,6 +292,7 @@ const baselineCounts = (): BaselineCounts => ({ windowCommits: 0, listCellRender
 const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.listCellRenders, listDataRenders: counts.usePage });
 
 type Options = {
+  readonly contributing?: ExtensionSource;
   readonly rows?: readonly Row[];
   readonly record?: (row: Row) => HostRecord | undefined;
   readonly typeTarget?: TypeActionTarget;
@@ -308,9 +314,9 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false, contributing }: Options = {}) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
+  await authority.replaceSources(tool ? [peerTools, ownerTools] : [contributing ?? peer, owner]);
   let rows = initialRows;
   let notices: NoticesStore | undefined;
   politeRegion = undefined;
@@ -532,6 +538,24 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
   openRow('beta');
   expect(drawn()).toEqual(['Copy name', 'Always item']);
   expect(readAsset).not.toHaveBeenCalled();
+});
+
+it('offers on the row of a list what opens the links of the object its record names, and reads nothing before the menu is shown', async () => {
+  serveRowActions(rowActions);
+  const linking: ExtensionSource = { ...peer, manifest: manifest('peer', {
+    offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }],
+  }) };
+  const widget = { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'widgets', scope: [], id: 'w1' } } };
+  contribution.mockReset().mockImplementation(async () => ({ asks: [{ id: '0', linked: 'yes', nodes: [{ resource: widget }], truncated: false }] }));
+  const rows = ROWS.map(row => observedRow(row));
+  await mount('list', { rows, record: row => row.record, contributing: linking });
+  await act(async () => undefined);
+  expect(contribution).not.toHaveBeenCalled();
+
+  openRow('beta');
+
+  expect(await screen.findByRole('menuitem', { name: 'Open w1' })).toBeVisible();
+  expect(contribution.mock.calls).toEqual([['peer', { pluginID: 'owner', route: { connection: 'west' }, reference: rows[1].record?.record.reference }, { asks: [{ id: '0', kinds: ['widgets'] }] }]]);
 });
 
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {

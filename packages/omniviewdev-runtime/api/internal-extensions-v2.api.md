@@ -16,10 +16,12 @@ type Action = {
 } | {
     readonly kind: 'command';
     readonly confirm?: ExtensionConfirm;
+} | {
+    readonly kind: 'openLinked';
 } | MenuActionItemV1;
 
 // @public
-export type ActionKind = 'info' | 'openView' | 'command' | 'action';
+export type ActionKind = 'info' | 'openView' | 'openLinked' | 'command' | 'action';
 
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
@@ -137,7 +139,7 @@ class ExtensionRootV1 {
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 // @public
-export const HOST_GENERATION = "236648ae1145c1fd";
+export const HOST_GENERATION = "63c88f851a8f25c9";
 
 // @public
 export const HOST_OWNER = "host";
@@ -289,7 +291,7 @@ export const PLACEMENTS: Readonly<{
     readonly 'context-menu': Readonly<{
         readonly placement: "context-menu";
         readonly kind: "menu";
-        readonly actions: readonly ["info", "openView", "command", "action"];
+        readonly actions: readonly ["info", "openView", "openLinked", "command", "action"];
         readonly linked: false;
         readonly scoped: true;
         readonly caps: Readonly<{
@@ -572,9 +574,9 @@ type View = {
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:21:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:53:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:81:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:83:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:110:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:83:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:85:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:112:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

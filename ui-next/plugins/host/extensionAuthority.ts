@@ -228,6 +228,8 @@ const ALL_OFF = 'All extensions are turned off.';
 const said = (text: string): string => line(text, 256);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
 
+const opensLinked = (offer: ExtensionOffer): boolean => offer.kind === 'menu' && offer.action.kind === 'openLinked';
+
 /**
  * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
  * catalogue is a decision here and never a foreground choice by default.
@@ -978,6 +980,11 @@ export class ExtensionAuthority {
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
   }
 
+  /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
+  linkedKinds(binding: ExtensionBinding): readonly string[] {
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => (test.linked === undefined ? [] : [test.linked])) ?? [];
+  }
+
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */
   linkedWants(visit: Record<string, unknown>): LinkedWant[] {
     const uses: LinkedUse[] = [];
@@ -988,6 +995,10 @@ export class ExtensionAuthority {
 
       for (const row of this.#snapshot(lease.token.point).list) {
         const { declaration } = row.binding;
+        if (opensLinked(declaration)) {
+          continue;
+        }
+
         uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
       }
     }
@@ -1158,6 +1169,11 @@ export class ExtensionAuthority {
   #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
     if (!row.rule.when?.some(test => test.linked !== undefined)) {
       return undefined;
+    }
+
+    // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
+    if (opensLinked(row.binding.declaration)) {
+      return () => true;
     }
 
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;

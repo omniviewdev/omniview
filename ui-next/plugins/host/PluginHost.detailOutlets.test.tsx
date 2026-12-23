@@ -29,6 +29,11 @@ import { NO_ROUTE } from './route';
 // Everything from manifest decoding through named System.register dispatch and the real page/kit is live.
 const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GetActions: async () => [],
@@ -212,6 +217,28 @@ it('gives a view on the page of a resource that resource as an anchor of its gra
     expect(graphs.length).toBeGreaterThan(renders);
   });
   expect(new Set(graphs).size).toBe(1);
+});
+
+it('offers on the page of a resource what opens its links, read for the contributor from that resource', async () => {
+  const linking: ExtensionSource = { ...peer, generation: 'peer-linking', manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
+    offers: [...offers, { ...mp, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [...edges, { target: 'owner/actions', offer: 'open', when: [{ linked: 'widgets' }] }] }) };
+  const widget = { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'widgets', scope: [], id: 'w1' } } };
+  contribution.mockImplementation(async () => ({ asks: [{ id: '0', linked: 'yes', nodes: [{ resource: widget }], truncated: false }] }));
+  // oxlint-disable-next-line typescript/promise-function-async -- a stand-in for a Wails call answers a promise that has a `cancel` of its own
+  const never = () => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const recorded = { phase: 'loading', weakLinks: false } satisfies Partial<ReturnType<GraphSource['recorded']['getSnapshot']>>;
+  await mount(view(), 'detail', linking, [], {
+    reads: new Proxy({}, { get: () => never }) as GraphSource['reads'], authority: { resolve: never }, catalog: never, refreshLinks: never,
+    recorded: { subscribe: () => () => undefined, getSnapshot: () => recorded as ReturnType<GraphSource['recorded']['getSnapshot']>, markNoticed: never }, offered: () => true,
+  });
+  contribution.mockClear();
+
+  await userEvent.setup().click(screen.getByRole('button', { name: 'More actions for wheel' }));
+
+  expect(await screen.findByRole('menuitem', { name: 'Open w1' })).toBeVisible();
+  expect(contribution).toHaveBeenCalledWith('peer', { pluginID: 'owner', route: { connection: 'west' }, reference: OBJECT }, { asks: [{ id: '0', kinds: ['widgets'] }] });
+  // The header's own items are there once.
+  expect(screen.getAllByRole('menuitem', { name: 'Copy name' })).toHaveLength(1);
 });
 
 it('lists ordered rich tabs without code, avoids owner IDs and mounts only on selection inside the existing document', async () => {

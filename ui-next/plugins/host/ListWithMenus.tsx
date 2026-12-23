@@ -52,6 +52,16 @@ function rowEvidence<TRow>(
   }
 }
 
+/** The object a row is, as the list's own record of it says, in the connection the list is read in. */
+function rowObject<TRow>(resolve: ListPageViewV1<TRow>['record'], row: TRow, connection: string | undefined) {
+  try {
+    const evidence = resolve?.(row);
+    return evidence !== undefined && evidence.route.connection === connection ? evidence.record.reference : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Publish committed evidence to the open menu or invocation, not to the table. */
 function createMenuBinding<T>() {
   let value: T | undefined;
@@ -121,7 +131,8 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
   const announcer = useMaybeNotices()?.announcer.polite;
-  const extendContributions = useRowMenu(host, entries, definition, rows, menuScope);
+  const objectOf = useCallback((row: TRow) => rowObject(recordOf, row, readIn), [recordOf, readIn]);
+  const extendContributions = useRowMenu(host, entries, definition, rows, menuScope, recordOf && objectOf);
   const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
     const menu = extendContributions?.(row, own) ?? own;
     const displayed = committed.read();
