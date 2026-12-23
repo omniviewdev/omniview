@@ -167,6 +167,12 @@ type ConnectionPolicyView struct {
 	// none; each is empty once the person has chosen it.
 	BlockedFrom string `json:"blockedFrom"`
 	NoneFrom    string `json:"noneFrom"`
+	// BlockedFromClaimed and NoneFromClaimed say that the connection claims that id itself: it had it before. Otherwise the
+	// two only share an earlier id, or nothing claims either any more.
+	BlockedFromClaimed bool `json:"blockedFromClaimed"`
+	NoneFromClaimed    bool `json:"noneFromClaimed"`
+	// ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
+	ReasonsTold bool `json:"reasonsTold"`
 	// InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
 	// listed connection.
 	InheritedBlockedBy []string `json:"inheritedBlockedBy"`
@@ -1023,7 +1029,7 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		}
 		seen[scope] = true
 		view := cfg.connectionView(scope, connectionName, name)
-		view.Gone = gone
+		view.Gone, view.ReasonsTold = gone, person
 		if scope.OwnerID == "" && person {
 			cfg.tellSavedRules(&view, scope)
 		}

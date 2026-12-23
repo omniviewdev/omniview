@@ -113,6 +113,9 @@ const connections = [
     noneSavedFor: [],
     blockedFrom: '',
     noneFrom: '',
+    reasonsTold: true,
+    blockedFromClaimed: false,
+    noneFromClaimed: false,
     gone: false,
   },
   {
@@ -643,6 +646,7 @@ describe('AiToolsSettingsPage', () => {
     inheritedReason: 'former',
     inheritedBlockedBy: ['old-name'],
     effectiveAccess: false,
+    reasonsTold: true,
     ...overrides,
   });
   const free = { inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [] };
@@ -675,7 +679,7 @@ describe('AiToolsSettingsPage', () => {
   it('lists on opening which connections a choice of the person blocks, why, and how to allow them', async () => {
     await openPage([
       inherited({ ...free, access: 'blocked', blockSavedFor: ['prod-context'] }),
-      inherited({ ...free, connectionID: 'stg', connectionName: 'Staging', access: 'blocked', blockedFrom: 'staging-context' }),
+      inherited({ ...free, connectionID: 'stg', connectionName: 'Staging', access: 'blocked', blockedFrom: 'staging-context', blockedFromClaimed: true }),
       { ...connections[0], connectionID: 'dev', connectionName: 'Development' },
     ]);
 
@@ -685,8 +689,10 @@ describe('AiToolsSettingsPage', () => {
     expect(within(blocked).queryByText('Kubernetes · Development')).not.toBeInTheDocument();
     expect(notes()).toEqual([
       'You blocked this connection. The block is also saved for prod-context, so Default leaves it blocked.',
-      'staging-context was blocked, and this connection had that id before, so it is still blocked. Choose Allowed to open it.',
+      'staging-context was blocked, and this connection had that id before, so it is still blocked. Choose Allow to open it.',
     ]);
+    // First on the page, so that a window of the default size shows it without scrolling.
+    expect(blocked.compareDocumentPosition(screen.getByText('Server')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(named()).toEqual(['prod-context', 'staging-context']);
     expect(document.querySelector('[data-note]')?.closest('[aria-live="polite"]')).not.toBeNull();
 
@@ -694,6 +700,30 @@ describe('AiToolsSettingsPage', () => {
       fireEvent.click(within(blocked).getByRole('button', { name: 'Allow Kubernetes · Staging' }));
     });
     expect(mocks.setConnectionAccess).toHaveBeenCalledWith('kubernetes', '', 'stg', 'allowed');
+  });
+
+  it('words an id the connection does not claim so that it holds either way', async () => {
+    await openPage([
+      inherited({ ...free, access: 'blocked', blockedFrom: 'other', preset: 'none', effectivePreset: 'none', noneFrom: 'other' }),
+    ]);
+    await chooseScope('Kubernetes · Production · blocked');
+
+    expect(notes()).toEqual([
+      'other was blocked, and it shares an earlier id with this connection, so it is still blocked. Choose Allowed to open it.',
+      'other was set to None, and it shares an earlier id with this connection, so it is None too. Choose another preset to lift it.',
+    ]);
+  });
+
+  it('says no more than that a connection is blocked where it was not told why', async () => {
+    await openPage([inherited({ ...free, access: 'blocked', reasonsTold: false })]);
+
+    expect(notes()).toEqual(['This connection is blocked.']);
+  });
+
+  it('says in the control that the default blocks where the connection is blocked', async () => {
+    await openProduction({ ...free });
+
+    expect(screen.getByRole('combobox', { name: 'Connection access' })).toHaveTextContent('Default (blocked)');
   });
 
   it('marks blocked connections in the scope list, and tells two of one name apart', async () => {
@@ -751,13 +781,14 @@ describe('AiToolsSettingsPage', () => {
   it('says of an open connection only what blocking it would also block, also after an allowance', async () => {
     await openProduction({ ...free, access: 'allowed', effectiveAccess: true, blockAlsoBlocks: ['dev'] });
 
-    expect(notes()).toEqual(['If you block this connection, dev is blocked too.']);
+    expect(notes()).toEqual(['If you block this connection, its earlier id dev is blocked too.']);
     expect(named()).toEqual(['dev']);
   });
 
   it('says in one sentence that an earlier None still holds', async () => {
     await openProduction({
       inheritedFrom: ['old-name'], inheritedBlockedBy: [], preset: 'none', effectivePreset: 'none', effectiveAccess: true, noneFrom: 'old-name',
+      noneFromClaimed: true,
     });
 
     expect(notes()).toEqual(['old-name was set to None, and this connection had that id before, so it is None too. Choose another preset to lift it.']);
@@ -778,8 +809,9 @@ describe('AiToolsSettingsPage', () => {
     ];
     await openPage(rows);
     expect(screen.getByText('Rules of connections that are no longer listed.')).toBeInTheDocument();
-    expect(screen.getByText('Kubernetes · old-name: blocked')).toBeInTheDocument();
+    expect(document.querySelector('[data-gone="old-name"]')?.textContent).toBe('Kubernetes · old-name: blockedRemove');
     expect(document.querySelector('[data-gone="older"]')?.textContent).toBe('Kubernetes · older: blocked (saved by the app because of old-name)Remove');
+    expect([...document.querySelectorAll('[data-gone="older"] code')].map((name) => name.textContent)).toEqual(['older', 'old-name']);
     fireEvent.click(screen.getByRole('combobox', { name: 'Policy scope' }));
     expect(within(screen.getByRole('listbox')).queryByRole('option', { name: /old-name/ })).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });

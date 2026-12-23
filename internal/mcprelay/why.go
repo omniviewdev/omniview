@@ -158,7 +158,7 @@ func (c *Config) connectionView(scope Scope, connectionName string, name func(pl
 		ConnectionID: scope.ConnectionID, ConnectionName: connectionName, Access: policy.Access,
 		EffectiveAccess: c.connectionAllowed(scope), Preset: policy.Preset, EffectivePreset: c.effectivePreset(scope),
 		InheritedFrom: []string{}, InheritedReason: "", BlockAlsoBlocks: []string{},
-		BlockedFrom: "", NoneFrom: "",
+		BlockedFrom: "", NoneFrom: "", BlockedFromClaimed: false, NoneFromClaimed: false, ReasonsTold: false,
 		InheritedBlockedBy: []string{}, InheritedUnmatched: []string{}, BlockSavedFor: []string{}, NoneSavedFor: []string{}, Gone: false,
 	}
 	if scope.OwnerID != "" {
@@ -186,6 +186,9 @@ func (c *Config) goneRules() []Scope {
 func (c *Config) tellSavedRules(view *ConnectionPolicyView, scope Scope) {
 	policy := c.scopedPolicy(scope)
 	view.BlockedFrom, view.NoneFrom = boundedID(policy.BlockedFrom), boundedID(policy.NoneFrom)
+	claimed := c.ids[scope.PluginID][scope.ConnectionID].former
+	view.BlockedFromClaimed = slices.Contains(claimed, policy.BlockedFrom)
+	view.NoneFromClaimed = slices.Contains(claimed, policy.NoneFrom)
 	if view.Gone {
 		return
 	}

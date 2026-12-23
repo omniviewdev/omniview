@@ -293,6 +293,15 @@ const AiToolsSettingsPage: React.FC = () => {
             }
           }}
         >
+          {/* First on the page: a window of the default size shows it without scrolling. */}
+          <div aria-live='polite'>
+            {isGlobal && blockedConnections.length > 0 && (
+              <Card className={styles.Card}>
+                <BlockedConnections connections={blockedConnections} titleOf={titleOf} onAllow={allow} />
+              </Card>
+            )}
+          </div>
+
           <Card className={styles.Card}>
             <div className={styles.CardTitle}>
               <Text size='md' weight='semibold'>Server</Text>
@@ -445,9 +454,6 @@ const AiToolsSettingsPage: React.FC = () => {
                     allow(selectedConnection);
                   }}
                 />
-              )}
-              {isGlobal && blockedConnections.length > 0 && (
-                <BlockedConnections connections={blockedConnections} titleOf={titleOf} onAllow={allow} />
               )}
             </div>
             {goneRules.length > 0 && (
@@ -640,6 +646,10 @@ const defaultAccessLabel = (connection: McpConnectionPolicyView, blockByDefault:
     return 'Default (blocked by a saved rule)';
   }
 
+  if (connection.access === '' && !connection.effectiveAccess && !blockByDefault) {
+    return 'Default (blocked)';
+  }
+
   return `Inherit default (${blockByDefault ? 'blocked' : 'allowed'})`;
 };
 
@@ -696,13 +706,23 @@ const Names: React.FC<{ ids: string[] }> = ({ ids }) => (
   </>
 );
 
-/** Why agents are kept out of a connection, a sentence to a line, and what the person can do about it. */
-const blockNotes = (connection: McpConnectionPolicyView): React.ReactNode[] => {
+// An id that the connection does not claim itself may be another connection's: the two then only share an earlier one.
+const relationTo = (claimed: boolean) => (claimed ? 'this connection had that id before' : 'it shares an earlier id with this connection');
+
+/**
+ * Why agents are kept out of a connection, a sentence to a line, and what the person can do about it. `choose` is the word on
+ * the control that does it.
+ */
+const blockNotes = (connection: McpConnectionPolicyView, choose: 'Allow' | 'Allowed'): React.ReactNode[] => {
   const { access, blockedFrom, blockSavedFor, inheritedBlockedBy, inheritedUnmatched } = connection;
+  if (access === 'blocked' && !connection.reasonsTold) {
+    return ['This connection is blocked.'];
+  }
+
   const notes: React.ReactNode[] = [];
   const byApp = access === 'blocked' && blockedFrom !== '';
   if (byApp) {
-    notes.push(<><Named name={blockedFrom} /> was blocked, and this connection had that id before, so it is still blocked. Choose Allowed to open it.</>);
+    notes.push(<><Named name={blockedFrom} /> was blocked, and {relationTo(connection.blockedFromClaimed)}, so it is still blocked. Choose {choose} to open it.</>);
   } else if (access === 'blocked') {
     notes.push(blockSavedFor.length === 0
       ? 'You blocked this connection.'
@@ -726,7 +746,7 @@ const blockNotes = (connection: McpConnectionPolicyView): React.ReactNode[] => {
   }
 
   if (rules.length > 0 && access === '') {
-    notes.push(`Choose Allowed to lift ${rules.length === 1 ? 'it' : 'them'}; Default leaves it blocked.`);
+    notes.push(`Choose ${choose} to lift ${rules.length === 1 ? 'it' : 'them'}; Default leaves it blocked.`);
   }
 
   return notes;
@@ -737,7 +757,7 @@ const restrictionNotes = (connection: McpConnectionPolicyView): React.ReactNode[
   const { preset, noneFrom, noneSavedFor, inheritedFrom, inheritedBlockedBy, blockAlsoBlocks } = connection;
   const notes: React.ReactNode[] = [];
   if (preset === 'none' && noneFrom !== '') {
-    notes.push(<><Named name={noneFrom} /> was set to None, and this connection had that id before, so it is None too. Choose another preset to lift it.</>);
+    notes.push(<><Named name={noneFrom} /> was set to None, and {relationTo(connection.noneFromClaimed)}, so it is None too. Choose another preset to lift it.</>);
   } else if (preset === 'none' && noneSavedFor.length > 0) {
     notes.push(<>The preset None is also saved for <Names ids={noneSavedFor} />.</>);
   }
@@ -749,7 +769,8 @@ const restrictionNotes = (connection: McpConnectionPolicyView): React.ReactNode[
 
   // Said of a connection that agents reach only: of a blocked one it would read as one more block.
   if (connection.effectiveAccess && blockAlsoBlocks.length > 0) {
-    notes.push(<>If you block this connection, <Names ids={blockAlsoBlocks} /> {blockAlsoBlocks.length === 1 ? 'is' : 'are'} blocked too.</>);
+    const one = blockAlsoBlocks.length === 1;
+    notes.push(<>If you block this connection, its earlier {one ? 'id' : 'ids'} <Names ids={blockAlsoBlocks} /> {one ? 'is' : 'are'} blocked too.</>);
   }
 
   return notes;
@@ -770,7 +791,7 @@ const Notes: React.FC<{ notes: React.ReactNode[] }> = ({ notes }) => (
  */
 const SavedRuleNotes: React.FC<{ connection: McpConnectionPolicyView; onAllowAgain: () => void }> = ({ connection, onAllowAgain }) => (
   <>
-    <Notes notes={[...blockNotes(connection), ...restrictionNotes(connection)]} />
+    <Notes notes={[...blockNotes(connection, 'Allowed'), ...restrictionNotes(connection)]} />
     {connection.inheritedBlockedBy.length > 0 && connection.access === 'allowed' && (
       <Button color='neutral' variant='soft' size='sm' onClick={onAllowAgain}>Allow again</Button>
     )}
@@ -804,7 +825,7 @@ const BlockedConnections: React.FC<BlockedConnectionsProps> = ({ connections, ti
               Allow
             </Button>
           </div>
-          <Notes notes={blockNotes(connection)} />
+          <Notes notes={blockNotes(connection, 'Allow')} />
         </div>
       );
     })}
@@ -823,12 +844,13 @@ const GoneRules: React.FC<GoneRulesProps> = ({ rules, restricting, onRemove }) =
     <Text size='sm'>{`Rules of connections that are no longer listed.${restricting ? ' They can still restrict other connections.' : ''}`}</Text>
     {rules.map((rule) => {
       const name = `${rule.pluginName} · ${rule.connectionName}`;
+      const title = <>{rule.pluginName} · <Named name={rule.connectionName} /></>;
       const saved = rule.access || (rule.preset ? `preset ${rule.preset}` : 'tool settings');
       const from = rule.blockedFrom || rule.noneFrom;
       return (
         <div key={`${rule.pluginID}\u0000${rule.connectionID}`} data-gone={rule.connectionID} className={styles.Row}>
           <Text size='sm'>
-            {`${name}: ${saved}`}
+            {title}: {saved}
             {from !== '' && <> (saved by the app because of <Named name={from} />)</>}
           </Text>
           <Button

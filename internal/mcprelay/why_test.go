@@ -301,6 +301,33 @@ func TestOnlyThePersonsWindowIsToldOfFormerIDs(t *testing.T) {
 	require.Equal(t, why{from: []string{}}, whyOf(view))
 	require.Empty(t, view.BlockAlsoBlocks)
 	require.Empty(t, view.BlockedFrom)
+	require.False(t, view.ReasonsTold)
+	require.True(t, r.view(t, "one").ReasonsTold)
+}
+
+// The row says which id its block and its preset None came from; the view says too whether the connection claims that id,
+// so that a claimer's id is not read as one that this connection had.
+func TestThePolicyViewSaysWhetherTheConnectionClaimsTheIDItWasClosedFrom(t *testing.T) {
+	alpha := Scope{PluginID: "widgets", ConnectionID: "alpha"}
+	r, _ := newClaiming(t, nil, "alpha")
+	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, alpha, actions.PresetNone))
+	r.claim(t, "one<alpha")
+	view := r.view(t, "one")
+	require.True(t, view.BlockedFromClaimed)
+	require.True(t, view.NoneFromClaimed)
+
+	// Written under the id that a claimer says it had, which a listed connection has again.
+	r, _ = newClaiming(t, nil, "alpha")
+	r.claim(t, "one<alpha")
+	r.access(t, "widgets", "", "one", actions.AccessBlocked)
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, actions.PresetNone))
+	r.claim(t, "one<alpha", "alpha")
+	view = r.view(t, "alpha")
+	require.Equal(t, "one", view.BlockedFrom)
+	require.False(t, view.BlockedFromClaimed)
+	require.Equal(t, "one", view.NoneFrom)
+	require.False(t, view.NoneFromClaimed)
 }
 
 // The question to remove a rule says what goes and what may follow.

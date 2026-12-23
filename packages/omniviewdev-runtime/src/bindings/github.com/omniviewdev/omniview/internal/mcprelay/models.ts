@@ -149,6 +149,18 @@ export class ConnectionPolicyView {
     "noneFrom": string;
 
     /**
+     * BlockedFromClaimed and NoneFromClaimed say that the connection claims that id itself: it had it before. Otherwise the
+     * two only share an earlier id, or nothing claims either any more.
+     */
+    "blockedFromClaimed": boolean;
+    "noneFromClaimed": boolean;
+
+    /**
+     * ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
+     */
+    "reasonsTold": boolean;
+
+    /**
      * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
      * listed connection.
      */
@@ -214,6 +226,15 @@ export class ConnectionPolicyView {
         if (!("noneFrom" in $$source)) {
             this["noneFrom"] = "";
         }
+        if (!("blockedFromClaimed" in $$source)) {
+            this["blockedFromClaimed"] = false;
+        }
+        if (!("noneFromClaimed" in $$source)) {
+            this["noneFromClaimed"] = false;
+        }
+        if (!("reasonsTold" in $$source)) {
+            this["reasonsTold"] = false;
+        }
         if (!("inheritedBlockedBy" in $$source)) {
             this["inheritedBlockedBy"] = [];
         }
@@ -239,10 +260,10 @@ export class ConnectionPolicyView {
     static createFrom($$source: any = {}): ConnectionPolicyView {
         const $$createField10_0 = $$createType0;
         const $$createField12_0 = $$createType0;
-        const $$createField15_0 = $$createType0;
-        const $$createField16_0 = $$createType0;
-        const $$createField17_0 = $$createType0;
         const $$createField18_0 = $$createType0;
+        const $$createField19_0 = $$createType0;
+        const $$createField20_0 = $$createType0;
+        const $$createField21_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("inheritedFrom" in $$parsedSource) {
             $$parsedSource["inheritedFrom"] = $$createField10_0($$parsedSource["inheritedFrom"]);
@@ -251,16 +272,16 @@ export class ConnectionPolicyView {
             $$parsedSource["blockAlsoBlocks"] = $$createField12_0($$parsedSource["blockAlsoBlocks"]);
         }
         if ("inheritedBlockedBy" in $$parsedSource) {
-            $$parsedSource["inheritedBlockedBy"] = $$createField15_0($$parsedSource["inheritedBlockedBy"]);
+            $$parsedSource["inheritedBlockedBy"] = $$createField18_0($$parsedSource["inheritedBlockedBy"]);
         }
         if ("inheritedUnmatched" in $$parsedSource) {
-            $$parsedSource["inheritedUnmatched"] = $$createField16_0($$parsedSource["inheritedUnmatched"]);
+            $$parsedSource["inheritedUnmatched"] = $$createField19_0($$parsedSource["inheritedUnmatched"]);
         }
         if ("blockSavedFor" in $$parsedSource) {
-            $$parsedSource["blockSavedFor"] = $$createField17_0($$parsedSource["blockSavedFor"]);
+            $$parsedSource["blockSavedFor"] = $$createField20_0($$parsedSource["blockSavedFor"]);
         }
         if ("noneSavedFor" in $$parsedSource) {
-            $$parsedSource["noneSavedFor"] = $$createField18_0($$parsedSource["noneSavedFor"]);
+            $$parsedSource["noneSavedFor"] = $$createField21_0($$parsedSource["noneSavedFor"]);
         }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
