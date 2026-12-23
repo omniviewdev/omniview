@@ -24,9 +24,6 @@ import { parseArgs } from 'node:util';
 const { values } = parseArgs({ options: { version: { type: 'string' }, packs: { type: 'string' }, keep: { type: 'boolean', default: false } } });
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAMES = { '@omniviewdev/runtime': 'runtime', '@omniviewdev/kit': 'kit', '@omniviewdev/vite-plugin': 'vite-plugin' };
-// The names the host's loader serves to a contributor's views (`ui-next/plugins/loader/specifiers.ts`, and the packager's own list for `views.js`).
-const SHARED = new Set(['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2']);
-
 const packs = values.packs === undefined ? undefined : path.resolve(values.packs);
 const tarballOf = (name) => {
   assert.ok(packs !== undefined);
@@ -95,6 +92,8 @@ try {
   const assets = path.join(output, 'assets');
   assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v1.json', 'views.js']);
   const require = createRequire(path.join(ui, 'package.json'));
+  // The names the host serves to a contributor's views, as the installed vite-plugin states them.
+  const shared = new Set(require('@omniviewdev/vite-plugin').EXTENSION_ROLE_IMPORTS_V1.views);
   const { readDependencies } = require('@omniviewdev/runtime/internal/bundle-v1');
   const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v1');
   const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v1.json'), 'utf8'));
@@ -102,7 +101,7 @@ try {
   for (const file of ['extensions.js', 'views.js']) {
     const imports = readDependencies(readFileSync(path.join(assets, file), 'utf8'));
     assert.ok(imports !== undefined, `${file} is not a System.register bundle`);
-    const stray = imports.filter((name) => !SHARED.has(name));
+    const stray = imports.filter((name) => !shared.has(name));
     assert.deepEqual(stray, [], `${file} imports names the host does not share`);
   }
   console.log(`ok: the fixture contributor builds from @omniviewdev/{runtime,kit,vite-plugin}@${version} alone`);

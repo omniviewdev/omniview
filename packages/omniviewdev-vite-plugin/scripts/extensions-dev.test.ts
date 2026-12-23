@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import ts from 'typescript';
 import { build, createServer, type Plugin, type ViteDevServer } from 'vite';
-import { omniviewExtensionsV1 } from '../src/index';
+import { omniviewBundleV1 } from '../src/index';
 import { startDevServer } from './fixtures/dev-server';
 
 const sdk = '@omniviewdev/runtime/ui/extensions/v1';
@@ -118,7 +118,7 @@ test('the dev server answers the extension files the build writes, and the page 
   assert.match(answer.pageVersion, /^[0-9a-f]{16}$/);
   assert.deepEqual(Object.keys(answer.assets), ['extensions.v1.json']);
 
-  await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewExtensionsV1()],
+  await build({ root, configFile: false, publicDir: false, logLevel: 'silent', plugins: [omniviewBundleV1()],
     build: { emptyOutDir: false, outDir: 'package-output', minify: false, reportCompressedSize: false, rollupOptions: {
       input: path.join(root, 'src/entry.ts'), preserveEntrySignatures: 'exports-only', output: { format: 'system', entryFileNames: 'assets/entry.js' } } } });
   assert.equal(answer.assets['extensions.v1.json'], readFileSync(path.join(root, 'package-output/assets/extensions.v1.json'), 'utf8'), 'one compiler: the same bytes');
@@ -350,7 +350,7 @@ test('extension files that do not compile are a failure of the page, with the co
 
 test('the preset configures builds and leaves the configuration of a dev server as the project wrote it', async () => {
   const root = project();
-  const server = await createServer({ root, configFile: false, publicDir: false, logLevel: 'silent', appType: 'custom', plugins: [omniviewExtensionsV1()], server: { host: '127.0.0.1', port: 0 } });
+  const server = await createServer({ root, configFile: false, publicDir: false, logLevel: 'silent', appType: 'custom', plugins: [omniviewBundleV1()], server: { host: '127.0.0.1', port: 0 } });
   servers.push(server);
   assert.equal(server.config.build.rollupOptions.input, undefined, 'no page entry is chosen for the dev server');
   assert.equal(server.config.build.rollupOptions.output, undefined, 'and no output format');

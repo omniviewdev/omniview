@@ -351,7 +351,7 @@ class ExtensionCompile {
   private good: Record<string, string> = {};
   private reported = '';
 
-  constructor(private readonly server: ViteDevServer, private readonly root: string) {
+  constructor(private readonly server: ViteDevServer, private readonly root: string, private readonly compiles: () => boolean) {
     server.watcher.on('all', (_event, file) => {
       if (this.invalidates(path.resolve(file))) {
         this.stale = true;
@@ -403,7 +403,7 @@ class ExtensionCompile {
     const read = new Set<string>();
     const descriptor = path.join(this.root, 'src/extension.ts');
     let failure: string | undefined;
-    if (existsSync(descriptor)) {
+    if (existsSync(descriptor) && this.compiles()) {
       try {
         // Loading the compiler here keeps a dev server of a project without extensions off the TypeScript and Rollup graph.
         const { prepareExtensions } = await import('./build');
@@ -471,11 +471,11 @@ const TYPES: Readonly<Record<string, string>> = { '.js': 'application/javascript
  * Vite refuses a request whose Host header it does not allow before this middleware sees it, and answers a cross-origin read with its own CORS headers; this answers the host's window,
  * `wails://localhost` included, with its own origin.
  */
-export function attachExtensionDevServer(server: ViteDevServer): () => Promise<void> {
+export function attachExtensionDevServer(server: ViteDevServer, entry: string, compiles: () => boolean): () => Promise<void> {
   const root = realpathSync(server.config.root);
-  const extensions = new ExtensionCompile(server, root);
+  const extensions = new ExtensionCompile(server, root, compiles);
   const page = new PageBuild(server, root);
-  const hasPage = (): boolean => existsSync(path.join(root, 'src/entry.ts'));
+  const hasPage = (): boolean => existsSync(path.resolve(root, entry));
 
   server.middlewares.use(PREFIX, (request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://omniview');
