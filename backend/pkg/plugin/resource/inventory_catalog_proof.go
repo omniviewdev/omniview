@@ -207,7 +207,7 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 func unchargedWhenUnset(owner reflect.Type, member string) bool {
 	switch owner {
 	case reflect.TypeFor[resourcev2.Catalog]():
-		return member == "Dropped"
+		return member == "Dropped" || member == "Unread"
 	case reflect.TypeFor[resourcev2.ResourceType]():
 		return member == "ShortNames" || member == "Categories" || member == "Keywords" || member == "Presentation" || member == "AgentValues"
 	case reflect.TypeFor[resourcev2.Capability]():
