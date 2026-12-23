@@ -1520,7 +1520,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const relationshipsSource = graphs.window?.relationships;
   // What the contributors to the page read of the object's links, over the one watch the Relationships section follows.
   const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined
-    : { subject: { plugin: entry.id, connection: readIn, reference: resourceReference }, relationships: relationshipsSource, names };
+    : { subject: { plugin: entry.id, connection: readIn, reference: resourceReference, tab: tabId }, relationships: relationshipsSource, names };
   const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), graphs.page, linked);
   const gone = requested && state.kind === 'not-found';
   const shown = gone

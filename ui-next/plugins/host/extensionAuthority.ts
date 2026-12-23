@@ -11,7 +11,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -227,8 +227,6 @@ const ALL_OFF = 'All extensions are turned off.';
 /** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
 const said = (text: string): string => line(text, 256);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
-
-const opensLinked = (offer: ExtensionOffer): boolean => offer.kind === 'menu' && offer.action.kind === 'openLinked';
 
 /**
  * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
@@ -982,7 +980,7 @@ export class ExtensionAuthority {
 
   /** The types that the linked conditions of a binding name: what an item that opens what is linked lists. */
   linkedKinds(binding: ExtensionBinding): readonly string[] {
-    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => (test.linked === undefined ? [] : [test.linked])) ?? [];
+    return this.#cache.get(binding.point)?.rows.get(binding.offer)?.rule.when?.flatMap(test => test.linked ?? []) ?? [];
   }
 
   /** The one read each contributor to the placements of a visit asks of the page's subject (`wantsOf`). */

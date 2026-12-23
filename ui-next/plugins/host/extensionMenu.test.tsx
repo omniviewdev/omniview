@@ -1,8 +1,9 @@
 import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { provideResourceOpener } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices, type Fixture } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { createActionRunner } from './actions/run';
@@ -19,6 +20,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original 
 // The composition every menu shares, over the real authority and the kit's real menu: the owner's items, a separator, then the contributors' in the authority's order; what is chosen goes back to the surface's own acts.
 
 const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', export: name });
+const contribution = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/plugin-graph-client', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  Contribution: contribution,
+}));
+
 const menu = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
 const panel = { kind: 'view', protocol: 'owner/panels@1', fields: {} } as const;
 const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinaryReady: true,
@@ -691,35 +698,46 @@ describe('a menu item that opens what the subject is linked to', () => {
   const opening_: ExtensionSource = { id: 'alpha', generation: 'alpha-life', ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 2, id: 'alpha', points: [], offers: [{ ...menu, id: 'open', label: 'Open', requests: [], action: { kind: 'openLinked' } }], bindings: [{ offer: 'open', target: 'owner/actions', when: [{ linked: 'widgets' }] }] }) };
   const widget = (id: string) => ({ resource: { pluginID: 'alpha', route: { connection: 'north' }, reference: { address: { provider: 'alpha', authority: 'a', type: 'widgets', scope: [], id } } }, depth: 1, state: 'live', unresolved: false });
-  const answering = (names: readonly string[], linked: 'yes' | 'no' | 'unknown' = names.length ? 'yes' : 'no') => vi.fn<NonNullable<MenuActs['linked']>['read']>(async (_contributor, asks) => {
-    const answer: unknown = {
-      asks: asks.map(({ id }) => ({ id, linked, nodes: names.map(widget), edges: [], truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } })),
-    };
-    return answer as never;
+  const answering = (names: readonly string[], linked: 'yes' | 'no' | 'unknown' = names.length ? 'yes' : 'no') => {
+    contribution.mockReset().mockImplementation(async (_contributor: string, _subject: unknown, { asks }: { readonly asks: ReadonlyArray<{ readonly id: string }> }) =>
+      ({ asks: asks.map(({ id }) => ({ id, linked, nodes: names.map(widget), truncated: false })) }));
+  };
+
+  const object = { plugin: 'owner', connection: 'west', reference: widget('subject').resource.reference };
+  const opened = vi.fn<(resource: unknown) => 'opened'>(() => 'opened');
+  let close: () => void = () => undefined;
+  beforeEach(() => {
+    close = provideResourceOpener(opened);
+    opened.mockClear();
+  });
+  afterEach(() => {
+    close();
   });
 
   it('draws one entry for each linked resource, five at most and then how many more, and opens what is chosen', async () => {
-    const read = answering(['w1', 'w2\u202e', 'w3', 'w4', 'w5', 'w6', 'w7']);
-    const open = vi.fn();
-    const more = vi.fn();
-    const { show, user } = await trigger([opening_], surface({ linked: { read, open, more } }).acts);
+    answering(['w1', 'w2\u202e', 'w3', 'w4', 'w5', 'w6', 'w7']);
+    const { show, user } = await trigger([opening_], surface({ linked: object }).acts);
     await show();
 
     await waitFor(() => {
       expect(drawn()).toEqual(['Copy name', 'Describe', 'Open w1', 'Open w2', 'Open w3', 'Open w4', 'Open w5', '+2 more']);
     });
-    expect(read).toHaveBeenCalledWith('alpha', [{ id: expect.any(String), kinds: ['widgets'] }]);
+    expect(contribution).toHaveBeenCalledWith('alpha', { pluginID: 'owner', route: { connection: 'west' }, reference: object.reference }, { asks: [{ id: expect.any(String), kinds: ['widgets'] }] });
     await user.click(screen.getByRole('menuitem', { name: 'Open w3' }));
-    expect(open).toHaveBeenCalledWith('alpha', 'north', widget('w3').resource.reference);
-    expect(more).not.toHaveBeenCalled();
+    expect(opened.mock.calls.map(([resource]) => resource)).toEqual([{ plugin: 'alpha', connection: 'north', reference: widget('w3').resource.reference }]);
+
+    // The rest are on the object's own page, which a menu that is not on it opens.
+    await show();
+    await user.click(await screen.findByRole('menuitem', { name: '+2 more' }));
+    expect(opened.mock.calls.at(-1)?.[0]).toEqual({ plugin: 'owner', connection: 'west', reference: object.reference });
   });
 
   it('draws nothing where the condition does not hold, or the surface has no subject to read links of', async () => {
-    const read = answering([], 'unknown');
-    const none = await trigger([opening_], surface({ linked: { read, open: vi.fn(), more: vi.fn() } }).acts);
+    answering([], 'unknown');
+    const none = await trigger([opening_], surface({ linked: object }).acts);
     await none.show();
     await waitFor(() => {
-      expect(read).toHaveBeenCalled();
+      expect(contribution).toHaveBeenCalled();
     });
     await act(async () => undefined);
     expect(drawn()).toEqual(['Copy name', 'Describe']);
