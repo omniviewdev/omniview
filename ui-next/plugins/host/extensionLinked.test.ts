@@ -24,8 +24,8 @@ describe('the rows of a contribution', () => {
     const linked = linkedFor(answer, { kinds: ['groups'] });
     expect(linked).toMatchObject({ state: 'ready', truncated: true });
     expect(linked.state === 'ready' && linked.rows).toStrictEqual([
-      { relationship: 'uses', sense: 'outgoing', via: { kind: 'aws.arn', rule: 'holds', strength: 'strong', value: 'arn:1' }, plugin: 'acme', type: 'groups', connectionLabel: 'North', name: 'web', displayName: 'web', handle: 'h1', interval: { from: '100', to: '' } },
-      { relationship: 'serves', sense: 'incoming', via: { kind: 'dns', rule: 'named', strength: 'weak' }, plugin: 'acme', type: 'groups', connectionLabel: 'south', name: 'db', displayName: 'db', handle: 'h3', interval: { from: '100', to: '' } },
+      { relationship: 'uses', sense: 'outgoing', via: { kind: 'aws.arn', rule: 'holds', strength: 'strong', value: 'arn:1' }, plugin: 'acme', type: 'groups', connectionLabel: 'North', name: 'web', displayName: 'web', handle: 'h1' },
+      { relationship: 'serves', sense: 'incoming', via: { kind: 'dns', rule: 'named', strength: 'weak' }, plugin: 'acme', type: 'groups', connectionLabel: 'south', name: 'db', displayName: 'db', handle: 'h3' },
     ]);
     expect(JSON.stringify(linked)).not.toMatch(/authority|addressKey|reference|route/);
   });

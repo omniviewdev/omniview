@@ -283,6 +283,8 @@ export class ExtensionAuthority {
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
   readonly #linkedListeners = new Set<() => void>();
+  /** The bindings the host last refused a type of. */
+  readonly #refused = new WeakSet<ExtensionBinding>();
   #viewVisit = 0;
   readonly #updatedViews = new WeakMap<ExtensionDemand, { readonly visit: number; readonly committed: boolean }>();
 
@@ -1016,9 +1018,17 @@ export class ExtensionAuthority {
     this.#relinked(visit);
   }
 
-  /** Withdraws what was read of a visit's subject, when the page has none that it can read. */
-  clearLinked(visit: Record<string, unknown>): void {
-    if (this.#linked.delete(visit) && !this.#disposed) {
+  /** Withdraws what was read of a visit's subject, but of the loads of contributors that are still asked about (`kept`, as `<contributor>@<load>`). */
+  clearLinked(visit: Record<string, unknown>, kept?: ReadonlySet<string>): void {
+    const held = this.#linked.get(visit);
+    let cleared = false;
+    for (const key of held?.keys() ?? []) {
+      if (!kept?.has(key)) {
+        cleared = held!.delete(key) || cleared;
+      }
+    }
+
+    if (cleared && !this.#disposed) {
       this.#relinked(visit);
     }
   }
@@ -1134,7 +1144,11 @@ export class ExtensionAuthority {
         const uses = { contributor, load: row.binding.contributorGeneration, linked: linkedOfferOf(row.binding.declaration), when: row.rule.when };
         const refused = wantsOf([uses]).flatMap(want => want.asks).map(ask => answer.asks.get(ask.id)?.refused).find(kind => kind !== undefined);
         if (refused !== undefined) {
+          this.#refused.add(row.binding);
           this.diagnostics.failed(row.binding, 'load', undefined, `${refused} is no type of ${contributor}: nothing is linked through it.`);
+        } else if (this.#refused.delete(row.binding)) {
+          // The catalogue of the contributor was not whole, or has the type now.
+          this.diagnostics.forget(row.binding);
         }
       }
     }

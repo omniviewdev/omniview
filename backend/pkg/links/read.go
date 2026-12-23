@@ -21,6 +21,9 @@ type Reader interface {
 	// States appends to into what the index knows of each type of each connection that bears keys, sorted by plugin, connection and type. A type that is not in the answer is not
 	// followed for its keys; a type that is, and says it is cold, is one whose links are not known yet.
 	States(into []TypeState) []TypeState
+	// Generation is a number that changes whenever a key of a connection begins or ends, a type of it changes its phase or a listing ends, and zero for a connection the index does not hold. Two
+	// reads of a connection that are between two equal numbers saw the same.
+	Generation(plugin, connection string) uint64
 }
 
 // Keys appends the keys that a resource carries to into, as [Reader] says.
@@ -143,4 +146,15 @@ func (sh *shard) states(into []TypeState) []TypeState {
 
 func compareStates(a, b TypeState) int {
 	return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Type, b.Type))
+}
+
+// Generation says the number of the last change of a connection, as [Reader] says.
+func (x *Index) Generation(plugin, connection string) uint64 {
+	sh := x.find(plugin, connection)
+	if sh == nil {
+		return 0
+	}
+	sh.mu.RLock()
+	defer sh.mu.RUnlock()
+	return sh.version
 }

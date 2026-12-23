@@ -120,6 +120,21 @@ export function useLinkedContributions(
     }
   }, [authority, visit]);
 
+  // A load that is asked about no longer takes its read and its answer with it, whether or not anything has answered: all of them, once nothing is needed.
+  useEffect(() => {
+    const asked = new Set((JSON.parse(wanted) as LinkedWant[]).map(({ contributor, load }) => `${contributor}@${load}`));
+    for (const [key, { call }] of reads.current) {
+      if (!asked.has(key)) {
+        call.cancel();
+        reads.current.delete(key);
+      }
+    }
+
+    if (visit) {
+      authority?.clearLinked(visit, asked);
+    }
+  }, [authority, visit, wanted]);
+
   useEffect(() => {
     if (gone) {
       withdraw();
@@ -131,13 +146,11 @@ export function useLinkedContributions(
       return;
     }
 
-    // A read belongs to one load of its contributor: a load that is gone takes its demand with it, and a late reply of it is dropped.
-    const asked = new Set<string>();
+    // A read belongs to one load of its contributor, and a late reply of one that is gone is dropped.
     for (const { contributor, load, asks } of JSON.parse(wanted) as LinkedWant[]) {
       const key = `${contributor}@${load}`;
       const request = { asks, links: weak && asks.some(one => one.weak) ? 'all' as const : 'strong' as const };
       const ask = JSON.stringify(request);
-      asked.add(key);
       const before = reads.current.get(key);
       if (before && before.of === data && before.ask === ask) {
         continue;
@@ -163,13 +176,6 @@ export function useLinkedContributions(
           authority.setLinked(visit, contributor, load, answerOfFailure(error));
         }
       });
-    }
-
-    for (const [key, { call }] of reads.current) {
-      if (!asked.has(key)) {
-        call.cancel();
-        reads.current.delete(key);
-      }
     }
   }, [authority, visit, binding, answered, data, wanted, weak, withdraw]);
 }

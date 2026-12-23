@@ -1,4 +1,4 @@
-import type { GraphCoverage, GraphHistoryInstant } from '../../resource/v2/graph-history.js';
+import type { GraphCoverage } from '../../resource/v2/graph-history.js';
 import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
@@ -16,7 +16,7 @@ type Versioned = `${string}/${string}@${number}`;
 
 /**
  * What of its own resources a view or a section reads through the links of the page's resource. `kinds` are types of the contributor's own plugin: a type of another plugin matches nothing, and one of the host is refused when the plugin loads. `relationships` keeps the links of those
- * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them.
+ * relationships alone. `includeWeak` asks for the links of weak keys too, which the host reads only while the person's setting allows them. The links are those that keys make: a link that only a connection's declaration makes is not among them.
  */
 export type OfferLinkedV2 = { readonly kinds: readonly [string, ...string[]]; readonly relationships?: readonly [string, ...string[]]; readonly includeWeak?: true };
 
@@ -283,7 +283,6 @@ export type LinkedRowV2 = {
   readonly displayName: string;
   readonly handle: string;
   /** Since when the link holds, and until when for one that has ended. Both are empty for a link that no history records. */
-  readonly interval: { readonly from: GraphHistoryInstant; readonly to: GraphHistoryInstant };
 };
 /** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it. `not-recorded` says that nothing is recorded or listed of the page's resource. */
 export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' } | {

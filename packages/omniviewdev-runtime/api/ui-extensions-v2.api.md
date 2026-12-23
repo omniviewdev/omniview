@@ -503,10 +503,6 @@ export type LinkedRowV2 = {
     readonly name: string;
     readonly displayName: string;
     readonly handle: string;
-    readonly interval: {
-        readonly from: GraphHistoryInstant;
-        readonly to: GraphHistoryInstant;
-    };
 };
 
 // @public
@@ -1190,7 +1186,7 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/ui/extensions/v2.d.ts:366:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:368:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:416:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:458:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:453:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

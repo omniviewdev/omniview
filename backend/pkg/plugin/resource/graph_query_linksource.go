@@ -68,6 +68,14 @@ func (s graphLinkSource) Lookup(digest links.Digest, into []links.Hit) []links.H
 }
 
 // States is [links.Reader.States]: what the index knows of each type that bears keys.
+func (s graphLinkSource) Generation(plugin, connection string) uint64 {
+	index := s.index()
+	if index == nil {
+		return 0
+	}
+	return index.Generation(plugin, connection)
+}
+
 func (s graphLinkSource) States(into []links.TypeState) []links.TypeState {
 	if index := s.index(); index != nil {
 		return index.States(into)

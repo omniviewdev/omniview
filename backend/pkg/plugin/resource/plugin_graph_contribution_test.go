@@ -96,3 +96,57 @@ func TestPluginGraphContributionFailsForAnotherIncarnationOfTheSubject(t *testin
 		assert.Equal(t, "NOT_FOUND", classOf(err), "%v", err)
 	})
 }
+
+// The read takes a while: what was joined is admitted again before it goes out, and an answer with an end that is refused by then says nothing.
+func TestPluginGraphContributionIsConfirmedBeforeItGoesOut(t *testing.T) {
+	// The read with the host refusing the far end's connection from its admission number refused+1 on, and how many admissions of that connection it made.
+	read := func(t *testing.T, refused int) (graphquery.Contribution, int) {
+		var got graphquery.Contribution
+		admissions := 0
+		synctest.Test(t, func(t *testing.T) {
+			rig, own, reads := pluginGraphRig(t)
+			quiet := [2]string{graphquery.OperationLinked, "quiet"}
+			rig.mu.Lock()
+			before := rig.connectionCalls[quiet]
+			gate := make(chan struct{})
+			rig.holds[graphquery.OperationLinked] = gate
+			rig.mu.Unlock()
+			caller, request := contribution(reads.busy, "p1")
+			var readErr error
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				got, readErr = reads.service.Contribution(own.ctx, caller, request)
+			}()
+
+			// Every admission of a read waits here: the one that waits was already decided, and the next one is not yet.
+			for finished := false; !finished; {
+				synctest.Wait()
+				select {
+				case <-done:
+					finished = true
+				default:
+					rig.mu.Lock()
+					admissions = rig.connectionCalls[quiet] - before
+					if refused > 0 && admissions >= refused {
+						rig.refusedConnection = "quiet"
+					}
+					rig.mu.Unlock()
+					gate <- struct{}{}
+				}
+			}
+
+			require.NoError(t, readErr)
+		})
+		return got, admissions
+	}
+
+	whole, total := read(t, 0)
+	require.Equal(t, graphquery.LinkedYes, whole.Asks[0].Linked)
+	require.Greater(t, total, 1)
+	for refused := 1; refused < total; refused++ {
+		got, _ := read(t, refused)
+		assert.NotEqual(t, graphquery.LinkedYes, got.Asks[0].Linked, "refused after admission %d of %d", refused, total)
+		assert.Empty(t, got.Asks[0].Nodes, "refused after admission %d of %d", refused, total)
+	}
+}

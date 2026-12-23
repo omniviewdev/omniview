@@ -2,17 +2,20 @@ package graphquery
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
-	sdklink "github.com/omniviewdev/plugin-sdk/pkg/link"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
 )
 
@@ -47,7 +50,7 @@ func namesIn(answer AskAnswer) []string {
 func shared(t *testing.T, certificates, siblings int, live bool) *hubWorld {
 	t.Helper()
 	key := func(relationship string) []linktest.Key {
-		return []linktest.Key{{Key: sdklink.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}}
+		return []linktest.Key{{Key: link.Key{Kind: "arn", Value: "one", Relationship: relationship}, From: 0, Until: 0}}
 	}
 	held := func(plugin, typ, name string, recorded bool, relationship string) linktest.Resource {
 		return linktest.Resource{
@@ -64,7 +67,7 @@ func shared(t *testing.T, certificates, siblings int, live bool) *hubWorld {
 	for i := range certificates {
 		resources = append(resources, held("aws", "certificates", fmt.Sprintf("z%03d", i), true, ""))
 	}
-	rules := []linktest.Rule{{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: sdklink.Strong}}
+	rules := []linktest.Rule{{Name: "uses-arn", Join: linktest.RuleReference, Kind: "arn", With: "", Agree: nil, Relationship: "uses", Sense: linktest.SenseForward, Strength: link.Strong}}
 	w := newHubWorld(t, rules, nil, resources, 0)
 	w.wholly()
 	// A connection that the history holds nothing of is walked live.
@@ -118,36 +121,149 @@ func TestASubjectWhoseTypeDeclaresNoKeyIsLinkedToNothing(t *testing.T) {
 	assert.Equal(t, LinkedNo, got.Asks[0].Linked)
 }
 
-// keysRead answers the keys of the subject as they are on each read of them: a subject that changes while it is read.
-type keysRead struct {
+// changing is a source whose generation of a connection moves on a number of looks, as one does while keys begin and end.
+type changing struct {
 	LinkSource
-	of    links.Resource
-	reads int
-	until int
+	looks, until int
 }
 
-func (k *keysRead) Keys(resource links.Resource, into []links.Key) ([]links.Key, bool) {
-	out, held := k.LinkSource.Keys(resource, into)
-	if resource == k.of {
-		k.reads++
-		if k.reads <= k.until {
-			out = append(out, links.Key{Kind: "other", Digest: links.DigestOf("other", strconv.Itoa(k.reads)), Relationship: ""})
-		}
+func (c *changing) Generation(plugin, connection string) uint64 {
+	c.looks++
+	if c.looks <= c.until {
+		return uint64(c.looks)
 	}
-	return out, held
+	return c.LinkSource.Generation(plugin, connection)
 }
 
-func TestAnAnswerOfASubjectThatChangedMeanwhileIsMadeAgainOnceAndThenSaysNothing(t *testing.T) {
-	for until, want := range map[int]LinkedVerdict{1: LinkedYes, 100: LinkedUnknown} {
+func TestAnAnswerOfKeysThatChangedMeanwhileIsMadeAgainOnceAndThenSaysNothing(t *testing.T) {
+	// Each look at the two connections asks twice: a change during the first join, and changes for as long as anyone looks.
+	for until, want := range map[int]LinkedVerdict{2: LinkedYes, 1000: LinkedUnknown} {
 		w := shared(t, 1, 0, false)
-		source := &keysRead{LinkSource: w.hub.links, of: links.Resource{Plugin: "kubernetes", Connection: w.target(w.byID("kubernetes/ingresses/web")).Route.Connection, Type: "ingresses", Scope: "", Name: "web"}, reads: 0, until: until}
-		w.hub.links = source
+		w.hub.links = &changing{LinkSource: w.hub.links, looks: 0, until: until}
 
 		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
 
-		assert.Equal(t, want, got.Asks[0].Linked, "changing for %d reads", until)
-		assert.LessOrEqual(t, source.reads, 4, "one retry and no more")
+		assert.Equal(t, want, got.Asks[0].Linked, "changing for %d looks", until)
+		assert.Len(t, got.Asks[0].Nodes, map[LinkedVerdict]int{LinkedYes: 1, LinkedUnknown: 0, LinkedNo: 0}[want])
 	}
+}
+
+// partial is a source that says of one type that its list is cut or that it left resources out.
+type partial struct {
+	LinkSource
+	typ     string
+	cut     bool
+	dropped int
+}
+
+func (p partial) States(into []links.TypeState) []links.TypeState {
+	states := p.LinkSource.States(into)
+	for i := range states {
+		if states[i].Type == p.typ {
+			states[i].Whole, states[i].Dropped = !p.cut, p.dropped
+		}
+	}
+	return states
+}
+
+func TestAnIncompleteIndexAnswersNothingIsKnownAndNeverNo(t *testing.T) {
+	for name, held := range map[string]partial{
+		"the contributor's list is cut":        {typ: "certificates", cut: true},
+		"the contributor's type left some out": {typ: "certificates", dropped: 1},
+	} {
+		w := shared(t, 1, 0, false)
+		held.LinkSource = w.hub.links
+		w.hub.links = held
+
+		// No link of the relationship is in the index: with the list whole that is "no".
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}, Relationships: []string{"x"}})
+
+		assert.Equal(t, LinkedUnknown, got.Asks[0].Linked, name)
+		require.Len(t, got.Asks[0].Coverage.Indexing, 1, name)
+		assert.Equal(t, held.dropped, got.Asks[0].Coverage.Indexing[0].Dropped, name)
+	}
+
+	// A subject that is in the index has its keys, whatever else of its type the list left out.
+	w := shared(t, 1, 0, false)
+	w.hub.links = partial{LinkSource: w.hub.links, typ: "ingresses", cut: true, dropped: 3}
+	got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}, LinkedAsk{ID: "none", Kinds: []string{"certificates"}, Relationships: []string{"x"}})
+	assert.Equal(t, []LinkedVerdict{LinkedYes, LinkedNo}, []LinkedVerdict{got.Asks[0].Linked, got.Asks[1].Linked})
+}
+
+// lost is a source that no longer lists a type of its keys-only connections, whose kept keys it still answers.
+type lost struct {
+	LinkSource
+	typ string
+}
+
+func (l lost) LiveScopes(plugin, connection, typ string) ([]string, bool) {
+	if typ == l.typ {
+		return nil, false
+	}
+	return l.LinkSource.LiveScopes(plugin, connection, typ)
+}
+
+func TestAnEndThatTheReachNoLongerCoversIsNoRow(t *testing.T) {
+	t.Run("a type the connection no longer observes", func(t *testing.T) {
+		w := shared(t, 1, 0, false)
+		w.hide(t, "aws", "certificates")
+
+		got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
+
+		assert.Empty(t, got.Asks[0].Nodes)
+		assert.NotEqual(t, LinkedYes, got.Asks[0].Linked)
+	})
+	t.Run("a keys-only type that lost its access", func(t *testing.T) {
+		w, _ := ingressWorld(t, true)
+		w.wholly()
+		ask := LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}}
+		require.Equal(t, LinkedYes, w.asked(t, "aws", ingressWeb, ask).Asks[0].Linked, "listed, it is linked")
+		w.hub.links = lost{LinkSource: w.hub.links, typ: "certificates"}
+
+		got := w.asked(t, "aws", ingressWeb, ask)
+
+		assert.Empty(t, got.Asks[0].Nodes)
+		assert.NotEqual(t, LinkedYes, got.Asks[0].Linked)
+	})
+}
+
+func TestAContributorsTypeIsNotRefusedWhileTheCatalogueIsNotWhole(t *testing.T) {
+	ask := LinkedAsk{ID: "volumes", Kinds: []string{"volumes"}}
+	w := shared(t, 1, 0, false)
+	got := w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+	require.Equal(t, "volumes", got.Asks[0].Refused, "a whole catalogue without the type")
+
+	w.awaits(t, "aws", "volumes")
+	got = w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+	assert.Empty(t, got.Asks[0].Refused, "the type is waited for")
+
+	w = shared(t, 1, 0, false)
+	w.src.unplanned = map[access.Key]bool{{Plugin: "aws", Connection: w.target(w.byID("aws/certificates/z000")).Route.Connection}: true}
+	got = w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+	assert.Empty(t, got.Asks[0].Refused, "a connection that is not planned yet may have it")
+	assert.Equal(t, LinkedUnknown, got.Asks[0].Linked)
+}
+
+func TestAnEndThatTheWindowMayNotReadIsNoRow(t *testing.T) {
+	w := shared(t, 1, 0, false)
+	window := invocation.ForWindow(nil, "", nil)
+	r := w.byID("kubernetes/ingresses/web")
+	refuses := invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Provider == "aws" {
+			return errors.New("the host refuses this connection to this window")
+		}
+		return nil
+	})
+	ctx, err := invocation.NewBoundary(refuses).Admit(linkContext(t.Context(), window), OperationLinked, invocation.Target{
+		Provider: r.Plugin, Connection: w.connectionOf(r), ResourceType: "", Object: "", Action: "", Scope: nil,
+	})
+	require.NoError(t, err)
+
+	got, err := w.hub.Contributed(ctx, window.Principal(), invocation.ForPluginUI("aws", window.Principal()).Principal(), w.target(r),
+		ContributionRequest{Asks: []LinkedAsk{{ID: "certificates", Kinds: []string{"certificates"}}}})
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Asks[0].Nodes)
 }
 
 func TestAnAnswerWhoseFarEndIsNoLongerReadDoesNotStand(t *testing.T) {
@@ -158,12 +274,12 @@ func TestAnAnswerWhoseFarEndIsNoLongerReadDoesNotStand(t *testing.T) {
 	contributor := invocation.ForPluginUI("aws", principal).Principal()
 	got := w.asked(t, "aws", "kubernetes/ingresses/web", LinkedAsk{ID: "certificates", Kinds: []string{"certificates"}})
 
-	stands, err := w.hub.Confirm(ctx, principal, contributor, w.target(r), &got)
+	stands, err := w.hub.Confirm(ctx, contributor, w.target(r), &got)
 	require.NoError(t, err)
 	assert.True(t, stands)
 
 	w.denied["certificates/z001"] = true
-	stands, err = w.hub.Confirm(ctx, principal, contributor, w.target(r), &got)
+	stands, err = w.hub.Confirm(ctx, contributor, w.target(r), &got)
 	require.NoError(t, err)
 	assert.False(t, stands)
 }
@@ -213,4 +329,30 @@ func TestAnAskWithAnIdentifierOverTheBoundIsRefused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, "INVALID_REQUEST", codeOf(err))
+}
+
+// sourcesWith rebuilds the policy of the world over its connections after change.
+func (w *hubWorld) sourcesWith(t *testing.T, plugin string, change func(*accesstest.Connection)) {
+	t.Helper()
+	sources := slices.Clone(w.sources)
+	for i := range sources {
+		if sources[i].Key.Plugin == plugin {
+			sources[i].Observed = slices.Clone(sources[i].Observed)
+			change(&sources[i])
+		}
+	}
+	w.sources = sources
+	w.hub.policy = linkPolicy(accesstest.NewSources(sources...))
+}
+
+func (w *hubWorld) hide(t *testing.T, plugin, typ string) {
+	w.sourcesWith(t, plugin, func(one *accesstest.Connection) {
+		one.Observed = slices.DeleteFunc(one.Observed, func(observed access.Observed) bool { return observed.Type == typ })
+	})
+}
+
+func (w *hubWorld) awaits(t *testing.T, plugin, typ string) {
+	w.sourcesWith(t, plugin, func(one *accesstest.Connection) {
+		one.Unobserved = append(one.Unobserved, access.Unobserved{Type: typ, Reason: access.Pending})
+	})
 }

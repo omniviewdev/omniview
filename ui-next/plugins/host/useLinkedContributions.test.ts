@@ -167,4 +167,15 @@ describe('the reads of what a subject is linked to', () => {
     });
     expect(watched.at(-1)).toBeUndefined();
   });
+
+  it('takes what was read of a contributor with it when its offers leave, and reads anew when they come back', async () => {
+    const { authority, visit, asked } = await page();
+    const before = bindingOf(authority, 'peer/groups');
+    expect(authority.linkedAnswer(visit, before)).toMatchObject({ state: 'ready' });
+    asked.length = 0;
+    await act(async () => {
+      await authority.replaceSources([source('owner', [tabs], []), source('other', [], [offer('volumes', { kinds: ['volumes'] })])]);
+    });
+    expect(authority.linkedAnswer(visit, before)).toBeUndefined();
+  });
 });

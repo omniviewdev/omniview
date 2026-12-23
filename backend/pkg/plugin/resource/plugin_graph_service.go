@@ -116,8 +116,8 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 	// The read takes a while: before the answer goes out, the subject, its connection, what is recorded and the far ends are read again, and the contributor is looked at again.
 	var again graphquery.LinkedRequest
 	again.Target = *subject
-	err = s.queries.readRoots(ctx, &again, func(ctx context.Context, principal invocation.Principal) error {
-		stands, confirmErr := s.queries.hub.Confirm(ctx, principal, contributor, *subject, &result)
+	err = s.queries.readRoots(ctx, &again, func(ctx context.Context, _ invocation.Principal) error {
+		stands, confirmErr := s.queries.hub.Confirm(ctx, contributor, *subject, &result)
 		if confirmErr == nil && !stands {
 			result = graphquery.Withdrawn(request)
 		}

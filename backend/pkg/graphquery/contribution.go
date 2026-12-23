@@ -3,6 +3,7 @@ package graphquery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,14 +12,18 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // What a contributor to a page is linked to is its own read, and not a walk of the graph cut down afterwards. It is a join of the keys that the index holds of the subject of the page with the
 // keys of the resources that the contributor asks about: its own, in its own connections, of the types and relationships that the asks name. Nothing is bounded before that restriction, so that
 // what a verdict says does not change with a resource the contributor does not ask about: not with how many others share a value, nor with another ask of the same read.
 //
-// The index holds what the open connections list now, of the types that declare keys, recorded or not, so the join reads no history: a link that only a declaration of one connection makes is
-// no part of a contribution.
+// The index holds what the open connections list now, of the types that declare keys, recorded or not, so the join reads no history for links: a link that only a declaration of one connection
+// makes is no part of a contribution.
+//
+// Every end is held to the reach of the call, as the far end of a link of a window's read is: the index keeps the keys of what a connection listed once, which says nothing of whether it is
+// still read.
 
 const (
 	// MaxAsks is the most selections one contribution's read answers. Their types together are held to [MaxCountTypes].
@@ -73,12 +78,14 @@ type Contribution struct {
 	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed. Every ask is then unknown.
 	Unrecorded bool        `json:"unrecorded,omitempty"`
 	Asks       []AskAnswer `json:"asks"`
+	// fence is the generations of the connections the answer was joined from (see [Hub.fence]).
+	fence map[access.Key]uint64
 }
 
 // Contributed answers what a contributor asks of the subject of a page, which the person's own window reads for it. Each row carries the handle that opens it for the contributor.
 //
-// The subject is read once: its identity and its keys are looked at again after the join, and an answer of a subject that changed meanwhile is made again once, and then says that nothing is
-// known. A subject that is not there, or is not the incarnation the page names, fails the call.
+// The join is of one state of the index: the generations of the connections it reads are taken before anything and looked at again after it. An answer of keys that changed meanwhile is
+// made again once, and then says that nothing is known. A subject that is not there, or is not the incarnation the page names, fails the call.
 func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation.Principal, subject Target, request ContributionRequest) (Contribution, error) {
 	if err := validateAsks(&request); err != nil {
 		return Contribution{}, err
@@ -96,27 +103,59 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 		if err != nil || !h.asksForLinks(ctx, principal, LinksStrong) {
 			return answer, err
 		}
+		fence := h.fence(contributor, subject)
 		of := h.subjectKeys(subject)
 		joined, err := h.joinContribution(ctx, contributor, &of, &request)
 		if err != nil {
 			return Contribution{}, err
 		}
-		if err = h.present(ctx, principal, subject); err != nil {
-			return Contribution{}, err
-		}
-		if again := h.subjectKeys(subject); again.equal(&of) {
+		if maps.Equal(fence, h.fence(contributor, subject)) {
+			joined.fence = fence
 			return joined, nil
 		}
 	}
 	return answer, ctx.Err()
 }
 
-// Confirm says whether an answer may still go out: the subject is there as it was named, and every far end of it is still listed and still read by the window and by the contributor.
-func (h *Hub) Confirm(ctx context.Context, principal, contributor invocation.Principal, subject Target, answer *Contribution) (bool, error) {
-	if answer.Unrecorded {
+// fence is the generation of each connection that a join of a subject reads: the subject's and every one of the contributor's that the index or the plan knows.
+func (h *Hub) fence(contributor invocation.Principal, subject Target) map[access.Key]uint64 {
+	keys := append(h.contributorKeys(contributor), access.Key{Plugin: subject.PluginID, Connection: subject.Route.Connection})
+	fence := make(map[access.Key]uint64, len(keys))
+	for _, key := range keys {
+		fence[key] = h.links.Generation(key.Plugin, key.Connection)
+	}
+	return fence
+}
+
+// contributorKeys are the connections of the contributor's plugin that the index or the plan knows and that the contributor reads, each once.
+func (h *Hub) contributorKeys(contributor invocation.Principal) []access.Key {
+	var keys []access.Key
+	add := func(plugin, connection string) {
+		key := access.Key{Plugin: plugin, Connection: connection}
+		if plugin == contributor.Plugin() && h.policy.Permits(contributor, key) && !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	for _, state := range h.links.States(nil) {
+		add(state.Plugin, state.Connection)
+	}
+	for _, one := range h.links.Bearing() {
+		add(one.Plugin, one.Connection)
+	}
+	return keys
+}
+
+// Confirm says whether an answer may still go out: nothing of the keys it was joined from has changed, and every far end of it is still read by the window and by the contributor, as the
+// incarnation that its handle names.
+func (h *Hub) Confirm(ctx context.Context, contributor invocation.Principal, subject Target, answer *Contribution) (bool, error) {
+	if answer.fence == nil {
 		return true, nil
 	}
-	if err := h.present(ctx, principal, subject); err != nil {
+	if !maps.Equal(answer.fence, h.fence(contributor, subject)) {
+		return false, ctx.Err()
+	}
+	ends, err := h.endsFor(ctx, contributor)
+	if err != nil {
 		return false, err
 	}
 	for i := range answer.Asks {
@@ -124,10 +163,8 @@ func (h *Hub) Confirm(ctx context.Context, principal, contributor invocation.Pri
 			node := &answer.Asks[i].Nodes[k].Resource
 			address := &node.Reference.Address
 			far := links.Resource{Plugin: node.PluginID, Connection: node.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID}
-			if _, held := h.links.Keys(far, nil); !held {
-				return false, ctx.Err()
-			}
-			if _, readable := h.endOf(ctx, contributor, far); !readable {
+			named, readable := ends.of(ctx, far)
+			if !readable || incarnationOf(named.Reference) != incarnationOf(node.Reference) {
 				return false, ctx.Err()
 			}
 		}
@@ -135,11 +172,18 @@ func (h *Hub) Confirm(ctx context.Context, principal, contributor invocation.Pri
 	return true, ctx.Err()
 }
 
+func incarnationOf(reference *resourcev2.ResourceReference) string {
+	if reference == nil || reference.Incarnation == nil {
+		return ""
+	}
+	return *reference.Incarnation
+}
+
 // Withdrawn is the answer that says nothing of any ask, for one that could not be confirmed.
 func Withdrawn(request ContributionRequest) Contribution { return unknownContribution(&request) }
 
 func unknownContribution(request *ContributionRequest) Contribution {
-	answer := Contribution{Unrecorded: false, Asks: make([]AskAnswer, len(request.Asks))}
+	answer := Contribution{Unrecorded: false, Asks: make([]AskAnswer, len(request.Asks)), fence: nil}
 	for i := range request.Asks {
 		var coverage Coverage
 		coverage.Partial, coverage.Unobserved, coverage.Skipped = true, []Population{}, []Skipped{}
@@ -190,26 +234,28 @@ type subjectKeys struct {
 	known bool
 }
 
-func (s *subjectKeys) equal(other *subjectKeys) bool {
-	return s.known == other.known && slices.Equal(s.keys, other.keys)
-}
-
 func (h *Hub) subjectKeys(subject Target) subjectKeys {
 	address := &subject.Reference.Address
 	of := subjectKeys{
 		self: links.Resource{Plugin: subject.PluginID, Connection: subject.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID},
 		keys: nil, known: false,
 	}
-	of.keys, _ = h.links.Keys(of.self, nil)
+	var held bool
+	of.keys, held = h.links.Keys(of.self, nil)
 	slices.SortFunc(of.keys, compareKeys)
-	of.known = slices.ContainsFunc(h.links.States(nil), func(state links.TypeState) bool {
-		return state.Plugin == of.self.Plugin && state.Connection == of.self.Connection && state.Type == of.self.Type && state.Phase == links.Indexed
+	// A subject that is in the index has its keys. One that is not has none when its type is listed whole, or declares none.
+	of.known = held || slices.ContainsFunc(h.links.States(nil), func(state links.TypeState) bool {
+		return state.Plugin == of.self.Plugin && state.Connection == of.self.Connection && state.Type == of.self.Type && listedAll(&state)
 	})
-	// A type that declares no key is in no index, and what is known of it is that nothing is linked to it.
-	if declared, planned := h.declares(of.self.Plugin, of.self.Connection, of.self.Type); planned && !declared && len(of.keys) == 0 {
+	if declared, planned := h.declares(of.self.Plugin, of.self.Connection, of.self.Type); planned && !declared {
 		of.known = true
 	}
 	return of
+}
+
+// listedAll says that the index holds every resource of a type: a list of it ended, whole, and the index left none out.
+func listedAll(state *links.TypeState) bool {
+	return state.Phase == links.Indexed && state.Whole && state.Dropped == 0
 }
 
 // declares says whether a type of a connection declares keys, and then whether the host has planned the connection, without which it cannot say.
@@ -274,15 +320,63 @@ func (h *Hub) agreesAsPair(of *subjectKeys, rule *graphhistory.KeyLinkRule, far 
 	return sharesHeld(of.keys, keys, rule.With)
 }
 
-// endOf names a resource of the index for the contributor: the window reads it, and so does the contributor.
-func (h *Hub) endOf(ctx context.Context, contributor invocation.Principal, far links.Resource) (Resource, bool) {
-	var none Resource
+// farEnds names the resources of the index for a contributor: the window reads them, and so does the contributor.
+type farEnds struct {
+	hub         *Hub
+	contributor invocation.Principal
+	request     invocation.Request
+	reach       access.Reach
+	states      []links.TypeState
+}
+
+// endsFor computes what the window reaches of the connections of the contributor's plugin, as a read that follows links does (see [call.reachLinked]).
+func (h *Hub) endsFor(ctx context.Context, contributor invocation.Principal) (*farEnds, error) {
 	request, admitted := invocation.FromContext(ctx)
-	if !admitted || !h.policy.Permits(contributor, access.Key{Plugin: far.Plugin, Connection: far.Connection}) || !request.PermitsConnection(ctx, far.Plugin, far.Connection) {
+	if !admitted {
+		return nil, kindForbidden()
+	}
+	ends := &farEnds{hub: h, contributor: contributor, request: request, reach: access.Reach{}, states: h.links.States(nil)}
+	live := func(key access.Key) bool {
+		return slices.ContainsFunc(ends.states, func(state links.TypeState) bool {
+			if state.Plugin != key.Plugin || state.Connection != key.Connection {
+				return false
+			}
+			_, listed := h.links.LiveScopes(key.Plugin, key.Connection, state.Type)
+			return listed
+		})
+	}
+	reach, err := h.policy.LinkWalk().Extend(ctx, request, access.Reach{}, h.contributorKeys(contributor), h.gate.Enabled, live, nil)
+	if err != nil {
+		return nil, h.Words(ctx, OperationLinked, err)
+	}
+	ends.reach = reach
+	return ends, nil
+}
+
+// of names a resource of the index. It is read when its type is listed now and the reach covers it: a population that is recorded by its scope, and one that is followed for its keys alone by
+// a current listing of its scope.
+func (e *farEnds) of(ctx context.Context, far links.Resource) (Resource, bool) {
+	var none Resource
+	h := e.hub
+	if !h.policy.Permits(e.contributor, access.Key{Plugin: far.Plugin, Connection: far.Connection}) || !e.request.PermitsConnection(ctx, far.Plugin, far.Connection) ||
+		!slices.ContainsFunc(e.states, func(state links.TypeState) bool {
+			return state.Plugin == far.Plugin && state.Connection == far.Connection && state.Type == far.Type && state.Phase == links.Indexed
+		}) {
 		return none, false
 	}
 	route, reference, ok := holderReference(far)
 	if !ok {
+		return none, false
+	}
+	ref, why := e.reach.Ref(far.Plugin, route, reference)
+	switch why {
+	case access.Reads:
+	case access.NeverRecorded:
+		scopes, listed := h.links.LiveScopes(far.Plugin, far.Connection, far.Type)
+		if !listed || !slices.Contains(scopes, "") && !slices.Contains(scopes, far.Scope) {
+			return none, false
+		}
+	case access.NotPermitted, access.Unlisted, access.NotConnected, access.NotObserved, access.Capped:
 		return none, false
 	}
 	provider, authority, bound := h.links.Binding(ctx, far.Plugin, far.Connection, far.Type)
@@ -293,6 +387,18 @@ func (h *Hub) endOf(ctx context.Context, contributor invocation.Principal, far l
 	location := access.Location{PluginID: far.Plugin, Route: route, Reference: reference}
 	if h.admit(ctx, OperationLinked, location) != nil {
 		return none, false
+	}
+	if why == access.Reads {
+		// The handle of a recorded resource is of the incarnation that is recorded now, so that it opens that object and no later one of its name.
+		newest, err := h.reader.History(ctx, graphhistory.HistoryQuery{Node: ref, From: "", To: "", Attributes: nil, CountOnly: false, Limit: 1, Cursor: "", Allow: e.reach.Allow()})
+		switch {
+		case errors.Is(err, graphhistory.ErrNotFound):
+		case err != nil:
+			return none, false
+		case len(newest.Versions) > 0 && newest.Versions[0].To == "" && newest.Versions[0].Incarnation != "":
+			incarnation := newest.Versions[0].Incarnation
+			location.Reference.Incarnation = &incarnation
+		}
 	}
 	named, err := namedResource(location)
 	return named, err == nil
@@ -310,23 +416,18 @@ type ownTypes struct {
 	known   bool
 }
 
-func (h *Hub) ownTypesOf(ctx context.Context, contributor invocation.Principal) (ownTypes, error) {
+// ownTypesOf reads the types of the contributor's plugin. The catalogue says which types the plugin has only when it is whole: a connection that the contributor reads has said what it
+// observes and waits for, and none is left that the host has not planned.
+func (h *Hub) ownTypesOf(ends *farEnds) ownTypes {
 	out := ownTypes{states: nil, bearing: nil, unlisted: nil, unplanned: nil, catalog: make(map[string]bool), known: false}
-	request, admitted := invocation.FromContext(ctx)
-	reads := func(plugin, connection string) bool {
-		return admitted && plugin == contributor.Plugin() && h.policy.Permits(contributor, access.Key{Plugin: plugin, Connection: connection}) && request.PermitsConnection(ctx, plugin, connection)
-	}
-	reach, err := h.policy.Reach(ctx, contributor, nil)
-	if err != nil {
-		return out, err
-	}
-	for _, state := range h.links.States(nil) {
-		if reads(state.Plugin, state.Connection) {
+	own := h.contributorKeys(ends.contributor)
+	for _, state := range ends.states {
+		if slices.Contains(own, access.Key{Plugin: state.Plugin, Connection: state.Connection}) {
 			out.states, out.catalog[state.Type] = append(out.states, state), true
 		}
 	}
 	for _, one := range h.links.Bearing() {
-		if !reads(one.Plugin, one.Connection) {
+		if !slices.Contains(own, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
 			continue
 		}
 		if !one.Planned {
@@ -338,16 +439,20 @@ func (h *Hub) ownTypesOf(ctx context.Context, contributor invocation.Principal) 
 			out.catalog[typ] = true
 		}
 	}
-	for _, connection := range reach.Connections() {
-		if connection.Plugin != contributor.Plugin() || connection.Reason != access.Reads {
+	for _, connection := range ends.reach.Connections() {
+		if connection.Plugin != ends.contributor.Plugin() {
 			continue
 		}
-		out.known = true
-		for _, one := range reach.Allow() {
-			out.catalog[one.Type] = true
+		out.known = out.known || connection.Reason == access.Reads
+		for _, waited := range connection.Unobserved {
+			out.catalog[waited.Type] = true
 		}
 	}
-	return out, nil
+	for _, one := range ends.reach.Allow() {
+		out.catalog[one.Type] = true
+	}
+	out.known = out.known && len(out.unplanned) == 0
+	return out
 }
 
 // pending names what of the types of an ask the index does not have whole in a connection that the contributor reads.
@@ -364,10 +469,10 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 			switch {
 			case i < 0:
 				out = append(out, Indexing{Plugin: one.Plugin, Connection: one.Connection, Type: kind, State: IndexCold, Polled: false, Stale: false, ListedAt: "", Dropped: 0})
-			case l.states[i].Phase != links.Indexed || !l.states[i].Whole:
+			case !listedAll(&l.states[i]):
 				out = append(out, Indexing{
 					Plugin: one.Plugin, Connection: one.Connection, Type: kind, State: indexStateOf(l.states[i].Phase), Polled: l.states[i].Polled, Stale: false,
-					ListedAt: instantOf(l.states[i].ListedAt), Dropped: 0,
+					ListedAt: instantOf(l.states[i].ListedAt), Dropped: l.states[i].Dropped,
 				})
 			}
 		}
@@ -377,10 +482,11 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 
 func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Principal, of *subjectKeys, request *ContributionRequest) (Contribution, error) {
 	answer := unknownContribution(request)
-	have, err := h.ownTypesOf(ctx, contributor)
+	reached, err := h.endsFor(ctx, contributor)
 	if err != nil {
 		return answer, err
 	}
+	have := h.ownTypesOf(reached)
 	key := h.handleKey(contributor, true)
 	if key == nil {
 		return answer, notFound()
@@ -395,7 +501,7 @@ func (h *Hub) joinContribution(ctx context.Context, contributor invocation.Princ
 		})
 	})
 	join := askJoin{
-		hub: h, contributor: contributor, key: key, of: of, have: &have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: make(map[links.Resource]Resource),
+		reached: reached, key: key, of: of, have: &have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: make(map[links.Resource]Resource),
 		probable: request.Links == LinksAll,
 	}
 	for i := range request.Asks {
@@ -417,15 +523,14 @@ func strongFirst(rules []graphhistory.KeyLinkRule) []graphhistory.KeyLinkRule {
 
 // askJoin is what one join of a subject's keys found, from which each ask is answered.
 type askJoin struct {
-	hub         *Hub
-	contributor invocation.Principal
-	key         *handleKey
-	of          *subjectKeys
-	have        *ownTypes
-	ends        map[links.Resource][]keyedBy
-	found       []links.Resource
-	admitted    map[links.Resource]Resource
-	probable    bool
+	reached  *farEnds
+	key      *handleKey
+	of       *subjectKeys
+	have     *ownTypes
+	ends     map[links.Resource][]keyedBy
+	found    []links.Resource
+	admitted map[links.Resource]Resource
+	probable bool
 }
 
 func (j *askJoin) answer(ctx context.Context, ask *LinkedAsk, out *AskAnswer) error {
@@ -487,7 +592,7 @@ func (j *askJoin) end(ctx context.Context, far links.Resource) (Resource, error)
 	if named, known := j.admitted[far]; known {
 		return named, nil
 	}
-	named, readable := j.hub.endOf(ctx, j.contributor, far)
+	named, readable := j.reached.of(ctx, far)
 	if readable {
 		handle, err := j.key.seal(&Target{PluginID: named.PluginID, Route: named.Route, Reference: named.Reference, page: nil}, false)
 		if err != nil {

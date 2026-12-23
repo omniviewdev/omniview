@@ -343,3 +343,32 @@ func TestAnAnswerIsACopyOfWhatTheIndexHoldsAndAppendsToWhatItIsGiven(t *testing.
 	first[1].Name = "changed"
 	assert.Equal(t, "g-1", x.Lookup(DigestOf(kindSerial, "sn-1"), nil)[0].Name, "what a caller does to an answer is not done to the index")
 }
+
+// A reader that joins two looks tells by the number whether anything that a lookup could have answered changed between them.
+func TestTheGenerationOfAConnectionChangesWithWhatItHolds(t *testing.T) {
+	index := New(DefaultLimits())
+	t.Cleanup(index.Close)
+	source := graphextract.KeySource{Plugin: "p", Connection: "c", Type: "pods", Session: 1, Polled: false}
+	member := func(value string) []graphextract.KeyMember {
+		return []graphextract.KeyMember{{Scope: "", Name: "a", Keys: []graphhistory.Key{{Kind: "k", Value: value, Relationship: ""}}}}
+	}
+	at := func() uint64 { return index.Generation("p", "c") }
+	require.Zero(t, at(), "a connection the index does not hold")
+
+	index.Follow(source)
+	index.Begin(source, "")
+	index.End(source, "", true, time.Unix(1, 0))
+	listed := at()
+	require.NotZero(t, listed)
+
+	index.Update(source, "", member("one"), nil)
+	held := at()
+	assert.NotEqual(t, listed, held, "a key began")
+	index.Update(source, "", member("one"), nil)
+	assert.Equal(t, held, at(), "a repeat changes nothing")
+	index.Update(source, "", member("two"), nil)
+	assert.NotEqual(t, held, at(), "a value changed")
+	changed := at()
+	index.Forget(source)
+	assert.NotEqual(t, changed, at(), "the type was let go of")
+}

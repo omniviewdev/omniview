@@ -97,4 +97,13 @@ describe('offers that read links', () => {
     expect(offers()).toEqual(['peer/plain']);
     expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual(['volumes is no type of peer: nothing is linked through it.']);
   });
+
+  it('forgets the refusal of an offer once the host answers it', async () => {
+    const { authority, offers, read } = await placed();
+    read(ready([], 'volumes'));
+    expect(authority.diagnostics.getSnapshot().records.size).toBe(1);
+    read(ready(['volumes']));
+    expect(offers()).toEqual(['peer/plain', 'peer/related']);
+    expect([...authority.diagnostics.getSnapshot().records.values()].map(one => one.failure?.message)).toEqual([]);
+  });
 });

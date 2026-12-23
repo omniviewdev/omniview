@@ -26,7 +26,6 @@ function rowOf(node: GraphNode, edge: GraphEdge, labelOf: (plugin: string, conne
     name: reference.address.id,
     displayName: reference.address.id,
     handle,
-    interval: Object.freeze({ from: edge.from, to: edge.to }),
   });
 }
 

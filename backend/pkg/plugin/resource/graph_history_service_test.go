@@ -500,6 +500,7 @@ func (historyLinkRules) Rules() []graphhistory.KeyLinkRule {
 }
 
 func (historyLinkRules) States(into []links.TypeState) []links.TypeState { return into }
+func (historyLinkRules) Generation(string, string) uint64                { return 0 }
 
 func TestGraphQueryHiddenAndMissingEndsHaveTheSameFailureBeforeCatalog(t *testing.T) {
 	windows, open := newActionTestWindows(t.Context(), t, nil)

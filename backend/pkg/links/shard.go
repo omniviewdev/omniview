@@ -97,7 +97,9 @@ type shard struct {
 	plugin     string
 	connection string
 	// dead says that the connection was let go of: no frame is applied to it, and the registry has removed it or is about to.
-	dead     bool
+	dead bool
+	// version is the number of the last change of what the connection holds (see [Index.Generation]).
+	version  uint64
 	cells    map[string]*cell
 	strs     strTable
 	res      []resource
