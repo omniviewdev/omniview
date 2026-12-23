@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -17,7 +18,16 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if request.Type != "" && (request.Target.Route.Connection == "" || len(request.Type) > maxTypeName) {
 		return CatalogResult{}, Invalid("Name the connection of the type, and a type of at most 256 bytes.")
 	}
-	c, err := h.open(ctx, OperationCatalog, principal, request.Target, opts)
+	var asked options
+	for _, option := range opts {
+		option(&asked)
+	}
+	c, err := h.openFor(ctx, OperationCatalog, principal, request.Target, opts)
+	var none noRecordError
+	if errors.As(err, &none) {
+		// What can link to a type is what types declare, which a connection the history holds nothing of says like any other.
+		return c.unrecordedCatalog(ctx, request, asked.typesOf, none.words)
+	}
 	if err != nil {
 		return CatalogResult{}, err
 	}
@@ -35,10 +45,6 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return CatalogResult{}, err
 	}
-	var asked options
-	for _, option := range opts {
-		option(&asked)
-	}
 	linked, err := c.linkedTypes(ctx, request.Target, request.Type, asked.typesOf)
 	if err != nil {
 		return CatalogResult{}, err
@@ -46,6 +52,27 @@ func (h *Hub) Catalog(ctx context.Context, principal invocation.Principal, reque
 	return CatalogResult{
 		Page: page, Types: entriesOf(out.Types), Relationships: entriesOf(out.Relationships), LabelKeys: entriesOf(out.LabelKeys), KeyKinds: c.keyKinds(ctx),
 		LinkedTypes: linked,
+	}, nil
+}
+
+// unrecordedCatalog answers [CatalogRequest.Type] of a connection that the history holds nothing of: an empty catalog with the types that can link to it. Where no type is asked about, or the caller is told of none, the answer is `none`.
+func (c *call) unrecordedCatalog(ctx context.Context, request CatalogRequest, of string, none error) (CatalogResult, error) {
+	linked, err := c.linkedTypes(ctx, request.Target, request.Type, of)
+	if err != nil {
+		return CatalogResult{}, err
+	}
+	if linked == nil {
+		return CatalogResult{}, none
+	}
+	// The history was asked nothing, so there is nothing of it to tell.
+	var coverage graphhistory.Coverage
+	var truncation graphhistory.Truncation
+	page, err := c.pageOf("", coverage, truncation, "")
+	if err != nil {
+		return CatalogResult{}, err
+	}
+	return CatalogResult{
+		Page: page, Types: []CatalogEntry{}, Relationships: []CatalogEntry{}, LabelKeys: []CatalogEntry{}, KeyKinds: c.keyKinds(ctx), LinkedTypes: linked,
 	}, nil
 }
 

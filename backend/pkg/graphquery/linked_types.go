@@ -40,7 +40,7 @@ type TypeReference struct {
 type LinkedTypesState string
 
 const (
-	// LinkedTypesListed means the list is every type that can link to the one asked about.
+	// LinkedTypesListed means the list is every type that what the types declare can join to the one asked about. A type may also report links that it does not declare, which no list has.
 	LinkedTypesListed LinkedTypesState = "listed"
 	// LinkedTypesNotKnownYet means some connection has not said yet what its types declare: the list may lack some, and may be empty.
 	LinkedTypesNotKnownYet LinkedTypesState = "notKnownYet"
@@ -149,31 +149,54 @@ func LinkedTypesOf(plugin string) Option {
 	return func(o *options) { o.typesOf = plugin }
 }
 
-// linkedTypes is the answer to [CatalogRequest.Type], from every connection the caller may read, not the one the catalog is of alone: a key joins across connections. They are of `of`, or of every plugin where it is empty. Nil for a
-// caller that follows no link, and where no type is asked about.
+// linkedTypes is the answer to [CatalogRequest.Type], from every connection the caller may read, not the one the catalog is of alone: a key joins across connections. Where `of` names a plugin, its connections alone are read, by the rules
+// that they alone make (see [LinkSource.RulesFor]). Nil for a caller that follows no link, and where no type is asked about.
 func (c *call) linkedTypes(ctx context.Context, target Target, typ, of string) (*LinkedTypes, error) {
 	src := c.hub.links
 	var listed *LinkedTypes
 	if typ == "" || src == nil || !c.hub.linkCaller(ctx, c.principal) || !c.hub.gate.Active() {
 		return listed, nil
 	}
-	var reach access.Reach
-	var err error
-	if c.principal.Kind() == invocation.KindWindow {
-		request, _ := invocation.FromContext(ctx)
-		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)
-	} else {
-		reach, err = c.hub.policy.Reach(ctx, c.principal, nil)
-	}
+	reach, err := c.declaringReach(ctx, of)
 	if err != nil {
 		return nil, c.words(ctx, err)
 	}
+	asked := access.Key{Plugin: target.PluginID, Connection: target.Route.Connection}
 	var allowed []access.Key
+	capped := false
 	for _, connection := range reach.Connections() {
-		if readsReason(connection.Reason) && (of == "" || connection.Plugin == of) {
+		if of != "" && connection.Plugin != of {
+			continue
+		}
+		if readsReason(connection.Reason) {
 			allowed = append(allowed, connection.Key)
+		} else if connection.Reason == access.Capped && connection.Key != asked {
+			capped = true
 		}
 	}
-	found := linkableTypes(src.Declared(allowed), src.Rules(), target.PluginID, target.Route.Connection, typ)
+	// The connection asked about is one the call reads, whatever else the bounds of a read left out.
+	if !slices.Contains(allowed, asked) && slices.Contains(c.readableCatalogs(), asked) {
+		allowed = append(allowed, asked)
+	}
+	rules := src.Rules()
+	if of != "" {
+		rules = src.RulesFor(allowed)
+	}
+	found := linkableTypes(src.Declared(allowed), rules, target.PluginID, target.Route.Connection, typ)
+	if capped && found.State == LinkedTypesListed {
+		found.State = LinkedTypesNotKnownYet
+	}
 	return &found, nil
+}
+
+// declaringReach is what [call.linkedTypes] walks: every connection the caller may read, or those of the plugin `of` alone.
+func (c *call) declaringReach(ctx context.Context, of string) (access.Reach, error) {
+	request, admitted := invocation.FromContext(ctx)
+	switch {
+	case admitted && of != "":
+		return c.hub.policy.ExpandedWatchOf(ctx, &request, of)
+	case admitted && c.principal.Kind() == invocation.KindWindow:
+		return c.hub.policy.ExpandedWatch(ctx, &request)
+	}
+	return c.hub.policy.Reach(ctx, c.principal, nil)
 }

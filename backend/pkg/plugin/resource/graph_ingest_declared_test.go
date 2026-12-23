@@ -20,7 +20,12 @@ func TestThePlanKeepsWhatEveryTypeDeclaresThatCanLinkIt(t *testing.T) {
 		{Type: "widgets", Keys: []link.KeyField{{Kind: "serial", Path: "serial"}, {Kind: "arn", Path: "arn", Relationship: "uses"}}},
 		{Type: "gears"},
 	}}
-	declared := map[string][]resourcev2.RelationshipDescriptor{"widgets": {{Type: resourcev2.RelUses, TargetType: "gears"}, {Type: resourcev2.RelOwns, TargetType: "gears"}}}
+	// The history records the edges of the first alone: the second is held by the other end, and the third is read from no field.
+	declared := map[string][]resourcev2.RelationshipDescriptor{"widgets": {
+		ingestDeclared(resourcev2.RelUses, "gears", resourcev2.EdgeOutgoing, ingestFieldPath("spec.gear")),
+		ingestDeclared(resourcev2.RelOwns, "cogs", resourcev2.EdgeOutgoing, ingestFieldPath("spec.cog")),
+		{Type: resourcev2.RelUses, TargetType: "lamps"},
+	}}
 
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
 
@@ -65,5 +70,86 @@ func TestPluginGraphCatalogTellsAPageTheLinkedTypesOfItsOwnPluginAlone(t *testin
 		require.NotNil(t, page.LinkedTypes)
 		assert.Empty(t, page.LinkedTypes.Types, "a page is told its own plugin's types alone")
 		assert.Equal(t, graphquery.LinkedTypesListed, page.LinkedTypes.State)
+	})
+}
+
+// A connection that records nothing, and one whose catalog changed a moment ago, still say what can link to a type: not known yet where the plan is behind, never that no history is recorded.
+func TestCatalogAnswersTheLinkedTypesOfAConnectionWithNoHistory(t *testing.T) {
+	for name, c := range map[string]struct {
+		behind bool
+		state  graphquery.LinkedTypesState
+	}{
+		"recording off, its types declaring keys alone": {behind: false, state: graphquery.LinkedTypesListed},
+		"its catalog has just changed":                  {behind: true, state: graphquery.LinkedTypesNotKnownYet},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig, own, reads := pluginGraphRig(t)
+				rig.settings.silence("p1", "busy", true)
+				rig.settings.silence("p1", "quiet", true)
+				rig.ingest.SettingsChanged()
+				rig.settleState()
+				for _, connection := range []string{"busy", "quiet"} {
+					held := rig.ingest.connection("p1", connection)
+					require.NotNil(t, held)
+					held.mu.Lock()
+					held.plan.declares = []graphquery.TypeDeclaration{{Type: "pods", Holds: []string{link.KindAWSVPCID}, Refers: nil, Targets: []string{"pods"}}}
+					if c.behind {
+						held.outdated = true
+					}
+					held.mu.Unlock()
+				}
+				request := graphquery.CatalogRequest{Target: graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}, Type: "pods"}
+
+				window, err := reads.queries.Catalog(own.ctx, request)
+				require.NoError(t, err)
+				page, err := reads.service.Catalog(own.ctx, PluginGraphCaller{Plugin: "p1"}, request)
+				require.NoError(t, err)
+
+				for _, got := range []graphquery.CatalogResult{window, page} {
+					require.NotNil(t, got.LinkedTypes)
+					assert.Equal(t, c.state, got.LinkedTypes.State)
+					assert.Empty(t, got.Types)
+				}
+			})
+		})
+	}
+}
+
+// A page's list of types rests on the rules of its own connections: another plugin that comes to hold a kind changes nothing in it.
+func TestPluginGraphCatalogLinkedTypesDoNotSayWhetherAnotherPluginHoldsAKind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, own, reads := pluginGraphRig(t)
+		holds := func(plugin string) *keyContribution {
+			return &keyContribution{
+				plugin: plugin, specs: nil, kinds: []keyKind{{name: link.KindAWSVPCID, cardinality: link.Exclusive, strength: link.Strong}}, references: nil,
+				holders: []keyHolder{{name: plugin + "/pods", connection: false, kinds: []string{link.KindAWSVPCID}}},
+			}
+		}
+		for _, connection := range []string{"busy", "quiet"} {
+			rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p1", connection: connection}, holds("p1"))
+			held := rig.ingest.connection("p1", connection)
+			held.mu.Lock()
+			held.plan.declares = []graphquery.TypeDeclaration{{Type: "pods", Holds: []string{link.KindAWSVPCID}, Refers: nil, Targets: nil}}
+			held.mu.Unlock()
+		}
+		request := graphquery.CatalogRequest{Target: graphquery.Target{PluginID: "p1", Route: reads.busy.Route, Reference: nil}, Type: "pods"}
+		asked := func() ([]graphquery.LinkedType, []graphquery.LinkedType) {
+			require.NoError(t, rig.history.SetKeyLinkRules(t.Context(), rig.ingest.ruleSet.rules()))
+			synctest.Wait()
+			told, err := reads.service.Catalog(own.ctx, PluginGraphCaller{Plugin: "p1"}, request)
+			require.NoError(t, err)
+			all, err := reads.queries.Catalog(own.ctx, request)
+			require.NoError(t, err)
+			return told.LinkedTypes.Types, all.LinkedTypes.Types
+		}
+
+		before, windowBefore := asked()
+		assert.Empty(t, windowBefore, "one type holds the kind, so no rule joins it yet")
+		rig.ingest.ruleSet.set(ingestConnectionKey{pluginID: "p2", connection: "cloud"}, holds("p2"))
+		after, windowAfter := asked()
+
+		assert.Equal(t, before, after, "the page is told the same")
+		assert.NotEmpty(t, windowAfter, "while the person's window now has a rule that joins it")
 	})
 }

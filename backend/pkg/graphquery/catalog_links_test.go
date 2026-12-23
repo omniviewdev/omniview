@@ -1,12 +1,15 @@
 package graphquery
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -114,6 +117,22 @@ func TestCatalogListsTheTypesThatCanLinkToATypeFromTheConnectionsTheCallerMayRea
 	again, err := read("k1", "ingresses", LinkedTypesOf("kubernetes"))
 	require.NoError(t, err)
 	assert.Equal(t, got.LinkedTypes, again.LinkedTypes, "nothing of another plugin's connection, not even that it has said nothing")
+
+	// More connections than one call reads, and ordered before the rig's own: what they declare is not known, and the one asked about is read all the same.
+	for i := range 40 {
+		rig.sources.set(accesstest.Connection{
+			Key: access.Key{Plugin: "aaa", Connection: "c" + strconv.Itoa(100+i)}, Provider: "aaa", Unobserved: nil,
+			Observed: []access.Observed{{Type: "things", Authority: "a", Environment: graphhistory.Environment("aaa-" + strconv.Itoa(i)), Scopes: []string{""}}},
+		})
+	}
+	source.declared[1].Planned = true
+	window, err := read("k1", "ingresses")
+	require.NoError(t, err)
+	assert.Equal(t, LinkedTypesNotKnownYet, window.LinkedTypes.State, "a connection that the call did not come to may declare more")
+	assert.Contains(t, canLinkNames(window.LinkedTypes.Types), "kubernetes/services")
+	page, err := read("k1", "ingresses", LinkedTypesOf("kubernetes"))
+	require.NoError(t, err)
+	assert.Equal(t, got.LinkedTypes, page.LinkedTypes, "a page reads its own plugin's connections alone, however many others there are")
 
 	without, err := read("k1", "")
 	require.NoError(t, err)

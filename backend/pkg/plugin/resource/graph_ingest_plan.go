@@ -253,7 +253,7 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	var plan ingestPlan
 	plan.revision = catalog.Revision
-	plan.declares = ingestDeclares(catalog, declared)
+	plan.declares = ingestDeclares(catalog, declared, byType)
 	kept := make(map[string]bool)
 	slices.Sort(declarers)
 	plan.admit(byType, declarers, limit, kept)
@@ -378,8 +378,8 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 	}
 }
 
-// ingestDeclares is what each type of a catalog declares that can link it: the kinds of key it holds and refers to, and the types its relationships point at, whether or not their edges are recorded.
-func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor) []graphquery.TypeDeclaration {
+// ingestDeclares is what each type of a catalog declares that can link it: the kinds of key it holds and refers to, and the types that the relationships whose edges are recorded point at (see [ingestRecordable]).
+func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType) []graphquery.TypeDeclaration {
 	out := make([]graphquery.TypeDeclaration, len(catalog.Types))
 	for i := range catalog.Types {
 		one := &out[i]
@@ -392,7 +392,7 @@ func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2
 			}
 		}
 		for _, declaration := range declared[one.Type] {
-			if !slices.Contains(one.Targets, declaration.TargetType) {
+			if ingestRecordable(catalog.Types[i], declaration, byType) && !slices.Contains(one.Targets, declaration.TargetType) {
 				one.Targets = append(one.Targets, declaration.TargetType)
 			}
 		}
