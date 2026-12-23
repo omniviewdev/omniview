@@ -287,6 +287,18 @@ func same(previous []*eval.Check, one *eval.Check) *eval.Check {
 	return one
 }
 
+// find returns the loaded check of an id, or nil.
+func (l *library) find(id string) *eval.Check {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, loaded := range l.byPlugin {
+		if at, found := slices.BinarySearchFunc(loaded, id, compareCheckID); found {
+			return loaded[at]
+		}
+	}
+	return nil
+}
+
 // holder is the plugin, other than plugin, that has loaded a check with the id,
 // or the empty text.
 func (l *library) holder(id, plugin string) string {

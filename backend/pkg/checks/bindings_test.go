@@ -539,3 +539,81 @@ func TestAClosedEngineAsksForNothing(t *testing.T) {
 		}
 	})
 }
+
+// A scan that listed a type before it was withdrawn judges nothing of what it listed, so that nothing of the type as it
+// was comes back.
+func TestAScanThatListedAWithdrawnTypeBeforeJudgesNothingOfIt(t *testing.T) {
+	inHeldBubble(t, func(t *testing.T, r *rig, port *memports.Bindings, held *heldInputs) {
+		failed := busyCheck()
+		failed.When = `self.facts.status == "failed" && load.value > 1.0`
+		port.Set(connA().ID, "a", "load", reading(2))
+		r.load(t, failed)
+		r.observe(t, connA())
+		r.inputs.Put(connA(), widgetType, object("a", "failed"))
+		r.settle()
+		wantLive(t, r, connA().ID, "demo/widget.busy|a")
+
+		r.engine.Rejudge(connA().ID, []string{failed.ID})
+		<-held.listed
+		r.engine.Rejudge(connA().ID, []string{failed.ID})
+		r.inputs.Reset(connA(), widgetType)
+		r.engine.WithdrawType(connA().ID, widgetType)
+		r.inputs.Replace(connA(), widgetType, object("a", "ok"))
+		close(held.proceed)
+		r.settle()
+		wantLive(t, r, connA().ID)
+	})
+}
+
+// A type that was heard of before its facts were declared is heard of again when they are: they may refuse a check.
+func TestThePortHearsWhenTheFirstDeclarationOfATypeComesLater(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		red := busyCheck()
+		red.ID = demo + "/widget.red"
+		red.When = `self.facts.color == "red" && load.value > 1.0`
+		r.load(t, red)
+		r.observe(t, connA())
+		r.inputs.SetSchema(connA(), widgetType, declaredFacts(t, widgetType, "status"), nil)
+		r.inputs.Reset(connA(), widgetType)
+		wantReadsOf(t, r, "widget demo/widget.red")
+		port.Changes()
+
+		r.put(connA(), "a")
+		wantReadsOf(t, r)
+		if got := port.Changes(); !slices.Equal(got, []string{connA().ID}) {
+			t.Errorf("changes of the first declaration = %q", got)
+		}
+	})
+}
+
+// A window that a check could not read with is refused before it is saved, in words.
+func TestParamsThatGiveABindingNoWindowAreNotToBeSaved(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, _ *memports.Bindings) {
+		windowed := windowedCheck()
+		r.load(t, windowed)
+		wantRefusals(t, r.engine, windowed.ID)
+	})
+}
+
+func wantRefusals(t *testing.T, engine *checks.Engine, id string) {
+	t.Helper()
+	for value, want := range map[string]string{
+		`"30m"`:  "",
+		`"1h"`:   "",
+		`"2h"`:   "a window looks back further than a binding may: at most 1h0m0s",
+		`"soon"`: "a window is not a duration above zero",
+		`"-5m"`:  "a window is not a duration above zero",
+		`5`:      "the value of a param does not satisfy its schema",
+	} {
+		got := ""
+		if err := engine.ValidateParams(id, map[string]json.RawMessage{"window": []byte(value)}); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("window %s: %q, want %q", value, got, want)
+		}
+	}
+	if err := engine.ValidateParams(demo+"/no.such.check", nil); err == nil || err.Error() != "no check of this id is loaded" {
+		t.Errorf("params of a check that is not loaded: %v", err)
+	}
+}

@@ -148,6 +148,10 @@ type typeState struct {
 	sensitive atomic.Bool
 	told      atomic.Bool
 
+	// detached says the engine no longer holds this state of the type: it was withdrawn, or no check targets it. A pass
+	// that still holds it judges and records nothing more of it. A withdrawal sets it while no turn is under way.
+	detached atomic.Bool
+
 	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. A check maps
 	// to true when it waits only because it joined the type: what it has judged since then it does not judge again. The
 	// connection's lock guards both.
@@ -235,6 +239,16 @@ func (c *connState) rejudge(runs ...*checkRun) {
 	for _, run := range runs {
 		run.since.Store(c.epoch)
 	}
+}
+
+// detach lets go of the state of a type: what waits for a scan of it is thrown away, and what still holds it judges
+// nothing more of it.
+func (c *connState) detach(ts *typeState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ts.detached.Store(true)
+	clear(ts.pending)
+	delete(c.types, ts.typ)
 }
 
 // typeState returns the state of a type, making it if there is none and create is set.

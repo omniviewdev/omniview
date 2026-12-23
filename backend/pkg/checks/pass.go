@@ -22,6 +22,9 @@ const (
 // errForgotten ends a pass whose connection the engine stopped watching.
 var errForgotten = errors.New("the connection is forgotten")
 
+// errWithdrawn ends a pass whose type the engine no longer holds as the pass does.
+var errWithdrawn = errors.New("the type was withdrawn")
+
 // mode says what a pass judges, and what it records of the objects.
 type mode int
 
@@ -129,6 +132,10 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	ts := p.ts
 	p.c.turns.RLock()
 	defer p.c.turns.RUnlock()
+	// The objects may have been listed before the type was withdrawn: they are of the type as it was.
+	if ts.detached.Load() {
+		return 0, errWithdrawn
+	}
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	first := !ts.envRead
@@ -169,6 +176,16 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 		}
 	}
 	return consumed, nil
+}
+
+// standing runs write while the engine still holds the type as the pass does: a withdrawal waits for it, and after one it
+// does not run.
+func (p *pass) standing(write func()) {
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	if !p.ts.detached.Load() {
+		write()
+	}
 }
 
 // release lets go of everything a turn lent the worker, so that the worker keeps no object of the adapter.
@@ -345,7 +362,7 @@ func (p *pass) finish() {
 	for _, run := range runs {
 		a := p.accounts[run]
 		if p.budgeted && a.skipped > 0 && !run.retired.Load() {
-			p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped)
+			p.standing(func() { p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped) })
 		}
 		// A pass that ended over its budget is a breach, and so is each evaluation the limit stopped: a stop that took
 		// the budget with it is one breach, not two.

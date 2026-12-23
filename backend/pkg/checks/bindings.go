@@ -1,6 +1,9 @@
 package checks
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -86,4 +89,34 @@ func (e *Engine) changed(connection string) {
 	if e.ports.Bindings != nil {
 		e.ports.Bindings.Changed(connection)
 	}
+}
+
+// The refusals of ValidateParams. They name no param and hold no value: both are text of a pack or of a person.
+var (
+	errNoCheck       = errors.New("no check of this id is loaded")
+	errWindowTooLong = fmt.Errorf("a window looks back further than a binding may: at most %s", check.MaxWindow)
+	errWindow        = errors.New("a window is not a duration above zero")
+)
+
+// ValidateParams says why params must not be saved for a check: they do not satisfy the declaration of the check as it is
+// loaded, or they leave a binding without a window it can be read with. Who saves a person's params asks it first. The
+// engine takes what it is given all the same, and keeps what it had for params it cannot take.
+func (e *Engine) ValidateParams(checkID string, params map[string]json.RawMessage) error {
+	ck := e.lib.find(checkID)
+	if ck == nil {
+		return errNoCheck
+	}
+	bound, err := ck.BindParams(params)
+	if err != nil {
+		return err
+	}
+	for _, read := range ck.Reads(bound) {
+		if read.Reason == check.ReasonOverBudget {
+			return errWindowTooLong
+		}
+		if read.Reason != "" {
+			return errWindow
+		}
+	}
+	return nil
 }

@@ -268,9 +268,7 @@ func (e *Engine) WithdrawType(connection, typ string) {
 	defer c.turns.Unlock()
 	if ts := c.typeState(typ, false); ts != nil {
 		held = true
-		c.mu.Lock()
-		delete(c.types, typ)
-		c.mu.Unlock()
+		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
 		ts.env = eval.Env{Facts: nil, Body: nil}
@@ -598,14 +596,14 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 func (p *pass) prepare(runs []*checkRun) {
 	ts := p.ts
 	// A run is retired, and its findings and coverage withdrawn, only while no turn is under way.
-	p.c.turns.RLock()
-	defer p.c.turns.RUnlock()
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if !ts.envRead {
-		p.e.readSchema(p.e.ctx, p.c, ts)
-	}
-	p.refuse(runs, p.e.programs(ts, runs, nil))
+	p.standing(func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		if !ts.envRead {
+			p.e.readSchema(p.e.ctx, p.c, ts)
+		}
+		p.refuse(runs, p.e.programs(ts, runs, nil))
+	})
 }
 
 // refuse tells the store which of the runs the facts of the type refuse. c.turns and ts.mu are held.
@@ -713,10 +711,9 @@ func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) sc
 	bodyChanged := !read || oldBody != newBody || (ts.envErr == nil) != (err == nil)
 	ts.env, ts.envErr, ts.envRead = env, err, true
 	ts.declared.Store(env.Facts)
-	if read && factsChanged {
-		ts.told.Store(false) // What the facts refuse is not what it was.
-	}
 	if factsChanged {
+		// What the facts refuse is not what it was, or was not known of a type the port has heard of already.
+		ts.told.Store(false)
 		e.useEnv(newFacts)
 		e.dropEnv(oldFacts)
 	}
@@ -1125,9 +1122,7 @@ func (e *Engine) dropTypes(c *connState) {
 		if len(c.runsFor(ts.typ)) > 0 {
 			continue
 		}
-		c.mu.Lock()
-		delete(c.types, ts.typ)
-		c.mu.Unlock()
+		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
 		ts.env = eval.Env{Facts: nil, Body: nil}
@@ -1255,11 +1250,13 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
 	ts.mu.Unlock()
-	for _, run := range runs {
-		if !run.retired.Load() && !join[run] {
-			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+	p.standing(func() {
+		for _, run := range runs {
+			if !run.retired.Load() && !join[run] {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
 		}
-	}
+	})
 	p.prepare(runs)
 	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
