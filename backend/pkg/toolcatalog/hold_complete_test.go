@@ -95,3 +95,22 @@ func TestAConnectionIsIncompleteWhileItIsReadAgain(t *testing.T) {
 		})
 	}
 }
+
+// A hold taken while a build runs leaves the published snapshot as it was, which must already say that the entries are
+// still being read.
+func TestAHoldSaysAtOnceThatTheEntriesAreBeingRead(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	b.Build(t.Context())
+	release := source.holdReads()
+	b.Request()
+	<-source.entered
+
+	drop := b.HoldResources()
+	defer drop()
+	assert.True(t, b.Snapshot().ResourcesReading)
+	assert.False(t, b.Snapshot().ResourcesComplete)
+	release()
+	b.Wait()
+}
