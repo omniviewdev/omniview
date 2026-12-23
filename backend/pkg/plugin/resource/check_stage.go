@@ -291,14 +291,19 @@ func (f *checkFollower) publish(pass checkPass) {
 	f.say(func() {
 		f.published++
 		withheld, f.hidden = f.hidden, false
-		// The bodies are covered once the type has been staged with them.
-		if f.adopted {
-			f.adopted, f.bodyReason = false, ""
-		}
+		f.bodiesStaged()
 		f.attempt, f.reason = pass.attempt, ""
 	})
 	if f.conn.settled(f.typ) || badged || withheld {
 		f.conn.host.findingsChanged(f.conn.key)
+	}
+}
+
+// bodiesStaged takes it that the type has been staged with the schema that was adopted: its bodies are then covered,
+// unless a newer one waits to be read. f.mu is held.
+func (f *checkFollower) bodiesStaged() {
+	if f.adopted && len(f.asks) == 0 {
+		f.adopted, f.bodyReason = false, ""
 	}
 }
 

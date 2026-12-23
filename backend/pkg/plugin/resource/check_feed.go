@@ -21,13 +21,42 @@ var errGraphCheckUnlisted = errors.New("the type has no complete listing for che
 // can record a verdict after it. Neither barrier is shared by different types.
 // mu protects only the row index and its contents, so even a sink or visitor
 // can look up the current subject. The lock order is send, pass, mu.
+// passLock is the lock that a scan or a judgement holds a population by. It is a channel, so that a caller who gives up
+// does not wait for a scan.
+type passLock chan struct{}
+
+func (l passLock) Lock()   { l <- struct{}{} }
+func (l passLock) Unlock() { <-l }
+
+// LockContext locks unless ctx ends first, and says why it did not.
+func (l passLock) LockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case l <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l passLock) TryLock() bool {
+	select {
+	case l <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 type checkPopulation struct {
 	typ       string
 	observers []*checkSubscription // membership guarded by checkFeed.mu
 	turn      uint64               // the writer's turn, guarded by send
 	detached  bool                 // retired or dropped: no observation joins it, guarded by send
 	send      sync.Mutex
-	pass      sync.Mutex
+	pass      passLock
 	mu        sync.RWMutex
 	byKey     map[string]int // nil until a full listing, non-nil even for an empty one
 	rows      []checks.Subject
@@ -55,7 +84,7 @@ func (f *checkFeed) claim(connection checks.Connection, typ string, stands func(
 	p := t.populations[typ]
 	if p == nil {
 		p = new(checkPopulation)
-		p.typ = typ
+		p.typ, p.pass = typ, make(passLock, 1)
 		for _, s := range t.observers {
 			if s.matches(typ) {
 				p.observers = append(p.observers, s)
