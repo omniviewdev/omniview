@@ -96,10 +96,14 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
   try {
     manifest = decodeExtensionManifest(source.id, source.manifest);
   } catch (error) {
-    if (!(error instanceof OutletTestsNeeded)) throw error;
+    if (!(error instanceof OutletTestsNeeded)) {
+      throw error;
+    }
     // The rules come in their own chunk. Where it does not load, nothing is known of this manifest: it is neither taken nor refused.
     rules = await loadOutletTests().catch(() => undefined);
-    if (!rules) return undefined;
+    if (!rules) {
+      return undefined;
+    }
     manifest = decodeExtensionManifest(source.id, source.manifest, rules);
   }
 

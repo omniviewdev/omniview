@@ -1,15 +1,20 @@
+import type * as Extensions from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionManifest, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 
 const load = vi.hoisted(() => ({ calls: 0, fails: true }));
 vi.mock('@omniviewdev/runtime/internal/extensions-v2', async (original) => {
-  const real = await original<typeof import('@omniviewdev/runtime/internal/extensions-v2')>();
+  const real = await original<typeof Extensions>();
   return {
     ...real,
-    loadOutletTests: () => {
+    loadOutletTests: async () => {
       load.calls += 1;
-      return load.fails ? Promise.reject(new Error('the chunk did not come')) : real.loadOutletTests();
+      if (load.fails) {
+        throw new Error('the chunk did not come');
+      }
+
+      return real.loadOutletTests();
     },
   };
 });
