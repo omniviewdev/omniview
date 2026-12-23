@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -173,8 +174,9 @@ func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
 	}
 }
 
-// A window that is told no has no second question of the same fix for a while.
-func TestADeclinedFixIsNotAskedAgain(t *testing.T) {
+// A person who says no to a fix is asked once more. After a second no within half a minute they are told so, and not
+// asked for as long.
+func TestAFixDeclinedTwiceIsNotAskedForAWhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRepairWindow(t, ordinaryChange())
 		offer := r.offer(t)
@@ -184,8 +186,19 @@ func TestADeclinedFixIsNotAskedAgain(t *testing.T) {
 		require.Error(t, err)
 		_, err = r.apply(offer)
 		require.Error(t, err)
+		require.Len(t, r.Asked, 2, "one no does not silence")
 
-		assert.Len(t, r.Asked, 1)
+		_, err = r.apply(offer)
+
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, "DECLINED", refused.Code)
+		assert.Equal(t, "You did not approve this twice. Try again in 30 seconds.", refused.Detail)
+		assert.Len(t, r.Asked, 2)
+		time.Sleep(31 * time.Second)
+		_, err = r.apply(r.offer(t))
+		require.Error(t, err)
+		assert.Len(t, r.Asked, 3)
 		assert.Zero(t, r.Writes())
 	})
 }

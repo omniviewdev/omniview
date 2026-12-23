@@ -483,9 +483,63 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 	return record, err
 }
 
+// runDeclines is what the hub remembers of the questions of runs that were not approved. A person who says no by mistake
+// is asked once more: a second no of the same run within [pageDeclineMemory] of the first silences it for as long. The
+// zero value is ready.
+type runDeclines struct {
+	mu   sync.Mutex
+	held map[pageDeclineKey]declinedRun
+}
+
+type declinedRun struct {
+	// first is when the run was first declined, and silentUntil, once it was declined twice, until when it is not asked.
+	first, silentUntil time.Time
+}
+
+func (m declinedRun) over(now time.Time) bool {
+	return !now.Before(m.silentUntil) && !now.Before(m.first.Add(pageDeclineMemory))
+}
+
+func (d *runDeclines) silenced(key pageDeclineKey, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return now.Before(d.held[key].silentUntil)
+}
+
+func (d *runDeclines) declined(key pageDeclineKey, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for held, memory := range d.held {
+		if memory.over(now) {
+			delete(d.held, held)
+		}
+	}
+	memory, again := d.held[key]
+	switch {
+	case again && !memory.first.IsZero():
+		memory = declinedRun{first: time.Time{}, silentUntil: now.Add(pageDeclineMemory)}
+	case len(d.held) >= maxPageDeclines:
+		return
+	default:
+		memory = declinedRun{first: now, silentUntil: time.Time{}}
+	}
+	if d.held == nil {
+		d.held = make(map[pageDeclineKey]declinedRun)
+	}
+	d.held[key] = memory
+}
+
+// silencedDenial is the answer to a run that is not asked for.
+func silencedDenial() error {
+	const text = "You did not approve this twice. Try again in 30 seconds."
+	denied := apperror.ForResource(resourcev2.NewError(actionDeclinedCode, text), uuid.NewString())
+	denied.Detail, denied.NotDispatched, denied.Err = text, true, errSilenced
+	return denied
+}
+
 // askedRun runs what may put a question to a window, under the limits of the page lanes: a window has so many in flight,
-// and a run that it declined a moment ago is answered as a denial without asking it again. A page shares the code of its
-// window, so a window is held so whoever calls.
+// and a run that it declined twice a moment ago is answered as a denial without asking it again (see [runDeclines]). A
+// page shares the code of its window, so a window is held so whoever calls.
 func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.ActionRequest, run func() (activityLaunch, error)) (activityLaunch, error) {
 	var none activityLaunch
 	principal, ok := invocation.PrincipalOf(ctx)
@@ -493,8 +547,8 @@ func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.Ac
 		return run()
 	}
 	key, named := pageDeclineKeyOf(withPageLane(ctx, laneRun, principal), pluginID, input)
-	if named && h.pageDeclines.holds(key, h.registry.now()) {
-		return none, pageDenied(pageDeclinedText)
+	if named && h.runDeclines.silenced(key, h.registry.now()) {
+		return none, silencedDenial()
 	}
 	release, err := h.questions.enter(principal)
 	if err != nil {
@@ -504,7 +558,7 @@ func (h *Hub) askedRun(ctx context.Context, pluginID string, input resourcev2.Ac
 	launch, err := run()
 	var app *apperror.AppError
 	if named && (QuestionExpired(err) || errors.As(err, &app) && app.Code == actionDeclinedCode) {
-		h.pageDeclines.remember(key, h.registry.now(), nil)
+		h.runDeclines.declined(key, h.registry.now())
 	}
 	return launch, err
 }

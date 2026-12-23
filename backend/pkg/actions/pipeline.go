@@ -47,7 +47,9 @@ type Hub struct {
 	activeBatches    sync.WaitGroup
 	pageDeclines     pageDeclines
 	pageRefusals     pageDeclines
-	// questions bounds the runs of each window that may be asking it a question at once.
+	// runDeclines and questions hold the runs that ask a window to its limits (see [Hub.askedRun]): what it declined,
+	// and how many may be asking at once.
+	runDeclines runDeclines
 	questions   pageRunQuota
 	pageApplies pageApplyFlights
 	// accessDeadline bounds the host's wait for one provider access answer, and bulkAccessDeadline the wait of a whole

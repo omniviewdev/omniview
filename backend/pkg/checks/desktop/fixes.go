@@ -291,6 +291,8 @@ func applyAnswer(applied fix.Applied, err error) (*ApplyAnswer, error) {
 // plugin said is in the activity record.
 func fixError(err error) *apperror.AppError {
 	switch {
+	case actions.QuestionsSilenced(err):
+		return refusal("DECLINED", "You did not approve this twice. Try again in 30 seconds.")
 	case actions.QuestionExpired(err):
 		return refusal("DECLINED", "Nobody answered the question in time, so nothing was run.")
 	case actions.FixBlocked(err):

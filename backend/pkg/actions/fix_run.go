@@ -275,6 +275,12 @@ var errFixBlocked = errors.New("the dry run of the fix found blockers")
 // FixBlocked says that a fix was not run for a blocker of its dry run.
 func FixBlocked(err error) bool { return errors.Is(err, errFixBlocked) }
 
+// errSilenced is the cause of a run that is not asked for, after two questions of it were not approved.
+var errSilenced = errors.New("the run was not approved twice")
+
+// QuestionsSilenced says that a run was refused without a question, because two of it were not approved just before.
+func QuestionsSilenced(err error) bool { return errors.Is(err, errSilenced) }
+
 // QuestionExpired says that a run was not made because nobody answered its question in time.
 func QuestionExpired(err error) bool {
 	var expired expiredConfirmationError
