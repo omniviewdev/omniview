@@ -30,7 +30,7 @@ func (l *ledger) reserve(f Finding) (func(), error) {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")
 	}
 	if len(l.runs) >= maxRuns {
-		return nil, resourcev2.NewError("RESOURCE_EXHAUSTED", "Too many fixes are under way.")
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many fixes are under way.")
 	}
 	if l.runs == nil {
 		l.runs = make(map[Finding]struct{})

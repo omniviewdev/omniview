@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -22,6 +23,7 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -47,6 +49,8 @@ type rig struct {
 	requests []resourcev2.ActionRequest
 	runs     []actions.FixRun
 	observer func(actions.ActionSnapshot)
+	// unlisted is what ListTypeActions fails with.
+	unlisted error
 	// record and refusal are what RunFix answers.
 	record  string
 	refusal error
@@ -84,7 +88,9 @@ func newRig() *rig {
 			ID: "widget.patch", Label: "Patch", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
 			Preview: sdkaction.PreviewDryRun,
 			ParamsSchema: &sdkaction.Schema{
-				Properties:           map[string]sdkaction.SchemaProperty{"paused": {Type: sdkaction.SchemaBoolean}, "note": {Type: sdkaction.SchemaString}},
+				Properties: map[string]sdkaction.SchemaProperty{
+					"paused": {Type: sdkaction.SchemaBoolean}, "note": {Type: sdkaction.SchemaString}, "count": {Type: sdkaction.SchemaNumber},
+				},
 				AdditionalProperties: new(false),
 			},
 		}},
@@ -98,7 +104,7 @@ func (r *rig) Judge(context.Context, string, string, string) (checks.Judgement, 
 
 func (r *rig) ListTypeActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	r.listings++
-	return r.listed, nil
+	return r.listed, r.unlisted
 }
 
 func (r *rig) Preview(context.Context, string, resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error) {
@@ -178,6 +184,22 @@ func TestEveryReasonNotToOfferAFix(t *testing.T) {
 			func(r *rig) { r.judged.Fixes[0].Rollback = params("password=" + canary) }, fix.ReasonWithheld,
 		},
 		"a sensitive type": {func(r *rig) { r.judged.Sensitive, r.judged.Fixes = true, nil }, fix.ReasonWithheld},
+		"a number too large to send": {
+			func(r *rig) { r.judged.Fixes[0].Params = json.RawMessage(`{"count":1e400}`) }, fix.ReasonParams,
+		},
+		// The evidence was redacted, not refused, and the param read the value as it is.
+		"redacted evidence": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "setting", Value: json.RawMessage(`{"a":["x [REDACTED]"]}`)}}
+				r.judged.Fixes[0].Params = params(canary)
+			}, fix.ReasonWithheld,
+		},
+		"evidence under a secret name": {
+			func(r *rig) {
+				r.judged.Result.Evidence = []check.EvidenceItem{{Name: "password", Value: json.RawMessage(`1234`)}}
+				r.judged.Fixes[0].Params = json.RawMessage(`{"count":1234}`)
+			}, fix.ReasonWithheld,
+		},
 		"forbidden evidence": {
 			func(r *rig) {
 				r.judged.Result.Evidence = append(r.judged.Result.Evidence, check.EvidenceItem{Name: "owner", Reason: check.ReasonForbidden})
@@ -217,7 +239,6 @@ func TestTheHashChangesWithEachOfItsMembers(t *testing.T) {
 		"incarnation": func(r *rig) { other := "uid-2"; r.judged.Reference.Incarnation = &other },
 		"address":     func(r *rig) { r.judged.Reference.Address.ID = "two" },
 		"part":        func(r *rig) { r.judged.Part = &resourcev2.Part{Kind: "slot", Name: "a"} },
-		"evidence":    func(r *rig) { r.judged.Result.Evidence[0].Value = json.RawMessage(`false`) },
 		"params":      func(r *rig) { r.judged.Fixes[0].Params = json.RawMessage(`{"paused":true}`) },
 		"rollback":    func(r *rig) { r.judged.Fixes[0].Rollback = json.RawMessage(`{"paused":false}`) },
 		"effective":   func(r *rig) { r.judged.Params["after"] = json.RawMessage(`6`) },
@@ -243,7 +264,9 @@ func TestTheHashChangesWithEachOfItsMembers(t *testing.T) {
 
 // Nobody but a window of the host reaches the judge or the hub.
 func TestOnlyAWindowAsksForFixes(t *testing.T) {
+	shown := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
 	for name, scope := range map[string]*invocation.Scope{
+		"a plugin UI":   invocation.ForPluginUI("fixture-plugin", shown.Principal()),
 		"an agent":      invocation.ForAgent("session-1"),
 		"a plugin":      invocation.ForPlugin("fixture-plugin"),
 		"the host":      invocation.NewScope(invocation.KindHost),
@@ -313,7 +336,7 @@ func TestAStaleOfferIsRefusedWithTheFreshOneAndNoDryRun(t *testing.T) {
 	r := newRig()
 	c := r.coordinator()
 	hash := offer(t, c).Hash
-	r.judged.Result.Evidence[0].Value = json.RawMessage(`false`)
+	r.judged.Fixes[0].Params = json.RawMessage(`{"paused":true}`)
 
 	applied, err := apply(t, c, hash)
 
@@ -337,8 +360,8 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 			other := "uid-2"
 			r.judged.Reference.Incarnation = &other
 		},
-		"other evidence": func(r *rig) { r.judged.Result.Evidence[0].Value = json.RawMessage(`false`) },
-		"unproven":       func(r *rig) { r.judged.State = checks.JudgeUnproven },
+		"other params": func(r *rig) { r.judged.Fixes[0].Params = json.RawMessage(`{"paused":true}`) },
+		"unproven":     func(r *rig) { r.judged.State = checks.JudgeUnproven },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig()
@@ -422,7 +445,7 @@ func TestPreviewBuildsItsOwnParamsAndSaysWhenNothingPinsThem(t *testing.T) {
 
 	got, err := c.PreviewFix(window(t), finding, "resume")
 	require.NoError(t, err)
-	assert.Equal(t, "7", got.Preview.Revision)
+	assert.Empty(t, got.Preview.Revision, "no window is told the revision")
 	assert.Equal(t, offer(t, c).Hash, got.Offer.Hash)
 
 	r.preview.Revision = ""
@@ -474,6 +497,108 @@ func TestWhatTheQuestionIsToldIsCutAndCleaned(t *testing.T) {
 	for _, row := range told.Evidence {
 		assert.LessOrEqual(t, len(row.Value), actions.MaxEvidenceValueBytes)
 	}
+}
+
+// A check whose evidence holds a time or a metric says something else at every judgement: the offer is the same.
+func TestEvidenceThatMovesByItselfLeavesTheOffer(t *testing.T) {
+	r := newRig()
+	c := r.coordinator()
+	hash := offer(t, c).Hash
+	r.judged.Result.Evidence[0].Value = json.RawMessage(`"70s"`)
+	r.judged.Result.Message = "The widget one is stopped for 70s."
+
+	_, err := apply(t, c, hash)
+
+	require.NoError(t, err)
+	r.judged.Result.Evidence[0].Value = json.RawMessage(`"71s"`)
+	require.NoError(t, r.runs[0].Fence(t.Context()))
+}
+
+func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
+	undo := func(r *rig) {
+		other := r.listed[0]
+		other.ID = "widget.undo"
+		r.listed = append(r.listed, other)
+		r.judged.Declared[0].Rollback.Action.ID = "widget.undo"
+	}
+	bound := newRig()
+	undo(bound)
+	c := bound.coordinator()
+	got := offer(t, c)
+	require.Equal(t, fix.RollbackBound, got.Rollback)
+	assert.NotEqual(t, offer(t, newRig().coordinator()).Hash, got.Hash, "the hash names the action that undoes")
+	_, err := apply(t, c, got.Hash)
+	require.NoError(t, err)
+	require.NoError(t, bound.runs[0].Fence(t.Context()))
+
+	for name, spoil := range map[string]func(r *rig){
+		"another plugin": func(r *rig) { r.judged.Declared[0].Rollback.Action.Plugin = "other-plugin" },
+		"not listed":     func(r *rig) { r.judged.Declared[0].Rollback.Action.ID = "widget.gone" },
+		"another target": func(r *rig) { r.judged.Declared[0].Rollback.Target = "owner" },
+		"a read":         func(r *rig) { r.listed[1].Effect = sdkaction.EffectRead },
+	} {
+		r := newRig()
+		undo(r)
+		spoil(r)
+
+		unbound := offer(t, r.coordinator())
+
+		assert.Empty(t, unbound.Rollback, name)
+		assert.Len(t, unbound.Hash, 64, name)
+	}
+}
+
+func TestAListingThatFailsLeavesTheManualFixes(t *testing.T) {
+	r := newRig()
+	r.unlisted = resourcev2.NewError("UNAVAILABLE", "fixture")
+
+	answer, err := r.coordinator().Offers(window(t), finding)
+
+	require.NoError(t, err)
+	require.Len(t, answer.Offers, 2)
+	assert.Equal(t, fix.Reason("unavailable"), answer.Offers[0].Reason)
+	assert.Equal(t, fix.Offer{ID: "read", Title: "Read the guide", Kind: fix.KindManual, Verify: 5 * time.Minute}, answer.Offers[1])
+}
+
+func TestSixtyFourRunsAtOnceAndNoMore(t *testing.T) {
+	r := newRig()
+	c := r.coordinator()
+	applyTo := func(id int) error {
+		f := finding
+		f.ID = "finding-" + strconv.Itoa(id)
+		answer, err := c.Offers(window(t), f)
+		require.NoError(t, err)
+		_, err = c.ApplyFix(window(t), f, "resume", answer.Offers[0].Hash)
+		return err
+	}
+	for id := range 64 {
+		require.NoError(t, applyTo(id))
+	}
+
+	err := applyTo(64)
+
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+	assert.Len(t, r.requests, 64)
+}
+
+func TestASecretIsRedactedBeforeItIsCut(t *testing.T) {
+	r := newRig()
+	opening := "https://user:" + canary
+	r.judged.Declared[0].Title = strings.Repeat("a ", (256-len(opening))/2) + opening + "@example.test/path"
+
+	assert.NotContains(t, offer(t, r.coordinator()).Title, canary)
+}
+
+func TestAConnectionIDIsAsLongAsTheSDKAllows(t *testing.T) {
+	long := finding
+	long.Connection = strings.Repeat("c", ident.MaxConnectionIDBytes)
+
+	_, err := newRig().coordinator().Offers(window(t), long)
+	require.NoError(t, err)
+
+	long.Connection += "c"
+	_, err = newRig().coordinator().Offers(window(t), long)
+	require.Error(t, err)
 }
 
 // The door is shut: nothing of the host imports the coordinator yet, so no caller reaches it. The change that opens it

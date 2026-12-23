@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -62,6 +63,8 @@ const (
 	ReasonWithheld Reason = "withheld"
 	// ReasonRunning says a run of the finding is under way.
 	ReasonRunning Reason = "running"
+	// ReasonUnavailable says the actions of the type could not be read now.
+	ReasonUnavailable Reason = "unavailable"
 	// ReasonUnpinned says the plugin does not hold a write to the previewed object.
 	ReasonUnpinned Reason = "unpinned"
 )
@@ -123,11 +126,6 @@ func New(judge Judger, hub Actions) *Coordinator {
 	return &Coordinator{judge: judge, actions: hub, ledger: ledger{mu: sync.Mutex{}, runs: nil}}
 }
 
-// approvedListing is the listing that holds only the action a run was approved with.
-func approvedListing(approved *call) []sdkaction.Descriptor {
-	return []sdkaction.Descriptor{approved.descriptor}
-}
-
 const maxIDBytes, maxNameBytes = 128, 256
 
 // admit is the one place that says who may ask for fixes: a window of the host, and nobody else. It also bounds what
@@ -137,8 +135,8 @@ func admit(ctx context.Context, f Finding, fixID string) error {
 	if !ok || principal.Kind() != invocation.KindWindow {
 		return apperror.Forbidden("Access denied", "Only a window may ask for fixes.")
 	}
-	if f.Plugin == "" || f.Connection == "" || f.ID == "" || len(f.Plugin) > maxNameBytes || len(f.Connection) > maxNameBytes ||
-		len(f.ID) > maxIDBytes || len(fixID) > maxIDBytes {
+	if f.Plugin == "" || f.Connection == "" || f.ID == "" || len(f.Plugin) > maxNameBytes ||
+		len(f.Connection) > ident.MaxConnectionIDBytes || len(f.ID) > maxIDBytes || len(fixID) > maxIDBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "Invalid finding or fix.")
 	}
 	return nil

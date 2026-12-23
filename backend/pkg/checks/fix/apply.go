@@ -18,6 +18,9 @@ import (
 // and anything else than that offer is refused with what it offers now. The action runs through the hub, which previews
 // and asks, and the finding is judged once more between the answer and the write. A window names the finding, the fix
 // and the offer and nothing else: the target and the params are made here.
+//
+// The hub previews the object as it is when the run starts, which nothing ties to the object that was judged: what the
+// run writes is the change the question shows, on the revision that was previewed.
 func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash string) (Applied, error) {
 	if err := admit(ctx, f, fixID); err != nil {
 		return Applied{}, err
@@ -74,7 +77,7 @@ func (c *Coordinator) fence(f Finding, fixID, offerHash string, approved *call) 
 		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
 		if at >= 0 {
-			offer, made := build(f, judged, &judged.Declared[at], approvedListing(approved))
+			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
 			if made != nil && offer.Hash == offerHash {
 				return nil
 			}
