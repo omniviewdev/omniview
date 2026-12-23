@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const checksOnlyMeta = `id: rules
@@ -251,8 +252,8 @@ func TestCheckPacksWithdrawOnFailedDeclarationAndUnload(t *testing.T) {
 
 func TestResourceChecksShareVisualReconciliationAndRetireOnFailure(t *testing.T) {
 	pm := newTestManager(t)
-	visuals := derived.NewEngine(derived.Options{})
-	pm.SetVisualPacks(visuals)
+	rules := derived.NewEngine(derived.Options{})
+	pm.SetVisualPacks(rules)
 	engine := newPackEngine(t, pm)
 	installPluginFixture(t, pm, "demo", []string{"resource"}, true)
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
@@ -268,7 +269,7 @@ checks:
 visuals:
   packs: [visuals/brand.json]
 `)
-	writeBundleFile(t, dir, "visuals/brand.json", `{"schema":"`+derived.PackSchema+`","id":"demo/brand",`+
+	writeBundleFile(t, dir, "visuals/brand.json", `{"schema":"`+visuals.PackSchema+`","id":"demo/brand",`+
 		`"rules":[{"id":"widget","target":{"provider":"demo","type":"widget"},"style":{"tone":"blue"}}]}`)
 	pack := strings.Replace(widgetCheckPack, "rules/failed", "demo/failed", 1)
 	writeBundleFile(t, dir, "checks/first.yaml", pack)
@@ -276,8 +277,8 @@ visuals:
 	_, err := pm.LoadPlugin("demo", nil)
 	require.NoError(t, err)
 	requirePackFindings(t, pm, engine, "demo/failed|first", "demo/second|first")
-	require.Len(t, visuals.Catalog().Packs, 1)
-	require.True(t, visuals.Catalog().Packs[0].Enabled)
+	require.Len(t, rules.Catalog().Packs, 1)
+	require.True(t, rules.Catalog().Packs[0].Enabled)
 
 	writeBundleFile(t, dir, "checks/first.yaml", strings.Replace(pack, "self.facts.status", "self.body.status", 1))
 	_, err = pm.ReloadPlugin("demo")
@@ -285,7 +286,7 @@ visuals:
 	requirePackFindings(t, pm, engine, "demo/second|first")
 	pm.records["demo"].StateMachine.ForcePhase(lifecycle.PhaseFailed, "provider failed")
 	requirePackFindings(t, pm, engine)
-	require.Empty(t, visuals.Catalog().Packs)
+	require.Empty(t, rules.Catalog().Packs)
 	require.NoError(t, pm.UnloadPlugin("demo"))
 }
 

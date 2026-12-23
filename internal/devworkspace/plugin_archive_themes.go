@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 type archiveThemePack struct {
@@ -76,7 +77,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 		total += len(entry.contents)
 	}
 	var seen map[string]int
-	return derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
+	_, err := visuals.ValidateDeclared(meta, func(name string, limit int) ([]byte, error) {
 		key := strings.ToLower(name)
 		if index, ok := seen[key]; ok {
 			entry := pack.entries[index]
@@ -100,6 +101,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 		pack.entries = append(pack.entries, archiveEntry{name: name, path: "", mode: pluginArchiveFileMode, contents: data})
 		return data, nil
 	})
+	return err
 }
 
 func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {

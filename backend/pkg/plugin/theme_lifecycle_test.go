@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func TestThemeReloadAndUnloadDoNotDependOnBackendOwnership(t *testing.T) {
@@ -76,7 +77,7 @@ func TestThemeArchiveCombinesDataOnlyVisualsAndThemes(t *testing.T) {
 	const visual = "visuals/packs/brand.json"
 	const sidecar = "visuals/packs/icons/logo.svg"
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>`
-	const pack = `{"schema":"` + derived.PackSchema + `","id":"arctic/brand",` +
+	const pack = `{"schema":"` + visuals.PackSchema + `","id":"arctic/brand",` +
 		`"assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}],` +
 		`"rules":[{"id":"pods","target":{"provider":"kubernetes","type":"pods"},"style":{"tone":"blue"}}]}`
 	archive := func(version, body string, data ...tarEntry) string {
@@ -141,7 +142,7 @@ func TestArchiveDataOnlyMembersOutsideThemeBundles(t *testing.T) {
 	const themes = "themes: {families: [" + themePath + "]}\n"
 	rules := tarEntry{name: "checks/rules.yaml", mode: 0644, body: strings.Replace(widgetCheckPack, "rules/", "arctic/", 1)}
 	family := tarEntry{name: themePath, mode: 0644, body: themeFamily("#81A1C1")}
-	visual := tarEntry{name: "visuals/brand.json", mode: 0644, body: `{"schema":"` + derived.PackSchema + `","id":"arctic/brand",` +
+	visual := tarEntry{name: "visuals/brand.json", mode: 0644, body: `{"schema":"` + visuals.PackSchema + `","id":"arctic/brand",` +
 		`"rules":[{"id":"pods","target":{"provider":"kubernetes","type":"pods"},"style":{"tone":"blue"}}]}`}
 	for _, tc := range []struct {
 		name, declarations string
@@ -191,7 +192,7 @@ func TestThemeArchiveMixedWithUIAndVisualPack(t *testing.T) {
 		{name: pluginMetaFile, mode: 0644, body: "id: arctic\nversion: 1.0.0\ncapabilities: [themes, visuals, ui]\nthemes:\n  families: [" + themePath + "]\nvisuals:\n  packs: [" + visual + "]\n"},
 		{name: themePath, mode: 0644, body: themeFamily("#81A1C1")},
 		{name: "assets/entry.js", mode: 0644, body: "export default {}"},
-		{name: visual, mode: 0644, body: `{"schema":"` + derived.PackSchema + `","id":"arctic/brand",` +
+		{name: visual, mode: 0644, body: `{"schema":"` + visuals.PackSchema + `","id":"arctic/brand",` +
 			`"rules":[{"id":"pods","target":{"provider":"kubernetes","type":"pods"},"style":{"tone":"blue"}}]}`},
 	})
 	_, err := pm.InstallPluginFromPath(archive)

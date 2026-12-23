@@ -12,15 +12,6 @@ export {
     CatalogResult,
     CatalogRule,
     CatalogTarget,
-    GraphChipHint,
-    GraphFactHint,
-    GraphFoldHint,
-    GraphGroupBy,
-    GraphHints,
-    GraphLensFold,
-    GraphLensHint,
-    GraphRelationHint,
-    GraphTypeHint,
     Issue,
     PreviewResult,
     PreviewSample,
@@ -34,6 +25,5 @@ export {
 
 export type {
     Binding,
-    GraphLensRelations,
     Value
 } from "./models.js";

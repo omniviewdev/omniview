@@ -3,6 +3,8 @@ package derived
 import (
 	"reflect"
 	"slices"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // applyGraphBudget runs before publication, including for plugins loaded from
@@ -15,7 +17,7 @@ func applyGraphBudget(loaded []*loadedPack) {
 		return
 	}
 	slices.SortFunc(loaded, comparePackID)
-	var budget GraphBudget
+	var budget visuals.GraphBudget
 	for _, held := range loaded {
 		for _, message := range held.pack.GraphWarnings {
 			held.issues = append(held.issues, Issue{Rule: -1, ID: "", Message: message})
@@ -34,11 +36,11 @@ func applyGraphBudget(loaded []*loadedPack) {
 type graphIndex map[string]*providerGraph
 
 type providerGraph struct {
-	hints GraphHints
-	views map[string]*GraphHints
+	hints visuals.GraphHints
+	views map[string]*visuals.GraphHints
 }
 
-func (g graphIndex) forProvider(provider string) *GraphHints {
+func (g graphIndex) forProvider(provider string) *visuals.GraphHints {
 	p := g[provider]
 	if p == nil {
 		p = new(providerGraph)
@@ -103,7 +105,7 @@ func (p *providerGraph) pattern(typ string) string {
 	return best
 }
 
-func (g graphIndex) project(provider, typ string, previous graphIndex) *GraphHints {
+func (g graphIndex) project(provider, typ string, previous graphIndex) *visuals.GraphHints {
 	p := g[provider]
 	if p == nil {
 		return nil
@@ -115,7 +117,7 @@ func (g graphIndex) project(provider, typ string, previous graphIndex) *GraphHin
 	if view := p.views[key]; view != nil {
 		return view
 	}
-	view := &GraphHints{Relations: p.hints.Relations, Types: nil, Lenses: p.hints.Lenses}
+	view := &visuals.GraphHints{Relations: p.hints.Relations, Types: nil, Lenses: p.hints.Lenses}
 	if key != "" {
 		for i := range p.hints.Types {
 			hint := &p.hints.Types[i]
@@ -130,7 +132,7 @@ func (g graphIndex) project(provider, typ string, previous graphIndex) *GraphHin
 		view = old.views[key]
 	}
 	if p.views == nil {
-		p.views = make(map[string]*GraphHints)
+		p.views = make(map[string]*visuals.GraphHints)
 	}
 	p.views[key] = view
 	return view

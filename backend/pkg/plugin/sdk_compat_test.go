@@ -12,11 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // What the host does with what a plugin built on another release of the SDK brings: the manifests of the published
@@ -43,7 +43,7 @@ func firstPartyArchive(t *testing.T, manifestFile, addition string) (string, con
 	if meta.Visuals != nil {
 		for _, pack := range meta.Visuals.Packs {
 			id := meta.ID + "/" + strings.TrimSuffix(path.Base(pack), ".json")
-			entries = append(entries, tarEntry{name: pack, mode: 0644, body: `{"schema":"` + derived.PackSchema + `","id":"` + id + `",` +
+			entries = append(entries, tarEntry{name: pack, mode: 0644, body: `{"schema":"` + visuals.PackSchema + `","id":"` + id + `",` +
 				`"rules":[{"id":"pods","target":{"provider":"` + meta.ID + `","type":"pods"},"style":{"tone":"blue"}}]}`})
 		}
 	}

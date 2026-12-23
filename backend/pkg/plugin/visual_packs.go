@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // visualPacks loads the declarative visual packs (plugin.yaml visuals.packs) of
@@ -119,14 +120,14 @@ func (v *visualPacks) load(id string) {
 		v.engine.SetPluginPacks(context.Background(), id, nil, nil)
 		return
 	}
-	var packs []derived.Pack
+	var packs []visuals.Pack
 	var failures []derived.PackFailure
-	if len(files) > derived.MaxPluginPacks {
-		message := fmt.Sprintf("A plugin ships at most %d visual packs; this one is not loaded.", derived.MaxPluginPacks)
-		for _, file := range files[derived.MaxPluginPacks:] {
+	if len(files) > visuals.MaxPluginPacks {
+		message := fmt.Sprintf("A plugin ships at most %d visual packs; this one is not loaded.", visuals.MaxPluginPacks)
+		for _, file := range files[visuals.MaxPluginPacks:] {
 			failures = append(failures, derived.PackFailure{File: file, Message: message})
 		}
-		files = files[:derived.MaxPluginPacks]
+		files = files[:visuals.MaxPluginPacks]
 	}
 	root, err := os.OpenRoot(location)
 	if err != nil {
@@ -138,9 +139,9 @@ func (v *visualPacks) load(id string) {
 		return
 	}
 	defer root.Close()
-	bundle := root.FS()
+	bundle := derived.BundleFS(root)
 	for _, file := range files {
-		pack, parseErr := derived.ParsePack(id, bundle, file)
+		pack, parseErr := visuals.ParsePack(id, bundle, file)
 		if parseErr != nil {
 			failures = append(failures, derived.PackFailure{File: file, Message: parseErr.Error()})
 			v.warn(id, file, parseErr)

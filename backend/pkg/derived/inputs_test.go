@@ -1,10 +1,8 @@
 package derived
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +48,7 @@ func TestParseUserRulesSkipsHostileRules(t *testing.T) {
 		{name: "unknown rule member", doc: userDocument(userRule("user/a", `,"script":"x"`)), issues: []int{0}},
 		{name: "too many conditions", doc: userDocument(userRule("user/a", `,"when":[`+strings.TrimSuffix(nine, ",")+`]`)), issues: []int{0}},
 		{name: "asset outside the store", doc: userDocument(`{"id":"user/a","target":{"provider":"fixture","type":"pods"},"style":{"asset":"../../etc/passwd"}}`), issues: []int{0}},
-		{name: "label too long", doc: userDocument(userRule("user/a", `,"label":"`+strings.Repeat("é", maxLabelRunes+1)+`"`)), issues: []int{0}},
+		{name: "label too long", doc: userDocument(userRule("user/a", `,"label":"`+strings.Repeat("é", 129)+`"`)), issues: []int{0}},
 		{name: "control characters", doc: userDocument(userRule("user/a", `,"label":"a\u0007b"`)), issues: []int{0}},
 		{name: "two targets", doc: userDocument(`{"id":"user/a","target":{"provider":"fixture","type":"pods","folder":{"plugin":"k"}},"style":{"tone":"red"}}`), issues: []int{0}},
 		{name: "glob in the middle", doc: userDocument(`{"id":"user/a","target":{"provider":"fixture","type":"a*/pods"},"style":{"tone":"red"}}`), issues: []int{0}},
@@ -110,93 +108,10 @@ func packBundle(doc string, files map[string][]byte) fstest.MapFS {
 }
 
 func packJSON(members string) string {
-	return `{"schema":"` + PackSchema + `","id":"fixture/icons"` + members + `}`
+	return `{"schema":"` + visuals.PackSchema + `","id":"fixture/icons"` + members + `}`
 }
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
-
-func TestParsePackReadsAssetsBesideThePack(t *testing.T) {
-	doc := packJSON(`,"assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}],` +
-		`"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"logo"}}],` +
-		`"rules":[{"id":"red","target":{"provider":"fixture","type":"pods"},"when":[{"field":"phase","op":"eq","value":"Failed"}],"style":{"tone":"red"}}],` +
-		`"provenance":{"sources":["anything"]}`)
-	pack, err := ParsePack("fixture", packBundle(doc, map[string][]byte{"visuals/icons/logo.svg": []byte(svg)}), packPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pack.Assets) != 1 || pack.Assets[0].File != "visuals/icons/logo.svg" || string(pack.Assets[0].Data) != svg {
-		t.Fatalf("assets %+v", pack.Assets)
-	}
-	if len(pack.Rules) != 1 || pack.Rules[0].ID != "fixture/icons/red" {
-		t.Fatalf("rules %+v", pack.Rules)
-	}
-}
-
-func TestParsePackRefusesHostileBundles(t *testing.T) {
-	asset := func(file, mode string) string {
-		return `,"assets":[{"id":"logo","file":"` + file + `","mode":"` + mode + `"}]`
-	}
-	big := bytes.Repeat([]byte{'a'}, maxPackAssetBytes+1)
-	var many strings.Builder
-	for i := range maxPackRules + 1 {
-		if i > 0 {
-			many.WriteByte(',')
-		}
-		fmt.Fprintf(&many, `{"id":"r%d","target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}}`, i)
-	}
-	total := map[string][]byte{}
-	var assets []string
-	for i := range maxPackAssetTotal/maxPackAssetBytes + 1 {
-		name := fmt.Sprintf("a%d.svg", i)
-		total["visuals/"+name] = big[:maxPackAssetBytes]
-		assets = append(assets, fmt.Sprintf(`{"id":"a%d","file":%q,"mode":"image"}`, i, name))
-	}
-	cases := []struct {
-		name  string
-		file  string
-		doc   string
-		files map[string][]byte
-		fsys  fstest.MapFS
-	}{
-		{name: "pack outside the bundle", file: "../pack.json", doc: packJSON("")},
-		{name: "pack that is not JSON", file: "visuals/pack.yaml", doc: packJSON("")},
-		{name: "pack too large", doc: packJSON(`,"provenance":"` + strings.Repeat("a", maxPackBytes) + `"`)},
-		{name: "unknown member", doc: packJSON(`,"script":"x"`)},
-		{name: "another schema", doc: strings.Replace(packJSON(""), PackSchema, "omniview.visuals/v0", 1)},
-		{name: "id of another plugin", doc: strings.Replace(packJSON(""), "fixture/icons", "other/icons", 1)},
-		{name: "asset escaping the bundle", doc: packJSON(asset("../../secret.svg", "mask"))},
-		{name: "asset of another format", doc: packJSON(asset("logo.gif", "mask")), files: map[string][]byte{"visuals/logo.gif": []byte("GIF89a")}},
-		{name: "asset without a mode", doc: packJSON(asset("logo.svg", "")), files: map[string][]byte{"visuals/logo.svg": []byte(svg)}},
-		{name: "asset too large", doc: packJSON(asset("logo.svg", "mask")), files: map[string][]byte{"visuals/logo.svg": big}},
-		{name: "asset missing", doc: packJSON(asset("logo.svg", "mask"))},
-		{name: "asset that is a directory", doc: packJSON(asset("dir.svg", "mask")),
-			fsys: fstest.MapFS{"visuals/dir.svg": {Mode: fs.ModeDir | 0o755}}},
-		{name: "assets over the total", doc: packJSON(`,"assets":[` + strings.Join(assets, ",") + `]`), files: total},
-		{name: "asset declared twice", doc: packJSON(`,"assets":[{"id":"logo","file":"a.svg","mode":"mask"},{"id":"logo","file":"a.svg","mode":"mask"}]`),
-			files: map[string][]byte{"visuals/a.svg": []byte(svg)}},
-		{name: "undeclared asset", doc: packJSON(`,"rules":[{"id":"r","target":{"provider":"fixture","type":"pods"},"style":{"asset":"missing"}}]`)},
-		{name: "rule aimed at connections", doc: packJSON(`,"rules":[{"id":"r","target":{"connection":{"plugin":"fixture"}},"style":{"tone":"red"}}]`)},
-		{name: "rule declared twice", doc: packJSON(`,"rules":[` + strings.Repeat(`{"id":"r","target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},`, 2) + `{"id":"s","target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}}]`)},
-		{name: "too many rules", doc: packJSON(`,"rules":[` + many.String() + `]`)},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			bundle := packBundle(c.doc, c.files)
-			for name, file := range c.fsys {
-				bundle[name] = file
-			}
-			file := c.file
-			if file == "" {
-				file = packPath
-			} else {
-				bundle[strings.TrimPrefix(file, "../")] = &fstest.MapFile{Data: []byte(c.doc)}
-			}
-			if pack, err := ParsePack("fixture", bundle, file); err == nil {
-				t.Fatalf("pack loaded: %+v", pack.ID)
-			}
-		})
-	}
-}
 
 func folderDocument(folders ...string) any {
 	list := make([]any, 0, len(folders))

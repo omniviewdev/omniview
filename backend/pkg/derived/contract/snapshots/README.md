@@ -1,6 +1,6 @@
 # Visual pack contract
 
-`sdk-visuals@1.json` is one surface of the SDK contract index (`schema/contract/index/v1.json`). Plugins produce `omniview.visuals/v1` packs. The host owns the strict decoder in `derived`, so the snapshot reflects its `packDocument` and nested wire types, not a second SDK definition. Dotted `json:` paths omit array indices and opaque provenance.
+`sdk-visuals@1.json` is one surface of the SDK contract index (`schema/contract/index/v1.json`). Plugins produce `omniview.visuals/v1` packs. The SDK's `pkg/visuals` owns the strict decoder, so the snapshot reflects its `visuals.Document` and nested wire types. Dotted `json:` paths omit array indices and opaque provenance.
 
 From the host root, run the drift test without the update variable to check the committed snapshot. To record reviewed additions:
 

@@ -10,13 +10,13 @@ import (
 // VisualStyle is a resolved, interned style. One value exists per distinct
 // style; ID is stable for the host process, so the UI interns by it.
 type VisualStyle struct {
-	ID       uint32       `json:"id"`
-	Icon     string       `json:"icon,omitempty"`
-	Src      string       `json:"src,omitempty"`
-	Mode     visuals.Mode `json:"mode,omitempty"`
-	Tone     visuals.Tone `json:"tone,omitempty"`
-	Identity string       `json:"identity,omitempty"`
-	Graph    *GraphHints  `json:"graph,omitempty"`
+	ID       uint32              `json:"id"`
+	Icon     string              `json:"icon,omitempty"`
+	Src      string              `json:"src,omitempty"`
+	Mode     visuals.Mode        `json:"mode,omitempty"`
+	Tone     visuals.Tone        `json:"tone,omitempty"`
+	Identity string              `json:"identity,omitempty"`
+	Graph    *visuals.GraphHints `json:"graph,omitempty"`
 }
 
 // Visuals are an entity's non-default bindings as a source view record carries
@@ -32,7 +32,7 @@ type styleKey struct {
 	mode     visuals.Mode
 	tone     visuals.Tone
 	identity string
-	graph    *GraphHints
+	graph    *visuals.GraphHints
 }
 
 type internedStyle struct {

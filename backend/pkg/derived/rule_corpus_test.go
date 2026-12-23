@@ -33,7 +33,7 @@ func answerRule(name, rule string) ruleAnswer {
 	rules, issues := ParseUserRules([]byte(userDocument(user, userRule("user/sound", ""), user)))
 	answer.Kept, answer.Issues = rules.List(), issues
 	doc := packJSON(`,"assets":[{"id":"logo","file":"logo.svg","mode":"mask"}],"rules":[` + rule + `]`)
-	pack, err := ParsePack("fixture", packBundle(doc, map[string][]byte{"visuals/logo.svg": []byte(svg)}), packPath)
+	pack, err := visuals.ParsePack("fixture", packBundle(doc, map[string][]byte{"visuals/logo.svg": []byte(svg)}), packPath)
 	if err != nil {
 		answer.PackRefusal = err.Error()
 	}
@@ -137,7 +137,7 @@ func TestARuleIssueRepeatsABoundedPartOfTheRule(t *testing.T) {
 		Message: `The rule is not well formed: unknown field "` + long[:256] + `…".`}}, issues)
 
 	doc := packJSON(`,"rules":[{"id":"r","target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + long + `"}}]`)
-	_, err := ParsePack("fixture", packBundle(doc, nil), packPath)
+	_, err := visuals.ParsePack("fixture", packBundle(doc, nil), packPath)
 	require.EqualError(t, err,
 		`pack visuals/pack.json: rule 1 (r): the asset "`+long[:256]+`…" is not declared by the pack`)
 }
