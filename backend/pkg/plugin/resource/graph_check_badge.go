@@ -18,7 +18,7 @@ type graphBadgeGrant struct {
 
 // The engine subscribes only when a check has a target. With no demand there
 // is no reason to visit even the first node of an answer.
-func (f *graphCheckFeed) hasDemand() bool {
+func (f *checkFeed) hasDemand() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return len(f.connections) != 0
