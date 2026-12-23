@@ -133,6 +133,38 @@ describe('EventList', () => {
     expect(list.scrollTop).toBe(445 + 3 * 44);
   });
 
+  it('holds the place by a row that stayed where it was when the first in view happens again', () => {
+    const events = many.slice(0, 100);
+    const { list, scrollTo, rerender } = mount(events);
+    scrollTo(440);
+
+    rerender([{ ...events[10]!, at: FIRST + 1000 }, ...events.slice(0, 10), ...events.slice(11)]);
+
+    expect(list.scrollTop).toBe(440);
+  });
+
+  it('keeps the place in a list that becomes shorter than where it was scrolled to', () => {
+    const events = many.slice(0, 100);
+    const { list, scrollTo, rerender } = mount(events);
+    scrollTo(3000);
+
+    list.scrollTop = 50 * 44 - 438; // the browser clamps before anything of the list runs
+    rerender(events.slice(50));
+
+    expect(list.scrollTop).toBe(3000 - 50 * 44);
+  });
+
+  it('chooses a row pressed after text of another was selected', () => {
+    const onSelect = vi.fn();
+    mount(many.slice(0, 5), onSelect);
+    window.getSelection()?.selectAllChildren(options()[1]!.querySelector('[data-ov-selectable]')!);
+
+    fireEvent.mouseDown(options()[2]!);
+    fireEvent.click(options()[2]!);
+
+    expect(onSelect).toHaveBeenCalledWith('e2');
+  });
+
   it('shows the newer events to a reader at the top', () => {
     const events = many.slice(0, 100);
     const { list, rerender } = mount(events);

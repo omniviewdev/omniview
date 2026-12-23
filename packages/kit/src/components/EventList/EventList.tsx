@@ -119,27 +119,39 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
 
   // Events that come or go above what a reader who has scrolled back sees move the scroll with them, before anything is painted.
   const shown = useRef(events);
+  // Where the last scroll event had the list: by the time the events are replaced, the browser has already pulled a list that became shorter back.
+  const scrolled = useRef(0);
   useLayoutEffect(() => {
     const before = shown.current;
     shown.current = events;
     const node = scroller.current;
-    if (before === events || node === null || node.scrollTop <= 0) {
+    const top = scrolled.current;
+    if (before === events || node === null || top <= 0) {
       return;
     }
 
-    const first = Math.floor(node.scrollTop / ROW);
+    const first = Math.floor(top / ROW);
     const end = Math.min(before.length, first + Math.ceil(node.clientHeight / ROW) + 1);
-    // The first row in view that is still there.
+    // The place is held by the first row in view that happened when it did: one that happened again has gone to where the newest are. When none is left, by the first that is still there.
+    let moved: number | undefined;
     for (let index = first; index < end; index += 1) {
-      const id = before[index]?.id;
-      const now = events[index]?.id === id ? index : events.findIndex((entry) => entry.id === id);
-      if (now >= 0) {
-        if (now !== index) {
-          node.scrollTop += (now - index) * ROW;
-        }
-
-        return;
+      const entry = before[index];
+      const now = events[index]?.id === entry?.id ? index : events.findIndex((other) => other.id === entry?.id);
+      if (now < 0) {
+        continue;
       }
+
+      if (events[now]?.at === entry?.at) {
+        moved = now - index;
+        break;
+      }
+
+      moved ??= now - index;
+    }
+
+    if (moved !== undefined && moved !== 0) {
+      node.scrollTop = top + moved * ROW;
+      scrolled.current = node.scrollTop;
     }
   }, [events]);
 
@@ -215,6 +227,13 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
     }
   };
 
+  // A press outside the words of a message lets go of text that was selected, which the rows that cannot be selected would otherwise keep, and every later press would end.
+  const onMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element && event.target.closest('[data-ov-selectable]') !== null)) {
+      window.getSelection()?.removeAllRanges();
+    }
+  };
+
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     // A press that ends a selection of text is that, and chooses nothing.
     const selection = window.getSelection();
@@ -275,6 +294,10 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
         onFocus={onFocus}
         onKeyDown={onKeyDown}
         onClick={onClick}
+        onMouseDown={onMouseDown}
+        onScroll={(event) => {
+          scrolled.current = event.currentTarget.scrollTop;
+        }}
       >
         {windowed()}
       </div>
