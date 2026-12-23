@@ -75,7 +75,7 @@ func (s *PluginGraphService) anchoredExplanation(ctx context.Context, caller Plu
 	if err := s.admitAnchored(ctx, caller); err != nil {
 		return none, err
 	}
-	if request.To.PluginID != caller.Plugin {
+	if to := request.To; to.Reference == nil || !graphquery.ContributorMayRead(caller.Plugin, to.PluginID, to.Reference.Address.Type) {
 		return none, pageRefusal()
 	}
 	answer, err := s.queries.Explain(ctx, request)
@@ -103,14 +103,22 @@ func toldEdge(edge graphquery.Edge, source, target int) graphquery.Edge {
 	return edge
 }
 
+// contributorTold says whether a node of a window's answer may be told to a contributor. A stub is of a resource that even the window may not read, and a node with no reference names no type to ask of.
+func contributorTold(plugin string, node *graphquery.Node) bool {
+	reference := node.Resource.Reference
+	return node.Stub == nil && reference != nil && graphquery.ContributorMayRead(plugin, node.Resource.PluginID, reference.Address.Type)
+}
+
 // anchorPage keeps of what an answer says of how far to trust it what is the contributor's own to know: what was skipped and is not indexed of its own connections. Populations of a connection name
 // no plugin, so none is told; that the answer is partial stays.
 func anchorPage(page graphquery.Page, plugin string) graphquery.Page {
 	page.Next = ""
 	coverage := &page.Coverage
 	coverage.Unobserved, coverage.UnobservedTotal, coverage.Unread = []graphquery.Population{}, 0, nil
-	coverage.Skipped = slices.DeleteFunc(append([]graphquery.Skipped{}, coverage.Skipped...), func(one graphquery.Skipped) bool { return one.Plugin != plugin })
-	coverage.Indexing = slices.DeleteFunc(slices.Clone(coverage.Indexing), func(one graphquery.Indexing) bool { return one.Plugin != plugin })
+	coverage.Skipped = slices.DeleteFunc(append([]graphquery.Skipped{}, coverage.Skipped...), func(one graphquery.Skipped) bool { return !graphquery.ContributorMayRead(plugin, one.Plugin, "") })
+	coverage.Indexing = slices.DeleteFunc(slices.Clone(coverage.Indexing), func(one graphquery.Indexing) bool {
+		return !graphquery.ContributorMayRead(plugin, one.Plugin, one.Type)
+	})
 	if len(coverage.Indexing) == 0 {
 		coverage.Indexing = nil
 	}
@@ -122,7 +130,7 @@ func joinedToSubject(answer graphquery.Neighbourhood, plugin string) []bool {
 	reached := make([]bool, len(answer.Nodes))
 	reached[0] = true
 	mine := func(i int) bool {
-		return i == 0 || answer.Nodes[i].Resource.PluginID == plugin && answer.Nodes[i].Stub == nil
+		return i == 0 || contributorTold(plugin, &answer.Nodes[i])
 	}
 	for grew := true; grew; {
 		grew = false
@@ -177,7 +185,7 @@ func narrowedLinked(answer graphquery.Linked, plugin string, perRoot int) graphq
 		root := &answer.Roots[r]
 		kept := graphquery.LinkedRoot{Found: root.Found, Nodes: []graphquery.Node{}, Edges: []graphquery.Edge{}, Count: graphquery.Count{N: 0, AtLeast: root.Count.AtLeast}}
 		for i := range root.Nodes {
-			if root.Nodes[i].Resource.PluginID != plugin || root.Nodes[i].Stub != nil {
+			if !contributorTold(plugin, &root.Nodes[i]) {
 				continue
 			}
 			kept.Count.N++
@@ -207,7 +215,7 @@ func narrowedExplanation(answer graphquery.Explanation, plugin string) graphquer
 		return out
 	}
 	for i := 1; i < len(answer.Nodes); i++ {
-		if answer.Nodes[i].Resource.PluginID != plugin || answer.Nodes[i].Stub != nil {
+		if !contributorTold(plugin, &answer.Nodes[i]) {
 			out.Related, out.Reason = false, graphquery.ExplainUnrelated
 			return out
 		}

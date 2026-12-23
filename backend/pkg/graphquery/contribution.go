@@ -139,11 +139,17 @@ type heldState struct {
 	dropped                 int
 }
 
+// ContributorMayRead says whether a plugin that contributes to a page may be told of a resource type of a plugin: of its own alone. The type is empty where the question is of a connection of the
+// plugin and no type of it. Everything that keeps what a contributor is told asks here.
+func ContributorMayRead(contributor, plugin, _ string) bool {
+	return plugin == contributor
+}
+
 // statesOf reads the states that an answer set of a contributor rests on.
 func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldState {
 	var held []heldState
 	for _, one := range h.links.States(nil) {
-		asked := one.Plugin == contributor.Plugin() && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
+		asked := ContributorMayRead(contributor.Plugin(), one.Plugin, one.Type) && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
 		if asked || one.Plugin == set.of.self.Plugin && one.Connection == set.of.self.Connection && one.Type == set.of.self.Type {
 			held = append(held, heldState{plugin: one.Plugin, connection: one.Connection, typ: one.Type, phase: one.Phase, whole: one.Whole, dropped: one.Dropped})
 		}
@@ -193,7 +199,7 @@ func (h *Hub) contributorKeys(contributor invocation.Principal) []access.Key {
 	var keys []access.Key
 	add := func(plugin, connection string) {
 		key := access.Key{Plugin: plugin, Connection: connection}
-		if plugin == contributor.Plugin() && h.policy.Permits(contributor, key) && !slices.Contains(keys, key) {
+		if ContributorMayRead(contributor.Plugin(), plugin, "") && h.policy.Permits(contributor, key) && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}
@@ -537,7 +543,7 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 		}
 	}
 	for _, connection := range ends.reach.Connections() {
-		if connection.Plugin != ends.contributor.Plugin() {
+		if !ContributorMayRead(ends.contributor.Plugin(), connection.Plugin, "") {
 			continue
 		}
 		out.known = out.known || connection.Reason == access.Reads
@@ -582,7 +588,7 @@ func (l *ownTypes) pending(kinds []string) []Indexing {
 // joinAsks is the join of a subject's keys with the index as it is now, from which the asks of a set are answered; it reports that something moved during it (see [Hub.joinEnds]).
 func (h *Hub) joinAsks(contributor invocation.Principal, set *answerSet, of *subjectKeys) (askJoin, bool) {
 	ends, moved := h.joinEnds(of, strongFirst(h.links.Rules()), func(far links.Resource) bool {
-		return far.Plugin == contributor.Plugin() && slices.Contains(set.kinds, far.Type)
+		return ContributorMayRead(contributor.Plugin(), far.Plugin, far.Type) && slices.Contains(set.kinds, far.Type)
 	})
 	return askJoin{
 		reached: nil, key: nil, of: of, have: &set.have, ends: ends, found: slices.SortedFunc(maps.Keys(ends), compareResources), admitted: set.admitted,
