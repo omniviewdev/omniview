@@ -22,8 +22,14 @@ import (
 // writeOnlySource is the native source with a schema that marks a value of every record write-only.
 type writeOnlySource struct{ *generatedNativeSource }
 
-func (writeOnlySource) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
-	revision := "schema:one"
+func (source writeOnlySource) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	revision := "schema:" + source.revision
+	if source.unmarked {
+		return resourcev2.SchemaBinding{
+			State: "available", Revision: &revision, Dialect: resourcev2.DialectJSONSchema202012,
+			Document: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`),
+		}, nil
+	}
 	return resourcev2.SchemaBinding{
 		State: "available", Revision: &revision, Dialect: resourcev2.DialectJSONSchema202012,
 		Document: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"int":{"type":"integer","writeOnly":true}}}`),
@@ -136,6 +142,14 @@ func TestAnAgentUpdateNeverWritesOverAWriteOnlyValue(t *testing.T) {
 	require.True(t, failed)
 	require.Equal(t, writeOnlyAgentSentence, text)
 	require.Zero(t, source.mutations)
+
+	// The plugin's next catalog declares a type with no mark, which nothing has read: the old verdict refuses no more.
+	source.revision, source.unmarked = "two", true
+	set(false)
+	result, err = h.connect(t, nil).CallTool(context.Background(), call)
+	text, failed = toolText(t, result, err)
+	require.False(t, failed, text)
+	require.Equal(t, 1, source.mutations)
 }
 
 // A type that marks nothing is updated by an agent as before, with no read of the object.

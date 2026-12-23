@@ -250,6 +250,67 @@ func TestASchemaPublishedWhileTheObjectIsReadStopsTheWrite(t *testing.T) {
 	}
 }
 
+func TestASchemaPublishedWhileTheCallerIsAuthorizedAgainStopsTheWrite(t *testing.T) {
+	// The newer schema marks the name too, which holds a stored value.
+	const more = `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"name":{"type":"string","writeOnly":true}}}`
+	// The second authorization of each lane is the recheck before the dispatch: after the read of the object for an update, whose first is the one
+	// of that read, and after the person's answer for an apply, whose first is the one of the catalog read.
+	for name, lane := range map[string]struct {
+		held  int
+		write func(t *testing.T, f *applyFixture, hold func()) error
+	}{
+		"update": {held: 2, write: func(t *testing.T, f *applyFixture, hold func()) error {
+			get := f.provider.GetFunc
+			f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				hold()
+				return get(ctx, request)
+			}
+			_, err := f.ctrl.Mutate(applyWindow(t), "p1", f.update(f.request(t, "r1", nil), new("r1")))
+			return err
+		}},
+		"apply": {held: 2, write: func(t *testing.T, f *applyFixture, hold func()) error {
+			f.onAsk = hold
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, _, _ := writeOnlyApply(t, applyModes{}, nil)
+				f.emptied()
+				var read resourcev2.SchemaRequest
+				resolve := f.provider.ResolveSchemaFunc
+				f.provider.ResolveSchemaFunc = func(ctx context.Context, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					read = request
+					return resolve(ctx, request)
+				}
+				var left int
+				f.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+					if left == 0 {
+						return nil
+					}
+					if left--; left == 0 {
+						// Another reader of the schema is answered while the recheck is held.
+						time.Sleep(resourcecatalog.Freshness)
+						f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+							return inlineSchemaBinding(more), nil
+						}
+						_, err := f.ctrl.ResolveSchema(applyWindow(t), "p1", read)
+						require.NoError(t, err)
+					}
+					return nil
+				}))
+
+				err := lane.write(t, f, func() { left = lane.held })
+
+				require.Error(t, err)
+				assert.Zero(t, left, "the held step was not reached")
+				assert.Empty(t, f.mutations)
+			})
+		})
+	}
+}
+
 func TestAnAuthoritySaveDoesNotStopTheUpdateOfATypeThatMarksNothing(t *testing.T) {
 	f := newApplyFixture(t)
 	input := f.request(t, "r1", nil)

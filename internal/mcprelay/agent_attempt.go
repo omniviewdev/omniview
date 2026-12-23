@@ -62,7 +62,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		}
 	}
 	// An update that the host already knows it cannot check is refused before anyone is asked about it.
-	if r.updatesWriteOnly(tool, attempt, args) {
+	if r.updatesWriteOnly(ctx, tool, attempt, args) {
 		r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
 		return r.refusalResult(resource.AgentWriteOnlySentence), toolResultError{code: resourcev2.ErrorCode(resource.ErrAgentWriteOnly)}
 	}
@@ -92,7 +92,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 }
 
 // updatesWriteOnly says that the call updates an object of a type that is known to have write-only values.
-func (r *Relay) updatesWriteOnly(tool ToolInfo, attempt *agentAttempt, args []byte) bool {
+func (r *Relay) updatesWriteOnly(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) bool {
 	marks, ok := r.connections.(writeOnlyMarks)
 	if !ok || tool.Group != resourceWriteGroup || attempt.connection == nil {
 		return false
@@ -102,7 +102,7 @@ func (r *Relay) updatesWriteOnly(tool ToolInfo, attempt *agentAttempt, args []by
 		ResourceType string `json:"resource_type"`
 	}
 	return json.Unmarshal(args, &call) == nil && call.Operation == verbUpdate &&
-		marks.KnowsWriteOnly(tool.PluginID, attempt.connection.ID, call.ResourceType)
+		marks.KnowsWriteOnly(ctx, tool.PluginID, attempt.connection.ID, call.ResourceType)
 }
 
 // refusedHidden is the refusal of a write whose arguments hold the placeholder of a hidden value, nil for any other.

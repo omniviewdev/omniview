@@ -59,7 +59,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err != nil {
 		return actions.ApplyPlan{}, err
 	}
-	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation)
+	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.ApplyPlan{}, err
 	}
@@ -89,7 +89,8 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			}
 			verified = current
 			// The person may have answered long after the schema was read: a newer one may mark more.
-			again, lost, why := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation)
+			var seen []schemaSeen
+			again, lost, why := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, &seen)
 			marks, marksErr := c.writeOnlyOf(ctx, pluginID, request, stored.Representation, again, lost, why)
 			if marksErr != nil {
 				return marksErr
@@ -98,7 +99,11 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 				return errSchemaMoved
 			}
 			// The catalog read above can outlive the connection: the stamp is checked again after it, as delete's final fence does.
-			return c.finalMutationFence(ctx, source, stamp)
+			if fenceErr := c.finalMutationFence(ctx, source, stamp); fenceErr != nil {
+				return fenceErr
+			}
+			// Last: a newer schema can be published while the caller is rechecked.
+			return c.checkSchemasSeen(ctx, pluginID, generation, request.Route, seen)
 		},
 		Dispatch: func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
 			writer := mutator
@@ -228,13 +233,16 @@ func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSou
 // applySchema reads the declared schema of the applied type, for the privacy marks of its fields. A type that declares no schema has none, and only the
 // host's name rule applies. A schema that could not be read for any other reason withholds every value (withheld is true): the host does not show a value
 // it could not check, and err is why. An absent schema is trusted only from an answer that passed validation.
-func (c *controller) applySchema(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.MutationRequest, representation resourcev2.Representation) (*resourcecatalog.Schema, bool, error) {
+func (c *controller) applySchema(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.MutationRequest, representation resourcev2.Representation, seen *[]schemaSeen) (*resourcecatalog.Schema, bool, error) {
 	schemaRequest := resourcev2.SchemaRequest{Route: request.Route, Type: request.Reference.Address.Type, Target: resourcev2.SchemaTarget{Representation: &representation, Auxiliary: nil}}
 	_, admitted, err := c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
 	if err != nil {
 		return nil, true, err
 	}
 	resolution, err := admitted.entry.Resolve(ctx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	if seen != nil && resolution.Observation != "" {
+		*seen = append(*seen, schemaSeen{admitted: admitted, observation: resolution.Observation})
+	}
 	switch {
 	case err == nil && resolution.Schema != nil:
 		return resolution.Schema, false, nil

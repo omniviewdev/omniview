@@ -1254,9 +1254,9 @@ func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id stri
 	return sdktypes.Connection{}, grantDenied
 }
 
-// writeOnlyMarks is what a resource service that reads schemas knows of them without a read.
+// writeOnlyMarks is what a resource service that reads schemas knows of their marks, without a read of a schema.
 type writeOnlyMarks interface {
-	KnowsWriteOnly(pluginID, connection, typ string) bool
+	KnowsWriteOnly(ctx context.Context, pluginID, connection, typ string) bool
 }
 
 func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {

@@ -623,8 +623,9 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 			return _result, err
 		}
 	}
+	stillCleared := func() error { return nil }
 	if request.Operation == mutationUpdate {
-		if request, err = c.guardWriteOnly(ctx, source, generation, descriptor, request, stamp); err != nil {
+		if request, stillCleared, err = c.guardWriteOnly(ctx, source, generation, descriptor, request, stamp); err != nil {
 			return _result, err
 		}
 	}
@@ -633,6 +634,10 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		proof = &stamp
 	}
 	if err = c.commitMutation(ctx, source, proof, human, consent); err != nil {
+		return _result, err
+	}
+	// Last: the recheck above can wait, and what cleared an update can change while it does.
+	if err = stillCleared(); err != nil {
 		return _result, err
 	}
 	sent = true
