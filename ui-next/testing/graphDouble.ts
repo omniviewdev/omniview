@@ -355,9 +355,11 @@ function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellabl
   const keyOf = (binding: GraphBinding): string => JSON.stringify(binding);
   // The host's reads of the neighbourhood bindings that are held: the latest of each, which a release ends.
   const reading = new Map<string, Cancellable<GraphNeighbourhood>>();
+  // The bindings whose views the host denied. The runtime closes such a view: nothing more is read for it or said to it, and only a binding that is let go of and made again is told anything.
+  const ended = new Set<string>();
   const hostRead = (key: string): void => {
     const binding = holds.get(key)?.binding;
-    if (binding?.read !== 'neighbourhood') {
+    if (binding?.read !== 'neighbourhood' || ended.has(key)) {
       return;
     }
 
@@ -508,7 +510,7 @@ function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellabl
         reading.get(key)?.cancel();
         reading.delete(key);
         // A view that is opened again is told anew: what the host read for the last one is not held for it.
-        if (binding.read === 'neighbourhood') {
+        if (ended.delete(key) || binding.read === 'neighbourhood') {
           byBinding.delete(key);
         }
       }
@@ -545,7 +547,7 @@ function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellabl
       // What a binding says of its own (a status that was said of it) gives way to what is said of the read, and a binding is told only if that is another thing than it said.
       const said = heldOf(byRead.get(read));
       for (const [key, binding] of first) {
-        const own = binding.read === read ? heldOf(byBinding.get(key)) : undefined;
+        const own = binding.read === read && !ended.has(key) ? heldOf(byBinding.get(key)) : undefined;
         if (own !== undefined && !(said !== undefined && replaceEqualDeep(own.data, said.data) === own.data && replaceEqualDeep(own.state, said.state) === own.state)) {
           byBinding.delete(key);
           moved = true;
@@ -590,8 +592,15 @@ function bindingsDouble(read: (request: GraphNeighbourhoodRequest) => Cancellabl
     };
 
     for (const [key, binding] of boundTo(read, matches)) {
+      if (ended.has(key)) {
+        continue;
+      }
+
       byBinding.set(key, keep(replyOf(key, binding)));
       counts.get(key)?.applied({ accepted: false, changed: false, phase: state.phase });
+      if (state.phase === 'denied' && (binding.read === 'neighbourhood' || binding.read === 'history') && holds.has(key)) {
+        ended.add(key);
+      }
     }
 
     const prior = byRead.get(read);

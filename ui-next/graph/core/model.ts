@@ -574,8 +574,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let withheld = false;
   /** The graph binding is to be let go of and made again: the page says when it has let go (`hearGraph`). */
   let unbound = false;
-  /** The authority was resolved again for a refusal, which is done once until an answer comes. */
+  /** The authority was resolved again for a refusal, which is done once until an answer comes, or until a lookup that failed is made again. */
   let resolvedAgain = false;
+  /** An address could not be given an authority: the connection is followed until the graph has one, so that its next change asks again. */
+  let unaddressed = false;
   const authorities = new Map<string, Authority>();
   /** What the binding of the inspector's history has told: its first page and how many changes. */
   let detailsFeed: { key: string; first: GraphHistoryResult; count: number } | undefined;
@@ -1663,6 +1665,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     authorities.clear();
   };
 
+  /** A lookup that failed is not kept past the host's next word of a change: the next read that needs the address asks again. */
+  const forgetFailedLookups = (): void => {
+    for (const [key, held] of authorities) {
+      if (held.problem !== undefined) {
+        authorities.delete(key);
+        resolvedAgain = false;
+      }
+    }
+  };
+
   const authorityKey = (plugin: string, connection: string, type: string): string => JSON.stringify([plugin, connection, type]);
 
   /** The address with the authority that is current for its kind, or nothing while its plugin is asked for it or when it could not say. */
@@ -1686,6 +1698,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const answered = (): void => {
       if (authorities.get(key) === asking) {
+        unaddressed ||= asking.problem !== undefined;
         sync();
         emit();
       }
@@ -1751,6 +1764,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       const refused = request.resource === undefined ? undefined : authorities.get(authorityKey(request.plugin, request.connection, request.resource.type))?.problem;
       if (refused !== undefined && graph.kind === 'loading') {
         graph = { kind: 'failed', problem: refused };
+      } else if (refused !== undefined && graph.kind === 'ready' && graph.stale === undefined) {
+        // What is drawn is kept, and is no longer followed: it is out of date until an address is had again.
+        retireStatus();
+        graph = { ...graph, stale: refused };
       }
 
       return;
@@ -2593,6 +2610,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     withheld = false;
     unbound = false;
     resolvedAgain = false;
+    unaddressed = false;
     detailsFeed = undefined;
     heardState.graph = undefined;
     projection.receive(undefined);
@@ -2677,8 +2695,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     if (showsNow(access)) {
       // The graph is bound once `syncGraph` has taken it for the one that is shown, so that no binding is made of a page that is still moving.
       const bound = !unbound && graphBase === liveBase(access);
-      // The view of a graph the host withholds is over: what the connection tells is when it is bound again. A read that failed is the host's to make again.
-      return { info, feed: withheld ? connectionFeed : undefined, graph: bound ? boundGraph(access) : undefined, details: boundDetails() };
+      // The view of a graph the host withholds is over: what the connection tells is when it is bound again. So is an address that has no authority. A read that failed is the host's to make again.
+      const graphNow = bound ? boundGraph(access) : undefined;
+      unaddressed &&= graphNow === undefined;
+      return { info, feed: withheld || unaddressed ? connectionFeed : undefined, graph: graphNow, details: boundDetails() };
     }
 
     const subject = request.resource;
@@ -2887,8 +2907,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         graphOwed = true;
         invalidations += 1;
         changed = true;
-        // A graph the host withheld may be readable by what it records now.
-        unbound ||= followed.graph !== undefined && withheld;
+        forgetFailedLookups();
+        // A graph the host withheld may be readable by what it records now. A binding that has not been heard is the one that was made for it.
+        unbound ||= followed.graph !== undefined && withheld && heardState.graph !== undefined;
       }
 
       recordingHeard = stamp;
@@ -2967,8 +2988,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         retries.access += 1;
       }
 
-      // The view of a graph the host withholds is over: it is made again for what was told.
-      unbound ||= followed.graph !== undefined && withheld;
+      forgetFailedLookups();
+      // The view of a graph the host withholds is over: it is made again for what was told. A binding that has not been heard is that new one, and letting go of it in the same commit as the last would leave the page's binding as it was, which binds nothing.
+      unbound ||= followed.graph !== undefined && withheld && heardState.graph !== undefined;
     }
 
     retell();
@@ -3045,10 +3067,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    // The authority the address was bound with has passed: its plugin is asked for the current one, once until an answer comes.
-    if (state.error?.code === 'RESET_REQUIRED' && deps.authority !== undefined && !resolvedAgain) {
-      resolvedAgain = true;
-      forgetAuthorities();
+    // The authority the address was bound with has passed: its plugin is asked for the current one, once until an answer comes. A new one that is refused too is a lookup that failed.
+    if (state.error?.code === 'RESET_REQUIRED' && deps.authority !== undefined) {
+      if (!resolvedAgain) {
+        resolvedAgain = true;
+        forgetAuthorities();
+      } else {
+        authorities.set(authorityKey(request.plugin, request.connection, request.resource?.type ?? ''), { problem: problemOfState(state) });
+        unaddressed = true;
+      }
+
       follow();
       settle(true);
       return;
@@ -3896,12 +3924,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       if (what === 'graph' && showsNow(accessOf(setupFor()))) {
-        if (withheld || followed.graph === undefined) {
-          forgetAuthorities();
+        if (withheld) {
           unbound ||= followed.graph !== undefined;
-        } else {
+        } else if (followed.graph !== undefined) {
           graphRefresh?.().catch(() => undefined);
         }
+
+        // The person asks: the address is given its authority anew.
+        forgetAuthorities();
+        resolvedAgain = false;
       }
 
       retries[what] += 1;

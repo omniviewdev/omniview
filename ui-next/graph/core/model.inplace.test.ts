@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { LIVE_STATE } from '../../testing/graphDouble';
 import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { paramsOf } from '../route';
-import { address, changes, keyOf, match, matches, neighbourhood, node, edge, edgeChange, nodeChange, opened, REQUEST, settle, version, versions, type World } from '../testing';
+import { address, changePage, changes, keyOf, match, matches, neighbourhood, node, edge, edgeChange, nodeChange, opened, REQUEST, settle, version, versions, type World } from '../testing';
+import { UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 import { deltaOf } from '../../testing/graphDouble';
 
 // A graph that shows now is the answer of one binding of the host's graph arm: the host reads once for a change and tells only an answer that differs, and the page takes each value as the graph. It reads no changes feed for it and applies nothing.
@@ -202,6 +203,219 @@ describe('what the page shows beside a graph that shows now', () => {
     await settle();
 
     expect(made.host.calls.find).toHaveLength(2);
+  });
+});
+
+describe('a graph the host denies', () => {
+  const DENIED = ownState('denied', LIVE_STATE);
+
+  it.each([
+    ['for the next change', (made: World) => {
+      made.bindings.more(deltaOf({ nodes: [nodeChange('modified', '2000000000', 'sprockets', 's1')] }));
+    }],
+    ['when the host records something else', (made: World) => {
+      made.signal({ recording: true });
+    }],
+  ])('is bound again, which the denied binding is not, %s', async (_, happens) => {
+    const made = await live();
+    made.bindings.status('neighbourhood', DENIED);
+    await settle();
+    expect(made.model.getSnapshot().scene, 'nothing is drawn of what was denied').toBeUndefined();
+    const reads = made.bindings.reads();
+
+    happens(made);
+    await settle();
+    expect(made.bindings.reads(), 'the host reads for a new binding').toBeGreaterThan(reads);
+    made.host.calls.neighbourhood.at(-1)?.resolve(READ);
+    await settle();
+
+    expect(made.model.getSnapshot().graph.kind).toBe('ready');
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+  });
+});
+
+/** The authority lookups of a plugin, one after another: each answers a new authority, fails, or answers for another plugin. */
+function lookups(...answers: ReadonlyArray<'fails' | 'other'>) {
+  let issued = 0;
+  // oxlint-disable-next-line typescript/promise-function-async -- the runtime's call answers a promise with a `cancel` of its own, which an async function would wrap away
+  return vi.fn(() => {
+    const answer = answers[issued];
+    issued += 1;
+    const call = answer === 'fails'
+      ? Promise.reject(new Error('The plugin did not answer.'))
+      : Promise.resolve({ target: { authority: `now-${String(issued)}`, ...(answer === 'other' ? { provider: 'another' } : {}) } });
+    return Object.assign(call, { cancel: () => undefined });
+  });
+}
+
+const boundWith = (authority: string) => ({ target: { reference: { address: { authority } } } });
+const PASSED = ownState('failed', LIVE_STATE, { code: 'RESET_REQUIRED', message: 'The connection changed.' });
+
+describe('an address whose authority cannot be had', () => {
+  const staleOf = (made: World) => {
+    const { graph } = made.model.getSnapshot();
+    return graph.kind === 'ready' ? graph.stale : undefined;
+  };
+
+  async function change(made: World): Promise<void> {
+    made.bindings.more(deltaOf({ nodes: [nodeChange('modified', '2000000000', 'sprockets', 's1')] }));
+    await settle();
+    made.host.calls.neighbourhood.at(-1)?.resolve(BIGGER);
+    await settle();
+  }
+
+  it.each([
+    ['could not be looked up', 'fails' as const],
+    ['was another plugin\u2019s', 'other' as const],
+  ])('follows the connection when the first %s, and asks again for its next change', async (_, answer) => {
+    const authority = lookups(answer);
+    const made = await opened({ authority, params: paramsOf(REQUEST) });
+    await settle();
+    expect(made.model.getSnapshot().graph.kind).toBe('failed');
+    expect(made.bindings.held('neighbourhood')).toEqual([]);
+    expect(made.bindings.held('changes')).toHaveLength(1);
+    expect(authority).toHaveBeenCalledTimes(1);
+
+    await change(made);
+
+    expect(authority).toHaveBeenCalledTimes(2);
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject(boundWith('now-2'));
+    expect(made.model.getSnapshot().graph.kind).toBe('ready');
+    expect(made.bindings.held('changes'), 'the graph is followed by its own binding').toEqual([]);
+  });
+
+  it('marks the drawn graph out of date when the lookup after a reset fails, and recovers at the next change', async () => {
+    const authority = lookups();
+    const made = await live({ authority, params: paramsOf(REQUEST) });
+    authority.mockImplementationOnce(lookups('fails'));
+
+    made.bindings.status('neighbourhood', PASSED);
+    await settle();
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
+    expect(staleOf(made)).toBeDefined();
+    expect(made.bindings.held('changes')).toHaveLength(1);
+
+    await change(made);
+
+    expect(made.bindings.held('neighbourhood')).toHaveLength(1);
+    expect(staleOf(made)).toBeUndefined();
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(4);
+  });
+
+  it('does not ask on and on when the new authority is refused too: it waits for the next change', async () => {
+    const authority = lookups();
+    const made = await live({ authority, params: paramsOf(REQUEST) });
+    made.bindings.status('neighbourhood', PASSED);
+    await settle();
+    made.bindings.status('neighbourhood', PASSED);
+    await settle();
+    expect(authority).toHaveBeenCalledTimes(2);
+    expect(staleOf(made)).toBeDefined();
+    expect(made.bindings.held('neighbourhood')).toEqual([]);
+
+    await change(made);
+
+    expect(authority).toHaveBeenCalledTimes(3);
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject(boundWith('now-3'));
+    expect(staleOf(made)).toBeUndefined();
+  });
+
+  it('asks for the authority anew when the person tries again after two resets', async () => {
+    const authority = lookups();
+    const made = await live({ authority, params: paramsOf(REQUEST) });
+    made.bindings.status('neighbourhood', PASSED);
+    await settle();
+    made.bindings.status('neighbourhood', PASSED);
+    await settle();
+
+    made.model.retry('graph');
+    await settle();
+
+    expect(made.bindings.held('neighbourhood')[0]?.request).toMatchObject(boundWith('now-3'));
+  });
+});
+
+describe('the mark that a comparison with now is being read again', () => {
+  async function compared(): Promise<World> {
+    // An hour before the clock of the tests, in the route's microseconds.
+    return opened({ params: { ...paramsOf(REQUEST), at: '1699996400000000', compare: 'live' } });
+  }
+
+  /** Answers the reads of both times that are waiting. */
+  async function answer(made: World, read = READ): Promise<void> {
+    for (const call of made.host.calls.neighbourhood) {
+      call.resolve(read);
+    }
+
+    await settle();
+    for (const call of made.host.calls.changes) {
+      call.resolve(changePage());
+    }
+
+    await settle();
+  }
+
+  async function changed(made: World): Promise<void> {
+    made.bindings.more(deltaOf({ nodes: [nodeChange('added', '1700000001000000', 'sprockets', 's3')] }));
+    await settle();
+  }
+
+  it('is not drawn during the first read, however long that lasts', async () => {
+    const made = await compared();
+    made.advance(TEN_MINUTES);
+
+    expect(made.model.getSnapshot().updating).toBe(false);
+  });
+
+  it('is never drawn, and leaves no timer, for a read again that ends before it has lasted long enough', async () => {
+    const made = await compared();
+    await answer(made);
+    const waiting = made.timers.pending();
+
+    await changed(made);
+    made.advance(UPDATING_AFTER_MS - 1);
+    await answer(made, BIGGER);
+
+    expect(made.model.getSnapshot().updating).toBe(false);
+    expect(made.timers.pending()).toBe(waiting);
+  });
+
+  it('is drawn once the read has lasted long enough, stays its least time, and goes once', async () => {
+    const made = await compared();
+    await answer(made);
+    await changed(made);
+    made.advance(UPDATING_AFTER_MS);
+    expect(made.model.getSnapshot().updating).toBe(true);
+    await answer(made, BIGGER);
+    const said: boolean[] = [true];
+    made.model.subscribe(() => {
+      const { updating } = made.model.getSnapshot();
+      if (said.at(-1) !== updating) {
+        said.push(updating);
+      }
+    });
+
+    made.advance(UPDATING_LEAST_MS - 1);
+    expect(made.model.getSnapshot().updating).toBe(true);
+    made.advance(TEN_MINUTES);
+
+    expect(said).toEqual([true, false]);
+  });
+
+  it('stays on through a second read again that starts while it is drawn', async () => {
+    const made = await compared();
+    await answer(made);
+    await changed(made);
+    made.advance(UPDATING_AFTER_MS);
+    await answer(made, BIGGER);
+
+    await changed(made);
+    made.advance(UPDATING_LEAST_MS * 2);
+    expect(made.model.getSnapshot().updating).toBe(true);
+    await answer(made, READ);
+    made.advance(UPDATING_LEAST_MS);
+
+    expect(made.model.getSnapshot().updating).toBe(false);
   });
 });
 
