@@ -189,6 +189,22 @@ describe('a signal about the presentation of a catalog', () => {
     expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
   });
 
+  it.each([
+    ['names the connection', { pluginId: 'provider', connectionId: 'c1' }],
+    ['names nothing, as a page of a browser is told', { pluginId: '', connectionId: '' }],
+  ])('reads a catalog again that was told another revision during its first read, by a signal that %s', async (_case, named) => {
+    const first = Promise.withResolvers<unknown>();
+    native.catalog.mockReturnValueOnce(first.promise).mockResolvedValue({ ...answer(hinted), revision: 'r2' });
+    const screen = mount();
+    await waitFor(() => expect(native.catalog).toHaveBeenCalledOnce());
+
+    await act(async () => native.listeners.get('resource/catalog/revision')?.({ data: { ...named, revision: named.pluginId ? 'r2' : '' } }));
+    await act(async () => first.resolve(answer(status)));
+
+    await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(hinted));
+  });
+
   it('does not take a first read that was on its way when there came to be more to show', async () => {
     const early = Promise.withResolvers<unknown>();
     native.catalog.mockReturnValueOnce(early.promise).mockResolvedValue(answer(hinted));

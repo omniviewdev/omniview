@@ -77,8 +77,8 @@ function own(context: unknown, field: string, tag: ExtensionFields[string], curr
   return typeof value === 'number' && Number.isFinite(value) ? value : INVALID;
 }
 
-/** Whether a condition on a link holds for the binding's contributor. */
-type Holds = (kind: string) => boolean;
+/** Whether a test that is of no field holds: of a link of the binding's contributor, or of the resource or the connection the outlet is at. What is not known does not. */
+type Holds = (test: Exclude<Comparison, { readonly field: string }>) => boolean;
 type FieldTest = Extract<Comparison, { readonly field: string }>;
 const onField = (test: Comparison): test is FieldTest => test.field !== undefined;
 
@@ -96,8 +96,7 @@ function comparisons(rule: ProjectionRule, context: unknown, current: () => bool
 
     for (const test of rule.when) {
       if (!onField(test)) {
-        // A test of the resource or of the connection has no answer yet, and what is not known is not drawn.
-        if (test.linked === undefined || holds?.(test.linked) !== true) {
+        if (holds?.(test) !== true) {
           return false;
         }
 

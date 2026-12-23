@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: feature-${{ github.ref }}
-  cancel-in-progress: true
+  # A started build finishes and publishes; of the pushes that wait meanwhile only the newest is built.
+  cancel-in-progress: false
 
 jobs:
   resolve:
@@ -159,6 +160,7 @@ jobs:
           UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
           UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
           UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          GITHUB_TOKEN: ${{ github.token }}
           CHANNEL: ${{ needs.resolve.outputs.channel }}
           VERSION: ${{ needs.resolve.outputs.version }}
           BUILD_OVERRIDES: ${{ inputs.build_overrides }}

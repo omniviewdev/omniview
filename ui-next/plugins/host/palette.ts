@@ -1,4 +1,5 @@
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
+import type { Intent, Updates } from '../../shell/updates/store';
 import type { ThemePreview } from '../../appearance';
 import type { ChromeBindings } from '../../shell/chrome/types';
 import {
@@ -125,6 +126,8 @@ export type HostPaletteDeps = {
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: ((target?: string) => void) | undefined;
+  /** The window's updates (`shell/updates`). Absent: the commands are not offered. */
+  readonly updates?: Pick<Updates, 'getSnapshot' | 'request'> | undefined;
   /** Opens the Report a problem window for a category (`shell/report`). Absent: the window has none, and the two commands are not offered. */
   readonly openReport?: ((category: ReportCategory) => void) | undefined;
   /** The window's temporary theme paint and its committed theme selection. */
@@ -508,7 +511,7 @@ const PAGE_SEARCH = 'host.page.search';
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -674,6 +677,21 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return true;
       },
     });
+  }
+
+  if (updates !== undefined) {
+    // The dialog opens one task later, when the palette is gone and the focus is back where the person was.
+    const ask = (intent: Intent) => (): boolean => {
+      setTimeout(updates.request, 0, intent);
+      return true;
+    };
+
+    commands.push({ id: 'host.updates.check', title: 'Check for updates', context: 'Window', icon: 'download', run: ask({ check: true }) });
+    // Only the main window can ask before it restarts.
+    const { main, status } = updates.getSnapshot();
+    if (main === true && status?.state === 'ready') {
+      commands.push({ id: 'host.updates.restart', title: 'Restart to update', context: 'Window', icon: 'rotate-cw', run: ask({ restart: true }) });
+    }
   }
 
   if (openSettings !== undefined) {

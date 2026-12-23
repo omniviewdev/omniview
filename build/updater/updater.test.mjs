@@ -58,18 +58,18 @@ test('manifest envelope round trip and key validation', () => {
   assert.throws(() => signEnvelope(payload, ['invalid']));
 });
 
-async function fixture(t, handler, version = '1.4.0') {
+async function fixture(t, handler, version = '1.4.0', github = (_req, res) => res.writeHead(200).end('[]')) {
   const dir = await mkdtemp(join(tmpdir(), 'updater-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe', 'windows_amd64_setup.exe']) {
     await writeFile(join(dir, `Omniview_${version}_${suffix}`), `artifact ${suffix}`);
   }
-  const server = createServer(handler);
+  const server = createServer((req, res) => (req.url.startsWith('/repos/') ? github : handler)(req, res));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
   const args = [cli, '--channel', 'stable', '--version', version, '--dir', dir, '--git-sha', 'a'.repeat(40), '--run-url', 'https://github.com/run/1'];
-  const env = { ...process.env, UPDATER_SIGNING_KEYS: JSON.stringify([seed]), UPDATE_SERVICE_URL: base, UPDATE_SERVICE_PUBLISH_TOKEN: 'test-token' };
+  const env = { ...process.env, UPDATER_SIGNING_KEYS: JSON.stringify([seed]), UPDATE_SERVICE_URL: base, UPDATE_SERVICE_PUBLISH_TOKEN: 'test-token', GITHUB_API_URL: base, GITHUB_TOKEN: 'github-token' };
   return { base, args, env, dir };
 }
 
@@ -120,6 +120,20 @@ test('feature channel accepts only its matching version', async (t) => {
   });
 });
 
+test('an unreadable changelog warns and does not block the release', async (t) => {
+  for (const [status, reply] of [[403, '{"message":"rate limited"}'], [200, 'not json'], [200, '{}']]) {
+    const { args, env } = await fixture(t, async (req, res) => {
+      await body(req);
+      res.writeHead(409).end(JSON.stringify({ error: 'release exists', status: 'active' }));
+    }, '1.4.0', (_req, res) => res.writeHead(status).end(reply));
+    await assert.rejects(run(process.execPath, args, { env }), (error) => {
+      assert.match(error.stderr, /without a changelog/);
+      assert.match(error.stderr, /409.*active/);
+      return true;
+    });
+  }
+});
+
 test('public key configuration requires a non-empty array of lowercase keys', () => {
   const key = 'ab'.repeat(32);
   assert.equal(publicKeysCSV(JSON.stringify([key, '01'.repeat(32)])), `${key},${'01'.repeat(32)}`);
@@ -156,6 +170,19 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   let finalized = false;
   let base;
   let retried = false;
+  const commit = (sha, message, ...parents) => ({ sha: sha.repeat(40), commit: { message }, parents: parents.map((p) => ({ sha: p.repeat(40) })) });
+  const github = (req, res) => {
+    assert.equal(req.url, `/repos/omniviewdev/omniview/commits?sha=${'a'.repeat(40)}&per_page=100`);
+    assert.equal(req.headers.authorization, 'Bearer github-token');
+    res.writeHead(200).end(JSON.stringify([
+      // Date order: the merged branch (d, e) interleaves with the first-parent chain a, b, c.
+      commit('a', '  fix:\ttabs\u0007 and bells  \r\n\r\nbody', 'b', 'd'),
+      commit('d', 'branch tip', 'e'),
+      commit('b', '\n\nno subject', 'c'),
+      commit('e', 'branch base', 'c'),
+      commit('c', `${'x'.repeat(199)}\u{1F600}tail`, 'f'),
+    ]));
+  };
   const fixtureData = await fixture(t, async (req, res) => {
     const data = await body(req);
     if (req.method === 'POST' && req.url === '/v1/publish/releases') {
@@ -188,7 +215,7 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
       assert.ok(finalized);
       res.writeHead(200).end(JSON.stringify({ status: 'active' }));
     }
-  });
+  }, '1.4.0', github);
   base = fixtureData.base;
   await writeFile(join(fixtureData.dir, 'Omniview_1.4.0_linux_amd64'), Buffer.alloc((16 * 1024 * 1024) + 3, 7));
   const result = await run(process.execPath, fixtureData.args, { env: fixtureData.env });
@@ -198,6 +225,10 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   assert.ok(verify(null, payload, publicKey, Buffer.from(envelope.signatures[0].signature, 'base64')));
   const manifest = JSON.parse(payload);
   assert.equal(manifest.artifacts.length, 5);
+  assert.deepEqual(manifest.changes, [
+    { sha: 'a'.repeat(40), subject: 'fix:tabs and bells' },
+    { sha: 'c'.repeat(40), subject: `${'x'.repeat(199)}\u{1F600}` },
+  ]);
   assert.deepEqual(manifest.artifacts.filter((a) => a.platform === 'windows').map((a) => [a.kind, a.filename]), [['update', 'Omniview_1.4.0_windows_amd64.exe'], ['installer', 'Omniview_1.4.0_windows_amd64_setup.exe']]);
   assert.equal(manifest.composition.baseline, '1.4.0');
   assert.match(manifest.composition.ui.version, /^\d+\.\d+\.\d+/);

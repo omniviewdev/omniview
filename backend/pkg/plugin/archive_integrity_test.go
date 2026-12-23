@@ -117,6 +117,7 @@ func TestRegistryIntegrityNeverPublishesRejectedTheme(t *testing.T) {
 		{"unsigned registry archive", integrityRelease{other.data, other.checksum, ""}, "did not supply a signature", false},
 		{"malformed signature", integrityRelease{other.data, other.checksum, "!"}, "not valid", false},
 		{"different signing key", other, "not valid", false},
+		{"older signed release under a newer version", old, `contains version "1.0.0"`, false},
 		{"file replaced after signed download", old, "checksum", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

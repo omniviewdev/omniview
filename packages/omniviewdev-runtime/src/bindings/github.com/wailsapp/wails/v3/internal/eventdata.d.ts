@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../omniviewdev/omniview/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -102,9 +105,11 @@ declare module "@wailsio/runtime" {
             "plugin/update_complete": plugin$0.UpdatePayload;
             "plugin/update_error": plugin$0.UpdateErrorPayload;
             "plugin/update_started": plugin$0.UpdatePayload;
+            "plugin/updates_changed": void;
             "report/launch": window$0.ReportLaunch;
             "resource-visuals": derived$0.VisualsEvent;
             "resource/catalog/presentation": resource$0.CatalogPresentationChange;
+            "resource/catalog/revision": resource$0.CatalogRevisionChange;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/estate-inventory/changed": void;
             "resource/graph-watch/changed": graphquery$0.Nudge;
@@ -115,6 +120,8 @@ declare module "@wailsio/runtime" {
             "telemetry/level": telemetry$0.LevelState;
             "telemetry/ping": telemetry$0.Ping;
             "themes/changed": string;
+            "update/open": main$0.UpdateOpenRequest;
+            "update/status_changed": main$0.UpdateStatus;
             "viewdata/batch": viewdata$0.Batch;
             "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;

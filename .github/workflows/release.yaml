@@ -94,6 +94,7 @@ jobs:
           UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
           UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
           UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \

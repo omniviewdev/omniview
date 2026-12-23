@@ -26,7 +26,7 @@ import { useGraphBinding } from './useGraphBinding';
  * binding, the answer of a plugin page's `graph` binding, or for `history` and `changes` its first page and deltas (none yet until the host answers), and nothing of no binding.
  */
 export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? { readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read] }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
-  : B extends ObjectBinding ? HostRecord | undefined
+  : B extends ObjectBinding | HandleBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
     : B extends CountsBinding ? CountsAnswer | undefined
       : B extends ReadBinding ? Value | undefined : undefined;

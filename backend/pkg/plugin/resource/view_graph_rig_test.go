@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -127,6 +128,8 @@ type graphArmRig struct {
 	connectionCalls map[[2]string]int
 	invalid         error
 	readers         map[string]bool
+	// refusedObject names a resource that the policy of the host refuses every reader.
+	refusedObject string
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
@@ -201,7 +204,7 @@ func (a armAuthority) CoversGraphPopulation(invocation.Principal, string, invoca
 func (r *graphArmRig) authorize(principal invocation.Principal, operation string, target invocation.Target) error {
 	r.mu.Lock()
 	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection ||
-		r.refusedTo[[2]string{principal.Owner(), target.Connection}]
+		r.refusedTo[[2]string{principal.Owner(), target.Connection}] || r.refusedObject != "" && strings.Contains(target.Object, r.refusedObject)
 	gate := r.holds[operation]
 	if !refused {
 		r.calls[operation]++

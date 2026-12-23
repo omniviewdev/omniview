@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import type { ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { createColumnLayoutStore, FIRST_READ_MS, SAVE_DELAY_MS, type ColumnLayoutBinding } from './columnLayout';
 import { fakeBackend } from './columnLayout/testing';
+import type { LinkedColumns } from './linkedColumns';
 import { ListPage } from './ListPage';
 
 // The kit's own table drawing the page's columns: DataView is the kit's, wrapped to count what the table was handed.
@@ -390,5 +391,60 @@ describe('ListPage: while the choices cannot be kept', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
     });
     expect(backend.swaps).toHaveLength(0);
+  });
+});
+
+describe('ListPage: the linked columns a list is given', () => {
+  let refreshed = 0;
+  const linked: LinkedColumns<Item> = {
+    columns: (layout) => (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({ id, header: id, group: 'Linked', fit: 'fixed' as const, width: 100, cell: (row: Item) => `3 · of ${row.name}` })),
+    offered: () => [{ id: 'linked:gears', header: 'linked:gears', group: 'Linked' }],
+    follower: <output data-testid="follower" />,
+    refreshing: (rows) => async () => {
+      refreshed += 1;
+      await rows();
+    },
+  };
+  const linkedPage = (binding: ColumnLayoutBinding) => <ListPage definition={legacyDefinition} source={source()} columnLayout={binding} linked={linked} />;
+  const choose = () => {
+    open();
+    const chosen = box('linked:gears');
+    chosen.focus();
+    act(() => {
+      fireEvent.click(chosen);
+    });
+  };
+
+  it('offers one in the chooser, and draws it before the commands column once it is chosen, with what keeps it current', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+    expect(headers()).not.toContain('linked:gears');
+    expect(screen.getAllByTestId('follower')).toHaveLength(1);
+
+    choose();
+
+    expect(headers()).toEqual(['Name', 'State', 'linked:gears', 'Actions']);
+    expect(screen.getAllByText('3 · of alpha')).toHaveLength(1);
+    expect(within(dialog()).getAllByRole('checkbox', { name: /linked/i })).toHaveLength(1);
+  });
+
+  it('leaves the keyboard focus on the column that was chosen', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    choose();
+
+    expect(document.activeElement).toBe(box('linked:gears'));
+  });
+
+  it('reads the linked columns again when the list is refreshed', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    });
+
+    expect(refreshed).toBe(1);
   });
 });

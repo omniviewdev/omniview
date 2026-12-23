@@ -1,21 +1,23 @@
-import { DataView, IconButton, MissingValue, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Button, Chip, DataView, IconButton, MissingValue, SearchField, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
+import { createContext, useContext, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
-import { sameFixes } from './model';
+import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, Problems } from './types';
-import { NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, ROLE_OF } from './words';
+import type { Condition, FacetCount, Problems, ProblemsSnapshot } from './types';
+import { leftOutLabel, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, ROLE_OF, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
-// The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the conditions that are true now as one table, the Condition (a status of the severity, with the producer's own word), the Source (the plugin),
-// the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. While none is true, it shows the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
-// and for nothing else, and the model keeps every row's object while it says the same, so a row renders only when its own condition did (the kit's table renders a row when its object changes).
+// The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
+// the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
+// host) with the severities and categories of what matches; below it, what the host could not evaluate, which never counts on the tab. While nothing is listed, it shows the panel's empty state, but never for a list it
+// could not read. It reads the store through `useSyncExternalStore`, so it renders when the store said something changed
+// and for nothing else, and the store keeps every row's object while it says the same, so a row renders only when its own problem did (the kit's table renders a row when its object changes).
 //
-// First slice (docs/ui-next/status/PT1.md): no Since column (no producer says when a plugin's or a connection's condition began), no filters and no inspector. Each is a later slice, and no control stands in for
+// No Since column and no inspector yet (docs/ui-next/status/PT1.md), and no control stands in for
 // work that is not built. A row goes to its subject; the button in the row does the same as the row's click, because a row is not a Tab stop and every control is one (A14). The tool's one command is Columns, in the column of tools at the left
 // of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter and Copy: not built): the columns a person chose are the host's own (`HOST_SCOPES.problems`), and the table is drawn with them from its first frame.
 
@@ -86,17 +88,85 @@ function ProblemCommands({ condition }: { readonly condition: Condition }) {
 }
 
 /**
- * The Condition cell: the severity's glyph and the producer's own word, the kit's status, with the full sentence as its tooltip (a tip never alone carries a fact: design 13 R2, so the sentence is also in the cell, for a
+ * The Condition cell: the severity's glyph and the source's own word, the kit's status, with the full sentence as its tooltip (a tip never alone carries a fact: design 13 R2, so the sentence is also in the cell, for a
  * screen reader, unless it is the word itself). The status is a direct child of the cell, where the table's own rules take it out of the line's baseline and keep the row 24 px high.
  */
 function ConditionCell({ condition }: { readonly condition: Condition }) {
   return (
     <>
       <Status role={ROLE_OF[condition.severity]} {...tip(condition.title)}>
-        {condition.label}
+        {condition.state === undefined ? condition.label : `${condition.label} (${condition.state})`}
       </Status>
       {condition.title === condition.label ? null : <span className={styles.description}>{condition.title}</span>}
     </>
+  );
+}
+
+/**
+ * A facet's value as a chip that narrows the search by it, and takes its term out again: the term is in the text, which the host reads. Narrowing an empty search keeps out of it what an empty search keeps out, so
+ * that the chip's count stays true.
+ */
+function Facet({ problems, name, facet, query }: { readonly problems: Problems; readonly name: string; readonly facet: FacetCount; readonly query: string }) {
+  const term = `${name}:${/\s/.test(facet.value) ? `"${facet.value}"` : facet.value}`;
+  const without = ` ${query} `.replace(` ${term} `, ' ').trim();
+  const pressed = without !== query.trim();
+  return (
+    <button type="button" className={styles.facet} aria-pressed={pressed} onClick={() => {
+      if (pressed) {
+        problems.search(without === UNSEARCHED ? '' : without);
+      } else {
+        problems.search(`${query === '' ? UNSEARCHED : query} ${term}`);
+      }
+    }}>
+      <Chip size="small" tone="muted">{`${facet.value} ${String(facet.count)}`}</Chip>
+    </button>
+  );
+}
+
+/** The search and what its matches can be narrowed by, and why the host would not run the text as it is. */
+function Search({ problems, snapshot }: { readonly problems: Problems; readonly snapshot: ProblemsSnapshot }) {
+  const { query, refusal, severities, categories, failed, rows, unsure } = snapshot;
+  // Of an empty list that could not be read, the empty state says so.
+  const stale = failed && (rows.length > 0 || unsure.length > 0);
+  const [draft, setDraft] = useState(query);
+  const [asked, setAsked] = useState(query);
+  // A chip, or another view of the list, changed the search: the field says it.
+  if (asked !== query) {
+    setAsked(query);
+    setDraft(query);
+  }
+
+  return (
+    <div className={styles.search} data-shell-part="problemsSearch">
+      <SearchField label={SEARCH_LABEL} value={draft} invalid={refusal !== undefined} onValueChange={(value) => {
+        setDraft(value); setAsked(value); problems.search(value); 
+      }} />
+      {severities.map((facet) => <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />)}
+      {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
+      <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
+      {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
+    </div>
+  );
+}
+
+/** What the host could not evaluate or cannot confirm: listed apart and quietly, with the same way to each row's page. */
+function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly total: number }) {
+  if (total === 0) {
+    return null;
+  }
+
+  return (
+    <details className={styles.unsure}>
+      <summary>{`${UNSURE_LABEL} (${String(total)})`}</summary>
+      <ul aria-label={UNSURE_LABEL}>
+        {rows.map((row) => (
+          <li key={row.key}>
+            <span>{row.title}</span>
+            <OpenButton condition={row} />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -135,14 +205,15 @@ const FIX_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
 const keyOf = (row: Condition): string => row.key;
 
 type ProblemsBodyProps = {
-  /** What is true now. */
+  /** What is wrong now. */
   readonly problems: Problems;
   /** Opens a row's subject: the host's, by the open model's rules (the click's modifiers pick the disposition). */
   readonly open: OpenSubject;
 };
 
 export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElement {
-  const { rows } = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
+  const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
+  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded } = snapshot;
   const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
@@ -183,9 +254,29 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
     </div>
   );
 
-  if (rows.length === 0) {
-    return frame(<PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />);
+  // Nothing is said before the first answer.
+  if (!loaded && !failed) {
+    return frame(null);
   }
+
+  // What an empty table stands for: said only of an answer to the search that is shown now.
+  const nothing = (): ReactNode => {
+    if (rows.length > 0 || answered !== query) {
+      return null;
+    }
+
+    if (query !== '') {
+      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
+    }
+
+    if (unsureTotal > 0) {
+      return null;
+    }
+
+    return failed
+      ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
+      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
+  };
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
@@ -193,7 +284,9 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
       <FixMenuContext value={fixMenu}>
         {frame(
           <div className={styles.view}>
-            {columns.waiting ? null : (
+            <Search problems={problems} snapshot={snapshot} />
+            {nothing()}
+            {columns.waiting || rows.length === 0 ? null : (
               <DataView<Condition>
                 label={PROBLEMS_LABEL}
                 table={{
@@ -210,9 +303,11 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
                     }
                   },
                 }}
-                footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                footer={{ shown: rows.length, total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
               />
             )}
+            <Unsure rows={unsure} total={unsureTotal} />
+            {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
           </div>,
         )}
       </FixMenuContext>

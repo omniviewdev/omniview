@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,6 +150,7 @@ type Manager interface {
 	GetPluginReleaseState(pluginID string) (PluginReleaseState, error)
 	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
 	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
+	ListPluginUpdates(ctx context.Context) PluginUpdates
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
@@ -174,6 +177,8 @@ type Manager interface {
 	// IssuedCredentials is the host-internal API of the credentials that plugins issue (credential_issued.go), nil before
 	// SetCredentialRecords; the credential service reads it, and it is not a Wails method.
 	IssuedCredentials() *IssuedCredentials
+	// CredentialFactsSource is the value-free facts of the credentials, which the writers of the host graph read.
+	resource.CredentialFactsSource
 	// SetCredentialBinding, ClearCredentialBinding and CredentialBindings are the host-internal API of the bindings of a plugin's
 	// connections to the credentials that its slots take (credential_binding.go): none of them is a Wails method.
 	SetCredentialBinding(
@@ -318,6 +323,8 @@ type pluginManager struct {
 	settingsProvider     pkgsettings.Provider
 	registryClient       *registry.Client
 	registries           *registrySet
+	syncResults          pluginSyncResults
+	noUpdateCheck        sync.Map // registry source stamps without the batch update check, for this run
 	managers             map[string]plugintypes.PluginManager
 	devServerCheck       DevServerChecker
 	devServerMgr         managedDevServers
@@ -804,10 +811,9 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 	pluginDir := pm.pluginsRoot.ResolvePath("")
 
-	states, err := pm.readPluginStateJSON()
+	states, err := pm.startupStates(pluginDir)
 	if err != nil {
-		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to read plugin state file, reconciling from filesystem", err)
-		states = pm.reconcileStatesFromFilesystem(pluginDir, states)
+		return err
 	}
 	// Catalog collisions stay visible, but must not block unrelated startup.
 	builtinErr := pm.discoverBuiltins(states)
@@ -1008,6 +1014,32 @@ func (pm *pluginManager) planPluginLoads(
 	}
 
 	return toLoad, devPlugins
+}
+
+// startupStates is the plugin state the host starts from: what the state file holds, or, where it cannot be read, what the plugin folders say.
+func (pm *pluginManager) startupStates(pluginDir string) ([]plugintypes.PluginStateRecord, error) {
+	states, err := pm.readPluginStateJSON()
+	if err != nil {
+		copyName, copyErr := pm.keepUnreadableState()
+		if copyErr != nil {
+			return nil, fmt.Errorf("keep a copy of the plugin state that cannot be read: %w", errors.Join(err, copyErr))
+		}
+		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to read plugin state file; a copy is kept beside it, and the plugin folders are read instead", err,
+			"copy", copyName)
+		states = pm.reconcileStatesFromFilesystem(pluginDir, states)
+	}
+	return states, nil
+}
+
+// keepUnreadableState copies the state file beside itself under a name of its contents, so that what replaces it destroys nothing, and answers that name.
+func (pm *pluginManager) keepUnreadableState() (string, error) {
+	data, err := pm.stateRoot.ReadFile(stateFileName)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	name := stateFileName + ".unreadable-" + hex.EncodeToString(sum[:4])
+	return name, pm.stateRoot.WriteFile(name, data, stateFilePerm)
 }
 
 // reconcileStatesFromFilesystem rebuilds plugin state records from the plugin

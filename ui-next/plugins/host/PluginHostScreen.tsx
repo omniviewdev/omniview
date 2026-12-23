@@ -11,6 +11,7 @@ import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
+import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
 import { appToastDuration } from './notices';
 import { readRestoreSession } from './restoreSession';
@@ -26,6 +27,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
@@ -42,7 +44,7 @@ import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
-import { devPlugins } from '../../shell/dev-plugins-page';
+import { ServesGate } from './ServesGate';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -336,6 +338,7 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
+      <ServesGate authority={authority} />
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>
@@ -363,6 +366,7 @@ export function PluginHostScreen() {
                   toastDuration={toastDuration}
                   scopes={loaded.scopes}
                   connections={productionApi}
+                  problemsService={productionProblemsApi}
                   resourceSearch={observedResourceTransport}
                   terminals={loaded.terminals}
                   activity={activity.feed}
@@ -372,7 +376,7 @@ export function PluginHostScreen() {
                   crashNotices={crashNoticeHost}
                   agentAccess={hostAgentAccess}
                   rail={rail}
-                  devtools={devPlugins}
+                  updates={hostUpdateClient}
                 />
               </PluginRoleProvider>
             )}

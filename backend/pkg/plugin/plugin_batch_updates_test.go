@@ -1,0 +1,338 @@
+package plugin
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	regclient "github.com/omniviewdev/registry"
+)
+
+// batchRegistry answers the batch update check and records who was asked about.
+type batchRegistry struct {
+	*httptest.Server
+
+	mu       sync.Mutex
+	asked    [][]regclient.InstalledPlugin
+	others   int // Requests to any other path.
+	status   int // Nonzero: the batch check answers this status.
+	answers  map[string]regclient.PluginUpdate
+	onAnswer func()
+}
+
+func newBatchRegistry(t *testing.T, answers map[string]regclient.PluginUpdate) *batchRegistry {
+	t.Helper()
+	b := &batchRegistry{answers: answers}
+	b.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if r.URL.Path != "/v1/plugins/updates" {
+			b.others++
+			http.NotFound(w, r)
+			return
+		}
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.NotEmpty(t, r.URL.Query().Get("ide_version"))
+		var body struct {
+			Platform string                      `json:"platform"`
+			Plugins  []regclient.InstalledPlugin `json:"plugins"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, regclient.CurrentPlatform(), body.Platform)
+		b.asked = append(b.asked, body.Plugins)
+		if b.status != 0 {
+			http.Error(w, "boom https://secret.example/token", b.status)
+			return
+		}
+		data := make([]regclient.PluginUpdate, 0, len(body.Plugins))
+		for _, plugin := range body.Plugins {
+			answer, ok := b.answers[plugin.ID]
+			if !ok {
+				answer = regclient.PluginUpdate{Status: regclient.UpdateNotFound}
+			}
+			answer.ID = plugin.ID
+			data = append(data, answer)
+		}
+		if b.onAnswer != nil {
+			b.onAnswer()
+		}
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data}))
+	}))
+	t.Cleanup(b.Close)
+	return b
+}
+
+func (b *batchRegistry) askedIDs() [][]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	batches := [][]string{}
+	for _, plugins := range b.asked {
+		ids := []string{}
+		for _, plugin := range plugins {
+			ids = append(ids, plugin.ID)
+		}
+		slices.Sort(ids)
+		batches = append(batches, ids)
+	}
+	return batches
+}
+
+func offers(version, channel string) regclient.PluginUpdate {
+	return regclient.PluginUpdate{
+		Status: regclient.UpdateAvailable, ChannelActive: true,
+		Target: &regclient.UpdateTarget{Version: version, Channel: channel, Checksum: reviewTestChecksum},
+	}
+}
+
+func TestPluginUpdatesComeFromOneBatch(t *testing.T) {
+	blocked := func(reason regclient.BlockReason) regclient.PluginUpdate {
+		return regclient.PluginUpdate{Status: regclient.UpdateCurrent, Blocked: &regclient.BlockedUpdate{
+			Version: "2.0.0", Reason: reason, MinIDEVersion: "9.0.0", MaxIDEVersion: "0.1.0",
+		}}
+	}
+	withdrawn := offers("1.1.0", "")
+	withdrawn.InstalledWithdrawn = true
+	server := newBatchRegistry(t, map[string]regclient.PluginUpdate{
+		"a-old-host": blocked(regclient.BlockHostTooOld), "b-new-host": blocked(regclient.BlockHostTooNew),
+		"c-platform": blocked(regclient.BlockNoPlatformArtifact), "d-bounds": blocked(regclient.BlockInvalidBounds),
+		"e-unknown": blocked("something_new"), "f-withdrawn": {Status: regclient.UpdateCurrent, InstalledWithdrawn: true},
+		"g-replaced": withdrawn, "h-pinned": offers("2.0.0", ""),
+	})
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL)
+	for id := range server.answers {
+		addInstalled(pm, id)
+	}
+	pm.records["h-pinned"].ReleaseChannel = "feature-abc"
+	addInstalled(pm, "i-unpublished")
+
+	updates := pm.ListPluginUpdates(t.Context())
+
+	require.Len(t, server.askedIDs(), 1)
+	require.Len(t, server.askedIDs()[0], 9)
+	require.Zero(t, server.others)
+	require.Contains(t, server.asked[0], regclient.InstalledPlugin{ID: "h-pinned", Version: "1.0.0", Channel: "feature-abc", Pinned: true})
+	require.Equal(t, []PluginUpdate{{PluginID: "g-replaced", Name: "g-replaced", InstalledVersion: "1.0.0", Version: "1.1.0", Channel: "stable"}},
+		updates.Available, "a pinned plugin never leaves its channel")
+	require.Empty(t, updates.Failed)
+	entry := func(id, version, message string) PluginUpdateBlocked {
+		return PluginUpdateBlocked{PluginID: id, Name: id, Version: version, Message: message}
+	}
+	require.Equal(t, []PluginUpdateBlocked{
+		entry("a-old-host", "2.0.0", "Update Omniview to 9.0.0 or newer to get 2.0.0."),
+		entry("b-new-host", "2.0.0", "2.0.0 supports Omniview 0.1.0 or older."),
+		entry("c-platform", "2.0.0", "2.0.0 has no build for this computer."),
+		entry("d-bounds", "2.0.0", "2.0.0 cannot be installed."),
+		entry("e-unknown", "2.0.0", "2.0.0 cannot be installed."),
+		entry("f-withdrawn", "1.0.0", "The installed version is no longer available from the registry."),
+	}, updates.Blocked)
+}
+
+func TestPluginUpdatesAskEachRegistryAboutItsOwnPlugins(t *testing.T) {
+	public := newBatchRegistry(t, map[string]regclient.PluginUpdate{"open": offers("2.0.0", "")})
+	private := newBatchRegistry(t, map[string]regclient.PluginUpdate{"closed": offers("2.0.0", "")})
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(public.URL)
+	pm.registries = newRegistrySet(pm, &registryTestVault{items: make(map[string]string)})
+	_, err := pm.registries.save("", "Private", private.URL, "")
+	require.NoError(t, err)
+	addInstalled(pm, "open")
+	addInstalled(pm, "closed").ArchiveProvenance = plugintypes.ArchiveProvenance{
+		Kind: plugintypes.ArchiveRegistry, RegistryID: pm.registries.snapshot()[0].config.ID, RegistryURL: private.URL,
+	}
+
+	require.Len(t, pm.ListPluginUpdates(t.Context()).Available, 2)
+	require.Equal(t, [][]string{{"open"}}, public.askedIDs())
+	require.Equal(t, [][]string{{"closed"}}, private.askedIDs())
+
+	restricted := pm.listPluginUpdates(t.Context(), false)
+	require.Len(t, restricted.Available, 1)
+	require.Equal(t, "open", restricted.Available[0].PluginID)
+	require.Len(t, private.askedIDs(), 1, "the private registry is not asked for a caller without the right")
+}
+
+func TestPluginUpdatesFallBackOnlyForARegistryWithoutTheCheck(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		server := newBatchRegistry(t, nil)
+		server.status = status
+		pm := newTestManager(t)
+		pm.registryClient = registry.NewClient(server.URL)
+		addInstalled(pm, "one")
+		addInstalled(pm, "two")
+
+		pm.ListPluginUpdates(t.Context())
+		pm.ListPluginUpdates(t.Context())
+		require.Len(t, server.askedIDs(), 1, "status %d is remembered", status)
+		require.Equal(t, 4, server.others, "each listing asks plugin by plugin")
+
+		pm.registryClient.Configure(server.URL, strings.Repeat("a", 64))
+		pm.ListPluginUpdates(t.Context())
+		require.Len(t, server.askedIDs(), 2, "a changed registry is asked again")
+	}
+
+	server := newBatchRegistry(t, nil)
+	server.status = http.StatusInternalServerError
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL)
+	addInstalled(pm, "one")
+	addInstalled(pm, "two")
+	updates := pm.ListPluginUpdates(t.Context())
+	require.Len(t, updates.Failed, 2)
+	require.Equal(t, updates.Failed[0].Message, updates.Failed[1].Message)
+	require.NotContains(t, updates.Failed[0].Message, "secret")
+	require.Zero(t, server.others, "a failing registry gets no per-plugin requests")
+}
+
+func TestPluginUpdatesDropTheAnswerOfAChangedRegistry(t *testing.T) {
+	server := newBatchRegistry(t, map[string]regclient.PluginUpdate{"one": offers("2.0.0", "")})
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL)
+	addInstalled(pm, "one")
+	server.onAnswer = func() { pm.registryClient.Configure(server.URL, strings.Repeat("a", 64)) }
+
+	updates := pm.ListPluginUpdates(t.Context())
+	require.Empty(t, updates.Available)
+	require.Empty(t, updates.Failed)
+}
+
+func TestHostChannelSyncInstallsFromTheBatch(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	data, checksum, signature, key := signedArtifact(t, writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: " + next + "\ncapabilities: [ui]\n"},
+		{name: "assets/", mode: 0755, dir: true},
+		{name: "assets/entry.js", mode: 0644, body: "feature bundle"},
+	}))
+	offer := offers(next, "feature-abc")
+	offer.Target.Checksum = checksum
+	var server *httptest.Server
+	var mu sync.Mutex
+	var lookups []string
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/plugins/updates":
+			// Only a stable release is installable for the other plugin.
+			var body struct {
+				Plugins []regclient.InstalledPlugin `json:"plugins"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			results := []regclient.PluginUpdate{}
+			for _, plugin := range body.Plugins {
+				result := offers("9.0.0", "")
+				if plugin.ID == "flux" {
+					result = offer
+				}
+				result.ID = plugin.ID
+				results = append(results, result)
+			}
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": results}))
+		case r.URL.Path == "/artifact":
+			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(data))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		default:
+			mu.Lock()
+			lookups = append(lookups, r.URL.Path)
+			mu.Unlock()
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"version": next, "artifacts": map[string]any{
+					regclient.CurrentPlatform(): map[string]string{"checksum": checksum, "signature": signature},
+				},
+			}}))
+		}
+	}))
+	defer server.Close()
+
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
+	pm.registryClient.Configure(server.URL, key)
+	for _, id := range []string{"flux", "other"} {
+		installPluginFixture(t, pm, id, []string{"ui"}, false)
+		require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath(id+"/assets"), 0755))
+		_, err := pm.LoadPlugin(id, nil)
+		require.NoError(t, err)
+	}
+	previous := pm.records["other"].Metadata.Version
+
+	pm.syncHostChannelPlugins(t.Context())
+
+	require.Equal(t, next, pm.records["flux"].Metadata.Version)
+	require.Equal(t, previous, pm.records["other"].Metadata.Version, "a stable fallback is never installed at start")
+	require.Equal(t, []string{"/v1/plugins/flux/versions/" + next}, lookups, "discovery took one request")
+}
+
+func TestPluginUpdatesSendTheInstalledVersionWithoutItsPrefix(t *testing.T) {
+	server := newBatchRegistry(t, map[string]regclient.PluginUpdate{"one": offers("1.3.0", "")})
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL)
+	addInstalled(pm, "one").Metadata.Version = "v1.2.0"
+
+	require.Len(t, pm.ListPluginUpdates(t.Context()).Available, 1)
+	require.Equal(t, "1.2.0", server.asked[0][0].Version)
+}
+
+func TestHostChannelSyncStopsWhenAutomaticIsTurnedOff(t *testing.T) {
+	for _, batch := range []bool{true, false} {
+		var pm *pluginManager
+		var mu sync.Mutex
+		var lookups, downloads int
+		// The person switches to Manual while the registry is being asked about a release.
+		turnOff := func() { setUpdateMode(pm, "manual") }
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case r.URL.Path == "/v1/plugins/updates" && batch:
+				var body struct {
+					Plugins []regclient.InstalledPlugin `json:"plugins"`
+				}
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				results := []regclient.PluginUpdate{}
+				for _, plugin := range body.Plugins {
+					result := offers("1.0.1-feature-abc.1.1", "feature-abc")
+					result.ID = plugin.ID
+					results = append(results, result)
+				}
+				turnOff()
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": results}))
+			case strings.HasSuffix(r.URL.Path, "/channels"):
+				lookups++
+				_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
+			case strings.HasSuffix(r.URL.Path, "/latest-version"):
+				turnOff()
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": published("1.0.1-feature-abc.1.1", "feature-abc")}))
+			case r.URL.Path == "/v1/plugins/updates":
+				http.NotFound(w, r)
+			default:
+				downloads++
+				http.NotFound(w, r)
+			}
+		}))
+		pm = newTestManager(t)
+		pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+		setUpdateMode(pm, "automatic")
+		addInstalled(pm, "one")
+		addInstalled(pm, "two")
+
+		pm.syncHostChannelPlugins(t.Context())
+		server.Close()
+
+		require.Zero(t, downloads, "batch %v", batch)
+		if !batch {
+			require.Equal(t, 1, lookups, "the pass stops")
+		}
+		require.Empty(t, pm.syncResults.failed, "turning it off is not a failure")
+	}
+}

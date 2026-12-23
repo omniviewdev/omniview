@@ -88,6 +88,8 @@ type GraphIngest struct {
 	// installed, once the plugin system has said which (see PluginsInstalled): it is nil until then.
 	removedPlugins map[string]struct{}
 	installed      map[string]struct{}
+	// hostCredentials is what the writers of credentials and issuers read (see graph_host_credentials.go).
+	hostCredentials hostCredentials
 	// keys is what the ingest holds to send the keys of what it follows: what hashes the values of sensitive kinds and the feed of keys of the live index (see graph_ingest_keys.go).
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).

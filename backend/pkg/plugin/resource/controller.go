@@ -333,6 +333,8 @@ type controller struct {
 	countsArm  *viewdata.CountsArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
+	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
+	rechecks catalogRechecks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
@@ -471,6 +473,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	logger.Debugw(context.Background(), "OnPluginInit")
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
+	c.graphIngest.Load().pluginInstalled(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.

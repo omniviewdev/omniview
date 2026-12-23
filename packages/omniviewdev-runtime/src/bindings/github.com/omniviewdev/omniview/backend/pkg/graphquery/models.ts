@@ -3203,6 +3203,11 @@ export class LinkedType {
      */
     "weak": boolean;
 
+    /**
+     * Connection is one the caller reads whose types declare the type, the first by name: where the plugin is asked what it calls the type.
+     */
+    "connection": string;
+
     /** Creates a new LinkedType instance. */
     constructor($$source: Partial<LinkedType> = {}) {
         if (!("pluginID" in $$source)) {
@@ -3213,6 +3218,9 @@ export class LinkedType {
         }
         if (!("weak" in $$source)) {
             this["weak"] = false;
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
         }
 
         Object.assign(this, $$source);
@@ -3277,7 +3285,8 @@ export enum LinkedTypesState {
     $zero = "",
 
     /**
-     * LinkedTypesListed means the list is every type that what the types declare can join to the one asked about. A type may also report links that it does not declare, which no list has.
+     * LinkedTypesListed means the list is every type that what the types declare can join to the one asked about, but those that only a value both are known by would join, where both are of one plugin. A type may also report links
+     * that it does not declare, which no list has.
      */
     LinkedTypesListed = "listed",
 

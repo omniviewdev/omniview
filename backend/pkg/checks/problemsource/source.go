@@ -258,7 +258,12 @@ func (s *Source) gaps(
 		if count == 1 {
 			noun = "type"
 		}
-		unsure("types:"+string(reason), fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason), string(reason))
+		title := fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason)
+		if reason == resource.CheckCoverageIncomplete {
+			// What such a type listed was checked.
+			title = fmt.Sprintf("Only partly checked: %d %s.", count, noun)
+		}
+		unsure("types:"+string(reason), title, string(reason))
 	}
 	stopped := map[string]bool{}
 	for _, one := range coverage.Engine.Quarantines {

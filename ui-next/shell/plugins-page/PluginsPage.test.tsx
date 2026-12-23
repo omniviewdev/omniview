@@ -321,7 +321,54 @@ describe('the page', () => {
   });
 });
 
+describe('a route that names a plugin', () => {
+  it('selects it in Installed on its Overview, again for another while the tab is open, and ignores an unknown id', async () => {
+    const { tabs, tabId, user } = await mount(four, { seeded: true });
+    const open = async (plugin: string) => {
+      await act(async () => {
+        tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { plugin } });
+        await settle();
+      });
+    };
+
+    await open('delta');
+    expect(detail()).toHaveAccessibleName('Delta');
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    await open('delta');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await open('beta');
+    expect(detail()).toHaveAccessibleName('Beta');
+    await open('nothing');
+    expect(detail()).toHaveAccessibleName('Beta');
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).toMatchObject(PLUGINS_ROUTE);
+    expect(tabs.selectors.location(tabs.getSnapshot(), tabId)?.route).not.toHaveProperty('params.plugin');
+  });
+});
+
 describe('registry', () => {
+  it('offers the release a review names when the recommendation window does not lead to it, and confirms it as any other', async () => {
+    const reviewed = publishedRelease('2.0.0');
+    const newer = publishedRelease('3.0.0', { compatible: false });
+    const install = vi.fn<RegistryClient['install']>(async () => undefined);
+    const releases = vi.fn<RegistryClient['releases']>(async (_id, _channel, page) => ({ versions: page === 2 ? [reviewed] : [newer], effectiveChannel: 'stable', more: page !== 2 }));
+    const { tabs, tabId, user } = await mount([inventoryEntry('berry', { revision: 'managed-archive' })], {
+      entries: [], seeded: true, registry: registryFixture({ catalog: async () => [catalogEntry('berry')], releases, install }),
+    });
+    const review = async (version: string) => {
+      await act(async () => {
+        tabs.replace(tabId, { ...PLUGINS_ROUTE, params: { plugin: 'berry', version, channel: 'stable' } });
+        await settle();
+      });
+    };
+
+    await review('9.9.9');
+    expect(screen.queryByRole('button', { name: /^Update to/ })).not.toBeInTheDocument();
+    await review('2.0.0');
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', reviewed, false, { version: '1.0.0', channel: '', revision: 'managed-archive' });
+  });
+
   it('opens theme discovery from Appearance using only declared capabilities, and can return to the whole catalog', async () => {
     const groups = [
       catalogEntry('basic', { tags: ['themes'], capabilities: ['exec'] }),
