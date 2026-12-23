@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -28,12 +30,24 @@ func newRunFixRig(t *testing.T) *runFixRig {
 		r.asked = append(r.asked, question)
 		return true, nil
 	})))
+	r.hub.SetChangeListConsent(true)
 	r.discover(r.window, t)
 	return r
 }
 
 func (r *runFixRig) fix() FixRun {
-	return FixRun{Origin: fixtureOrigin(), Context: fixReason(), Fence: nil, Notes: nil}
+	return FixRun{Origin: fixtureOrigin(), Context: fixReason(), Fence: func(context.Context) error { return nil }, Notes: nil}
+}
+
+// hostNotes answers the notes of a run, in the host's words.
+func hostNotes(texts ...string) func(context.Context, []sdkaction.Change) []access.Note {
+	return func(context.Context, []sdkaction.Change) []access.Note {
+		notes := make([]access.Note, len(texts))
+		for i, text := range texts {
+			notes[i] = access.Note{Text: text, Source: access.NoteFromHost}
+		}
+		return notes
+	}
 }
 
 func TestRunFixRefusesWhatIsNotAFiniteFixBeforeAnyPluginCall(t *testing.T) {
@@ -108,11 +122,12 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 				r := newRunFixRig(t)
 				r.plugin.fail = test.fail
 				run := r.fix()
-				run.Context.Notes = []string{"a caller's own note is not taken"}
-				run.Notes = func(changes []sdkaction.Change) []string {
+				run.Context.Notes = []access.Note{{Text: "a caller's own note is not taken", Source: access.NoteFromHost}}
+				run.Context.Warnings = []string{"nor its own warning"}
+				run.Notes = func(_ context.Context, changes []sdkaction.Change) []access.Note {
 					require.Len(t, changes, 1)
 					changes[0].After = "overwritten"
-					return []string{"No rollback: it cannot be undone."}
+					return []access.Note{{Text: "No rollback: it cannot be undone.", Source: access.NoteFromCheck}}
 				}
 				var seen []ActionSnapshot
 
@@ -121,7 +136,8 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 				synctest.Wait()
 
 				require.Len(t, r.asked, 1)
-				require.Equal(t, []string{"No rollback: it cannot be undone."}, r.asked[0].Context.Notes)
+				require.Equal(t, []access.Note{{Text: "No rollback: it cannot be undone.", Source: access.NoteFromCheck}}, r.asked[0].Context.Notes)
+				require.Empty(t, r.asked[0].Context.Warnings)
 				require.Equal(t, fixtureOrigin(), *r.asked[0].Origin)
 				require.Equal(t, 1, r.plugin.writes, "what Notes does with its copy changes nothing")
 				require.NotEmpty(t, seen)
@@ -135,15 +151,189 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 	}
 }
 
+// What the hub cannot show or could not hold to is refused before the plugin is looked up.
+func TestRunFixRefusesWhatItCannotHoldToBeforeAnyPluginCall(t *testing.T) {
+	for name, change := range map[string]func(*runFixRig, *resourcev2.ActionRequest, *FixRun){
+		"a window that draws no changes": func(r *runFixRig, _ *resourcev2.ActionRequest, _ *FixRun) { r.hub.SetChangeListConsent(false) },
+		"no fence":                       func(_ *runFixRig, _ *resourcev2.ActionRequest, run *FixRun) { run.Fence = nil },
+		"no dry run": func(_ *runFixRig, request *resourcev2.ActionRequest, _ *FixRun) {
+			request.ExpectedDescriptor.Preview = ""
+		},
+		"not one instance": func(_ *runFixRig, request *resourcev2.ActionRequest, _ *FixRun) {
+			request.ExpectedDescriptor.Scope = sdkaction.ScopeConnection
+		},
+		"no incarnation": func(_ *runFixRig, request *resourcev2.ActionRequest, _ *FixRun) { request.Reference.Incarnation = nil },
+	} {
+		r := newRunFixRig(t)
+		request, run := r.request, r.fix()
+		descriptor := *request.ExpectedDescriptor
+		request.ExpectedDescriptor = &descriptor
+		change(r, &request, &run)
+		var acquired int
+		r.hub.host = acquireCountingHost{Host: r.hub.host, acquired: &acquired}
+
+		id, err := r.hub.RunFix(r.window, pipelineGuardPlugin, request, run, nil)
+
+		require.Error(t, err, name)
+		require.Empty(t, id, name)
+		require.Zero(t, acquired+r.plugin.calls+r.plugin.writes+len(r.asked), name)
+	}
+}
+
+// Every run that has a record ends with one notice, as it was recorded.
+func TestRunFixTellsTheObserverOnceHowARecordedRunThatNeverStartedEnded(t *testing.T) {
+	for name, test := range map[string]struct {
+		arrange func(*testing.T, *runFixRig, *FixRun)
+		event   sdkaction.EventType
+		state   sdkaction.Outcome
+	}{
+		"its fence refuses": {
+			arrange: func(_ *testing.T, _ *runFixRig, run *FixRun) {
+				run.Fence = func(context.Context) error { return resourcev2.NewError("CONFLICT", "It changed.") }
+			},
+			event: sdkaction.EventError, state: sdkaction.OutcomeDenied,
+		},
+		"the person says no": {
+			arrange: func(_ *testing.T, r *runFixRig, _ *FixRun) {
+				r.hub.SetBroker(NewBroker(&countedApprover{approved: false}))
+			},
+			event: sdkaction.EventError, state: sdkaction.OutcomeDenied,
+		},
+		"the second dry run is not a preview": {
+			arrange: func(_ *testing.T, r *runFixRig, _ *FixRun) {
+				first := r.plugin.preview
+				r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+					if r.plugin.calls > 1 {
+						return sdkaction.Preview{}, &resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: "unexpected response result"}
+					}
+					return first(ctx, request)
+				}
+			},
+			event: sdkaction.EventUnknown, state: sdkaction.OutcomeUnknown,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRunFixRig(t)
+				run := r.fix()
+				test.arrange(t, r, &run)
+				var seen []ActionSnapshot
+
+				id, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, func(s ActionSnapshot) { seen = append(seen, s) })
+				synctest.Wait()
+
+				require.Error(t, err)
+				require.NotEmpty(t, id)
+				require.Len(t, seen, 1)
+				require.True(t, seen[0].Terminal)
+				require.Equal(t, test.event, seen[0].Event.Type)
+				records := r.service.Snapshot().Records
+				require.Len(t, records, 1)
+				require.Equal(t, string(test.state), records[0].Task.State)
+			})
+		})
+	}
+}
+
+// A hook that panics, or that waits for what never comes, refuses the run: nothing stays asked, recorded as running or written.
+func TestRunFixAHookThatPanicsOrBlocksRefusesTheRun(t *testing.T) {
+	blocked := func(ctx context.Context) error {
+		<-ctx.Done()
+		return nil
+	}
+	for name, arrange := range map[string]func(*FixRun){
+		"notes that panic": func(run *FixRun) {
+			run.Notes = func(context.Context, []sdkaction.Change) []access.Note { panic("private-detail") }
+		},
+		"a fence that panics": func(run *FixRun) { run.Fence = func(context.Context) error { panic("private-detail") } },
+		"notes that block": func(run *FixRun) {
+			run.Notes = func(ctx context.Context, _ []sdkaction.Change) []access.Note {
+				_ = blocked(ctx)
+				return nil
+			}
+		},
+		"a fence that blocks": func(run *FixRun) { run.Fence = blocked },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRunFixRig(t)
+				run := r.fix()
+				arrange(&run)
+
+				var err error
+				require.NotPanics(t, func() { _, err = r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil) })
+				synctest.Wait()
+
+				require.Error(t, err)
+				require.NotContains(t, err.Error(), "private-detail")
+				require.Zero(t, r.plugin.writes)
+				for _, record := range r.service.Snapshot().Records {
+					require.Equal(t, string(sdkaction.OutcomeDenied), record.Task.State)
+				}
+				require.NoError(t, r.hub.ShutdownActions(context.Background()))
+			})
+		})
+	}
+}
+
+// ShutdownActions waits for a dispatched fix until its one terminal notice, which says that the host no longer knows.
+func TestRunFixIsCountedUntilItsTerminalNotice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRunFixRig(t)
+		release := make(chan struct{})
+		r.plugin.run = func(context.Context, resourcev2.ActionRequest) { <-release }
+		var seen []ActionSnapshot
+		_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), func(s ActionSnapshot) { seen = append(seen, s) })
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Equal(t, 1, r.plugin.writes)
+
+		var returned atomic.Bool
+		var shutdown sync.WaitGroup
+		shutdown.Go(func() {
+			require.NoError(t, r.hub.ShutdownActions(context.Background()))
+			returned.Store(true)
+		})
+		synctest.Wait()
+		require.False(t, returned.Load(), "shutdown returned while the write ran")
+
+		close(release)
+		shutdown.Wait()
+		require.Len(t, seen, 1)
+		require.Equal(t, sdkaction.EventUnknown, seen[0].Event.Type)
+		require.Equal(t, string(sdkaction.OutcomeUnknown), r.service.Snapshot().Records[0].Task.State)
+	})
+}
+
+// The question carries what the dry run said beside its changes.
+func TestRunFixAsksWithTheDryRunsWarnings(t *testing.T) {
+	r := newRunFixRig(t)
+	first := r.plugin.preview
+	r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		preview, err := first(ctx, request)
+		preview.Warnings = []string{"Some changes were omitted."}
+		return preview, err
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"Some changes were omitted."}, r.asked[0].Context.Warnings)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
 func TestRunFixRefusesNotesOverTheirBoundsBeforeAsking(t *testing.T) {
-	for name, notes := range map[string][]string{
-		"five notes": {"a", "b", "c", "d", "e"},
-		"a long one": {strings.Repeat("n", 257)},
-		"no text":    {"\xff"},
+	for name, say := range map[string]func(context.Context, []sdkaction.Change) []access.Note{
+		"five notes": hostNotes("a", "b", "c", "d", "e"),
+		"a long one": hostNotes(strings.Repeat("n", 257)),
+		"no text":    hostNotes("\xff"),
+		"no source": func(context.Context, []sdkaction.Change) []access.Note {
+			return []access.Note{{Text: "a", Source: ""}}
+		},
 	} {
 		r := newRunFixRig(t)
 		run := r.fix()
-		run.Notes = func([]sdkaction.Change) []string { return notes }
+		run.Notes = say
 
 		id, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
 

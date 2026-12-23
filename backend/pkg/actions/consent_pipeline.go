@@ -509,7 +509,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
 	if err == nil && fix != nil && fix.fence != nil {
-		if err = fix.fence(ctx); err != nil && ctx.Err() == nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.fence); err != nil && ctx.Err() == nil {
 			denyRecording(recording, nil)
 			action.consent.end()
 			return recording, err

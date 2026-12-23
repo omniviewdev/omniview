@@ -74,7 +74,7 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
 function Why({ context }: { readonly context: RunContext }) {
-  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [] } = context;
+  const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
   return (
@@ -103,9 +103,18 @@ function Why({ context }: { readonly context: RunContext }) {
         </ol>}
         {omittedServerChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedServerChanges)} more not shown`}</Text>}
       </div>}
-      {notes.length > 0 && <ul aria-label="Notes">
-        {notes.map((note, index) => <li key={index}><Text as="span"><bdi>{visibleText(note)}</bdi></Text></li>)}
-      </ul>}
+      {warnings.length > 0 && <div className={styles.changes}>
+        <Text as="h3" variant="title">Warnings</Text>
+        {warnings.map((warning, index) => <Quote key={index} text={warning} label="Warning" />)}
+      </div>}
+      {notes.length > 0 && <div className={styles.changes}>
+        <Text as="h3" variant="title">Notes</Text>
+        <ul aria-label="Notes">
+          {notes.map(({ text, source }, index) => (
+            <li key={index}>{source === 'host' ? <Text as="span"><bdi>{visibleText(text)}</bdi></Text> : <Quote text={text} label="Check note" />}</li>
+          ))}
+        </ul>
+      </div>}
       <dl className={styles.facts}>
         {(hasTitle || hasID) && <>
           <dt>Check</dt>

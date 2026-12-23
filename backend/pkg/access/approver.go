@@ -46,6 +46,18 @@ type Change struct {
 	After  string `json:"after,omitempty"`
 }
 
+// The sources of a Note: the host's own words, which the consent window says as its own, and a check pack's, which it quotes.
+const (
+	NoteFromHost  = "host"
+	NoteFromCheck = "check"
+)
+
+// Note is one thing more that the person is told of a fix or a rollback.
+type Note struct {
+	Text   string `json:"text"`
+	Source string `json:"source"`
+}
+
 // RunContext explains a fix or rollback. The host supplies the finding. Only
 // the hub supplies the changes, omitted count and time of its own preview.
 // A nil PreviewedAt means no preview, not a preview with no changes.
@@ -65,8 +77,10 @@ type RunContext struct {
 	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
 	ServerChanges        []Change `json:"serverChanges,omitempty"`
 	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
-	// Notes is what else the person is told of a fix or a rollback, in the host's words or a check pack's cleaned text, shown as data.
-	Notes []string `json:"notes,omitempty"`
+	// Notes is what else the person is told of a fix or a rollback.
+	Notes []Note `json:"notes,omitempty"`
+	// Warnings is what the dry run of a fix said beside its changes: the plugin's text and the host's notices of what it left out.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the

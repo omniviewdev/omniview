@@ -38,7 +38,7 @@ type FixRun struct {
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
 	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func([]sdkaction.Change) []string
+	Notes func(context.Context, []sdkaction.Change) []access.Note
 }
 
 type fixHooksKey struct{}
@@ -46,19 +46,21 @@ type fixHooksKey struct{}
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence func(context.Context) error
-	notes func([]sdkaction.Change) []string
+	notes func(context.Context, []sdkaction.Change) []access.Note
 }
 
 // RunFix runs a fix or a rollback on the tracked lane and returns its activity record, also of a run that was refused once it had one.
-// It runs a finite change only, which is refused before the plugin is looked up, and it always asks. The observer is told how a run that
-// started ended.
+// It runs a finite change of one instance only, with a dry run and a fence, where the consent window draws what it changes; everything else
+// is refused before the plugin is looked up, and it always asks. The observer is told once how a run with a record ended.
 func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.ActionRequest, run FixRun, observer func(ActionSnapshot)) (string, error) {
 	if run.Origin.Validate() != nil {
 		return "", resourcev2.NewError("INVALID_REQUEST", "A fix run names the finding that it repairs.")
 	}
-	descriptor := request.ExpectedDescriptor
-	if descriptor == nil || descriptor.Streaming || descriptor.Effect != sdkaction.EffectWrite && descriptor.Effect != sdkaction.EffectDestructive {
-		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change runs as a fix.")
+	if !h.changeListConsent {
+		return "", resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
+	}
+	if run.Fence == nil || !fixable(&request) {
+		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
 	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes})
@@ -67,6 +69,27 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", err
 	}
 	return launch.recording.Current().ID, err
+}
+
+// fixable says whether the request is a finite change of one instance whose action has a dry run.
+func fixable(request *resourcev2.ActionRequest) bool {
+	d := request.ExpectedDescriptor
+	return d != nil && !d.Streaming && (d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive) &&
+		d.Preview == sdkaction.PreviewDryRun && d.Scope == sdkaction.ScopeInstance && request.Scope() == sdkaction.ScopeInstance &&
+		request.Reference.Incarnation != nil && *request.Reference.Incarnation != ""
+}
+
+// runHook runs one hook of a fix run with a context that ends, bounded as a question is. A panic and a deadline refuse the run.
+func (h *Hub) runHook(ctx context.Context, action string, hook func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, confirmationTimeout)
+	defer cancel()
+	// A panic leaves this error.
+	err := resourcev2.NewError("UNAVAILABLE", "The run could not be checked.")
+	h.guardHook(ctx, action, func() { err = hook(ctx) })
+	if cause := ctx.Err(); cause != nil {
+		return cause
+	}
+	return err
 }
 
 // WithRunContext attaches the check's explanation to a native fix or rollback.
@@ -91,7 +114,7 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 		}
 	}
 	reason.Changes, reason.OmittedChanges, reason.PreviewedAt, reason.ServerChanges, reason.OmittedServerChanges = nil, 0, nil, nil, 0
-	reason.Notes = nil
+	reason.Notes, reason.Warnings = nil, nil
 	return &reason
 }
 
@@ -140,24 +163,30 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 			return nil, err
 		}
 	}
-	return fix, fix.note(hooks.notes)
+	if hooks.notes == nil {
+		return fix, nil
+	}
+	var notes []access.Note
+	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
+		notes = hooks.notes(ctx, slices.Clone(fix.changes))
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return fix, fix.note(notes)
 }
 
-// note asks what the question tells beside the changes, and bounds it before anything of it is copied.
-func (f *fixRun) note(say func([]sdkaction.Change) []string) error {
-	if say == nil {
-		return nil
-	}
-	notes := say(slices.Clone(f.changes))
+// note bounds what the question tells beside the changes before anything of it is copied.
+func (f *fixRun) note(notes []access.Note) error {
 	if len(notes) > maxRunNotes {
 		return resourcev2.NewError("INVALID_REQUEST", invalidRunContext)
 	}
 	if len(notes) == 0 {
 		return nil
 	}
-	f.reason.Notes = make([]string, len(notes))
+	f.reason.Notes = make([]access.Note, len(notes))
 	for i, note := range notes {
-		if !explanationText(&note, maxRunNoteBytes) {
+		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationText(&note.Text, maxRunNoteBytes) {
 			return resourcev2.NewError("INVALID_REQUEST", invalidRunContext)
 		}
 		f.reason.Notes[i] = note
@@ -172,11 +201,19 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 	if h.recorder == nil && agentRunFromContext(ctx) == nil {
 		return missingRecorder()
 	}
-	changes, err := h.previewFix(ctx, plugin, action)
+	preview, err := h.previewFix(ctx, plugin, action)
 	if err != nil {
 		return err
 	}
+	changes := preview.Changes
 	fix.changes = changes
+	// The SDK bounds how many there are and how long each is.
+	if len(preview.Warnings) != 0 {
+		fix.reason.Warnings = make([]string, len(preview.Warnings))
+		for i, warning := range preview.Warnings {
+			fix.reason.Warnings[i] = consentText(warning, sdkaction.MaxPreviewTextBytes)
+		}
+	}
 	fix.reason.PreviewedAt = new(time.Now().UTC())
 	n := min(len(changes), maxShownChanges)
 	fix.reason.OmittedChanges = len(changes) - n
@@ -194,23 +231,24 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 
 // Both previews use the pending consent's lifetime and the admitted source.
 // Neither re-admits the caller, takes a second grant slot or holds a lock.
-func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAction) ([]sdkaction.Change, error) {
+func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAction) (sdkaction.Preview, error) {
+	var none sdkaction.Preview
 	previewCtx, span := h.startPreview(ctx)
 	preview, observed, err := h.previewResolved(previewCtx, plugin, action)
 	endActionStage(span, err)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	if len(preview.Blockers) != 0 {
-		return nil, &resourcev2.ResourceOperationError{
-			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Err: nil,
+		return none, &resourcev2.ResourceOperationError{
+			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: nil,
 		}
 	}
 	if err = observed.checkRequest(action.Request); err != nil {
-		return nil, err
+		return none, err
 	}
 	action.observation = observed
-	return preview.Changes, nil
+	return preview, nil
 }
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
@@ -221,10 +259,11 @@ func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAct
 	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
 		return nil
 	}
-	current, err := h.previewFix(ctx, plugin, action)
+	preview, err := h.previewFix(ctx, plugin, action)
 	if err != nil {
 		return err
 	}
+	current := preview.Changes
 	if !slices.Equal(first.changes, current) {
 		return errFixChanged
 	}

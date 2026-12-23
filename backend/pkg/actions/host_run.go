@@ -189,9 +189,25 @@ func (p *pendingConsent) accept() (func(), error) {
 		return nil, err
 	}
 	p.committed = true
-	p.hub.activeBatches.Add(1)
+	done := p.hub.countAcceptedLocked()
 	p.end()
-	return p.hub.activeBatches.Done, nil
+	return done, nil
+}
+
+// countAccepted counts a run that a shutdown waits for until done is called, unless the shutdown has begun.
+func (h *Hub) countAccepted() (func(), error) {
+	h.consentMu.Lock()
+	defer h.consentMu.Unlock()
+	if err := h.consentLifetime.Err(); err != nil {
+		return nil, err
+	}
+	return h.countAcceptedLocked(), nil
+}
+
+// countAcceptedLocked is countAccepted under consentMu, which a shutdown takes before it waits.
+func (h *Hub) countAcceptedLocked() func() {
+	h.activeBatches.Add(1)
+	return h.activeBatches.Done
 }
 
 // commitHostRun records an accepted run and commits it. Past the yes, the change and its record end with the host, not with the window.
@@ -226,7 +242,7 @@ func (h *Hub) commitHostRun(ctx context.Context, entry hostRunEntry, call HubCal
 func (h *Hub) dispatchHostRun(ctx context.Context, entry hostRunEntry, call HubCall, requestID string) (ActionEventDTO, error) {
 	// A panic leaves this error: what was written is not known.
 	failure := errHostRunPanicked
-	h.guardHostRun(ctx, entry, func() { failure = call.Commit(ctx) })
+	h.guardHook(ctx, entry.descriptor.ID, func() { failure = call.Commit(ctx) })
 	switch {
 	case failure == nil:
 		return ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}, nil
@@ -238,11 +254,11 @@ func (h *Hub) dispatchHostRun(ctx context.Context, entry hostRunEntry, call HubC
 	}
 }
 
-// guardHostRun runs a part of an entry and recovers its panic, so that an accepted run still ends.
-func (h *Hub) guardHostRun(ctx context.Context, entry hostRunEntry, part func()) {
+// guardHook runs a part that a host action or a fix run brings and recovers its panic, so that the run still ends.
+func (h *Hub) guardHook(ctx context.Context, action string, part func()) {
 	defer func() {
 		if recover() != nil {
-			h.host.Log(ctx, logging.LevelError, "A host action panicked", logging.String("action", entry.descriptor.ID))
+			h.host.Log(ctx, logging.LevelError, "A hook of an action panicked", logging.String("action", action))
 		}
 	}()
 	part()
@@ -256,7 +272,7 @@ func (h *Hub) prepareHostRun(ctx context.Context, entry hostRunEntry, input []by
 	var call HubCall
 	// A panic leaves this error.
 	err := errHostRunPanicked
-	h.guardHostRun(ctx, entry, func() { call, err = entry.run.Prepare(ctx, input) })
+	h.guardHook(ctx, entry.descriptor.ID, func() { call, err = entry.run.Prepare(ctx, input) })
 	if cause := ctx.Err(); cause != nil {
 		return call, cause
 	}

@@ -1692,23 +1692,36 @@ describe('the next window for a fix that says why', () => {
   });
 });
 
-describe('the next window for a fix run’s notes', () => {
-  it('draws each note under why the run happens, escaped', async () => {
-    const notes = ['This fix has no rollback: a restart cannot be undone.', 'Second\u202E note'];
+describe('the next window for a fix run’s notes and warnings', () => {
+  it('says a note of the host as its own words and quotes a check’s, escaped', async () => {
+    const notes = [{ text: 'This fix has no rollback.', source: 'host' }, { text: 'Omniview checked\u202E this.', source: 'check' }];
     const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, notes } });
     const why = within(prompt.getByRole('region', { name: 'Why' }));
-    const [first, second] = within(why.getByRole('list', { name: 'Notes' })).getAllByRole('listitem');
-    expect(first).toHaveTextContent('This fix has no rollback: a restart cannot be undone.');
-    expect(second).toHaveTextContent('Second⟦U+202E⟧ note');
+    expect(why.getByRole('heading', { level: 3, name: 'Notes' })).toBeVisible();
+    const [host, check] = within(why.getByRole('list', { name: 'Notes' })).getAllByRole('listitem');
+    expect(host).toHaveTextContent('This fix has no rollback.');
+    expect(within(host).queryByRole('region')).toBeNull();
+    expect(within(check).getByRole('region', { name: 'Check note' })).toHaveTextContent('Omniview checked⟦U+202E⟧ this.');
   });
 
+  it('quotes each warning of the preview', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, warnings: ['Some changes were omitted.'] } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Warnings' })).toBeVisible();
+    expect(why.getByRole('region', { name: 'Warning' })).toHaveTextContent('Some changes were omitted.');
+  });
+
+  const note = { text: 'a', source: 'host' };
   it.each([
-    ['five notes', ['a', 'b', 'c', 'd', 'e']],
-    ['a note over the bound', ['n'.repeat(257)]],
-    ['a note that is not text', [1]],
-    ['notes that are not a list', 'note'],
-  ])('refuses a question with %s', async (_name, notes) => {
-    privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, notes } } }));
+    ['five notes', { notes: [note, note, note, note, note] }],
+    ['a note over the bound', { notes: [{ text: 'n'.repeat(257), source: 'host' }] }],
+    ['a note that is only text', { notes: ['a'] }],
+    ['a note of another source', { notes: [{ text: 'a', source: 'plugin' }] }],
+    ['a note with another member', { notes: [{ ...note, tone: 'safe' }] }],
+    ['nine warnings', { warnings: Array.from({ length: 9 }, () => 'w') }],
+    ['a warning that is not text', { warnings: [1] }],
+  ])('refuses a question with %s', async (_name, context) => {
+    privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, ...context } } }));
     render(<ConsentPage Confirm={NextActionConfirm} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   });
