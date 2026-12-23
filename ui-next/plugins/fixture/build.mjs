@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
-import { build } from 'vite';
+import { build, transformWithEsbuild } from 'vite';
 import { omniviewBundleV1 } from '../../../packages/omniviewdev-vite-plugin/dist/index.js';
 import { foldCssIntoLayer } from '../../../packages/omniviewdev-vite-plugin/src/bundle/css.ts';
 import { compile, OWNER, OWNER_CONNECTION, ownerProject, packOwnerContract, PEER, peerProject } from '../../../packages/omniviewdev-vite-plugin/scripts/fixtures/extension-pair.ts';
@@ -96,13 +96,19 @@ const PORTS = { variant: 'ports', name: PORTS_NAME };
  */
 const SYNTHETIC_FEED = path.resolve(here, '../../../packages/kit/src/components/LogView/syntheticFeed');
 
-/** The synthetic feed lies outside the fixture's project, which the build helper refuses: this names it to the bundler first. */
+/**
+ * The synthetic feed lies outside the fixture's project and is a file of the kit, and the build helper refuses both: the bundle takes its text as a module of the fixture's own, which no file of a package is.
+ */
 function syntheticFeed() {
+  const feed = '\0fixture:synthetic-feed';
   return {
     name: 'fixture-synthetic-feed',
     enforce: 'pre',
     resolveId(source, importer) {
-      return importer !== undefined && source.startsWith('.') && path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED ? `${SYNTHETIC_FEED}.ts` : null;
+      return importer !== undefined && source.startsWith('.') && path.resolve(path.dirname(importer), source) === SYNTHETIC_FEED ? feed : null;
+    },
+    async load(id) {
+      return id === feed ? transformWithEsbuild(await readFile(`${SYNTHETIC_FEED}.ts`, 'utf8'), `${SYNTHETIC_FEED}.ts`) : null;
     },
   };
 }
