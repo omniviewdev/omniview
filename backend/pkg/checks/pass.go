@@ -14,6 +14,7 @@ import (
 
 // The words of Detail for a check that cannot run on a type, like those of the evaluator: they name nothing of any subject.
 const (
+	detailRefused = "the type does not declare a fact the check reads"
 	detailSchema  = "the schema of the type is not available"
 	detailCompile = "the check does not compile against the schema of the type"
 )
@@ -137,11 +138,6 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	accts := p.accountsFor(runs)
 	w.programs = p.e.programs(ts, runs, w.programs[:0])
 	defer p.release(w)
-	for i, run := range runs {
-		if refused := w.programs[i].refused; len(refused) > 0 {
-			p.e.store.Refuse(p.c.conn.ID, ts.typ, run.fc.ID, refused)
-		}
-	}
 	evaluations, consumed := 0, 0
 	for consumed < len(subjects) && consumed < p.e.turn && evaluations < p.e.turn && len(w.evals) < p.e.turn {
 		count, err := p.subject(ctx, w, &subjects[consumed], runs, accts)

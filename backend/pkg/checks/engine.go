@@ -485,8 +485,57 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 			p.e.store.BeginPass(p.c.conn.ID, ts.typ, run.fc.ID)
 		}
 	}
+	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
+}
+
+// prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
+// type with none says it too. A refused check judges nothing, so the findings it has on the type are no longer
+// confirmed: one unknown verdict for each of their subjects marks them stale.
+func (p *pass) prepare(runs []*checkRun) {
+	ts := p.ts
+	// A run is retired, and its findings and coverage withdrawn, only while no turn is under way.
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if !ts.envRead {
+		p.e.readSchema(p.e.ctx, p.c, ts)
+	}
+	for i, prog := range p.e.programs(ts, runs, nil) {
+		if run := runs[i]; len(prog.refused) > 0 && !run.retired.Load() {
+			p.e.store.Refuse(p.c.conn.ID, ts.typ, run.fc.ID, prog.refused)
+			p.e.store.Apply(p.unconfirmed(run))
+		}
+	}
+}
+
+// unconfirmed is the verdicts of a refused check on the subjects of the type that it has a live finding on.
+func (p *pass) unconfirmed(run *checkRun) []Verdict {
+	var verdicts []Verdict
+	seen := make(map[string]struct{})
+	for f := range p.e.store.Findings(connectionQuery(p.c.conn.ID)).All() {
+		if f.Type != p.ts.typ || f.Check != run.fc.ID || (f.IsStale() && f.Stale.Detail == detailRefused) {
+			continue
+		}
+		if _, ok := seen[f.Key]; ok {
+			continue
+		}
+		seen[f.Key] = struct{}{}
+		result := check.Result{
+			Outcome: check.OutcomeUnknown, Reason: check.ReasonInvalid, Detail: detailRefused, Message: "", Evidence: nil, Cost: 0,
+		}
+		verdicts = append(verdicts, Verdict{
+			Subject: &Subject{
+				Connection: p.c.conn.ID, Provider: p.c.conn.Provider, Type: p.ts.typ, Key: f.Key, Durable: false,
+				Reference: f.Reference, Version: 0, BodyRevision: "", Sensitive: false, Facts: nil, Body: nil,
+			},
+			Check:       run.fc,
+			Evaluations: []eval.Evaluation{{Check: run.fc.ID, Part: nil, Result: result}},
+		})
+	}
+	return verdicts
 }
 
 // relistStale returns the objects of the type that have a finding the relist marked stale. ts.mu is held.
@@ -1038,6 +1087,7 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
 			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 		}
 	}
+	p.prepare(runs)
 	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return

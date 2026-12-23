@@ -56,7 +56,10 @@ The engine compiles and runs checks with `plugin-sdk/pkg/check/eval`, the code t
 What the engine admits and finds changed in these ways.
 
 - The rules of the check format (`check.Validate`) apply when a pack loads. A check they refuse is left out, and the other checks of its pack load. For example, a fix that is eligible for automation and has no rollback is refused.
-- A check that reads a fact the resource type does not declare does not run for that type. Coverage says why, once for each type, in `CoverageRow.Refused`. Before, every object was unknown (`missing`), and a predicate that tested the fact with `has` could fire.
+- A check that reads a fact the resource type does not declare does not run for that type. Coverage says why, one reason for each fact, in `CoverageRow.Refused`, and the findings the check had on the type are stale. Before, every object was unknown (`missing`), and a predicate that tested the fact with `has` could fire.
+- `self` is read as `self.facts` or `self.body` only. A check that reads `self` itself is refused at load.
+- On a sensitive subject, an `each` list whose keys come from the subject is unknown (`forbidden`): a key names a part, and a part is stored.
+- An integer given for a param is exact above 2^53 when an int64 holds it.
 - A field of a map in an issue is written without the name the pack gave: `evidence.*`, `bind`.
 - Literal message text, values that a message quotes and fact names in details have control, format and line separator characters written as `\uXXXX`.
 - A body over the protocol's value limits is unknown (`over-budget`), and a malformed one is unknown (`invalid`).

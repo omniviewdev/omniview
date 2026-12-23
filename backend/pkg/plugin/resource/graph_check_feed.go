@@ -241,11 +241,11 @@ func (f *graphCheckFeed) Subjects(ctx context.Context, connection checks.Connect
 
 // describe replaces what the types of a connection declare of their facts, and
 // returns the types whose declarations are not the ones they had.
-func (f *graphCheckFeed) describe(connection checks.Connection, types []ingestType) []string {
+func (f *graphCheckFeed) describe(connection checks.Connection, types []ingestType, of map[string]*eval.Facts) []string {
 	declared := make(map[string]*eval.Facts, len(types))
 	for i := range types {
 		if types[i].checkable() {
-			declared[types[i].typ] = types[i].declared
+			declared[types[i].typ] = of[types[i].typ]
 		}
 	}
 	f.mu.Lock()

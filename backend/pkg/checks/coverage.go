@@ -147,10 +147,19 @@ func (s *Store) Refuse(connection, typ, checkID string, issues []check.Issue) {
 	if row.refused != nil {
 		return
 	}
+	// One reason for each fact, whichever of the check's expressions read it: the first is the one that is named.
+	said := make(map[string]struct{}, len(issues))
 	for _, issue := range issues {
-		if reason := issue.Field + ": " + issue.Message; !slices.Contains(row.refused, reason) {
-			row.refused = append(row.refused, reason)
+		if _, ok := said[issue.Message]; ok {
+			continue
 		}
+		said[issue.Message] = struct{}{}
+		reason := issue.Message
+		// The count of what the evaluator left out is of no field.
+		if issue.Field != "" {
+			reason = issue.Field + ": " + reason
+		}
+		row.refused = append(row.refused, reason)
 	}
 }
 

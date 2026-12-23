@@ -63,9 +63,6 @@ type ingestType struct {
 	// leave untracked, and none for a sensitive type. A fact the type does not declare is never recorded, whatever the
 	// plugin derived.
 	facts []ingestFact
-	// declared types the facts of the type for the checks: every fact its plugin declares, recorded or not. It is nil for
-	// declarations past the bounds of the protocol, whose facts are read as dyn.
-	declared *eval.Facts
 	// details is what Info says of the labels and the facts the host records of the type.
 	details GraphHistoryDetails
 	// reader reads the edges of the members of the type: the recorded declarations of the type, and the derived links its
@@ -119,6 +116,10 @@ type ingestPlan struct {
 	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
 	// does not make the type start again.
 	names map[string]string
+	// declared types, for each type the plan records, the facts the checks may read: every fact its plugin declares,
+	// recorded or not. It is nil for declarations past the bounds of the protocol, whose facts are read as dyn. No source
+	// reads it either.
+	declared map[string]*eval.Facts
 	// connectionKeys are the keys that identify what the connection reaches, as its plugin declares them in the catalog the plan was made from, each written as its kind
 	// writes it. They are no part of what is recorded of the connection's types: the host environment records them with the connection (see [hostgraph.Connection]).
 	connectionKeys []graphhistory.Key
@@ -291,8 +292,10 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	slices.Sort(plan.unrecorded)
 	plan.names = make(map[string]string, len(plan.types))
+	plan.declared = make(map[string]*eval.Facts, len(plan.types))
 	for _, t := range plan.types {
 		plan.names[t.typ] = byType[t.typ].DisplayName
+		plan.declared[t.typ] = ingestDeclaredOf(byType[t.typ])
 	}
 	slices.SortFunc(plan.skipped, func(a, b ingestSkip) int { return cmp.Compare(a.typ, b.typ) })
 	return plan
@@ -440,7 +443,6 @@ func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Oper
 		identity:    ingestDimensionNames(descriptor.IdentityDimensions),
 		history:     ingestPolicyOf(descriptor.History),
 		facts:       ingestFactsOf(descriptor),
-		declared:    ingestDeclaredOf(descriptor),
 		details:     ingestDetailsOf(descriptor),
 		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil, Facts: nil}},
 		selector:    false,

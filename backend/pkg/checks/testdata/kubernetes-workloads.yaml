@@ -1,3 +1,5 @@
+# A copy of checks/workloads.yaml of the Kubernetes plugin, branch feature/ui-next, at 91d08a90. Nothing keeps the two
+# the same: a change there is not tested here until this file is copied again.
 schema: omniview.checks/v1
 checks:
   - id: kubernetes/pod.restarts

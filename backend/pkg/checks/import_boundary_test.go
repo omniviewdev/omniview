@@ -25,6 +25,7 @@ func TestChecksImportBoundary(t *testing.T) {
 		sdk + "resource/v2":      true,
 		sdk + "check":            true,
 		sdk + "check/eval":       true,
+		sdk + "config":           true,
 		sdk + "severity":         true,
 		sdk + "action":           true,
 		host + "resourcecatalog": true,
