@@ -17,7 +17,8 @@ import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
-import { createGraphDouble } from '../../testing/graphDouble';
+import { createGraphDouble, LIVE_STATE } from '../../testing/graphDouble';
+import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
 import { graphPageOf } from '../page';
@@ -521,7 +522,7 @@ describe('the Graph page', () => {
       await settle();
     });
     await act(async () => {
-      made.history.calls.neighbourhood[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.', requestId: 'req_8f3a91c2' });
+      made.history.bindings.status('neighbourhood', ownState('unavailable', LIVE_STATE, { code: 'TIMEOUT', message: 'The read took longer than 5 s and was stopped.', traceId: 'req_8f3a91c2' }));
       await settle();
     });
 

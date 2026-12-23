@@ -3,7 +3,7 @@ import { deltaOf } from '../../testing/graphDouble';
 import { address, changePage, changes, coverageResult, edge, keyOf, neighbourhood, node, nodeChange, opened, PLUGIN, settle, type World } from '../testing';
 import { focusOf } from './focus';
 
-// What the Graph page says it is focused on, while the graph it is on is kept current by the host: the real model over the double of the host's graph arm, with the feed of changes bound, as the page binds it. What is told is answered by the test, one read at a time.
+// What the Graph page says it is focused on, while the graph it is on is kept current by the host: the real model over the double of the host's graph arm, with its bindings, as the page binds them. What the host reads is answered by the test.
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
@@ -17,12 +17,10 @@ const S2 = keyOf(address('sprockets', 's2'));
 const focusNow = (made: World) => focusOf(made.model.getSnapshot(), made.model.getSnapshot().request);
 const labels = (made: World): readonly string[] => made.model.getSnapshot().scene?.nodes.map((drawn) => drawn.label) ?? [];
 
-/** The page drawn and its axis read as of one second after the clock started: the graph, read once more with the feed bound, and the changes and the coverage answered. */
+/** The page drawn and its axis read as of one second after the clock started: the graph the host reads for its binding, and the changes and the coverage answered. */
 async function followed(read = READ): Promise<World & { readonly detach: () => void }> {
   const made = await opened();
   made.host.calls.neighbourhood[0]?.resolve(settledAt(read, 1_000));
-  await settle();
-  made.host.calls.neighbourhood[1]?.resolve(settledAt(read, 1_000));
   await settle();
   made.host.calls.changes[0]?.resolve(settledAt(changes([instant(500)]), 1_000));
   made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 1_000));
@@ -48,45 +46,13 @@ describe('the focus while the graph is kept current', () => {
     expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's1' });
   });
 
-  it('is none from the change that removes the resource until a read that holds every change told meanwhile has answered', async () => {
-    const made = await followed();
-    made.model.select({ kind: 'node', id: S1 });
-    const heard = listening(made);
-
-    made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('removed', instant(3_000), 'sprockets', 's1')] }));
-    const reads = made.host.calls.neighbourhood.length;
-    expect(made.model.getSnapshot().current, 'a read is on its way and the graph still draws the resource').toBe(false);
-    expect(focusNow(made)).toBeUndefined();
-
-    // Another change is told while that read is out: the answer is not of it.
-    made.bindings.more(deltaOf({ settled: instant(3_500), nodes: [nodeChange('added', instant(3_500), 'sprockets', 's3')] }));
-    made.host.calls.neighbourhood.at(reads - 1)?.resolve(settledAt(READ, 3_000));
-    await settle();
-    expect(labels(made)).toContain('s1');
-    expect(made.model.getSnapshot().current, 'the answer began before the second change').toBe(false);
-    expect(focusNow(made)).toBeUndefined();
-
-    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2)]), 4_000));
-    await settle();
-    expect(made.model.getSnapshot().current).toBe(true);
-    expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's1' });
-    // At no notification between the first change and the answer that holds both was the resource said.
-    expect(heard.told.slice(0, -1).filter((said) => said !== undefined)).toEqual([]);
-    heard.stop();
-  });
-
-  it('is none while the page is not told, and comes back with the read that answers once it is again', async () => {
+  it('is none while the page is not told, and comes back once the host says it keeps the answer current again', async () => {
     const made = await followed();
     made.model.select({ kind: 'node', id: S1 });
 
     made.bindings.live(false);
     expect(focusNow(made)).toBeUndefined();
     made.bindings.live(true);
-    expect(made.model.getSnapshot()).toMatchObject({ following: true, current: false });
-    expect(focusNow(made)).toBeUndefined();
-
-    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 5_000));
-    await settle();
     expect(made.model.getSnapshot().current).toBe(true);
     expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's1' });
   });
@@ -106,7 +72,7 @@ describe('the focus while the graph is kept current', () => {
     expect(heard.told.filter((said) => said !== undefined)).toEqual([]);
 
     // The reads the page makes as it comes back answer.
-    for (const call of made.host.calls.neighbourhood.slice(2)) {
+    for (const call of made.host.calls.neighbourhood.slice(1)) {
       call.resolve(settledAt(READ, 6_000));
     }
 

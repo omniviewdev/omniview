@@ -13,6 +13,7 @@ const reads = createGraphReads();
 export default createGraphBody({
   // A relationship's card asks why its ends are linked of the two resources as the picture holds them, with the authority that its own read gave them.
   history: { ...reads, explain: GraphQueryClient.Explain },
+  authority: ResourceClient.ResolveTarget,
   kinds: createKindsPort({
     /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
     catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),

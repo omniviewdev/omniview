@@ -171,39 +171,3 @@ describe('a comparison that ends now, with links', () => {
     expect(view.kind === 'ready' ? view.data.linksIncomplete : undefined).toBe(true);
   });
 });
-
-describe('the weak links, which the hub answers with replacements and never with deltas', () => {
-  /** The first page of the changes since the instant, cut: more than a page holds. */
-  const CUT = (after: number) => ({ ...changePage([nodeChange('modified', instant(after), 'widgets', 'w1', '', CHECKOUT)], [], 'more'), settled: instant(after) });
-
-  it('binds the feed again from the instant of the read that answers when the answer is cut, so that what comes after the first page is not frozen out', async () => {
-    const made = await opened({ memory: { links: 'all' } });
-    made.host.calls.neighbourhood[0]?.resolve(settledAt(LINKED, 1_000));
-    await settle();
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(LINKED, 1_000));
-    await settle();
-    expect(feedsOf(made).map(({ from }) => from)).toEqual([instant(1_000)]);
-
-    // The hub's answer to a read that follows weak links: the first page of the changes since the instant, whole, and no delta.
-    made.bindings.feed(CUT(1_200));
-    await settle();
-    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(LINKED, 2_000));
-    await settle();
-
-    expect(feedsOf(made).map(({ from }) => from)).toEqual([instant(2_000)]);
-  });
-
-  it('reads the graph again for each replacement that holds a change, and only once while that read runs', async () => {
-    const made = await opened({ memory: { links: 'all' } });
-    made.host.calls.neighbourhood[0]?.resolve(settledAt(LINKED, 1_000));
-    await settle();
-    made.host.calls.neighbourhood[1]?.resolve(settledAt(LINKED, 1_000));
-    await settle();
-    const reads = made.host.calls.neighbourhood.length;
-
-    made.bindings.feed(settledAt(changePage([nodeChange('modified', instant(1_300), 'widgets', 'w1', '', CHECKOUT)]), 1_300));
-    made.bindings.feed(settledAt(changePage([nodeChange('modified', instant(1_400), 'widgets', 'w1', '', CHECKOUT)]), 1_400));
-
-    expect(made.host.calls.neighbourhood).toHaveLength(reads + 1);
-  });
-});

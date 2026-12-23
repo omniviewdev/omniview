@@ -423,7 +423,7 @@ export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, r
 export const CHOSE_RINGS = { projection: { layout: 'rings' }, queryProjection: { layout: 'rings' } };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly explain?: HistoryPort['explain'] } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory; readonly explain?: HistoryPort['explain']; readonly authority?: GraphModelDeps['authority'] } = {}) {
   const host = createGraphDouble();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
@@ -440,6 +440,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
     history: options.explain === undefined ? host.reads : { ...host.reads, explain: options.explain },
+    ...(options.authority === undefined ? {} : { authority: options.authority }),
     kinds: kinds.port,
     connections: connections.source,
     recorded: recorded.source,
