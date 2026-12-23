@@ -29,6 +29,11 @@ const (
 // entryWords are the words of an entry as a search matches them, made when the entry object is made.
 type entryWords struct {
 	title, name field
+	// plugin, kindType and categories are the plugin id, the type id and the categories folded, as a filter is.
+	plugin, kindType string
+	categories       []string
+	// unlistable says that the ids of the entry alone are past the budget of a row.
+	unlistable bool
 	// aliases are the kind, each short name and each plural of the kind, one name each.
 	aliases []field
 	// keywords is one text of all of them, and context the summary, the categories, the plugin id and the type id: the
@@ -246,6 +251,13 @@ func wordsOfEntry(e *Entry) entryWords {
 	out := entryWords{
 		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
 		all: all, terms: terms, each: make([]uint64, len(terms)), letters: 0,
+		plugin: textfold.Fold(e.Plugin), kindType: "", categories: nil, unlistable: neverFits(e),
+	}
+	if r := e.Resource; r != nil {
+		out.kindType = textfold.Fold(r.Type)
+		for _, category := range r.Categories {
+			out.categories = append(out.categories, textfold.Fold(category))
+		}
 	}
 	for i, term := range terms {
 		out.each[i] = letters(term)
@@ -275,12 +287,18 @@ func cutRunesOf(s string, limit int) string {
 	return s
 }
 
+// sentenceEnds are the marks that end a sentence or a part of it, which no free word ends with.
+const sentenceEnds = ".,?!"
+
 // addWords adds the words of one free atom of a query: folded, split at white space unless it was quoted, without the
 // stop words, each cut to its bound, until there are as many as a query may have. The atom is cut to the bound of a query
 // before any of it is folded.
 func addWords(words []string, value string, quoted bool) []string {
 	value = cutRunesOf(value, maxQueryRunes)
 	add := func(word string) {
+		if !quoted {
+			word = strings.TrimRight(word, sentenceEnds)
+		}
 		// The word is folded before it is counted: a letter and its mark are one rune, and folding can make two of one.
 		word = cutRunesOf(textfold.Fold(word), maxQueryWordRunes)
 		if quoted {

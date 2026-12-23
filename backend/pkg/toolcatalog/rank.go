@@ -37,20 +37,24 @@ const (
 const arity = 2
 
 // ranking is what the entries are ranked for: the words of a query, the hint, the ids used lately, newest first, and how
-// many of the best hits to keep.
+// many of the best hits to keep. first are the connections that the query asks for or the caller looks at, which a hit
+// lists before the others.
 type ranking struct {
 	words  []string
 	hint   Hint
 	recent []string
+	first  []string
 	keep   int
 	// compared, where set, is told how many one-edit comparisons the typos of the query cost.
 	compared *int
 }
 
-// hit is one entry that a query finds, with the connections the view left of it.
+// hit is one entry that a query finds, with how many connections the view left of it and those of them that a row can
+// list.
 type hit struct {
 	entry       *Entry
 	connections []string
+	count       int
 	matched     int
 	score       int
 	recent      int
@@ -104,25 +108,41 @@ func (q ranking) scored(entry *Entry, connections []string, found matches) hit {
 		recent = len(q.recent)
 	}
 	return hit{
-		entry: entry, connections: nil, matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
+		entry: entry, connections: nil, count: len(connections), matched: bits.OnesCount16(found.words), score: found.score * lift / percent, recent: recent,
 	}
 }
 
 // keptHits is a heap of the best hits offered to it, the worst of them at its root.
 type keptHits []hit
 
+// listed appends to into the connections of a hit that a row can list: those of first that it has, then the others.
+func listed(into, connections, first []string) []string {
+	for _, wanted := range first {
+		if len(into) < maxRowConnections && slices.Contains(connections, wanted) && !slices.Contains(into, wanted) {
+			into = append(into, wanted)
+		}
+	}
+	for _, connection := range connections {
+		if len(into) == maxRowConnections {
+			break
+		}
+		if !slices.Contains(first, connection) {
+			into = append(into, connection)
+		}
+	}
+	return into
+}
+
 // offer keeps found where it is among the best keep. connections are the view's, which may use them again: a hit that is
-// kept holds a copy, in the storage of the one it replaces.
-func (k *keptHits) offer(found hit, connections []string, keep int) {
+// kept holds a copy of those a row can list, in the storage of the one it replaces.
+func (k *keptHits) offer(found hit, connections, first []string, keep int) {
 	switch {
 	case len(*k) < keep:
-		found.connections = slices.Clone(connections)
+		found.connections = listed(make([]string, 0, min(len(connections), maxRowConnections)), connections, first)
 		*k = append(*k, found)
 		up(*k, len(*k)-1)
 	case len(*k) > 0 && compareHits(found, (*k)[0]) < 0:
-		reused := (*k)[0].connections[:0]
-		reused = append(reused, connections...)
-		found.connections = reused
+		found.connections = listed((*k)[0].connections[:0], connections, first)
 		(*k)[0] = found
 		down(*k, 0)
 	}
@@ -146,11 +166,11 @@ func (t *tally) add(q *ranking, entry *Entry, connections []string, found matche
 	scored := q.scored(entry, connections, found)
 	if found.named {
 		t.total++
-		t.named.offer(scored, connections, q.keep)
+		t.named.offer(scored, connections, q.first, q.keep)
 		return
 	}
 	t.counted[scored.matched]++
-	t.rest.offer(scored, connections, q.keep)
+	t.rest.offer(scored, connections, q.first, q.keep)
 }
 
 // best is the best hits, in order, and how many hits there are.

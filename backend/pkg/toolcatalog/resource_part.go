@@ -145,46 +145,78 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 }
 
 // selectionStamp is the hold and the marks that a selection was made under, and what it proves
-// (Snapshot.ResourcesComplete and Snapshot.ResourcesReading).
+// (Snapshot.ResourcesHost and Snapshot.ResourcesByPlugin).
 type selectionStamp struct {
-	hold, marks       uint64
-	complete, reading bool
+	hold, marks uint64
+	host        Proof
+	plugins     map[string]Proof
 }
 
-// proveLocked says whether the resource entries over inventory are all there is, and whether more is still to be read.
-// It is the one proof of both, and what it does not prove is incomplete: a hold runs, the inventory was read in full, every
-// running plugin with connections answered for them, every connected one was read since it connected and was marked, its
-// catalog is a whole one, and every type of it is proven. Reading is what waiting can bring: not a type past the types
-// whose actions are read, nor what was refused. publish and mu are held.
-func (b *Builder) proveLocked(inventory Inventory, names map[string]string) (bool, bool) {
+// routeProofLocked is the proof of one connection of a plugin. publish and mu are held.
+func (b *Builder) routeProofLocked(route resourceRoute) Proof {
+	state := b.fill.routes[route]
+	if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen {
+		return Proof{Complete: false, Reading: true}
+	}
+	proof := Proof{Complete: !state.partial, Reading: false}
+	for _, t := range state.types {
+		proof = proof.and(Proof{Complete: t.proven(), Reading: t.pending})
+	}
+	return proof
+}
+
+// proofInto writes what the selection proves into a snapshot that is not published yet.
+func (s *selectionStamp) proofInto(snapshot *Snapshot) {
+	all := s.host
+	for _, proof := range s.plugins {
+		all = all.and(proof)
+	}
+	snapshot.ResourcesComplete, snapshot.ResourcesReading = all.Complete, all.Reading
+	snapshot.ResourcesHost, snapshot.ResourcesByPlugin = s.host, s.plugins
+}
+
+// proves says that snapshot holds what the selection proves already.
+func (s *selectionStamp) proves(snapshot *Snapshot) bool {
+	return s.host == snapshot.ResourcesHost && maps.Equal(s.plugins, snapshot.ResourcesByPlugin)
+}
+
+// proveLocked says whether the resource entries over inventory are all there is, and whether more is still to be read:
+// for the host, and for each plugin of which not all is. It is the one proof of both, and what it does not prove is
+// incomplete: a hold runs, the inventory was read in full, every running plugin with connections answered for them, every
+// connected one was read since it connected and was marked, its catalog is a whole one, and every type of it is proven.
+// Reading is what waiting can bring: not a type past the types whose actions are read, nor what was refused. publish and
+// mu are held.
+func (b *Builder) proveLocked(inventory Inventory, names map[string]string) (Proof, map[string]Proof) {
 	if b.holds == 0 {
-		return false, false
+		return Proof{Complete: false, Reading: false}, nil
 	}
 	if b.fill.hold != b.holdEpoch || inventory.Unread || names == nil {
-		return false, true
+		return Proof{Complete: false, Reading: true}, nil
 	}
-	complete, reading := inventory.Complete, !inventory.Complete
+	var plugins map[string]Proof
+	prove := func(plugin string, proof Proof) {
+		if proof == (Proof{Complete: true, Reading: false}) {
+			return
+		}
+		if plugins == nil {
+			plugins = make(map[string]Proof)
+		}
+		if held, ok := plugins[plugin]; ok {
+			proof = proof.and(held)
+		}
+		plugins[plugin] = proof
+	}
 	for _, plugin := range inventory.Unanswered {
 		if _, running := names[plugin]; running {
-			complete, reading = false, true
+			prove(plugin, Proof{Complete: false, Reading: true})
 		}
 	}
 	for plugin := range names {
 		for _, connection := range inventory.Connected[plugin] {
-			route := resourceRoute{plugin, connection}
-			state := b.fill.routes[route]
-			if state == nil || state.lost || b.fill.failed[route] || b.markOf(route) > state.seen {
-				complete, reading = false, true
-				continue
-			}
-			complete = complete && !state.partial
-			for _, t := range state.types {
-				complete = complete && t.proven()
-				reading = reading || t.pending
-			}
+			prove(plugin, b.routeProofLocked(resourceRoute{plugin, connection}))
 		}
 	}
-	return complete, reading
+	return Proof{Complete: inventory.Complete, Reading: !inventory.Complete}, plugins
 }
 
 // proven says that nothing of the type's actions is missing without being counted: they were all read, it declares none, or
@@ -197,8 +229,9 @@ func (t *typeState) proven() bool {
 func (b *Builder) completenessMoved() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	complete, reading := b.proveLocked(confirmedOnly(b.inventory, b.confirmed), b.names)
-	return complete != b.snapshot.ResourcesComplete || reading != b.snapshot.ResourcesReading
+	var now selectionStamp
+	now.host, now.plugins = b.proveLocked(confirmedOnly(b.inventory, b.confirmed), b.names)
+	return !now.proves(&b.snapshot)
 }
 
 // selectionInput reads under one hold of mu what a selection is made under: its stamp, whether what the fill holds is of
@@ -207,8 +240,8 @@ func (b *Builder) completenessMoved() bool {
 func (b *Builder) selectionInput(inventory Inventory, names map[string]string, routes map[string][]resourceRoute) (selectionStamp, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, complete: false, reading: false}
-	stamp.complete, stamp.reading = b.proveLocked(inventory, names)
+	stamp := selectionStamp{hold: b.holdEpoch, marks: b.markSeq, host: Proof{Complete: false, Reading: false}, plugins: nil}
+	stamp.host, stamp.plugins = b.proveLocked(inventory, names)
 	if b.holds == 0 || b.fill.hold != b.holdEpoch {
 		return stamp, false
 	}

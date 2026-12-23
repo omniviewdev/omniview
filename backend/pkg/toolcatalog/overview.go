@@ -21,6 +21,9 @@ type Overview struct {
 	Effects  map[sdkaction.Effect]int `json:"effects"`
 	Kinds    []OverviewKind           `json:"kinds"`
 	Complete bool                     `json:"complete"`
+	Reading  bool                     `json:"reading"`
+	// Cut says that plugins or kinds were left out to keep the overview in its budget.
+	Cut bool `json:"cut"`
 }
 
 type OverviewPlugin struct {
@@ -34,9 +37,11 @@ type OverviewKind struct {
 }
 
 // overviewOf counts the visible entries of s by plugin, lane, effect and resource kind, within its budget.
-func overviewOf(s *Snapshot, view View) *Overview {
+func overviewOf(s *Snapshot, view View, sees PluginRule) *Overview {
+	proof := s.proof(sees)
 	out := &Overview{
-		Plugins: nil, Lanes: make(map[Lane]int), Effects: make(map[sdkaction.Effect]int), Kinds: nil, Complete: s.ResourcesComplete,
+		Plugins: []OverviewPlugin{}, Lanes: make(map[Lane]int), Effects: make(map[sdkaction.Effect]int), Kinds: []OverviewKind{},
+		Complete: false, Reading: proof.Reading, Cut: false,
 	}
 	plugins := map[string]bool{}
 	kinds := map[string]int{}
@@ -44,8 +49,9 @@ func overviewOf(s *Snapshot, view View) *Overview {
 		if _, visible := view(entry); !visible {
 			continue
 		}
-		if s.Omitted[entry.Plugin] > 0 {
-			out.Complete = false
+		if entry.words.unlistable {
+			proof.Complete = false
+			continue
 		}
 		plugins[entry.Plugin] = true
 		out.Lanes[entry.Lane]++
@@ -54,24 +60,43 @@ func overviewOf(s *Snapshot, view View) *Overview {
 			kinds[entry.Resource.Kind]++
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(plugins)) {
-		out.Plugins = append(out.Plugins, OverviewPlugin{ID: id, Name: cmp.Or(s.Plugins[id], id)})
-	}
+	counted := make([]OverviewKind, 0, len(kinds))
 	for kind, entries := range kinds {
-		out.Kinds = append(out.Kinds, OverviewKind{Kind: kind, Entries: entries})
+		counted = append(counted, OverviewKind{Kind: kind, Entries: entries})
 	}
-	slices.SortFunc(out.Kinds, func(a, b OverviewKind) int {
+	slices.SortFunc(counted, func(a, b OverviewKind) int {
 		return cmp.Or(cmp.Compare(b.Entries, a.Entries), cmp.Compare(a.Kind, b.Kind))
 	})
-	out.Kinds = out.Kinds[:min(len(out.Kinds), maxOverviewKinds)]
-	// The kinds go first, then plugins from the end.
+	// The size is taken with what is longest for Complete and Cut, then added to item by item. Plugins are listed before
+	// kinds, so that the kinds are what goes first.
 	var encoded bytes.Buffer
-	for rowSize(&encoded, out) > maxOverviewBytes && len(out.Kinds)+len(out.Plugins) > 0 {
-		if len(out.Kinds) > 0 {
-			out.Kinds = out.Kinds[:len(out.Kinds)-1]
-		} else {
-			out.Plugins = out.Plugins[:len(out.Plugins)-1]
+	used := rowSize(&encoded, out)
+	fits := func(item any, first bool) bool {
+		size := rowSize(&encoded, item)
+		if !first {
+			size += len(",")
 		}
+		if used+size > maxOverviewBytes {
+			return false
+		}
+		used += size
+		return true
 	}
+	for _, id := range slices.Sorted(maps.Keys(plugins)) {
+		plugin := OverviewPlugin{ID: id, Name: cmp.Or(s.Plugins[id], id)}
+		if !fits(plugin, len(out.Plugins) == 0) {
+			out.Cut, proof.Complete = true, false
+			break
+		}
+		out.Plugins = append(out.Plugins, plugin)
+	}
+	for _, kind := range counted[:min(len(counted), maxOverviewKinds)] {
+		if len(out.Plugins) < len(plugins) || !fits(kind, len(out.Kinds) == 0) {
+			out.Cut = true
+			break
+		}
+		out.Kinds = append(out.Kinds, kind)
+	}
+	out.Complete = proof.Complete
 	return out
 }

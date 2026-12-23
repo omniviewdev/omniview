@@ -19,8 +19,8 @@ const (
 
 func formatCursor(offset int, mark string) string { return strconv.Itoa(offset) + "." + mark }
 
-// parseCursor is the offset and the mark of a cursor. The offset counts no more hits than an index can hold, so that a
-// forged one costs no more than a long walk.
+// parseCursor is the offset and the mark of a cursor, each in the one form that a search writes. The offset counts no
+// more hits than an index can hold, so that a forged one costs no more than a long walk.
 func parseCursor(cursor string) (int, string, error) {
 	if cursor == "" {
 		return 0, "", nil
@@ -30,7 +30,8 @@ func parseCursor(cursor string) (int, string, error) {
 	}
 	digits, mark, found := strings.Cut(cursor, ".")
 	offset, err := strconv.Atoi(digits)
-	if !found || err != nil || offset <= 0 || offset > maxEntries || len(mark) != hex.EncodedLen(cursorMarkBytes) {
+	if !found || err != nil || offset <= 0 || offset > maxEntries || strconv.Itoa(offset) != digits ||
+		len(mark) != hex.EncodedLen(cursorMarkBytes) || strings.Trim(mark, "0123456789abcdef") != "" {
 		return 0, "", ErrCursor
 	}
 	return offset, mark, nil

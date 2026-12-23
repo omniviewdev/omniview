@@ -3,7 +3,6 @@ package toolcatalog
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"unicode/utf8"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -42,6 +41,16 @@ func rowSize(out *bytes.Buffer, v any) int {
 	return out.Len() - 1
 }
 
+// neverFits says that no row of e is within its budget with its ids whole, which are never cut: it is then not listed,
+// and the answer says that more may be.
+func neverFits(e *Entry) bool {
+	var out bytes.Buffer
+	return rowSize(&out, &Row{
+		ID: e.ID, Title: "", Summary: "", Plugin: e.Plugin, Kind: "", Effect: e.Effect, Connections: []string{},
+		ConnectionCount: maxEntryConnections, ConnectionCountAtLeast: false, NeedsConnection: false, ActionsUnlisted: false,
+	}) > maxRowBytes
+}
+
 // rowOf is the row of a hit. Its connections are those that the view left of the entry, never the entry's own.
 func rowOf(found *hit) Row {
 	entry := found.entry
@@ -52,9 +61,9 @@ func rowOf(found *hit) Row {
 	}
 	return Row{
 		ID: entry.ID, Title: entry.Title, Summary: entry.Summary, Plugin: entry.Plugin, Kind: kind, Effect: entry.Effect,
-		Connections:     slices.Clone(found.connections[:min(len(found.connections), maxRowConnections)]),
-		ConnectionCount: len(found.connections), ConnectionCountAtLeast: entry.MoreConnections > 0,
-		NeedsConnection: len(found.connections) > 1, ActionsUnlisted: unlisted,
+		Connections:     append([]string{}, found.connections...),
+		ConnectionCount: found.count, ConnectionCountAtLeast: entry.MoreConnections > 0,
+		NeedsConnection: found.count > 1, ActionsUnlisted: unlisted,
 	}
 }
 
@@ -63,8 +72,9 @@ func shorten(text string, over int) string {
 	return cutRunes(text, max(utf8.RuneCountInString(text)-max(over/utf8.UTFMax, 1), 0))
 }
 
-// fit cuts a row to its budget and returns its size: the summary first, then the title, then connection ids, whose count
-// stays, then the kind. The id is never cut.
+// fit cuts a row to its budget and returns its size: connection ids first, whose count stays, down to one, then the
+// summary, the title, the kind and the last connection id. No id is ever cut, and what is left then fits every entry that
+// is listed.
 func (r *Row) fit(out *bytes.Buffer) int {
 	for {
 		size := rowSize(out, r)
@@ -72,14 +82,16 @@ func (r *Row) fit(out *bytes.Buffer) int {
 		switch {
 		case over <= 0:
 			return size
+		case len(r.Connections) > 1:
+			r.Connections = r.Connections[:len(r.Connections)-1]
 		case r.Summary != "":
 			r.Summary = shorten(r.Summary, over)
 		case r.Title != "":
 			r.Title = shorten(r.Title, over)
-		case len(r.Connections) > 0:
-			r.Connections = r.Connections[:len(r.Connections)-1]
 		case r.Kind != "":
 			r.Kind = shorten(r.Kind, over)
+		case len(r.Connections) > 0:
+			r.Connections = r.Connections[:0]
 		default:
 			return size
 		}
@@ -93,7 +105,7 @@ func page(hits []hit, limit int) []Row {
 	if limit > defaultRows {
 		budget = largePageBytes
 	}
-	var rows []Row
+	rows := make([]Row, 0, min(len(hits), limit))
 	var out bytes.Buffer
 	// The brackets of the list, and a comma before every row but the first.
 	used := len("[]")

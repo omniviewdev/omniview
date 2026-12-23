@@ -106,6 +106,7 @@ func TestAKeptHitHoldsItsOwnConnections(t *testing.T) {
 		require.Len(t, hits, keep)
 		for _, found := range hits {
 			assert.Equal(t, found.entry.Connections, found.connections, "%s with %d kept", found.entry.ID, keep)
+			assert.Equal(t, len(found.entry.Connections), found.count)
 		}
 	}
 }

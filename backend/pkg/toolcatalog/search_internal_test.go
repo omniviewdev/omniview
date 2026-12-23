@@ -15,13 +15,15 @@ import (
 
 func snapshotOf(entries ...*Entry) Snapshot {
 	slices.SortFunc(entries, func(a, b *Entry) int { return strings.Compare(a.ID, b.ID) })
-	return Snapshot{Entries: entries, ResourcesComplete: true, Plugins: map[string]string{"fixture-plugin": "Fixture", "other": "Other"}}
+	return Snapshot{Entries: entries, ResourcesComplete: true, ResourcesHost: Proof{Complete: true}, Plugins: map[string]string{"fixture-plugin": "Fixture", "other": "Other"}}
 }
+
+func everyPlugin(string) bool { return true }
 
 // search is a search that must succeed, with a view that hides nothing.
 func search(t *testing.T, s Snapshot, q Query) Result {
 	t.Helper()
-	result, err := Search(s, all, q)
+	result, err := Search(s, all, everyPlugin, q)
 	require.NoError(t, err)
 	return result
 }
@@ -130,13 +132,18 @@ func TestRefusedQueries(t *testing.T) {
 		"a control character":     {Query{Text: "sec\x00ret"}, ErrQuerySyntax},
 		"not UTF-8":               {Query{Text: "sec\xffret"}, ErrQuerySyntax},
 		"a control in a filter":   {Query{Plugin: "a\x1bb"}, ErrQuerySyntax},
-		"an unknown effect":       {Query{Text: "effect:secret"}, ErrQueryValue},
-		"an unknown lane":         {Query{Text: "lane:secret"}, ErrQueryValue},
+		"an unknown effect":       {Query{Text: "effect:secret"}, ErrQueryEffect},
+		"an unknown lane":         {Query{Text: "lane:secret"}, ErrQueryLane},
 		"an empty value":          {Query{Text: "kind:"}, ErrQueryValue},
 		"an empty exclusion":      {Query{Text: `-""`}, ErrQueryValue},
-		"an unknown effect given": {Query{Effects: []sdkaction.Effect{"secret"}}, ErrQueryValue},
-		"too many effects":        {Query{Effects: make([]sdkaction.Effect, 9)}, ErrQueryValue},
-		"an unknown lane given":   {Query{Lane: "secret"}, ErrQueryValue},
+		"an unknown effect given": {Query{Effects: []sdkaction.Effect{"secret"}}, ErrQueryEffect},
+		"too many effects":        {Query{Effects: make([]sdkaction.Effect, 9)}, ErrQueryEffect},
+		"an unknown lane given":   {Query{Lane: "secret"}, ErrQueryLane},
+		"a huge lane":             {Query{Lane: Lane(strings.Repeat("A", 1_000_000))}, ErrQueryTooLong},
+		"a huge effect":           {Query{Effects: []sdkaction.Effect{sdkaction.Effect(strings.Repeat("A", 1_000_000))}}, ErrQueryTooLong},
+		"a plus before an offset": {Query{Text: "widget", Cursor: "+1.0123456789abcdef0123456789abcdef"}, ErrCursor},
+		"a padded offset":         {Query{Text: "widget", Cursor: "01.0123456789abcdef0123456789abcdef"}, ErrCursor},
+		"a mark that is not hex":  {Query{Text: "widget", Cursor: "1.0123456789abcdef0123456789abcdeZ"}, ErrCursor},
 		"a cursor of no search":   {Query{Text: "widget", Cursor: "secret"}, ErrCursor},
 		"a huge offset":           {Query{Text: "widget", Cursor: "999999999999.0123456789abcdef0123456789abcdef"}, ErrCursor},
 		"a negative offset":       {Query{Text: "widget", Cursor: "-1.0123456789abcdef0123456789abcdef"}, ErrCursor},
@@ -144,13 +151,15 @@ func TestRefusedQueries(t *testing.T) {
 		"a cursor with no query":  {Query{Cursor: "1.0123456789abcdef0123456789abcdef"}, ErrCursor},
 	} {
 		t.Run(name, func(t *testing.T) {
-			result, err := Search(snapshot, all, one.query)
+			result, err := Search(snapshot, all, everyPlugin, one.query)
 			require.ErrorIs(t, err, one.want)
 			assert.Equal(t, one.want.Error(), err.Error())
 			assert.Zero(t, result)
 		})
 	}
-	_, err := Search(snapshot, nil, Query{Text: "widget"})
+	_, err := Search(snapshot, nil, everyPlugin, Query{Text: "widget"})
+	require.ErrorIs(t, err, ErrNoView)
+	_, err = Search(snapshot, all, nil, Query{Text: "widget"})
 	require.ErrorIs(t, err, ErrNoView)
 }
 
@@ -262,11 +271,11 @@ func TestTheCursorEndsWhereWhatItPassedMoved(t *testing.T) {
 	hidden := widget("w000", "other", sdkaction.EffectRead, "c1")
 	view := func(e *Entry) ([]string, bool) { return e.Connections, e.Plugin != "other" }
 	query := Query{Text: "widget"}
-	first, err := Search(snapshotOf(slices.Clone(entries)...), view, query)
+	first, err := Search(snapshotOf(slices.Clone(entries)...), view, everyPlugin, query)
 	require.NoError(t, err)
 	query.Cursor = first.Cursor
 	next := func(changed []*Entry, q Query) error {
-		_, refused := Search(snapshotOf(changed...), view, q)
+		_, refused := Search(snapshotOf(changed...), view, everyPlugin, q)
 		return refused
 	}
 	require.NoError(t, next(slices.Clone(entries), query))
@@ -286,10 +295,11 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	hidden := widget("b", "other", sdkaction.EffectDestructive, "blocked")
 	snapshot := snapshotOf(shown, hidden)
 	snapshot.Omitted = map[string]int{"other": 5}
+	sees := func(plugin string) bool { return plugin != "other" }
 	view := func(e *Entry) ([]string, bool) {
 		return slices.DeleteFunc(slices.Clone(e.Connections), func(c string) bool { return c == "blocked" }), e != hidden
 	}
-	result, err := Search(snapshot, view, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
+	result, err := Search(snapshot, view, sees, Query{Text: "widget", Hint: Hint{Connection: "blocked"}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, rowIDs(result))
 	assert.Equal(t, 1, result.Total)
@@ -297,10 +307,10 @@ func TestSearchShowsOnlyWhatTheViewAllows(t *testing.T) {
 	assert.Equal(t, 1, result.Rows[0].ConnectionCount)
 	assert.False(t, result.Rows[0].NeedsConnection)
 	assert.True(t, result.Complete, "what a hidden plugin left out says nothing")
-	result, err = Search(snapshot, view, Query{Text: "conn:blocked"})
+	result, err = Search(snapshot, view, sees, Query{Text: "conn:blocked"})
 	require.NoError(t, err)
 	assert.Zero(t, result.Total)
-	overview, err := Search(snapshot, view, Query{})
+	overview, err := Search(snapshot, view, sees, Query{})
 	require.NoError(t, err)
 	require.NotNil(t, overview.Overview)
 	assert.Equal(t, []OverviewPlugin{{ID: "fixture-plugin", Name: "Fixture"}}, overview.Overview.Plugins)
@@ -319,19 +329,20 @@ func TestComplete(t *testing.T) {
 		want    bool
 	}{
 		"all read":                 {func(*Snapshot) {}, Query{Text: "widget"}, true},
-		"still reading":            {func(s *Snapshot) { s.ResourcesComplete = false }, Query{Text: "widget"}, false},
+		"still reading":            {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{Text: "widget"}, false},
 		"a shown plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"fixture-plugin": 1} }, Query{Text: "nothing"}, false},
 		"another plugin left out":  {func(s *Snapshot) { s.Omitted = map[string]int{"other": 1} }, Query{Text: "widget"}, true},
 		"a connection filter":      {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "conn:c1"}, false},
 		"the connection argument":  {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Connection: "c1"}, false},
 		"no connection filter":     {func(s *Snapshot) { s.Entries = append(s.Entries, more) }, Query{Text: "widget"}, true},
 		"the overview is complete": {func(*Snapshot) {}, Query{}, true},
-		"the overview is not":      {func(s *Snapshot) { s.ResourcesComplete = false }, Query{}, false},
+		"the overview is not":      {func(s *Snapshot) { s.ResourcesHost = Proof{Reading: true} }, Query{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			snapshot := snapshotOf(entry)
 			one.arrange(&snapshot)
-			result := search(t, snapshot, one.query)
+			result, err := Search(snapshot, all, func(plugin string) bool { return plugin != "other" }, one.query)
+			require.NoError(t, err)
 			assert.Equal(t, one.want, result.Complete)
 			if result.Overview != nil {
 				assert.Equal(t, one.want, result.Overview.Complete)
@@ -405,4 +416,174 @@ func TestSearchAsksNoSource(t *testing.T) {
 	source.mu.Lock()
 	defer source.mu.Unlock()
 	assert.Equal(t, reads, source.inventoryReads)
+}
+
+// What is not read of a plugin the caller may not see says nothing: not that the answer is incomplete, nor that asking
+// again would help.
+func TestCompletenessIsOfThePluginsTheCallerSees(t *testing.T) {
+	shown := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	sees := func(plugin string) bool { return plugin == "fixture-plugin" }
+	view := func(e *Entry) ([]string, bool) { return e.Connections, sees(e.Plugin) }
+	for name, one := range map[string]struct {
+		host              Proof
+		plugins           map[string]Proof
+		complete, reading bool
+	}{
+		"all read":                     {Proof{Complete: true}, nil, true, false},
+		"the host is reading":          {Proof{Reading: true}, nil, false, true},
+		"a hidden plugin is reading":   {Proof{Complete: true}, map[string]Proof{"other": {Reading: true}}, true, false},
+		"a hidden plugin was refused":  {Proof{Complete: true}, map[string]Proof{"other": {}}, true, false},
+		"a shown plugin is reading":    {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {Reading: true}}, false, true},
+		"a shown plugin was refused":   {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {}}, false, false},
+		"a shown plugin with no entry": {Proof{Complete: true}, map[string]Proof{"fixture-plugin": {}, "other": {Reading: true}}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshot := snapshotOf(shown)
+			snapshot.ResourcesHost, snapshot.ResourcesByPlugin = one.host, one.plugins
+			overall := one.host.Complete && len(one.plugins) == 0
+			snapshot.ResourcesComplete = overall
+			for _, query := range []Query{{Text: "widget"}, {}} {
+				result, err := Search(snapshot, view, sees, query)
+				require.NoError(t, err)
+				assert.Equal(t, one.complete, result.Complete, "complete")
+				assert.Equal(t, one.reading, result.Reading, "reading")
+				if result.Overview != nil {
+					assert.Equal(t, one.complete, result.Overview.Complete)
+					assert.Equal(t, one.reading, result.Overview.Reading)
+				}
+			}
+		})
+	}
+}
+
+// Connection ids are dropped before any word of the entry is, one of them staying: the one the query asks for or the
+// caller looks at.
+func TestConnectionIDsGoBeforeTheWords(t *testing.T) {
+	connections := make([]string, 8)
+	for i := range connections {
+		connections[i] = "arn:fixture:clusters:region:000000000000:cluster/number-" + strconv.Itoa(i)
+	}
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, connections...)
+	entry.Summary = "Reads one widget of a cluster."
+	snapshot := snapshotOf(entry)
+	row := search(t, snapshot, Query{Text: "widget"}).Rows[0]
+	assert.Equal(t, "Widget get", row.Title)
+	assert.Equal(t, entry.Summary, row.Summary)
+	assert.NotEmpty(t, row.Connections)
+	assert.Equal(t, 8, row.ConnectionCount)
+	for _, query := range []Query{
+		{Text: "conn:" + connections[7]}, {Text: "widget", Connection: connections[7]}, {Text: "widget", Hint: Hint{Connection: connections[7]}},
+	} {
+		row = search(t, snapshot, query).Rows[0]
+		require.NotEmpty(t, row.Connections)
+		assert.Equal(t, connections[7], row.Connections[0])
+	}
+}
+
+// What can never fit a row, its ids being what they are, is not listed, and the answer says that more may be.
+func TestAnEntryThatNoRowHoldsIsNotListed(t *testing.T) {
+	long := made(&Entry{ID: strings.Repeat("i", 273), Plugin: strings.Repeat("p", 63), Lane: LaneOp, Title: "Widget",
+		Effect: sdkaction.EffectDestructive})
+	quoted := made(&Entry{ID: strings.Repeat(`"`, 256), Plugin: "p", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead})
+	fits := made(&Entry{ID: strings.Repeat("i", 200), Plugin: "fixture-plugin", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead,
+		Summary: strings.Repeat("s", 160)})
+	for _, query := range []Query{{Text: "widget"}, {}} {
+		result := search(t, snapshotOf(long, quoted, fits), query)
+		assert.False(t, result.Complete)
+		if result.Overview != nil {
+			assert.Equal(t, 1, result.Overview.Lanes[LaneOp])
+			continue
+		}
+		assert.Equal(t, []string{fits.ID}, rowIDs(result))
+		assert.Equal(t, 1, result.Total)
+		for _, row := range result.Rows {
+			assert.LessOrEqual(t, rowBytes(t, row), 512)
+		}
+	}
+}
+
+// Stored and asked are folded alike.
+func TestFiltersFoldBothSides(t *testing.T) {
+	entry := made(&Entry{ID: "a", Plugin: "Stra\u00dfe-plugin", Lane: LaneOp, Title: "Stra\u00dfe", Effect: sdkaction.EffectRead,
+		Resource: &ResourceFacet{Type: "x:Stra\u00dfe", Kind: "Gizmo", Categories: []string{"Ma\u00dfe"}}})
+	snapshot := snapshotOf(entry)
+	for text, want := range map[string]int{
+		"type gizmo": 1, "kind:x:Stra\u00dfe": 1, "kind:x:STRASSE": 1, "plugin:Stra\u00dfe-plugin": 1, "category:Ma\u00dfe": 1,
+		"category:MASSE": 1, "gizmo -kind:x:Stra\u00dfe": 0, "gizmo -Stra\u00dfe": 0, "gizmo -category:ma\u00dfe": 0,
+	} {
+		assert.Equal(t, want, search(t, snapshot, Query{Text: text}).Total, text)
+	}
+}
+
+func TestAWordLosesThePunctuationThatEndsIt(t *testing.T) {
+	entry := widget("a", "fixture-plugin", sdkaction.EffectRead, "c1")
+	snapshot := snapshotOf(entry)
+	for _, text := range []string{"wd.", "widget?", "widget!", "widget,", "kind:widget -gadget."} {
+		assert.Equal(t, 1, search(t, snapshot, Query{Text: text}).Total, text)
+	}
+	assert.Zero(t, search(t, snapshot, Query{Text: "kind:widget -widget."}).Total)
+}
+
+// Twenty rows is the most a page has, also where the bytes would hold more, and only 32 recent ids are looked at.
+func TestTheBoundsOfRowsAndRecentIDs(t *testing.T) {
+	var entries []*Entry
+	for i := range 60 {
+		entries = append(entries, made(&Entry{ID: "w" + strconv.Itoa(100+i), Plugin: "p", Lane: LaneOp, Title: "W", Name: "w",
+			Effect: sdkaction.EffectRead}))
+	}
+	snapshot := snapshotOf(entries...)
+	assert.Len(t, search(t, snapshot, Query{Text: "w", Limit: 100}).Rows, 20)
+	recent := make([]string, 33)
+	for i := range recent {
+		recent[i] = "none"
+	}
+	recent[31], recent[32] = "w158", "w159"
+	assert.Equal(t, "w158", search(t, snapshot, Query{Text: "w", Recent: recent}).Rows[0].ID)
+	recent[31] = "none"
+	assert.Equal(t, "w100", search(t, snapshot, Query{Text: "w", Recent: recent}).Rows[0].ID)
+}
+
+// Lists are empty and not absent.
+func TestNothingFoundIsAnEmptyList(t *testing.T) {
+	snapshot := snapshotOf(widget("a", "fixture-plugin", sdkaction.EffectRead))
+	result := search(t, snapshot, Query{Text: "nothing"})
+	encoded, err := json.Marshal(result.Rows)
+	require.NoError(t, err)
+	assert.Equal(t, "[]", string(encoded))
+	empty := search(t, Snapshot{}, Query{})
+	encoded, err = json.Marshal(empty.Overview)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "null")
+}
+
+// An overview that leaves plugins out says so, and does not claim to be complete.
+func TestAnOverviewThatIsCutSaysSo(t *testing.T) {
+	snapshot := Snapshot{Plugins: map[string]string{}, ResourcesComplete: true, ResourcesHost: Proof{Complete: true}}
+	for i := range 512 {
+		plugin := "plugin-" + strconv.Itoa(1000+i)
+		snapshot.Plugins[plugin] = "Name"
+		snapshot.Entries = append(snapshot.Entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead}))
+	}
+	result := search(t, snapshot, Query{})
+	require.NotNil(t, result.Overview)
+	assert.Less(t, len(result.Overview.Plugins), 512)
+	assert.True(t, result.Overview.Cut)
+	assert.False(t, result.Complete)
+	encoded, err := json.Marshal(result.Overview)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(encoded), 4096)
+}
+
+// A hit holds no more of its connections than a row can list, however many the entry has and however far the page is.
+func TestAHitKeepsFiveConnectionsAndTheirCount(t *testing.T) {
+	connections := make([]string, 100)
+	for i := range connections {
+		connections[i] = "c" + strconv.Itoa(i)
+	}
+	entry := kindEntry("a", "Widget", "Widget")
+	entry.Connections = connections
+	hits, _ := rank([]*Entry{entry}, all, ranking{words: []string{"widget"}, keep: 8})
+	require.Len(t, hits, 1)
+	assert.Len(t, hits[0].connections, 5)
+	assert.Equal(t, 100, hits[0].count)
 }

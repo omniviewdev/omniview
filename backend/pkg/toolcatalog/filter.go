@@ -62,27 +62,26 @@ func (p *parsedQuery) empty() bool {
 
 // add admits one value of a key.
 func (p *parsedQuery) add(key filterKey, value string, negated, argument bool) error {
-	switch key {
-	case keyKind, keyCategory:
+	if key != keyConnection {
 		value = textfold.Fold(value)
-	case keyEffect:
-		value = textfold.Fold(value)
-		switch sdkaction.Effect(value) {
-		case sdkaction.EffectRead, sdkaction.EffectWrite, sdkaction.EffectDestructive, sdkaction.EffectOpenUI:
-		default:
-			return ErrQueryValue
-		}
-	case keyLane:
-		value = textfold.Fold(value)
-		switch Lane(value) {
-		case LaneOp, LaneAction, LaneConnectionAction, LanePluginAction, LaneHost:
-		default:
-			return ErrQueryValue
-		}
-	case keyNone, keyPlugin, keyConnection, keyCount:
 	}
 	if value == "" {
 		return ErrQueryValue
+	}
+	switch key {
+	case keyEffect:
+		switch sdkaction.Effect(value) {
+		case sdkaction.EffectRead, sdkaction.EffectWrite, sdkaction.EffectDestructive, sdkaction.EffectOpenUI:
+		default:
+			return ErrQueryEffect
+		}
+	case keyLane:
+		switch Lane(value) {
+		case LaneOp, LaneAction, LaneConnectionAction, LanePluginAction, LaneHost:
+		default:
+			return ErrQueryLane
+		}
+	case keyNone, keyPlugin, keyConnection, keyKind, keyCategory, keyCount:
 	}
 	p.filters = append(p.filters, filter{key: key, value: value, negated: negated, argument: argument})
 	return nil
@@ -91,7 +90,16 @@ func (p *parsedQuery) add(key filterKey, value string, negated, argument bool) e
 // parseQuery reads the text and the arguments of a query, each bounded before any of it is read.
 func parseQuery(q *Query) (parsedQuery, error) {
 	var out parsedQuery
-	if err := bounded(q.Text, q.Plugin, q.Connection, q.Kind); err != nil {
+	// The arguments that are texts: the text, the plugin, the connection, the kind and the lane, and each effect.
+	const maxEffects, textArguments = 8, 5
+	if len(q.Effects) > maxEffects {
+		return out, ErrQueryEffect
+	}
+	texts := append(make([]string, 0, maxEffects+textArguments), q.Text, q.Plugin, q.Connection, q.Kind, string(q.Lane))
+	for _, effect := range q.Effects {
+		texts = append(texts, string(effect))
+	}
+	if err := bounded(texts...); err != nil {
 		return out, err
 	}
 	if err := out.readText(q.Text); err != nil {
@@ -118,7 +126,11 @@ func (p *parsedQuery) readText(text string) error {
 				return err
 			}
 		case atom.Negated:
-			word := cutRunesOf(textfold.Fold(strings.Join(strings.Fields(atom.Value), " ")), maxQueryWordRunes)
+			value := atom.Value
+			if !atom.Quoted {
+				value = strings.TrimRight(value, sentenceEnds)
+			}
+			word := cutRunesOf(textfold.Fold(strings.Join(strings.Fields(value), " ")), maxQueryWordRunes)
 			if word == "" {
 				return ErrQueryValue
 			}
@@ -142,16 +154,26 @@ func (p *parsedQuery) readArguments(q *Query) error {
 			return err
 		}
 	}
-	const maxEffects = 8
-	if len(q.Effects) > maxEffects {
-		return ErrQueryValue
-	}
 	for _, effect := range q.Effects {
 		if err := p.add(keyEffect, string(effect), false, true); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// wanted are the connections that the query asks for and then the one the caller looks at.
+func (p *parsedQuery) wanted(hint Hint) []string {
+	var out []string
+	for i := range p.filters {
+		if f := &p.filters[i]; f.key == keyConnection && !f.negated {
+			out = append(out, f.value)
+		}
+	}
+	if hint.Connection != "" {
+		out = append(out, hint.Connection)
+	}
+	return out
 }
 
 func (p *parsedQuery) filtersConnections() bool {
@@ -163,19 +185,18 @@ func (p *parsedQuery) filtersConnections() bool {
 func (f *filter) matches(entry *Entry, connections []string) bool {
 	switch f.key {
 	case keyPlugin:
-		return strings.EqualFold(entry.Plugin, f.value)
+		return entry.words.plugin == f.value
 	case keyConnection:
 		return slices.Contains(connections, f.value)
 	case keyKind:
-		return entry.Resource != nil && (strings.EqualFold(entry.Resource.Type, f.value) ||
+		return entry.Resource != nil && (entry.words.kindType == f.value ||
 			slices.ContainsFunc(entry.words.aliases, func(alias field) bool { return alias.text == f.value }))
 	case keyEffect:
 		return string(entry.Effect) == f.value
 	case keyLane:
 		return string(entry.Lane) == f.value
 	case keyCategory:
-		return entry.Resource != nil &&
-			slices.ContainsFunc(entry.Resource.Categories, func(category string) bool { return strings.EqualFold(category, f.value) })
+		return slices.Contains(entry.words.categories, f.value)
 	case keyNone, keyCount:
 	}
 	return false
