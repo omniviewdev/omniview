@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"unicode/utf8"
@@ -57,17 +56,13 @@ type extensionInstall struct {
 	// Native consumers can check the live asset without taking ownership of
 	// the digest from the renderer or pinning later bytes for an old load.
 	manifestDigest atomic.Pointer[[sha256.Size]byte]
-
-	// The rules of the points the host declares, applied to the manifest this load pinned. The pin is one manifest for the life of the load, so they are applied once.
-	bindingsOnce sync.Once
-	bindingsErr  error
 }
 
 func newExtensionInstall(id string, machine *lifecycle.PluginStateMachine, snapshot *devExtension, devSource string) *extensionInstall {
 	life, cancel := context.WithCancel(context.Background())
 	return &extensionInstall{
 		id: id, machine: machine, generation: rand.Text(), life: life, cancel: cancel, snapshot: snapshot, devSource: devSource,
-		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, bindingsOnce: sync.Once{}, bindingsErr: nil,
+		manifestDigest: atomic.Pointer[[sha256.Size]byte]{},
 	}
 }
 
@@ -292,12 +287,8 @@ func (s *extensionInstall) extensionSource(manifest []byte, err error) *pluginty
 	case err != nil || !utf8.Valid(manifest):
 		source.Error = "extensions.v2.json could not be read."
 	case s.pinManifest(sha256.Sum256(manifest)):
-		s.bindingsOnce.Do(func() { s.bindingsErr = extplace.CheckHostBindings(manifest) })
-		if s.bindingsErr != nil {
-			source.Error = s.bindingsErr.Error()
-		} else {
-			source.Manifest = string(manifest)
-		}
+		// What the window does not understand of it, it leaves out by parts: the host publishes it as it is.
+		source.Manifest = string(manifest)
 	default:
 		source.Error = "extensions.v2.json changed. Reload the plugin to publish it."
 	}

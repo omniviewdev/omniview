@@ -7,7 +7,7 @@ import "encoding/json/jsontext"
 // What Decode holds any manifest to, before it knows what a member is.
 const (
 	MaxBytes   = 262144
-	MaxDepth   = 7
+	MaxDepth   = 16
 	MaxItems   = 1024
 	MaxMembers = 64
 )

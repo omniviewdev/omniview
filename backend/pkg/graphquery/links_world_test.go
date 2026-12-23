@@ -74,8 +74,11 @@ type worldSource struct {
 	*links.Index
 	rules     []graphhistory.KeyLinkRule
 	sensitive map[string]bool
+	// needs names, for a rule, the connections whose declarations make it: it is answered for some connections only when all of them are asked about. A rule it does not name is made by any.
+	needs map[string][]access.Key
 
 	kinds    []LinkKind
+	declared []ConnectionDeclarations
 	mu       sync.Mutex
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
@@ -126,10 +129,23 @@ func (w *hubWorld) bears() []KeyBearing {
 
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
-// A world's rules are those of the connections that hold its resources: it has no declarations to leave out.
-func (s *worldSource) RulesFor([]access.Key) []graphhistory.KeyLinkRule { return s.rules }
+func (s *worldSource) RulesFor(of []access.Key) []graphhistory.KeyLinkRule {
+	return slices.DeleteFunc(slices.Clone(s.rules), func(rule graphhistory.KeyLinkRule) bool {
+		return slices.ContainsFunc(s.needs[rule.Name], func(key access.Key) bool { return !slices.Contains(of, key) })
+	})
+}
 
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
+
+func (s *worldSource) Declared(allowed []access.Key) []ConnectionDeclarations {
+	var out []ConnectionDeclarations
+	for _, one := range s.declared {
+		if slices.Contains(allowed, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
+			out = append(out, one)
+		}
+	}
+	return out
+}
 
 func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {
 	var kinds []KeyKind

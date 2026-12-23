@@ -1154,6 +1154,7 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RUnlock()
 	pm.addExtensionManifest(&info, install)
 	pm.addIcon(&info)
+	info.RefusedRequirements = pm.refusedRequirements(info.Metadata)
 	return info, nil
 }
 
@@ -1172,6 +1173,7 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	for i, install := range installs {
 		pm.addExtensionManifest(&plugins[i], install)
 		pm.addIcon(&plugins[i])
+		plugins[i].RefusedRequirements = pm.refusedRequirements(plugins[i].Metadata)
 	}
 	return plugins
 }

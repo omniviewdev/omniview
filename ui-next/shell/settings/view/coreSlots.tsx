@@ -7,6 +7,9 @@ import { GLASS_STYLE, MATERIAL_FIELDS, materialResetBlock, WINDOW_MATERIAL } fro
 import type { ScopeSession } from '../model/session';
 import { CustomizeThemes } from '../themes/CustomizeThemes';
 import { useFindMoreThemes } from '../useFindMoreThemes';
+import { hostAgentAccess } from '../agentAccessService';
+import type { AgentAccessClient } from '../model/agentAccess';
+import { AgentAccessSettings } from './AgentAccess';
 import { hostClearClient } from './clearClient';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
@@ -75,9 +78,10 @@ function useMaterialRules(fieldId: string): RowRules {
   return { disabledReason: solid };
 }
 
-/** The host's slots, with the views of plugins as `views` loads them (the window's own unless a test gives its own). */
-export function createHostSlots(views: PluginViews = pluginViews): SlotRegistry {
+/** The host's slots, with the views of plugins as `views` loads them and the policy for agents of `agents` (the window's own unless a test gives its own). */
+export function createHostSlots(views: PluginViews = pluginViews, agents: AgentAccessClient = hostAgentAccess): SlotRegistry {
   const slots = createSlotRegistry();
+  slots.registerPage({ id: 'host:agent-access', position: 'replace', render: ({ level }) => <AgentAccessSettings level={level} client={agents} /> });
   slots.registerPage({
     id: 'host:keymap',
     position: 'replace',

@@ -49,6 +49,7 @@ describe('the catalogue', () => {
       ] }],
       waiting: [],
       refusedSources: new Map(),
+      newer: new Map(),
       notRunning: [],
     });
     a.dispose();

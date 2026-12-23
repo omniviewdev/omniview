@@ -10,7 +10,7 @@ import { valid, type Selector } from './typeselect.js';
 type Test = Readonly<Record<string, unknown>>;
 
 /** A text of a condition that a person or a log may read: no control and no format character, which can make it read in another order than it is stored. */
-const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+export const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const word = (value: unknown, longest: number): value is string => typeof value === 'string' && value.length <= longest && value.trim() !== '' && !UNPRINTABLE.test(value);
 
 const only = (value: object, members: readonly string[]): string | undefined =>

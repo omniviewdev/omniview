@@ -53,6 +53,8 @@ func checkConditions(name string, placements []Entry, when []extmanifest.Compari
 		case test.Label != nil:
 			once, has, needs = "label:"+*test.Label, atResource, ofResource
 			err = checkLabel(where, test)
+		case test.Linked != nil && isHostType(*test.Linked):
+			return refuse(where, "a type of the plugin")
 		default:
 			continue
 		}

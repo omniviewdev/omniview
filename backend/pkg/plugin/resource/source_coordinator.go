@@ -357,7 +357,10 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if point != nil && !ok {
 		return fail(resourcev2.NewError("UNSUPPORTED", "The plugin has no source transport to read one record by its ID."))
 	}
-	descriptor, mode, err := admitSourceMode(catalog, target, updates, nativeSource || point != nil, point)
+	if point == nil && !nativeSource {
+		return fail(resourcev2.NewError("UNSUPPORTED", "The plugin cannot stream a list of "+target.Type+". Its resource provider must serve source sessions."))
+	}
+	descriptor, mode, err := admitSourceMode(catalog, target, updates, point)
 	if err != nil {
 		return fail(err)
 	}
@@ -371,9 +374,6 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	if representation.ID == "" {
 		return fail(resourcev2.NewError("RESET_REQUIRED", "Source representation is no longer available."))
 	}
-	if !nativeSource && point == nil {
-		opener = newLegacySourceOpener(provider, descriptor)
-	}
 	binding := sourceBinding{Representation: representation, Descriptor: descriptor, CatalogRevision: catalog.Revision, Epoch: admission.epoch, ObjectReads: objectReads}
 	if err = c.currentGeneration(opctx, pluginID, generation); err != nil {
 		return fail(err)
@@ -383,10 +383,10 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	return opener, generation, opctx, cleanup, mode, nil
 }
 
-// admitSourceMode admits the source of target in the catalog: with its updates when updates asks for them and the source can follow (follows), and as a snapshot
-// otherwise. A point read (point, the one record that the open names) is admitted as the plugin serves it (resourcev2.AdmitPointRead): the type's read by ID, and its
+// admitSourceMode admits the source of target in the catalog: with its updates when updates asks for them and the type has them, and as a snapshot otherwise.
+// A point read (point, the one record that the open names) is admitted as the plugin serves it (resourcev2.AdmitPointRead): the type's read by ID, and its
 // updates for a follow. It is never admitted, or read, as a list.
-func admitSourceMode(catalog resourcev2.Catalog, target resourcev2.ReadTarget, updates string, follows bool, point *resourcev2.ResourceAddress) (resourcev2.ResourceType, string, error) {
+func admitSourceMode(catalog resourcev2.Catalog, target resourcev2.ReadTarget, updates string, point *resourcev2.ResourceAddress) (resourcev2.ResourceType, string, error) {
 	admit := func(mode string) (resourcev2.ResourceType, error) {
 		if point != nil {
 			var request resourcev2.SourceOpenRequest
@@ -398,7 +398,7 @@ func admitSourceMode(catalog resourcev2.Catalog, target resourcev2.ReadTarget, u
 		}
 		return resourcev2.AdmitCatalogOperation(catalog, resourcev2.EnumerateRequest{Target: target, PageSize: 0, Cursor: nil})
 	}
-	if updates != "none" && follows {
+	if updates != "none" {
 		if descriptor, err := admit(resourcev2.SourceModeSnapshotAndUpdates); err == nil {
 			return descriptor, resourcev2.SourceModeSnapshotAndUpdates, nil
 		}

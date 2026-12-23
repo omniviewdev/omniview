@@ -156,6 +156,8 @@ export type ExtensionCatalogue = {
   readonly waiting: readonly CatalogueEntry[];
   /** The plugins whose manifest could not be used, with the host's sentence. */
   readonly refusedSources: ReadonlyMap<string, string>;
+  /** The plugins made in part for a later Omniview, each with the places of its manifest that were left out. */
+  readonly newer: ReadonlyMap<string, string>;
   /** The installed plugins that could publish extensions and are not running, each with the sentence that says why. */
   readonly notRunning: readonly NotRunning[];
 };
@@ -165,6 +167,8 @@ export type ExtensionRefusals = {
   readonly refusedSources: ReadonlyMap<string, string>;
   /** The offers built against another definition than their owner's, in the order of the catalogue. An offer that a person turned off is not a problem, and is not among them. */
   readonly refusedOffers: readonly CatalogueEntry[];
+  /** The plugins in development that are loaded in part, with what was left out and why. */
+  readonly newer: ReadonlyMap<string, string>;
 };
 
 /** A decoded contributor's backend catalog lifetime, independent of ordinary page readiness. */
@@ -226,6 +230,9 @@ const OFFER_OFF = 'Turned off on the Extensions page.';
 const ALL_OFF = 'All extensions are turned off.';
 /** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
 const said = (text: string): string => line(text, 256);
+const refusalOf = (source: Source): string | undefined => source.refusal;
+// The reader of a later manifest made these words, of plain names and positions; what was wrong at each place is for the author of a plugin in development.
+const leftOutOf = ({ prepared, row }: Source): string | undefined => prepared?.newer?.left(row.dev);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
 
 /**
@@ -668,7 +675,7 @@ export class ExtensionAuthority {
   /** What is wrong with what plugins offer, from the index of sources and edges alone: no point is materialized and no placement is read. The Problems tool reads this, so that it costs nothing while nobody opens the Extensions page. */
   refusals(): ExtensionRefusals {
     if (this.#refusals?.revision !== this.#revision) {
-      this.#refusals = { revision: this.#revision, value: { refusedSources: this.#refusedSources(), refusedOffers: this.#refusedOffers() } };
+      this.#refusals = { revision: this.#revision, value: { refusedSources: this.#perSource(refusalOf), refusedOffers: this.#refusedOffers(), newer: this.#perSource((source) => (source.row.dev ? leftOutOf(source) : undefined)) } };
     }
 
     return this.#refusals.value;
@@ -735,8 +742,12 @@ export class ExtensionAuthority {
 
   /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
   absence(id: string): string | undefined {
-    const refusal = this.#sources.get(id)?.refusal;
-    return refusal === undefined ? [...this.#notRunning, ...this.#notRead].find((plugin) => plugin.id === id)?.sentence : `Its extension manifest was refused: ${refusal}`;
+    const source = this.#sources.get(id);
+    if (source?.refusal !== undefined) {
+      return `Its extension manifest was refused: ${source.refusal}`;
+    }
+
+    return source?.prepared?.newer ? `Needs a newer Omniview. ${leftOutOf(source)!}` : [...this.#notRunning, ...this.#notRead].find((plugin) => plugin.id === id)?.sentence;
   }
 
   /**
@@ -1714,16 +1725,17 @@ export class ExtensionAuthority {
       };
   }
 
-  #refusedSources(): ReadonlyMap<string, string> {
-    const refused = new Map<string, string>();
+  /** What is said of each plugin that `of` says something of, in the order of the ids. */
+  #perSource(of: (source: Source) => string | undefined): ReadonlyMap<string, string> {
+    const said = new Map<string, string>();
     for (const id of [...this.#sources.keys()].sort()) {
-      const { refusal } = this.#sources.get(id)!;
-      if (refusal !== undefined) {
-        refused.set(id, refusal);
+      const sentence = of(this.#sources.get(id)!);
+      if (sentence !== undefined) {
+        said.set(id, sentence);
       }
     }
 
-    return refused;
+    return said;
   }
 
   #refusedOffers(): readonly CatalogueEntry[] {
@@ -1837,13 +1849,21 @@ export class ExtensionAuthority {
       for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
         const off = this.#off(name);
-        waiting.push(off === undefined
-          ? this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${owner ? nameOf(owner) : ownerId} to declare ${point.slice(ownerId.length + 1)}.`, { problem: `It is waiting for the owner to declare ${point.slice(ownerId.length + 1)}.` })
-          : this.#entry(point, name, peer, 'off', off));
+        if (off !== undefined) {
+          waiting.push(this.#entry(point, name, peer, 'off', off));
+          continue;
+        }
+
+        const local = point.slice(ownerId.length + 1);
+        const ownerName = owner ? nameOf(owner) : ownerId;
+        const lost = owner?.prepared?.newer?.points.has(point);
+        const what = lost ? `a newer Omniview to read ${local} of ${ownerName}` : `${ownerName} to declare ${local}`;
+        const problem = `It is waiting for ${lost ? what : `the owner to declare ${local}`}.`;
+        waiting.push(this.#entry(point, name, peer, 'waiting', `${nameOf(peer.source)} › ${said(peer.edge.offer.label)} is waiting for ${what}.`, { problem }));
       }
     }
 
-    return { points, waiting, refusedSources: this.#refusedSources(), notRunning: this.#notRunning };
+    return { points, waiting, refusedSources: this.#perSource(refusalOf), newer: this.#perSource(leftOutOf), notRunning: this.#notRunning };
   }
 
   #retire(demand: Demand, abort: AbortController[]): void {

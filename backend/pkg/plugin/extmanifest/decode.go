@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"regexp"
 	"strconv"
 	"unicode/utf16"
 )
@@ -27,6 +28,14 @@ func (e *Error) Error() string {
 
 // rootPath is the path of the manifest itself.
 const rootPath = "root"
+
+// maxPlainName is the length of the longest name a path shows.
+const maxPlainName = 128
+
+var plainName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+
+// itemDepth is how many containers a point, an offer or a binding is in: the manifest and its list.
+const itemDepth = 2
 
 type kind uint8
 
@@ -91,15 +100,8 @@ func objectShape(members map[string]*shape) *shape {
 // Decode reads a manifest. It bounds the bytes, then walks the tokens, holding depth, counts, members, types and string lengths to the shape before anything
 // is built of them; only then is the manifest decoded into its structs. Every refusal is an *Error.
 func Decode(data []byte) (*Manifest, error) {
-	if len(data) > MaxBytes {
-		return nil, &Error{Path: rootPath, Expected: "at most 256 KiB"}
-	}
-	walk := walker{decoder: jsontext.NewDecoder(bytes.NewReader(data))}
-	if err := walk.value(manifestShape, rootPath, 0); err != nil {
+	if err := walkWhole(data, manifestShape); err != nil {
 		return nil, err
-	}
-	if _, err := walk.decoder.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, &Error{Path: rootPath, Expected: "one JSON value and nothing after it"}
 	}
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
@@ -108,9 +110,61 @@ func Decode(data []byte) (*Manifest, error) {
 	return &manifest, nil
 }
 
+// Grammar holds a document to what any manifest is held to before anything is known of what its members are: its bytes, its depth and counts, JSON in UTF-8 and no name written twice.
+func Grammar(data []byte) error {
+	return walkWhole(data, plainShape(kindAny))
+}
+
+// Item reads one point, offer or binding of a document that Grammar holds. An *Error names the first member of it that this host does not read, by its path within the
+// item, which is empty for the item itself. The path holds the name of a member that the shape does not know: the list of what was left out names it.
+func Item[T Point | Offer | Binding](data jsontext.Value) (*T, *Error) {
+	var item T
+	var want *shape
+	switch any(&item).(type) {
+	case *Point:
+		want = pointShape
+	case *Offer:
+		want = offerShape
+	case *Binding:
+		want = bindingShape
+	}
+	walk := walker{decoder: jsontext.NewDecoder(bytes.NewReader(data)), named: true}
+	if err := walk.value(want, rootPath, itemDepth); err != nil {
+		var refused *Error
+		if !errors.As(err, &refused) {
+			refused = &Error{Path: rootPath, Expected: "a manifest of the schema"}
+		}
+		if refused.Path == rootPath {
+			refused.Path = ""
+		}
+		return nil, refused
+	}
+	if err := json.Unmarshal(data, &item, json.RejectUnknownMembers(true)); err != nil {
+		return nil, &Error{Path: "", Expected: "a manifest of the schema"}
+	}
+	return &item, nil
+}
+
+// walkWhole holds a whole document to a shape, and to being one value.
+func walkWhole(data []byte, want *shape) error {
+	if len(data) > MaxBytes {
+		return &Error{Path: rootPath, Expected: "at most 256 KiB"}
+	}
+	walk := walker{decoder: jsontext.NewDecoder(bytes.NewReader(data)), named: false}
+	if err := walk.value(want, rootPath, 0); err != nil {
+		return err
+	}
+	if _, err := walk.decoder.ReadToken(); !errors.Is(err, io.EOF) {
+		return &Error{Path: rootPath, Expected: "one JSON value and nothing after it"}
+	}
+	return nil
+}
+
 // walker reads a manifest token by token. The decoder refuses what is not JSON, a name written twice and text that is not Unicode.
 type walker struct {
 	decoder *jsontext.Decoder
+	// named says that the path of a member the shape does not know ends in its name.
+	named bool
 }
 
 // token answers the next token. The decoder's own error quotes the text, so it is not passed on.
@@ -158,7 +212,7 @@ func (w walker) object(want *shape, path string, depth int) error {
 			return &Error{Path: path, Expected: "at most " + strconv.Itoa(MaxMembers) + " members"}
 		}
 		name := token.String()
-		member, at, err := memberOf(want, path, name)
+		member, at, err := memberOf(want, path, name, w.positionOf(count))
 		if err != nil {
 			return err
 		}
@@ -170,8 +224,8 @@ func (w walker) object(want *shape, path string, depth int) error {
 	return err
 }
 
-// memberOf is what the member of an object may be, and its path. A path holds only names the schema gives.
-func memberOf(want *shape, path, name string) (*shape, string, error) {
+// memberOf is what the member of an object may be, and its path. A path holds only names the schema gives; where unknown is given, it also ends in an unknown member's name, or in unknown where that name is no plain id.
+func memberOf(want *shape, path, name, unknown string) (*shape, string, error) {
 	if name == "__proto__" || name == "constructor" || name == "prototype" {
 		return nil, "", &Error{Path: path, Expected: "a safe member name"}
 	}
@@ -186,13 +240,38 @@ func memberOf(want *shape, path, name string) (*shape, string, error) {
 		return want, path, nil
 	}
 	member, known := want.members[name]
-	if !known {
-		return nil, "", &Error{Path: path, Expected: "no other member"}
+	if known {
+		return member, join(path, name), nil
 	}
+	at := path
+	if unknown != "" {
+		// A name is the plugin's own text: a path shows one that is a plain id, and else the member's position.
+		if !plain(name) {
+			name = unknown
+		}
+		at = join(path, name)
+	}
+	return nil, "", &Error{Path: at, Expected: "no other member"}
+}
+
+// positionOf is how a path names the member at a position whose name it may not show; empty where unknown members are not named.
+func (w walker) positionOf(position int) string {
+	if !w.named {
+		return ""
+	}
+	return "#" + strconv.Itoa(position)
+}
+
+func join(path, name string) string {
 	if path == rootPath {
-		return member, name, nil
+		return name
 	}
-	return member, path + "." + name, nil
+	return path + "." + name
+}
+
+// plain reports whether a name is an id that a sentence may print as it was written, as the window's decoder has it (isExtensionIdSegment).
+func plain(name string) bool {
+	return len(name) <= maxPlainName && plainName.MatchString(name) && name != "__proto__" && name != "constructor" && name != "prototype"
 }
 
 // array reads the items of an array that has begun.

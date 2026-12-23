@@ -325,35 +325,27 @@ func TestAManifestThatIsNotUTF8IsNotPublished(t *testing.T) {
 
 	// Nothing was pinned for the load: the file made right is read, and held to the rules of the host.
 	require.NoError(t, pm.pluginsRoot.WriteFile("raw/assets/extensions.v2.json", []byte(item("Cost")), 0644))
-	require.Equal(t, `Extension manifest order of offer "cost": expected a whole number from 0 to 100`, listedPlugin(t, pm, "raw").Extension.Error)
+	require.Equal(t, item("Cost"), listedPlugin(t, pm, "raw").Extension.Manifest)
 }
 
-// A manifest that offers to the points the host declares against the rules of the catalogue is published as the sentence that says so, as one that is too large is: the
-// window refuses the source with it and decodes nothing. The digest it pinned stays pinned, so other bytes under the same load are no manifest either.
-func TestAManifestThatOffersWronglyToTheHostIsPublishedAsItsSentence(t *testing.T) {
+// What the host's rules or a later host would make of a part of a manifest is the window's to leave out: the manifest is published as it is. The digest it pinned stays
+// pinned, so other bytes under the same load are no manifest.
+func TestAManifestWithPartsTheHostDoesNotTakeIsPublishedAsItIs(t *testing.T) {
 	pm := newTestManager(t)
-	item := func(id, more string) string {
-		return `{"schemaVersion":2,"id":"` + id + `","points":[],"offers":[{"id":"cost","kind":"item","label":"Cost","protocol":"host/status-item@1","requests":["plugin"]` + more +
+	item := func(more string) string {
+		return `{"schemaVersion":2,"id":"later","points":[],"offers":[{"id":"cost","kind":"item","label":"Cost","protocol":"host/status-item@1","requests":["plugin"]` + more +
 			`}],"bindings":[{"offer":"cost","target":"host/status-bar"}]}`
 	}
-	for id, manifest := range map[string]string{"good": item("good", `,"order":10`), "bad": item("bad", `,"order":101`)} {
-		_, err := pm.InstallPluginFromPath(extensionPackage(t, id, manifest))
-		require.NoError(t, err)
-	}
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "later", item(`,"order":101,"badge":1`)))
+	require.NoError(t, err)
 
-	good := listedPlugin(t, pm, "good")
-	require.NotNil(t, good.Extension)
-	require.Empty(t, good.Extension.Error)
-	require.Equal(t, item("good", `,"order":10`), good.Extension.Manifest)
+	listed := listedPlugin(t, pm, "later")
+	require.NotNil(t, listed.Extension)
+	require.Empty(t, listed.Extension.Error)
+	require.Equal(t, item(`,"order":101,"badge":1`), listed.Extension.Manifest)
 
-	bad := listedPlugin(t, pm, "bad")
-	require.NotNil(t, bad.Extension)
-	require.NotEmpty(t, bad.Extension.Generation)
-	require.Empty(t, bad.Extension.Manifest)
-	require.Equal(t, `Extension manifest order of offer "cost": expected a whole number from 0 to 100`, bad.Extension.Error)
-
-	require.NoError(t, pm.pluginsRoot.WriteFile("bad/assets/extensions.v2.json", []byte(item("bad", "")), 0644))
-	changed := listedPlugin(t, pm, "bad")
+	require.NoError(t, pm.pluginsRoot.WriteFile("later/assets/extensions.v2.json", []byte(item("")), 0644))
+	changed := listedPlugin(t, pm, "later")
 	require.NotNil(t, changed.Extension)
 	require.Empty(t, changed.Extension.Manifest)
 	require.Equal(t, "extensions.v2.json changed. Reload the plugin to publish it.", changed.Extension.Error)

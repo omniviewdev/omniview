@@ -49,6 +49,9 @@ type ConnectionPolicy struct {
 	// AllowedOver are the former ids of the connection whose rows were blocked when the person allowed it (idView). A block of
 	// a former id that is not among them wins over the allowance until the person chooses again.
 	AllowedOver []string `json:"allowedOver,omitempty"`
+	// NoneAnswered are the former ids of the connection whose preset none the person lifted here (idView). A None set on one
+	// of them after it stopped being None counts again.
+	NoneAnswered []string `json:"noneAnswered,omitempty"`
 	// BlockedFrom and NoneFrom are the ids whose rules made the app write a block, and the preset none, on this row
 	// (closedRows), so that the person can be told later, also when no connection claims the id any more. The person's own
 	// choice of the access clears the one, and of the preset the other.
@@ -925,8 +928,15 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 	// The preset is the person's own now.
 	row := c.connectionPolicies(scope)[scope.ConnectionID]
 	row.NoneFrom = ""
+	if name != "" {
+		row.NoneAnswered = nil
+	}
 	c.connectionPolicies(scope)[scope.ConnectionID] = row
-	if name != actions.PresetNone || scope.OwnerID != "" {
+	if scope.OwnerID != "" {
+		return nil
+	}
+	if name != actions.PresetNone {
+		c.forgetNoneAnswered(scope.PluginID, scope.ConnectionID)
 		return nil
 	}
 	// The preset none that the person chooses is written under the former ids too (closedRows), and the earlier release reads
@@ -937,6 +947,62 @@ func (c *Config) ApplyPreset(scope Scope, name string) error {
 		former.dropEnabled(func(enabled bool) bool { return enabled })
 	}
 	return nil
+}
+
+// AnswerInheritedNone lifts the preset none that a plugin's own connection inherits, and nothing else: the connection keeps,
+// or gets back, the empty preset, so that the global policy and everything else of the earlier rows hold as before, and it
+// remembers whose none was answered (NoneAnswered).
+func (c *Config) AnswerInheritedNone(pluginID, connectionID string) error {
+	scope := Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connectionID}
+	if err := scope.validate(); err != nil {
+		return err
+	}
+	row := c.connectionRow(scope)
+	// The app wrote this none, under the id that it names.
+	written := row.Preset == actions.PresetNone && row.NoneFrom != ""
+	if row.Preset != "" && !written {
+		return errNoInheritedNone
+	}
+	answered := slices.Clone(row.NoneAnswered)
+	if written {
+		answered = append(answered, row.NoneFrom)
+		row.Preset, row.NoneFrom = "", ""
+	}
+	for id, other := range c.Connections[pluginID] {
+		if other.Preset == actions.PresetNone && c.ids.standsFor(pluginID, id, connectionID) {
+			answered = append(answered, id)
+		}
+	}
+	slices.Sort(answered)
+	answered = slices.Compact(answered)
+	if !written && len(answered) == len(row.NoneAnswered) {
+		return errNoInheritedNone
+	}
+	row.NoneAnswered = answered
+	c.connectionPolicies(scope)[connectionID] = row
+	return nil
+}
+
+var errNoInheritedNone = errors.New("this connection inherits no preset None")
+
+// forgetNoneAnswered takes id, whose row stops being none, out of what every connection of the plugin has answered: a new
+// none under the id counts.
+func (c *Config) forgetNoneAnswered(pluginID, id string) {
+	rows := c.Connections[pluginID]
+	for connection, row := range rows {
+		if i := slices.Index(row.NoneAnswered, id); i >= 0 {
+			row.NoneAnswered = slices.Delete(slices.Clone(row.NoneAnswered), i, i+1)
+			rows[connection] = row
+		}
+	}
+}
+
+// answeredFor is row, saved under id, without the preset none that the person lifted on the connection of p.
+func (p ConnectionPolicy) answeredFor(id string, row ConnectionPolicy) ConnectionPolicy {
+	if row.Preset == actions.PresetNone && slices.Contains(p.NoneAnswered, id) {
+		row.Preset = ""
+	}
+	return row
 }
 
 // dropEnabled clears the enable overrides of p whose value drop says.

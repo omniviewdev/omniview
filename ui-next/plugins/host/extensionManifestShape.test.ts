@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeExtensionManifest, loadOutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
-import { isManifestShape, parseManifestJson } from '../../../packages/omniviewdev-runtime/src/ui/extensions/json';
+import { parseManifestJson } from '../../../packages/omniviewdev-runtime/src/ui/extensions/json';
+import { isManifestShape } from '../../../packages/omniviewdev-runtime/src/ui/extensions/newer';
 import type { RawManifest } from '../../../packages/omniviewdev-runtime/src/ui/extensions/manifest.gen';
 
 // `extensions.v2.schema.json` is the one place that says which members a manifest has, of which types and within which bounds. `scripts/gen-extension-manifest.mjs` writes the table of it that the window's decoder

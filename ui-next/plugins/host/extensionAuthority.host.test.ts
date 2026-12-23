@@ -58,7 +58,7 @@ describe('the host source', () => {
     a.dispose();
   });
 
-  it.each(hostEntries)('admits an item at $placement as active, with the sentence of an offer of any point when it is off, and refuses a source that offers its protocol elsewhere', async (entry) => {
+  it.each(hostEntries)('admits an item at $placement as active, with the sentence of an offer of any point when it is off, and leaves out a binding that offers its protocol elsewhere', async (entry) => {
     const a = new ExtensionAuthority();
     await a.replaceSources([peerAt(entry, 'peer', [{ id: 'cost' }])]);
     const listed = () => a.catalogue().points.find((candidate) => candidate.point === targetOf(entry))!.entries;
@@ -71,8 +71,7 @@ describe('the host source', () => {
     a.setSwitches(ON);
     const elsewhere = { ...peerAt(entry, 'stray', [{ id: 'cost' }]), manifest: peerAt(entry, 'stray', [{ id: 'cost' }]).manifest.replace(`"target":"${targetOf(entry)}"`, '"target":"owner/tabs"') };
     await a.replaceSources([peerAt(entry, 'peer', [{ id: 'cost' }]), elsewhere]);
-    expect([...a.catalogue().refusedSources.keys()]).toEqual(['stray']);
-    expect(a.catalogue().refusedSources.get('stray')).toBe(`Extension manifest target of the binding of offer "cost": expected ${targetOf(entry)}, the point of ${entry.hostPoint.protocol}`);
+    expect([...a.catalogue().newer]).toEqual([['stray', 'Left out: offers.cost.targets[0].target']]);
     a.dispose();
   });
 

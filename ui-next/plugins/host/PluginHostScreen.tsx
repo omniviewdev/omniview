@@ -31,6 +31,7 @@ import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
 import { type CrashNoticeHost } from './crashNotice';
 import { CrashNoticeBinding } from './hostCrashClient';
+import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
@@ -369,6 +370,7 @@ export function PluginHostScreen() {
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
                   crashNotices={crashNoticeHost}
+                  agentAccess={hostAgentAccess}
                   rail={rail}
                   devtools={devPlugins}
                 />

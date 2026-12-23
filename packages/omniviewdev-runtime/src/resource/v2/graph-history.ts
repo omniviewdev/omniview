@@ -685,8 +685,8 @@ export type GraphStatementRequest = {
   readonly links?: GraphLinkMode;
 };
 
-/** What the history of a connection holds. */
-export type GraphCatalogRequest = { readonly target: GraphTarget };
+/** What the history of a connection holds; with `type`, also which types can link to that type of it, which needs `target` to name the connection. */
+export type GraphCatalogRequest = { readonly target: GraphTarget; readonly type?: string };
 
 /**
  * A recorded resource, named the way the host names every resource, with the current authority of its connection.
@@ -1409,6 +1409,15 @@ export type GraphKeyKind = {
   readonly sensitive: boolean;
 };
 
+/** A type whose resources can link to those of the type asked about. `weak` means only a probable link joins them. */
+export type GraphLinkedType = { readonly pluginID: string; readonly type: string; readonly weak: boolean };
+
+/**
+ * What can link to a type, from what types declare and the rules that join keys, not from what is linked now. `notKnownYet` means some connection has not said what its types declare: the list may lack some, and may be empty. `unknownType`
+ * means the connection has no type of that name. A page of a plugin is told the plugin's own types alone.
+ */
+export type GraphLinkedTypes = { readonly state: 'listed' | 'notKnownYet' | 'unknownType'; readonly types: readonly GraphLinkedType[]; readonly truncated: boolean };
+
 export type GraphCatalogResult = {
   readonly types: readonly GraphCatalogEntry[];
   readonly relationships: readonly GraphCatalogEntry[];
@@ -1422,4 +1431,6 @@ export type GraphCatalogResult = {
    * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
    */
   readonly settled?: GraphHistoryInstant;
+  /** The answer to the request's `type`, for a window or the host. */
+  readonly linkedTypes?: GraphLinkedTypes;
 };

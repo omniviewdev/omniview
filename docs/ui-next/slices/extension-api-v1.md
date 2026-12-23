@@ -170,7 +170,7 @@ A selector is `{ provider, type }`: one provider, with no wildcard, and a type t
 
 The host answers none of these yet: an offer with one is drawn nowhere and the Extensions page lists it as waiting.
 
-**A host from before these tests** does not know them and refuses the whole `extensions.v2.json` of a plugin that uses one: all of its offers and points, and with the points the offers of other plugins at them. So a plugin that must still run on such a host uses none.
+**A later version.** A host never refuses an installed plugin for what it does not know. A manifest made for a later Omniview loads as far as this one understands it: a point, offer or binding with an unknown member, word or test is left out, with what depends on it, and the Extensions page lists its place as "Needs a newer Omniview". So a new test is not there on an older host, and the rest of your plugin is. Omniview 0.37 is the first release that reads `extensions.v2.json`. What a later version may add is in [the contract](../../contract/extensions.md).
 
 **Compatibility.** The SDK path `/v2` and the manifest's `schemaVersion: 2` are the contract generation; the protocol major (`id@1`) is the meaning. Input keys, optionality, result shapes, units and kind are immutable for a major: change one by publishing a new major and a new point if both must coexist. A contributor built against another definition of the same protocol ID than the owner now declares is refused for that one binding and no other, with a sentence that names both sides.
 

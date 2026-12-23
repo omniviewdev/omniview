@@ -173,6 +173,13 @@ type ConnectionPolicyView struct {
 	NoneFromClaimed    bool `json:"noneFromClaimed"`
 	// ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
 	ReasonsTold bool `json:"reasonsTold"`
+	// InheritedNone says that a saved rule of another id keeps the connection at the preset None, and AnyTool that agents
+	// get some tool on it all the same.
+	InheritedNone bool `json:"inheritedNone"`
+	AnyTool       bool `json:"anyTool"`
+	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
+	ServerOff bool `json:"serverOff"`
+	PluginOff bool `json:"pluginOff"`
 	// InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
 	// listed connection.
 	InheritedBlockedBy []string `json:"inheritedBlockedBy"`
@@ -597,6 +604,27 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 	})
 }
 
+// LiftInheritedNone takes away the preset none that a connection inherits from an earlier id, or that the app saved on it
+// for one, and leaves everything else as it is (AnswerInheritedNone). It can give agents more, so the person is asked.
+func (s *ServiceWrapper) LiftInheritedNone(ctx context.Context, pluginID, connectionID string) error {
+	scope := Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connectionID}
+	ctx, label, err := s.admitConnectionEdit(ctx, "connection-none-lift", scope)
+	if err != nil {
+		return err
+	}
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if liftErr := next.AnswerInheritedNone(pluginID, connectionID); liftErr != nil {
+			return settingsWithoutConfirmation(liftErr)
+		}
+		return settingsConfirmation("connection-none-lift", "Use the default preset again",
+			"Lifts the preset None that this connection has from an earlier id. Agents may then use the tools of the default preset on it, "+
+				"less what the earlier rule and your tool choices turn off, now and as the default changes.",
+			"Use the default", scope, map[string]string{
+				settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
+			}), nil
+	})
+}
+
 // SaveUserPreset stores the tools that are enabled in the global scope right
 // now under name and applies it.
 func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error {
@@ -1018,6 +1046,7 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	}
 	r.mu.Lock()
 	cfg := r.cfg.clone()
+	catalog := slices.Clone(r.catalog)
 	r.mu.Unlock()
 	person := s.personWindow(ctx)
 	name := r.shownPluginName
@@ -1030,13 +1059,21 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		seen[scope] = true
 		view := cfg.connectionView(scope, connectionName, name)
 		view.Gone, view.ReasonsTold = gone, person
-		if scope.OwnerID == "" && person {
-			cfg.tellSavedRules(&view, scope)
+		if person {
+			view.AnyTool = cfg.anyTool(scope, catalog)
+			if scope.OwnerID == "" {
+				cfg.tellSavedRules(&view, scope)
+			}
 		}
 		out = append(out, view)
 	}
 	for pluginID, connections := range all {
 		for _, connection := range connections {
+			// A connection that the policy has not read yet inherits every saved row under the view of before: it is listed
+			// once the view holds it (takeView tells the windows).
+			if cfg.unread(pluginID, connection.ID) {
+				continue
+			}
 			add(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}, connection.Name, false)
 		}
 	}

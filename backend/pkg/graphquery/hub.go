@@ -53,6 +53,8 @@ type options struct {
 	detail   Detail
 	// anchor is the target a read names as the root of what it reads, when the read takes an anchor (see [anchoredAt]).
 	anchor *Target
+	// typesOf is the plugin that the linked types of a catalog are kept to (see [LinkedTypesOf]).
+	typesOf string
 }
 
 // anchoredAt says that a read names its target as an anchor: the resource of another plugin that the UI of a plugin reads as the root of what it reads of its own plugin's connections (see

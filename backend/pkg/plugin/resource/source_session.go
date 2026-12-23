@@ -105,23 +105,22 @@ type sourceSession struct {
 	transientLedger    sourceTransientLedger
 	admission          *sourceMemberAdmission
 	admissionContext   context.Context
-	// Source receipt, legacy production and all session views each have a
-	// 256 MiB scratch pool (768 MiB combined per session), independent of
-	// retained/staging budgets and SDK in-flight wire limits.
-	legacyTransientLedger sourceTransientLedger
-	viewTransientLedger   sourceTransientLedger
-	viewScratch           map[string]*sourceWindowScratch // Guarded by viewTransientLedger.mu.
-	staging               map[string]sourceMember
-	stagingBytes          int
-	status                viewdata.HostSourceStatus
-	generation            string
-	sessionID             string
-	generationCancel      context.CancelFunc
-	stream                resourcev2.SourceStream
-	done                  chan struct{}
-	attempts              []time.Time
-	attemptParent         trace.SpanContext
-	autoReopening         bool
+	// Source receipt and all session views each have a 256 MiB scratch pool
+	// (512 MiB combined per session), independent of retained/staging budgets
+	// and SDK in-flight wire limits.
+	viewTransientLedger sourceTransientLedger
+	viewScratch         map[string]*sourceWindowScratch // Guarded by viewTransientLedger.mu.
+	staging             map[string]sourceMember
+	stagingBytes        int
+	status              viewdata.HostSourceStatus
+	generation          string
+	sessionID           string
+	generationCancel    context.CancelFunc
+	stream              resourcev2.SourceStream
+	done                chan struct{}
+	attempts            []time.Time
+	attemptParent       trace.SpanContext
+	autoReopening       bool
 	// visuals is the session's membership in the derived store (nil without one).
 	visuals *derived.Holder
 	// links binds its members' derived links to their target types' authorities.
@@ -443,7 +442,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		return
 	}
-	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
 	// The plugin is asked only as the last check of who reads the session, and of how its object is read, allows.
 	stream, made, err := s.admitOpen(ctx, request.Generation, func(admitted context.Context) (resourcev2.SourceStream, error) {
 		openCtx, openSpan := tracer.Start(admitted, telemetrykeys.SpanResourceSourceOpen)
@@ -565,11 +563,6 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			s.statusLocked("failed", resourcev2.NewError("RESOURCE_LIMIT", "Source frame transient exceeds host limits."))
 			s.unlockAdmitted()
 			return
-		}
-		// The legacy producer retains its page charge until this frame's
-		// reservation takes over. Close cancels the handoff on every early exit.
-		if legacy, ok := stream.(*legacySourceStream); ok {
-			legacy.ackFrame()
 		}
 		terminal, rebind := func() (bool, bool) {
 			defer s.transientLedger.release(frameBytes)

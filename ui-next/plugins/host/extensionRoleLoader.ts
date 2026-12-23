@@ -4,6 +4,7 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1, UI_RUNTIME_V2 } from '../loader/shared';
 import { EXTENSION_ROLE_IMPORTS_V1 } from '../loader/specifiers';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
+import { inPart } from './extensionContract';
 import type { LinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { ExtensionInput } from './extensionProjection';
 import { messageOf } from './extensionDiagnostics';
@@ -94,8 +95,14 @@ function registration(source: string, role: Role): Registration {
 /** Rollup emits both publish('name', fn) and publish({ name: fn }); the first returns fn for an inline initializer. */
 function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Record<string, unknown>>, names: readonly string[], check: () => void): Exports {
   const functions = new Map<string, Callable>();
+  const partial = inPart.has(names);
   let publishing = true;
   const add = (name: string, value: unknown) => {
+    // The code of what this version left out is never asked for.
+    if (publishing && partial && !names.includes(name)) {
+      return;
+    }
+
     if (!publishing || typeof value !== 'function' || functions.size >= names.length || functions.has(name)) {
       throw unavailable();
     }
