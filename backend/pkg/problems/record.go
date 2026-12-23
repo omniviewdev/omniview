@@ -74,7 +74,10 @@ type Record struct {
 	TypeNames [3]string
 	Labels    map[string]string
 	// EvidenceDigest tells the evidence of the record apart from another, without holding any of it.
-	EvidenceDigest      string
+	EvidenceDigest string
+	// Tie is what a snooze is held to, where that is not the severity, the sentence and the evidence. The list keeps
+	// none of it.
+	Tie                 string
 	FirstSeen, LastSeen time.Time
 	Count               int
 	State               State
@@ -234,6 +237,8 @@ func boundedLabels(m map[string]string, room int) map[string]string {
 
 // kept is a copy of r that holds nothing of its source's.
 func kept(r Record) Record {
+	// The fingerprint holds what the tie says.
+	r.Tie = ""
 	r.Labels = maps.Clone(r.Labels)
 	if part := r.Subject.Part; part != nil {
 		copied := *part

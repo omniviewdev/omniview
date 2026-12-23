@@ -87,6 +87,10 @@ func recent(clears []time.Time, now time.Time) []time.Time {
 
 // fingerprint is what a snooze holds of a record: its severity, its sentence and the digest of its evidence.
 func fingerprint(record *Record) string {
-	sum := sha256.Sum256([]byte(string(record.Severity) + "\x00" + record.Title + "\x00" + record.EvidenceDigest))
+	held := string(record.Severity) + "\x00" + record.Title + "\x00" + record.EvidenceDigest
+	if record.Tie != "" {
+		held = "tie\x00" + record.Tie
+	}
+	sum := sha256.Sum256([]byte(held))
 	return hex.EncodeToString(sum[:])
 }

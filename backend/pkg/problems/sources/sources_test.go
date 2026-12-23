@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,6 +73,12 @@ func read(t *testing.T) corpus {
 
 func (c corpus) name(plugin string) string { return cmp.Or(c.PluginNames[plugin], plugin) }
 
+// settle lets the pause after a change pass, and what it starts end.
+func settle() {
+	time.Sleep(200 * time.Millisecond)
+	synctest.Wait()
+}
+
 // rows are the records of the list as the corpus writes a row.
 func rows(t *testing.T, list *problems.Registry, sourceID func(problems.Record) string) []row {
 	t.Helper()
@@ -105,28 +115,50 @@ func list(t *testing.T) *problems.Registry {
 	return out
 }
 
-func pluginOf(record problems.Record) string {
-	return cmp.Or(record.Subject.Plugin, "host")
-}
+func pluginOf(record problems.Record) string { return cmp.Or(record.Subject.Plugin, "host") }
 
-// states is a host's list of connections that a test changes.
+// states is a host's connections that a test changes: what it lists, and what each plugin answers.
 type states struct {
 	mu    sync.Mutex
 	value map[string][]resource.ConnectionState
-	err   error
-	reads int
-	held  chan struct{}
+	fails map[string]bool
+	// held keeps a plugin from answering until it is closed, whatever the context of the read says.
+	held  map[string]chan struct{}
+	reads map[string]int
 }
 
-func (s *states) read(context.Context) (map[string][]resource.ConnectionState, error) {
+func hostOf(value map[string][]resource.ConnectionState) *states {
+	return &states{value: value, fails: map[string]bool{}, held: map[string]chan struct{}{}, reads: map[string]int{}}
+}
+
+func (s *states) listed() map[string][]string {
 	s.mu.Lock()
-	s.reads++
-	value, err, held := s.value, s.err, s.held
+	defer s.mu.Unlock()
+	out := map[string][]string{}
+	for plugin, held := range s.value {
+		ids := []string{}
+		for _, one := range held {
+			ids = append(ids, one.Connection.ID)
+		}
+		out[plugin] = ids
+	}
+	return out
+}
+
+func (s *states) read(_ context.Context, plugin string) ([]resource.ConnectionState, error) {
+	s.mu.Lock()
+	s.reads[plugin]++
+	held := s.held[plugin]
 	s.mu.Unlock()
 	if held != nil {
 		<-held
 	}
-	return value, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fails[plugin] {
+		return nil, errors.New("no answer")
+	}
+	return s.value[plugin], nil
 }
 
 func (s *states) set(change func()) {
@@ -142,13 +174,32 @@ func connection(id, readiness string) resource.ConnectionState {
 	return out
 }
 
-func connections(t *testing.T, r *problems.Registry, host *states) *sources.Connections {
+func connections(t *testing.T, r *problems.Registry, host *states, readAgain func()) *sources.Connections {
 	t.Helper()
 	source := sources.NewConnections(sources.ConnectionsConfig{
-		Registry: r, States: host.read, PluginName: func(id string) string { return id }, Read: nil,
+		Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id }, Read: readAgain,
 	})
 	t.Cleanup(source.Close)
-	synctest.Wait()
+	settle()
+	return source
+}
+
+func alerts(t *testing.T, r *problems.Registry, records func() []sdkactivity.Record) *sources.Alerts {
+	t.Helper()
+	source := sources.NewAlerts(sources.AlertsConfig{
+		Registry: r, PluginName: func(id string) string { return id },
+		ConnectionName: func(string, string) (string, bool) { return "", false }, Records: records,
+	})
+	t.Cleanup(source.Close)
+	settle()
+	return source
+}
+
+func linked(t *testing.T, r *problems.Registry, plugins func() []devtools.Plugin) *sources.Devtools {
+	t.Helper()
+	source := sources.NewDevtools(sources.DevtoolsConfig{Registry: r, Plugins: plugins})
+	t.Cleanup(source.Close)
+	settle()
 	return source
 }
 
@@ -158,12 +209,12 @@ func TestTheCorpusOfTheWindowsFunctions(t *testing.T) {
 	t.Run("connections", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r := list(t)
+			host := hostOf(c.Connections.States)
 			source := sources.NewConnections(sources.ConnectionsConfig{
-				Registry: r, PluginName: c.name, Read: nil,
-				States: func(context.Context) (map[string][]resource.ConnectionState, error) { return c.Connections.States, nil },
+				Registry: r, PluginName: c.name, Read: nil, Listed: host.listed, States: host.read,
 			})
 			defer source.Close()
-			synctest.Wait()
+			settle()
 			assert.Equal(t, ordered(c.Connections.Rows), ordered(rows(t, r, pluginOf)))
 		})
 	})
@@ -180,7 +231,7 @@ func TestTheCorpusOfTheWindowsFunctions(t *testing.T) {
 				},
 			})
 			defer source.Close()
-			synctest.Wait()
+			settle()
 			assert.Equal(t, ordered(c.Alerts.Rows), ordered(rows(t, r, pluginOf)))
 		})
 	})
@@ -188,9 +239,7 @@ func TestTheCorpusOfTheWindowsFunctions(t *testing.T) {
 	t.Run("devtools", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r := list(t)
-			source := sources.NewDevtools(sources.DevtoolsConfig{Registry: r, Plugins: func() []devtools.Plugin { return c.DevPlugins.Plugins }})
-			defer source.Close()
-			synctest.Wait()
+			linked(t, r, func() []devtools.Plugin { return c.DevPlugins.Plugins })
 			got := rows(t, r, func(record problems.Record) string { return record.Subject.Plugin })
 			keys := map[string]bool{}
 			for i := range got {
@@ -203,7 +252,6 @@ func TestTheCorpusOfTheWindowsFunctions(t *testing.T) {
 	})
 }
 
-// rowsByTitle are the states of the records by their titles.
 func stateOfTitles(r *problems.Registry) map[string]problems.State {
 	out := map[string]problems.State{}
 	for _, record := range r.Snapshot().Records {
@@ -214,9 +262,9 @@ func stateOfTitles(r *problems.Registry) map[string]problems.State {
 
 func TestAFailedStartAppearsAndGoesOnStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		host := &states{value: map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED"), connection("b", "FAILED")}}}
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED"), connection("b", "FAILED")}})
 		r := list(t)
-		source := connections(t, r, host)
+		source := connections(t, r, host, nil)
 		require.Len(t, stateOfTitles(r), 2)
 		name, known := source.Name("demo", "a")
 		require.True(t, known)
@@ -227,75 +275,117 @@ func TestAFailedStartAppearsAndGoesOnStop(t *testing.T) {
 			host.value = map[string][]resource.ConnectionState{"demo": {connection("a", "DISCONNECTED"), connection("b", "CONNECTED")}}
 		})
 		source.Changed()
-		synctest.Wait()
+		settle()
 
 		require.Equal(t, map[string]problems.State{"name b: Connection failed": problems.StateResolving}, stateOfTitles(r))
 
-		// One that is listed no more is gone.
+		// A plugin that is listed no more, as a stopped one, leaves nothing.
 		host.set(func() { host.value = map[string][]resource.ConnectionState{} })
 		source.Changed()
-		synctest.Wait()
+		settle()
 		require.Empty(t, stateOfTitles(r))
+		_, known = source.Name("demo", "a")
+		require.False(t, known)
 	})
 }
 
-func TestAReadThatFailsKeepsWhatWasSaid(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		host := &states{value: map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}}}
-		r := list(t)
-		source := connections(t, r, host)
+func TestAPluginThatCannotBeReadHoldsUpNoOtherAndIsReadAgain(t *testing.T) {
+	for name, fail := range map[string]func(host *states) (mend func()){
+		"errors": func(host *states) func() {
+			host.fails["bad"] = true
+			return func() { host.set(func() { host.fails["bad"] = false }) }
+		},
+		"hangs": func(host *states) func() {
+			held := make(chan struct{})
+			host.held["bad"] = held
+			return func() {
+				host.set(func() { delete(host.held, "bad") })
+				close(held)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := hostOf(map[string][]resource.ConnectionState{"bad": {connection("a", "FAILED"), connection("b", "FAILED")}, "good": {connection("g", "FAILED")}})
+				r := list(t)
+				source := connections(t, r, host, nil)
+				require.Len(t, stateOfTitles(r), 3)
 
-		host.set(func() { host.value, host.err = nil, errors.New("no answer") })
-		source.Changed()
+				var restore func()
+				host.set(func() {
+					restore = fail(host)
+					host.value["bad"] = host.value["bad"][:1]
+					host.value["good"] = []resource.ConnectionState{connection("g2", "FAILED")}
+				})
+				source.Changed()
+				settle()
+				// The healthy one is said at once.
+				require.Contains(t, stateOfTitles(r), "name g2: Connection failed")
+
+				time.Sleep(30 * time.Second)
+				synctest.Wait()
+				titles := stateOfTitles(r)
+				assert.Contains(t, titles, "Not checked: the connections of bad could not be read.")
+				assert.Contains(t, titles, "name a: Connection failed", "what is listed still stays")
+				assert.NotContains(t, titles, "name b: Connection failed", "what is listed no more leaves")
+
+				restore()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+				titles = stateOfTitles(r)
+				assert.NotContains(t, titles, "Not checked: the connections of bad could not be read.")
+				assert.Contains(t, titles, "name a: Connection failed")
+			})
+		})
+	}
+}
+
+func TestAPluginThatStaysUnreadableIsAskedEverMoreRarely(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"bad": {connection("a", "FAILED")}})
+		host.fails["bad"] = true
+		connections(t, list(t), host, nil)
+
+		time.Sleep(time.Hour)
 		synctest.Wait()
 
-		require.Equal(t, map[string]problems.State{"name a: Connection failed": problems.StateOpen}, stateOfTitles(r))
+		host.set(func() {
+			require.Greater(t, host.reads["bad"], 10)
+			require.Less(t, host.reads["bad"], 100)
+		})
 	})
 }
 
-func TestOneReadRunsAtATime(t *testing.T) {
+func TestManyChangesAreOneReadAfterAPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		held := make(chan struct{})
-		host := &states{held: held}
-		r := list(t)
-		source := connections(t, r, host)
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}})
+		source := connections(t, list(t), host, nil)
 
 		for range 100 {
 			source.Changed()
+			time.Sleep(time.Millisecond / 2)
 		}
-		synctest.Wait()
-		host.set(func() { require.Equal(t, 1, host.reads) })
-		host.set(func() { host.held = nil })
-		close(held)
-		synctest.Wait()
+		settle()
 
-		host.set(func() { require.Equal(t, 2, host.reads, "one more for all the changes made meanwhile") })
+		host.set(func() { require.LessOrEqual(t, host.reads["demo"], 3) })
 	})
 }
 
-func TestAPluginThatBlocksBlocksNoOtherSourceAndCloseReturns(t *testing.T) {
+func TestNothingIsPublishedAfterClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}})
 		held := make(chan struct{})
-		host := &states{held: held}
+		host.held["demo"] = held
 		r := list(t)
-		source := connections(t, r, host)
-		alerts := sources.NewAlerts(sources.AlertsConfig{
-			Registry: r, PluginName: func(id string) string { return id },
-			ConnectionName: func(string, string) (string, bool) { return "", false },
-			Records: func() []sdkactivity.Record {
-				return []sdkactivity.Record{alert("1", "firing", "Disk")}
-			},
-		})
-		defer alerts.Close()
-		synctest.Wait()
-		require.Len(t, stateOfTitles(r), 1)
+		source := connections(t, r, host, nil)
+		others := alerts(t, r, func() []sdkactivity.Record { return []sdkactivity.Record{alert("1", "firing", "Disk")} })
+		require.Len(t, stateOfTitles(r), 1, "a plugin that blocks blocks no other source")
+		others.Close()
 
 		source.Close()
-
-		// What the held read answers after the close is not published.
-		host.set(func() { host.value = map[string][]resource.ConnectionState{"demo": {connection("a", "FAILED")}} })
 		close(held)
-		synctest.Wait()
+		settle()
+
 		require.Len(t, stateOfTitles(r), 1)
 	})
 }
@@ -314,68 +404,192 @@ func TestAnAlertThatResolvesCoolsAndOneThatIsForgottenLeaves(t *testing.T) {
 		var mu sync.Mutex
 		records := []sdkactivity.Record{alert("1", "firing", "One"), alert("2", "firing", "Two")}
 		r := list(t)
-		source := sources.NewAlerts(sources.AlertsConfig{
-			Registry: r, PluginName: func(id string) string { return id },
-			ConnectionName: func(string, string) (string, bool) { return "", false },
-			Records: func() []sdkactivity.Record {
-				mu.Lock()
-				defer mu.Unlock()
-				return records
-			},
+		source := alerts(t, r, func() []sdkactivity.Record {
+			mu.Lock()
+			defer mu.Unlock()
+			return records
 		})
-		defer source.Close()
-		synctest.Wait()
 
 		mu.Lock()
 		records = []sdkactivity.Record{alert("1", "resolved", "One")}
 		mu.Unlock()
 		source.Changed()
-		synctest.Wait()
+		settle()
 
 		require.Equal(t, map[string]problems.State{"One": problems.StateResolving}, stateOfTitles(r))
 	})
 }
 
-func TestAProblemThatABuildFixedCoolsAndAnUnlinkedPluginLeaves(t *testing.T) {
+func TestASnoozedAlertStaysSnoozedUntilItsSeverityOrTitleChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
-		var linked []devtools.Plugin
-		require.NoError(t, json.Unmarshal([]byte(`[
-			{"id":"a","name":"A","phase":"failed","problems":[{"source":"vite","severity":"error","message":"one"}]},
-			{"id":"b","name":"B","phase":"failed","problems":[{"source":"vite","severity":"error","message":"two"}]}]`), &linked))
+		said := alert("1", "firing", "Disk")
+		said.Presentation.Message = "91% full"
 		r := list(t)
-		source := sources.NewDevtools(sources.DevtoolsConfig{Registry: r, Plugins: func() []devtools.Plugin {
+		source := alerts(t, r, func() []sdkactivity.Record {
 			mu.Lock()
 			defer mu.Unlock()
-			return linked
-		}})
-		defer source.Close()
-		synctest.Wait()
+			return []sdkactivity.Record{said}
+		})
+		record := r.Snapshot().Records[0]
+		seen, ok := r.Seen(record.Source, record.Key)
+		require.True(t, ok)
+		require.NoError(t, r.SnoozeSeen(seen, time.Now().Add(time.Hour), true))
+		state := func(change func()) problems.State {
+			mu.Lock()
+			change()
+			mu.Unlock()
+			source.Changed()
+			settle()
+			return r.Snapshot().Records[0].State
+		}
+
+		require.Equal(t, problems.StateSnoozed, state(func() { said.Presentation.Message = "92% full" }))
+		require.Equal(t, problems.StateSnoozed, state(func() { said.Alert = &sdkactivity.Alert{Key: "1", State: "unknown"} }), "not confirmed is the host's word")
+		require.Equal(t, problems.StateSnoozed, state(func() { said.Alert = &sdkactivity.Alert{Key: "1", State: "firing"} }))
+		require.Equal(t, problems.StateOpen, state(func() { said.Severity = "fatal" }))
+	})
+}
+
+func TestASnoozedConnectionStaysSnoozedUntilTheClassOfItsFailureChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failed := func(status int, detail string) map[string][]resource.ConnectionState {
+			one := connection("a", "FAILED")
+			one.ReadinessError = &apperror.AppError{Status: status, Detail: detail}
+			return map[string][]resource.ConnectionState{"demo": {one}}
+		}
+		host := hostOf(failed(503, "dial 10.0.0.2:52344 refused"))
+		r := list(t)
+		source := connections(t, r, host, nil)
+		record := r.Snapshot().Records[0]
+		seen, ok := r.Seen(record.Source, record.Key)
+		require.True(t, ok)
+		require.NoError(t, r.SnoozeSeen(seen, time.Now().Add(time.Hour), true))
+		state := func(value map[string][]resource.ConnectionState) problems.State {
+			host.set(func() { host.value = value })
+			source.Changed()
+			settle()
+			return r.Snapshot().Records[0].State
+		}
+
+		require.Equal(t, problems.StateSnoozed, state(failed(503, "dial 10.0.0.2:52345 refused")))
+		require.Equal(t, problems.StateOpen, state(failed(403, "no")))
+	})
+}
+
+func TestAlertsAreWordedAgainWithTheNamesThatWereRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := hostOf(map[string][]resource.ConnectionState{})
+		r := list(t)
+		var source atomic.Pointer[sources.Connections]
+		said := alert("1", "firing", "Disk\u202e")
+		said.Source.ConnectionID = "a"
+		worded := sources.NewAlerts(sources.AlertsConfig{
+			Registry: r, PluginName: func(id string) string { return id },
+			ConnectionName: func(plugin, id string) (string, bool) {
+				if held := source.Load(); held != nil {
+					return held.Name(plugin, id)
+				}
+				return "", false
+			},
+			Records: func() []sdkactivity.Record { return []sdkactivity.Record{said} },
+		})
+		t.Cleanup(worded.Close)
+		settle()
+		require.Equal(t, "Disk", r.Snapshot().Records[0].Title, "an alert's text is cleaned")
+
+		long := connection("a", "FAILED")
+		long.Connection.Name = strings.Repeat("n", 300)
+		host.set(func() { host.value = map[string][]resource.ConnectionState{"demo": {long}} })
+		made := sources.NewConnections(sources.ConnectionsConfig{
+			Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id }, Read: worded.Changed,
+		})
+		t.Cleanup(made.Close)
+		source.Store(made)
+		settle()
+		settle()
+
+		titles := stateOfTitles(r)
+		require.Contains(t, titles, strings.Repeat("n", 200)+": Connection failed", "a name is cut where a window cuts it")
+		for _, record := range r.Snapshot().Records {
+			require.True(t, strings.HasPrefix(record.TargetName, "nnn"), "the alert names the connection once it is read")
+		}
+	})
+}
+
+func plugins(t *testing.T, encoded string) []devtools.Plugin {
+	t.Helper()
+	var out []devtools.Plugin
+	require.NoError(t, json.Unmarshal([]byte(encoded), &out))
+	return out
+}
+
+func TestAProblemThatABuildFixedCoolsAndAStoppedOrUnlinkedPluginLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		held := plugins(t, `[
+			{"id":"a","name":"A","phase":"failed","problems":[{"source":"vite","severity":"error","message":"one"}]},
+			{"id":"b","name":"B","phase":"failed","problems":[{"source":"vite","severity":"error","message":"two"}]},
+			{"id":"c","name":"C","phase":"failed","problems":[{"source":"vite","severity":"error","message":"three"}]}]`)
+		r := list(t)
+		source := linked(t, r, func() []devtools.Plugin {
+			mu.Lock()
+			defer mu.Unlock()
+			return held
+		})
 
 		mu.Lock()
-		fixed := linked[0]
+		fixed, stopped := held[0], held[2]
 		fixed.Phase, fixed.Problems = "ready", nil
-		linked = []devtools.Plugin{fixed}
+		stopped.Phase, stopped.Problems = "stopped", nil
+		held = []devtools.Plugin{fixed, stopped}
 		mu.Unlock()
 		source.Changed()
-		synctest.Wait()
+		settle()
 
 		require.Equal(t, map[string]problems.State{"A: one": problems.StateResolving}, stateOfTitles(r))
 	})
 }
 
-func TestWhatIsSaidIsCleanedAndALongIdIsStillListed(t *testing.T) {
+func TestTheProblemsOfALinkedPluginAreBoundedCleanedAndEachARow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		long := strings.Repeat("c", 700)
-		failed := connection(long, "FAILED")
+		many := make([]string, 0, 600)
+		for i := range 600 {
+			many = append(many, fmt.Sprintf(`{"severity":"error","message":"m%d"}`, i))
+		}
+		long := strings.Repeat("x", 5000)
+		held := plugins(t, `[
+			{"id":"many","name":"Many","problems":[`+strings.Join(many, ",")+`]},
+			{"id":"alike","name":"Alike","problems":[{"message":"same"},{"message":"same"}]},
+			{"id":"odd","name":"Odd\u202e","problems":[{"message":"a\u202eb","location":"c\u202ed","source":"e\u202ef"}]},
+			{"id":"long","name":"Long","problems":[{"message":"`+long+`","location":"`+long+`","source":"`+long+`"}]}]`)
+		r := list(t)
+		linked(t, r, func() []devtools.Plugin { return held })
+
+		count := map[string]int{}
+		for _, record := range r.Snapshot().Records {
+			count[record.Subject.Plugin]++
+			switch record.Subject.Plugin {
+			case "odd":
+				require.Equal(t, "Odd: ab (cd)", record.Title)
+				require.Equal(t, "ef error", record.Label)
+			case "long":
+				require.Equal(t, "Long: "+strings.Repeat("x", 762), record.Title, "cut by the list's bound of a title")
+				require.LessOrEqual(t, len(record.Label), 32+len(" error"))
+			}
+		}
+		require.Equal(t, map[string]int{"many": 500, "alike": 2, "odd": 1, "long": 1}, maps.Clone(count))
+	})
+}
+
+func TestWhatIsSaidOfAConnectionIsCleaned(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failed := connection("a", "FAILED")
 		failed.Connection.Name = "na\u202eme\nof"
 		failed.ReadinessError = &apperror.AppError{Status: 500, Detail: "det\u202eail"}
-		host := &states{value: map[string][]resource.ConnectionState{"demo": {failed, connection(long+"2", "FAILED")}}}
 		r := list(t)
-		connections(t, r, host)
+		connections(t, r, hostOf(map[string][]resource.ConnectionState{"demo": {failed}}), nil)
 
-		titles := stateOfTitles(r)
-		require.Len(t, titles, 2)
-		require.Contains(t, titles, "nameof: detail")
+		require.Contains(t, stateOfTitles(r), "nameof: detail")
 	})
 }

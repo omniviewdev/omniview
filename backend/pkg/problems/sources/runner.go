@@ -9,10 +9,14 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 )
+
+// quiet is how long a source waits after a change before it reads, so that a burst of changes is one read.
+const quiet = 100 * time.Millisecond
 
 // maxKeyBytes bounds the key of a row that is made of ids: a longer one is told apart by its digest, so that its row
 // is still listed.
@@ -53,6 +57,16 @@ func (r *runner) serve(read func(context.Context)) {
 			case <-r.ctx.Done():
 				return
 			case <-r.dirty:
+				select {
+				case <-r.ctx.Done():
+					return
+				case <-time.After(quiet):
+				}
+				// What was asked during the pause is this read.
+				select {
+				case <-r.dirty:
+				default:
+				}
 				read(r.ctx)
 			}
 		}

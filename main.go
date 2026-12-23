@@ -1067,8 +1067,9 @@ func main() {
 	var alertProblems atomic.Pointer[problemsources.Alerts]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
-		States: func(ctx context.Context) (map[string][]resource.ConnectionState, error) {
-			return resourceController.GetAllConnectionStates(invocation.HostContext(ctx))
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+		States: func(ctx context.Context, plugin string) ([]resource.ConnectionState, error) {
+			return resource.PluginConnectionStates(invocation.HostContext(ctx), resourceController, plugin)
 		},
 		Read: func() {
 			if alerts := alertProblems.Load(); alerts != nil {

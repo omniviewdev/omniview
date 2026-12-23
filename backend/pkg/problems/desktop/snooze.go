@@ -84,6 +84,9 @@ func wordedBy(r *problems.Record) string {
 	// The alerts of plugins, and the problems that the tools of a linked plugin's source left.
 	case r.Source.Name == "alerts" || r.Source.Name == "devtools":
 		return "A plugin"
+	// The sentence about a failed connection can be the plugin's own.
+	case r.Source.Name == "connections" && r.Subject.Kind == problems.SubjectConnection:
+		return "A plugin"
 	}
 	return ""
 }

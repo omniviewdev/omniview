@@ -613,7 +613,10 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		} else {
 			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
 			c.graphIngest.Load().connectionsListed(pluginID)
-			if len(conns) > 0 {
+			if len(conns) == 0 {
+				// The windows are told nothing of an empty list, and what the host words of connections reads it.
+				c.connectionsChanged()
+			} else {
 				c.emitConnectionSync(pluginID)
 				if autoConnect {
 					// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
@@ -682,6 +685,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
 
 	c.pluginsMu.Lock()
