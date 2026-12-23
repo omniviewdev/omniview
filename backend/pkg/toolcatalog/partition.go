@@ -17,6 +17,7 @@ type candidate struct {
 	entry *Entry
 	// connections are the sorted, cut connections of the entry, and more counts those the limit left out.
 	connections []string
+	offline     []string
 	more        int
 	// family is the position of the host family that declares a host tool.
 	family int
@@ -82,13 +83,15 @@ func (s *gapSet) leftOut(entry *Entry) {
 	if entry.Lane == LaneAction {
 		missing |= MissingActions
 	}
-	if len(entry.Connections) == 0 {
+	if len(entry.Connections) == 0 && len(entry.offline) == 0 {
 		s.add(gap, missing)
 		return
 	}
-	for _, connection := range entry.Connections {
-		gap.Connection = connection
-		s.add(gap, missing)
+	for _, connections := range [...][]string{entry.Connections, entry.offline} {
+		for _, connection := range connections {
+			gap.Connection = connection
+			s.add(gap, missing)
+		}
 	}
 }
 
@@ -106,6 +109,7 @@ type declared struct {
 	descriptor  *sdkaction.Descriptor
 	lane        Lane
 	connections []string
+	offline     []string
 	more        int
 }
 
@@ -191,7 +195,10 @@ func pluginPart(plugin string, read selection, previous []*Entry, maxConnections
 			refused[entry.mcpName] = true
 		}
 		claims[entry.mcpName] = id
-		candidates = append(candidates, candidate{id: id, entry: entry, connections: actions[i].connections, more: actions[i].more, family: 0})
+		candidates = append(candidates, candidate{
+			id: id, entry: entry, connections: actions[i].connections,
+			offline: actions[i].offline, more: actions[i].more, family: 0,
+		})
 	}
 	candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return refused[c.entry.mcpName] })
 	return part{entries: merge(candidates, previous, maxConnections, generation), omitted: read.omitted, gaps: read.gaps, offered: nil}
@@ -235,7 +242,7 @@ func hostPart(families []Family, previous part, l limits, generation uint64) par
 			}
 			if entry := hostEntry(family.ID, tool, digest, previous.entries); entry != nil {
 				claims[entry.mcpName]++
-				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, more: 0, family: position})
+				candidates = append(candidates, candidate{id: tool.ID, entry: entry, connections: nil, offline: nil, more: 0, family: position})
 			}
 		}
 	}
@@ -328,7 +335,8 @@ func merge(candidates []candidate, previous []*Entry, maxConnections int, genera
 				name = variantID(id, content.content())
 			}
 			connections, more := joinedConnections(candidates[first:next], maxConnections)
-			entries = append(entries, settle(content, name, connections, more, previous, generation))
+			offline := joinedOffline(candidates[first:next], maxConnections)
+			entries = append(entries, settle(content, name, connections, offline, more, previous, generation))
 			first = next
 		}
 	}
@@ -360,11 +368,26 @@ func joinedConnections(run []candidate, limit int) ([]string, int) {
 	return joined, more + over
 }
 
+// joinedOffline are the connections that are not connected of all the candidates of one entry, sorted, each once, cut to
+// the limit. One candidate's are shared.
+func joinedOffline(run []candidate, limit int) []string {
+	if len(run) == 1 {
+		return run[0].offline
+	}
+	all := firstIDs{limit: limit, kept: nil}
+	for i := range run {
+		for _, connection := range run[i].offline {
+			all.add(connection)
+		}
+	}
+	return all.sorted()
+}
+
 // settle is the entry of content under id on connections: the published one if it says the same, else an object of this
 // generation. A published object is never written.
-func settle(content *Entry, id string, connections []string, more int, previous []*Entry, generation uint64) *Entry {
+func settle(content *Entry, id string, connections, offline []string, more int, previous []*Entry, generation uint64) *Entry {
 	if old := lookup(previous, id); old != nil && old.content() == content.content() && old.MoreConnections == more &&
-		slices.Equal(old.Connections, connections) && sameFacet(old.Resource, content.Resource) {
+		slices.Equal(old.Connections, connections) && slices.Equal(old.offline, offline) && sameFacet(old.Resource, content.Resource) {
 		return old
 	}
 	entry := content
@@ -373,6 +396,7 @@ func settle(content *Entry, id string, connections []string, more int, previous 
 		entry = &changed
 	}
 	entry.ID, entry.Connections, entry.MoreConnections, entry.Generation = id, connections, more, generation
+	entry.offline = offline
 	entry.words = wordsOfEntry(entry)
 	return entry
 }

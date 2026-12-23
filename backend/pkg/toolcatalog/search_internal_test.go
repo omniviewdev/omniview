@@ -287,9 +287,9 @@ func TestTheCursorEndsWhereWhatItPassedMoved(t *testing.T) {
 		return refused
 	}
 	require.NoError(t, next(slices.Clone(entries), query))
-	require.NoError(t, next(append(slices.Clone(entries), widget("w999", "fixture-plugin", sdkaction.EffectRead)), query))
+	require.NoError(t, next(append(slices.Clone(entries), widget("w999", "fixture-plugin", sdkaction.EffectRead, "c1")), query))
 	require.NoError(t, next(append(slices.Clone(entries), hidden), query))
-	require.ErrorIs(t, next(append(slices.Clone(entries), widget("w001", "fixture-plugin", sdkaction.EffectRead)), query), ErrCatalogChanged)
+	require.ErrorIs(t, next(append(slices.Clone(entries), widget("w001", "fixture-plugin", sdkaction.EffectRead, "c1")), query), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries[:4]), query), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widgets", Cursor: query.Cursor}), ErrCatalogChanged)
 	require.ErrorIs(t, next(slices.Clone(entries), Query{Text: "widget", Kind: "widget", Cursor: query.Cursor}), ErrCatalogChanged)
@@ -372,7 +372,7 @@ func TestTheOverview(t *testing.T) {
 		kind := "Kind" + strconv.Itoa(100+i)
 		for j := range 1 + i%3 {
 			entries = append(entries, made(&Entry{
-				ID: kind + strconv.Itoa(j), Plugin: "fixture-plugin", Lane: LaneOp, Effect: sdkaction.EffectRead,
+				ID: kind + strconv.Itoa(j), Plugin: "fixture-plugin", Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead,
 				Resource: &ResourceFacet{Type: kind, Kind: kind},
 			}))
 		}
@@ -402,7 +402,7 @@ func TestTheOverviewKeepsItsBudget(t *testing.T) {
 	for i := range 30 {
 		plugin := "plugin-" + strconv.Itoa(100+i)
 		snapshot.Plugins[plugin] = strings.Repeat("\u00c9", 40)
-		entries = append(entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead,
+		entries = append(entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead,
 			Resource: &ResourceFacet{Type: "t", Kind: strings.Repeat("\u00e9", 62) + strconv.Itoa(10+i)}}))
 	}
 	snapshot.Entries = entries
@@ -519,10 +519,10 @@ func TestConnectionIDsGoBeforeTheWords(t *testing.T) {
 
 // What can never fit a row, its ids being what they are, is not listed, and the answer says that more may be.
 func TestAnEntryThatNoRowHoldsIsNotListed(t *testing.T) {
-	long := made(&Entry{ID: strings.Repeat("i", 273), Plugin: strings.Repeat("p", 63), Lane: LaneOp, Title: "Widget",
+	long := made(&Entry{ID: strings.Repeat("i", 273), Plugin: strings.Repeat("p", 63), Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget",
 		Effect: sdkaction.EffectDestructive})
-	quoted := made(&Entry{ID: strings.Repeat(`"`, 256), Plugin: "p", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead})
-	fits := made(&Entry{ID: strings.Repeat("i", 200), Plugin: "fixture-plugin", Lane: LaneOp, Title: "Widget", Effect: sdkaction.EffectRead,
+	quoted := made(&Entry{ID: strings.Repeat(`"`, 256), Plugin: "p", Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget", Effect: sdkaction.EffectRead})
+	fits := made(&Entry{ID: strings.Repeat("i", 200), Plugin: "fixture-plugin", Lane: LaneOp, Connections: []string{"c1"}, Title: "Widget", Effect: sdkaction.EffectRead,
 		Summary: strings.Repeat("s", 160)})
 	for _, query := range []Query{{Text: "widget"}, {}} {
 		result := search(t, snapshotOf(long, quoted, fits), query)
@@ -548,7 +548,7 @@ func TestAnEntryThatNoRowHoldsIsNotListed(t *testing.T) {
 
 // Stored and asked are folded alike.
 func TestFiltersFoldBothSides(t *testing.T) {
-	entry := made(&Entry{ID: "a", Plugin: "Stra\u00dfe-plugin", Lane: LaneOp, Title: "Stra\u00dfe", Effect: sdkaction.EffectRead,
+	entry := made(&Entry{ID: "a", Plugin: "Stra\u00dfe-plugin", Lane: LaneOp, Connections: []string{"c1"}, Title: "Stra\u00dfe", Effect: sdkaction.EffectRead,
 		Resource: &ResourceFacet{Type: "x:Stra\u00dfe", Kind: "Gizmo", Categories: []string{"Ma\u00dfe"}}})
 	snapshot := snapshotOf(entry)
 	for text, want := range map[string]int{
@@ -572,7 +572,7 @@ func TestAWordLosesThePunctuationThatEndsIt(t *testing.T) {
 func TestTheBoundsOfRowsAndRecentIDs(t *testing.T) {
 	var entries []*Entry
 	for i := range 60 {
-		entries = append(entries, made(&Entry{ID: "w" + strconv.Itoa(100+i), Plugin: "p", Lane: LaneOp, Title: "W", Name: "w",
+		entries = append(entries, made(&Entry{ID: "w" + strconv.Itoa(100+i), Plugin: "p", Lane: LaneOp, Connections: []string{"c1"}, Title: "W", Name: "w",
 			Effect: sdkaction.EffectRead}))
 	}
 	snapshot := snapshotOf(entries...)
@@ -606,7 +606,7 @@ func TestAnOverviewThatIsCutSaysSo(t *testing.T) {
 	for i := range 512 {
 		plugin := "plugin-" + strconv.Itoa(1000+i)
 		snapshot.Plugins[plugin] = "Name"
-		snapshot.Entries = append(snapshot.Entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Effect: sdkaction.EffectRead}))
+		snapshot.Entries = append(snapshot.Entries, made(&Entry{ID: plugin, Plugin: plugin, Lane: LaneOp, Connections: []string{"c1"}, Effect: sdkaction.EffectRead}))
 	}
 	result := search(t, snapshot, Query{})
 	require.NotNil(t, result.Overview)

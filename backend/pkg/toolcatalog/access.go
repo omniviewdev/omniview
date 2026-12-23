@@ -1,16 +1,23 @@
 package toolcatalog
 
+import "slices"
+
 // Access is the caller's rule of what it may see: which entries, and which connections. It is the one rule of both, so that
 // what a search lists and what it says is missing cannot disagree. Both are required.
+//
+// At the most connections that an entry lists, connection_count_at_least and actions_unlisted may say "more" than is so for
+// the one entry: what has no room is kept by type, not by entry.
 type Access struct {
 	Entry func(*Entry) bool
 	// Connection says whether the caller may see a connection of plugin, or, where owner is set, one that owner lends it.
-	// What is of a plugin and of no connection is seen where an entry of the plugin is.
+	// What is of a plugin and of no connection is seen where an entry of the plugin is. It must answer false for every
+	// connection of a plugin that is switched off.
 	Connection func(plugin, owner, connection string) bool
 }
 
-// view is what rank sees of the entries, and notes in plugins those that have an entry the caller sees. An entry that has
-// connections is seen where one of them is. The connections it returns are reused by the next call.
+// view is what rank sees of the entries, and notes in plugins those that have an entry the caller sees. An entry is seen
+// where one of its connections is, connected or not; a host tool and a plugin's own action have none by their nature. The
+// connections it returns are the connected ones, and are reused by the next call.
 func (a Access) view(plugins map[string]bool) viewFunc {
 	var seen []string
 	return func(entry *Entry) ([]string, bool) {
@@ -18,13 +25,18 @@ func (a Access) view(plugins map[string]bool) viewFunc {
 			return nil, false
 		}
 		seen = seen[:0]
+		allowed := func(connection string) bool { return a.Connection(entry.Plugin, entry.Owner, connection) }
 		for _, connection := range entry.Connections {
-			if a.Connection(entry.Plugin, entry.Owner, connection) {
+			if allowed(connection) {
 				seen = append(seen, connection)
 			}
 		}
-		if len(seen) == 0 && len(entry.Connections) > 0 {
-			return nil, false
+		switch entry.Lane {
+		case LaneHost, LanePluginAction:
+		case LaneOp, LaneAction, LaneConnectionAction:
+			if len(seen) == 0 && !slices.ContainsFunc(entry.offline, allowed) {
+				return nil, false
+			}
 		}
 		plugins[entry.Plugin] = true
 		return seen, true

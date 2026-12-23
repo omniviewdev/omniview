@@ -59,9 +59,10 @@ type Result struct {
 	Overview *Overview
 }
 
-// Search ranks the entries of s that view allows for q. It reads nothing but its arguments: no source and no plugin, and it
-// takes no lock. view is asked once for each entry, before anything else; what it hides is in no row, count or overview,
-// and what is missing of a connection that sees hides does not show in Complete or Reading.
+// Search ranks for q the entries of s that the caller may see by access. It reads nothing but its arguments: no source and
+// no plugin, and it takes no lock. access.Entry is asked once for each entry, before anything else, and access.Connection
+// about the connections of those it allows and about what is missing; what they hide is in no row, count or overview, and
+// does not show in Complete or Reading.
 func Search(s Snapshot, access Access, q Query) (Result, error) {
 	var none Result
 	if access.Entry == nil || access.Connection == nil {

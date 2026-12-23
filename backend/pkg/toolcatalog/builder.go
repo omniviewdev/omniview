@@ -566,7 +566,7 @@ func (b *Builder) actionLists(ctx context.Context, plugin string, inventory Inve
 
 // pluginActions keeps at most limit of the actions of one plugin, each with the connections it runs on.
 func (b *Builder) pluginActions(plugin string, lists [][]sdkaction.Descriptor, inventory Inventory, connected map[string][]string, limit int) selection {
-	runs := runsOn{plugin: plugin, connected: connected[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}, left: nil, whole: false}
+	runs := runsOn{plugin: plugin, connected: connected[plugin], configured: inventory.Configured[plugin], loans: inventory.Lent, limit: b.limits.connections, byOwner: map[string]cutIDs{}, left: nil, whole: false}
 	return selectActions(lists, limit, &runs)
 }
 
@@ -593,9 +593,11 @@ func selectActions(lists [][]sdkaction.Descriptor, limit int, runs *runsOn) sele
 type runsOn struct {
 	plugin    string
 	connected []string
-	loans     []Loan
-	limit     int
-	byOwner   map[string]cutIDs // "" for the plugin's own
+	// configured are the plugin's connections, connected or not.
+	configured []string
+	loans      []Loan
+	limit      int
+	byOwner    map[string]cutIDs // "" for the plugin's own
 	// left are the owners of the connection actions that are left out, and whole says that another action is.
 	left  map[string]bool
 	whole bool
@@ -634,8 +636,29 @@ func (r *runsOn) gaps() gapSet {
 			}
 		}
 	})
+	if r.left[""] {
+		for _, connection := range r.offline() {
+			found[""] = true
+			mark("", connection, MissingEntries)
+		}
+	}
 	if r.whole || len(found) < len(r.left) {
 		mark("", "", MissingEntries)
+	}
+	return out
+}
+
+// offline are the plugin's configured connections that are not connected.
+func (r *runsOn) offline() []string {
+	live := make(map[string]bool, len(r.connected))
+	for _, id := range r.connected {
+		live[id] = true
+	}
+	var out []string
+	for _, id := range r.configured {
+		if !live[id] {
+			out = append(out, id)
+		}
 	}
 	return out
 }
@@ -654,13 +677,13 @@ func (r *runsOn) each(visit func(owner, connection string)) {
 
 // cutIDs are the connections of an entry within its limit, and how many more there are.
 type cutIDs struct {
-	ids  []string
-	more int
+	ids, offline []string
+	more         int
 }
 
 // offered is an action with its lane, unless it is not one that an agent is offered.
 func offered(d *sdkaction.Descriptor) (declared, bool) {
-	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, more: 0}
+	next := declared{descriptor: d, lane: LanePluginAction, connections: nil, offline: nil, more: 0}
 	if !Eligible(d) || !OptedIn(d) {
 		return next, false
 	}
@@ -688,7 +711,7 @@ func (r *runsOn) place(next *declared) {
 		runs = r.connections(owner)
 		r.byOwner[owner] = runs
 	}
-	next.connections, next.more = runs.ids, runs.more
+	next.connections, next.offline, next.more = runs.ids, runs.offline, runs.more
 }
 
 // connections are the plugin's connected ones, or for a delegated action those that owner lends it: the first of them by id
@@ -711,7 +734,15 @@ func (r *runsOn) connections(owner string) cutIDs {
 			}
 		}
 	}
-	return cutIDs{ids: first.sorted(), more: max(total-r.limit, 0)}
+	var offline []string
+	if owner == "" {
+		gone := firstIDs{limit: r.limit, kept: nil}
+		for _, id := range r.offline() {
+			gone.add(id)
+		}
+		offline = gone.sorted()
+	}
+	return cutIDs{ids: first.sorted(), offline: offline, more: max(total-r.limit, 0)}
 }
 
 // listingConnection names a connection to read the connection actions of plugin under. The descriptors do not depend on the

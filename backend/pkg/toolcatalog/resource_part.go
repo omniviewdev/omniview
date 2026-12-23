@@ -162,8 +162,8 @@ func (s *survey) cut(d *declarations, room int) []declarationKey {
 // choice is one entry that fits the plugin's room, with the connections that declare it.
 type choice struct {
 	declaration
-	connections []string
-	more, last  int // last is the position after the last connection counted
+	connections, offline []string
+	more, last           int // last is the position after the last connection counted
 }
 
 // choose fills in the first declaration and the connections of the entries of keys, which are the ones that fit: nothing is
@@ -179,16 +179,26 @@ func (d *declarations) choose(keys []declarationKey, connections []string, limit
 		if c.op == "" && c.action == nil {
 			c.declaration = what
 		}
-		if connections[at] == "" || c.last == at+1 {
+		if c.last == at+1 {
 			return
 		}
 		c.last = at + 1
-		if len(c.connections) >= limit {
-			c.more++
-			found.lacks(d, at, what.typeID(), MissingConnections)
-			return
+		// What has no room on the entry is not on its row either: of an action, the type's actions are not all listed there.
+		cut := MissingConnections
+		if what.action != nil {
+			cut |= MissingActions
 		}
-		c.connections = append(c.connections, connections[at])
+		switch {
+		case connections[at] == "" && len(c.offline) < limit:
+			c.offline = append(c.offline, d.ids[at])
+		case connections[at] == "":
+			found.lacks(d, at, what.typeID(), cut)
+		case len(c.connections) >= limit:
+			c.more++
+			found.lacks(d, at, what.typeID(), cut)
+		default:
+			c.connections = append(c.connections, connections[at])
+		}
 	})
 	return chosen
 }
@@ -390,7 +400,7 @@ func (b *Builder) resourceEntries(plugin string, routes []resourceRoute, connect
 			name = variantID(key.id, key.content)
 		}
 		content := resourceContent(plugin, key, c.declaration, found.unindexed, previous)
-		entries[i] = settle(content, name, c.connections, c.more, previous, number)
+		entries[i] = settle(content, name, c.connections, c.offline, c.more, previous, number)
 	}
 	slices.SortFunc(entries, func(a, b *Entry) int { return cmp.Compare(a.ID, b.ID) })
 	if slices.Equal(entries, previous) {

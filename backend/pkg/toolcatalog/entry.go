@@ -75,6 +75,9 @@ type Entry struct {
 	descriptor *sdkaction.Descriptor
 	mcpName    string
 	words      entryWords
+	// offline are the configured connections, in order, that the entry is of and that are not connected. They are not
+	// listed, and are what a caller is asked about.
+	offline []string
 	// variant tells entries of one id apart where the digest of the descriptor does not: "" is the digest.
 	variant string
 }

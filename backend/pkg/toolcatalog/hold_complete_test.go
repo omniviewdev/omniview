@@ -286,3 +286,58 @@ func TestActionsThatTheUnionLeavesOutAreSaidByEveryEntry(t *testing.T) {
 	b.Wait()
 	assert.False(t, b.Snapshot().Changed)
 }
+
+// What a connection that is gone declared is still found by who may see that connection, and by nobody else: it does not
+// become everybody's when it disconnects.
+func TestAConnectionThatIsGoneIsStillAskedAbout(t *testing.T) {
+	source := newFakeSource()
+	source.add(fixturePlugin, pluginAction("probe"), connectionAction("ping"))
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	blocked := source.types["fixture-plugin/c2"]
+	blocked.Catalog.Types = append(slices.Clone(blocked.Catalog.Types), resourceType("gizmos"))
+	source.types["fixture-plugin/c2"] = blocked
+	source.typeActions["fixture-plugin/c2/gizmos"] = []sdkaction.Descriptor{resourceAction("check")}
+	b := newBuilder(t, source)
+	release := held(t, b)
+	defer release()
+
+	ids := func(connections ...string) []string {
+		result, err := Search(b.Snapshot(), only(connections...), Query{Text: "plugin:fixture-plugin", Limit: 20})
+		require.NoError(t, err)
+		var out []string
+		for _, row := range result.Rows {
+			out = append(out, row.ID)
+			assert.Subset(t, connections, row.Connections, "a connection that is gone is not listed")
+		}
+		return out
+	}
+	ofGizmos := func(id string) bool { return strings.Contains(id, "/gizmos/") }
+	for name, connected := range map[string][]string{"one is gone": {"c1"}, "all are gone": {}} {
+		source.mu.Lock()
+		source.inventory.Connected[fixturePlugin] = connected
+		source.mu.Unlock()
+		b.Build(t.Context())
+		b.Wait()
+
+		assert.False(t, slices.ContainsFunc(ids("c1"), ofGizmos), name)
+		assert.True(t, slices.ContainsFunc(ids("c2"), ofGizmos), name)
+		assert.Contains(t, ids("c2"), "fixture-plugin/connection-action/ping", name)
+		// A plugin's own action has no connection by its nature, and nothing else is shown to who sees none.
+		assert.Equal(t, []string{"fixture-plugin/plugin-action/probe"}, ids(), name)
+	}
+}
+
+// An action that has no room for a connection is not listed for it: what else that connection lists of the type says so.
+func TestAnActionCutFromAConnectionIsSaidByTheTypesRows(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
+	gets := resourceType("widgets")
+	gets.Capabilities = append(gets.Capabilities[:1:1], gets.Capabilities[2])
+	source.types["fixture-plugin/c1"] = typesOf("1", gets)
+	b := newBuilder(t, source)
+	b.limits.connections = 1
+	release := held(t, b)
+	defer release()
+
+	assert.Equal(t, map[string]bool{"fixture-plugin/op/widgets/enumerate": true}, unlisted(t, b.Snapshot(), only("c2")))
+}
