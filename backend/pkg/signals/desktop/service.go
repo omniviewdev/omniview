@@ -46,6 +46,9 @@ type Config struct {
 	Emit func(topic, payload string)
 	// Retired registers what runs each time a window is retired, with the scope that the window was admitted as.
 	Retired func(func(*invocation.Scope))
+	// Names says what a person knows a connection and its plugin by, for the question about a binding, and fails for a connection that there is not. It is optional: a
+	// service without it binds nothing.
+	Names func(ctx context.Context, pluginID, connectionID string) (plugin, connection string, err error)
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the

@@ -230,8 +230,10 @@ func (s scanner) fits(limit int) bool {
 // and zero for any other text.
 func fieldBound(holder, member string) int {
 	switch holder + "." + member {
-	case ".connection":
+	case ".connection", "about.connection", "provider.connection", "source.connection":
 		return signals.MaxIDBytes
+	case ".signal":
+		return signals.MaxNameBytes
 	case ".id", ".datasource", "datasource.id":
 		return signals.MaxDatasourceIDBytes
 	case ".metric":
@@ -404,7 +406,7 @@ func isMember(name string) bool {
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
 		memberInclude, memberExclude, memberStates, memberTransport,
-		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params":
+		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source":
 		return true
 	}
 	return false

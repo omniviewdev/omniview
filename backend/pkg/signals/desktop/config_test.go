@@ -225,7 +225,7 @@ func TestADatasourceRefusalIsTheHostsSentence(t *testing.T) {
 	require.NoError(t, save())
 	code, detail = problem(t, busy)
 	assert.Equal(t, "UNAVAILABLE", code)
-	assert.Equal(t, "Another operation on this connection's datasource settings is running.", detail)
+	assert.Equal(t, "Another operation on this connection is running.", detail)
 
 	d.fake.OnConfigure(func(_ context.Context, request signals.ConfigureRequest) (signals.ConfigureResponse, error) {
 		if request.Save == nil {

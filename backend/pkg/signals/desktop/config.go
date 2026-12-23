@@ -13,7 +13,7 @@ import (
 // The sentences of what a window is refused of its datasources.
 const (
 	sentenceNotConfirmed = "The change was not confirmed."
-	sentenceBusy         = "Another operation on this connection's datasource settings is running."
+	sentenceBusy         = "Another operation on this connection is running."
 	sentenceTooLong      = "This change is too long to show whole in a question, so it was not made. Make the datasource's settings shorter, or delete it."
 )
 

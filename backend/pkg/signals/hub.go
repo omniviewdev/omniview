@@ -26,6 +26,9 @@ type Config struct {
 	Sources func(access.Key) []access.Key
 	// Preferences chooses the source of a signal that two claim. It is optional: a hub without it takes [NativeFirst].
 	Preferences Preferences
+	// Saved are the bindings and preferences that a person saved. It is optional: a hub without it has none, and saves none. It supplies Sources and Preferences
+	// where those are not set.
+	Saved *Saved
 	// Approver asks a person before an operation on datasource settings that sends a credential or changes where one is sent. It is optional: a hub without it does
 	// none of those.
 	Approver ConfigApprover
@@ -42,6 +45,7 @@ type Hub struct {
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
+	saved       *Saved
 
 	// mu is the only lock. It guards admission, dispatch, retirement and both caches. Never call a port,
 	// provider or sink under it. Published catalogs and pair results are immutable, even after eviction.
@@ -87,12 +91,18 @@ func New(config Config) (*Hub, error) {
 	if config.Policy == nil {
 		return nil, errors.New("signals: the hub needs a policy for who may read")
 	}
-	preferences := config.Preferences
+	preferences, sources := config.Preferences, config.Sources
+	if config.Saved != nil && sources == nil {
+		sources = config.Saved.Sources
+	}
+	if config.Saved != nil && preferences == nil {
+		preferences = config.Saved
+	}
 	if preferences == nil {
 		preferences = NativeFirst{}
 	}
 	h := new(Hub)
-	h.providers, h.policy, h.preferences, h.sources = config.Providers, config.Policy, preferences, config.Sources
+	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)
 	h.catalogs = make(map[access.Key]*description)
@@ -190,12 +200,21 @@ func (h *Hub) Retire(plugin, connection string) { h.retireExcept(plugin, connect
 
 // retireExcept is Retire, which leaves the one operation on settings standing: the write that retires its connection.
 func (h *Hub) retireExcept(plugin, connection string, writing *configOp) {
+	h.retireUntold(plugin, connection, writing)()
+}
+
+// retireUntold is retireExcept without the sinks, and answers what tells them. Nothing of what is retired is delivered once it returns, and it runs no code of a caller
+// of the hub, so that it may be called under a lock of one.
+func (h *Hub) retireUntold(plugin, connection string, writing *configOp) func() {
 	cause := EndReconfigured
 	if connection == "" {
 		cause = EndRestarted
 	}
-	for _, l := range h.retire(plugin, connection, cause, writing) {
-		l.sink.End(cause)
+	ended := h.retire(plugin, connection, cause, writing)
+	return func() {
+		for _, l := range ended {
+			l.sink.End(cause)
+		}
 	}
 }
 
@@ -288,8 +307,20 @@ func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
 // Prefer returns the index of the candidate that serves a signal of a connection when more than one source claims it: the preferences' choice, and [NativeFirst] when they
 // make none that is one of the candidates. It is called with at least two candidates.
 func (h *Hub) Prefer(key access.Key, signal string, candidates []signals.Source) int {
-	if chosen := h.preferences.Prefer(key, signal, candidates); chosen >= 0 && chosen < len(candidates) {
+	return preferred(h.preferences, key, signal, candidates)
+}
+
+func preferred(preferences Preferences, key access.Key, signal string, candidates []signals.Source) int {
+	if chosen := preferences.Prefer(key, signal, candidates); chosen >= 0 && chosen < len(candidates) {
 		return chosen
 	}
 	return NativeFirst{}.Prefer(key, signal, candidates)
+}
+
+// preferencesNow is what one read asks which source serves a signal: the same for each signal of it.
+func (h *Hub) preferencesNow() Preferences {
+	if changing, ok := h.preferences.(PreferenceSnapshots); ok {
+		return changing.Snapshot()
+	}
+	return h.preferences
 }

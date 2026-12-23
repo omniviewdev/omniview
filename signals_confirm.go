@@ -181,9 +181,12 @@ func configQuestionText(q hubsignals.ConfigQuestion) (string, string, bool) {
 	title, asks := questionTitle(&q)
 	out := &questionLines{lines: nil}
 	out.addf("A page of Omniview asks to %s.", asks)
-	if q.Operation == hubsignals.ConfigDelete {
+	switch {
+	case q.Binding != nil:
+		writeBinding(out, &q)
+	case q.Operation == hubsignals.ConfigDelete:
 		writeRemoval(out, &q)
-	} else {
+	default:
 		writeQuestion(out, &q)
 	}
 	out.addf("")
@@ -207,8 +210,31 @@ func questionTitle(q *hubsignals.ConfigQuestion) (string, string) {
 		return "Read label values?", "read the values of a label"
 	case hubsignals.ConfigPreview:
 		return "Run a query preview?", "run a query preview"
+	case hubsignals.ConfigBind:
+		return "Share resource names with a plugin?", "send the names of one connection's resources to a plugin"
 	}
 	return "Change datasource settings?", "change datasource settings"
+}
+
+// writeBinding says who is told of whose resources: what leaves, before any name, and then each side by its names and ids.
+func writeBinding(out *questionLines, q *hubsignals.ConfigQuestion) {
+	out.addf("If you allow it, the names, kinds and scopes of its resources leave one connection and are told to another plugin, until you remove this sharing.")
+	out.addf("That plugin may pass the names on to its own server, and its answers appear as this connection's signals.")
+	side := func(label string, c hubsignals.NamedConnection) {
+		out.addf("%s: plugin %s", label, quoted(c.PluginName))
+		out.addf("  its id %s", quoted(c.Plugin))
+		out.addf("  connection %s", quoted(c.ConnectionName))
+		out.addf("  its id %s", quoted(c.Connection))
+	}
+	side("Receives the names", q.Binding.Told)
+	if q.DatasourceID == "" {
+		out.addf("  Datasource: none named")
+	} else {
+		out.addf("  Datasource: %s", quoted(q.Datasource))
+		out.addf("  its id %s", quoted(q.DatasourceID))
+	}
+	out.addf("  The plugin is told whichever datasource it reads.")
+	side("Whose names", q.Binding.About)
 }
 
 // writeRemoval says which datasource is removed, and nothing that could keep it from being asked: a removal sends nothing.
@@ -288,8 +314,12 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 			}
 		}
 	}
-	if !named && len(q.Settings) != 0 {
+	switch {
+	case !named && len(q.Settings) != 0:
 		out.addf("No address could be read from the settings, which are below.")
+	// A setting with no address that was read may still name one, as a host name does.
+	case slices.ContainsFunc(q.Settings, func(s hubsignals.QuestionSetting) bool { return !s.URL && len(s.URLOrigins) == 0 }):
+		out.addf("Other settings, below, may also name an address.")
 	}
 }
 
@@ -297,7 +327,9 @@ func writeDestinations(out *questionLines, q *hubsignals.ConfigQuestion) {
 func writeDestination(out *questionLines, verb string, setting hubsignals.QuestionSetting) bool {
 	switch {
 	case len(setting.URLOrigins) != 0:
-		out.addf("%s %s (setting %s)", verb, visible(strings.Join(setting.URLOrigins, ", ")), quoted(setting.Name))
+		out.addf("%s:", verb)
+		out.addOrigins(setting.URLOrigins)
+		out.addf("  (setting %s)", quoted(setting.Name))
 	case setting.URL:
 		out.addf("%s an address that cannot be named (setting %s)", verb, quoted(setting.Name))
 	default:
@@ -371,10 +403,16 @@ func writeCredential(out *questionLines, q *hubsignals.ConfigQuestion) {
 		out.addf("The plugin has this slot pinned to no address: it goes where the settings say.")
 		return
 	}
-	out.addf("The plugin says it sends it only to: %s", visible(strings.Join(q.Origins, ", ")))
+	out.addf("The plugin says it sends it only to:")
+	out.addOrigins(q.Origins)
 }
 
 func writeDetail(out *questionLines, detail hubsignals.QuestionDetail) {
+	// The window is the host's own words about its numbers, so that it reads as they do.
+	if detail.Kind == hubsignals.DetailWindow {
+		out.addf("Window: %s", detail.Value.Text)
+		return
+	}
 	var label string
 	switch detail.Kind {
 	case hubsignals.DetailMetric:
@@ -383,8 +421,6 @@ func writeDetail(out *questionLines, detail hubsignals.QuestionDetail) {
 		label = "Label"
 	case hubsignals.DetailMatcher:
 		label = "Matching " + quoted(detail.Name)
-	case hubsignals.DetailWindow:
-		label = "Window"
 	case hubsignals.DetailRecipe:
 		label = "Recipe"
 	case hubsignals.DetailEvaluator:
@@ -450,19 +486,32 @@ func looksLikeQuote(r rune) bool {
 	return strings.ContainsRune("\u02ba\u02dd\u02ee\u05f4\u201c\u201d\u201e\u201f\u2033\u2036\u275d\u275e\u3003\u301d\u301e\u301f\uff02", r)
 }
 
-type questionLines struct{ lines []string }
+type questionLines struct{ lines []questionLine }
+
+type questionLine struct {
+	text string
+	// origin marks a line that is one address, which is broken only after a dot: a break anywhere else could make its end read as another host.
+	origin bool
+}
 
 func (q *questionLines) addf(format string, args ...any) {
-	q.lines = append(q.lines, fmt.Sprintf(format, args...))
+	q.lines = append(q.lines, questionLine{text: fmt.Sprintf(format, args...), origin: false})
+}
+
+// addOrigins gives each address a line of its own.
+func (q *questionLines) addOrigins(origins []string) {
+	for _, origin := range origins {
+		q.lines = append(q.lines, questionLine{text: "  " + visible(origin), origin: true})
+	}
 }
 
 // wrapped is the lines as the message, each cut into lines of at most [questionColumns], and false, with no message, when they are more than [maxQuestionLines].
 func (q *questionLines) wrapped() (string, bool) {
 	var out []string
-	for _, line := range q.lines {
-		prefix, open := "", false
+	for _, entry := range q.lines {
+		line, prefix, open := entry.text, "", false
 		for {
-			end := lineEnd(prefix, line)
+			end := lineEnd(prefix, line, entry.origin)
 			part := line[:end]
 			if open {
 				part = isolate + part
@@ -483,19 +532,25 @@ func (q *questionLines) wrapped() (string, bool) {
 	return strings.Join(out, "\n"), true
 }
 
-// lineEnd is how much of line goes on one line after prefix: after a space where there is one that leaves at least half a line, and else where the line is full. It
-// reads no further than that.
-func lineEnd(prefix, line string) int {
-	width, space := columns(prefix), 0
+// lineEnd is how much of line goes on one line after prefix: after a space where there is one that leaves at least half a line, and else where the line is full. An
+// address is broken after its last dot that fits, and where the line is full only for a label that is longer than a line. It reads no further than that.
+func lineEnd(prefix, line string, origin bool) int {
+	width, space, dot := columns(prefix), 0, 0
 	for i, r := range line {
 		if width += runeColumns(r); width > questionColumns {
-			if space > i/2 {
+			switch {
+			case origin && dot != 0:
+				return dot
+			case !origin && space > i/2:
 				return space
 			}
 			return i
 		}
-		if r == ' ' {
+		switch r {
+		case ' ':
 			space = i + 1
+		case '.':
+			dot = i + 1
 		}
 	}
 	return len(line)

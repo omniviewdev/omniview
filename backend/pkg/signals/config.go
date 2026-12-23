@@ -30,6 +30,8 @@ type ConfigCall struct {
 // configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
 type configOp struct {
 	key access.Key
+	// also are further connections that the operation holds: a retirement of any ends it.
+	also []access.Key
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
 	ctx    context.Context //nolint:containedctx // The life of one operation, which a retirement ends.
 	cancel context.CancelFunc
@@ -122,8 +124,8 @@ func previewable(request *signals.PreviewRequest, key access.Key) bool {
 
 // retireConfigsLocked ends the operations on the settings of what is retired, the write that retires it aside.
 func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *configOp) {
-	for _, op := range h.configuring {
-		if op != writing && matches(op.key) {
+	for key, op := range h.configuring {
+		if op != writing && matches(key) {
 			op.retire()
 		}
 	}
@@ -145,18 +147,22 @@ func refusedUnrun(err error) bool {
 	return class == ClassInvalid || class == ClassUnsupported
 }
 
-func (h *Hub) beginConfig(ctx context.Context, key access.Key) (*configOp, error) {
+func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Key) (*configOp, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	busy := func(key access.Key) bool { return h.configuring[key] != nil }
 	switch {
 	case h.closed:
 		return nil, NewError(ClassUnavailable)
-	case h.configuring[key] != nil:
+	case busy(key) || slices.ContainsFunc(also, busy):
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, ctx: ctx, cancel: cancel, retired: false}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
 	h.configuring[key] = op
+	for _, held := range also {
+		h.configuring[held] = op
+	}
 	h.work.Add(1)
 	return op, nil
 }
@@ -165,6 +171,9 @@ func (h *Hub) endConfig(op *configOp) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.configuring, op.key)
+	for _, held := range op.also {
+		delete(h.configuring, held)
+	}
 	op.cancel()
 	h.work.Done()
 }

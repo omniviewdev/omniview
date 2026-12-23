@@ -97,7 +97,7 @@ func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, erro
 	}
 	for _, id := range order {
 		options := claims[id]
-		best := h.choose(owner, id, options)
+		best := choose(r.preferences, owner, id, options)
 		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
 		for i, option := range options {
 			if i != best {
@@ -162,7 +162,7 @@ func (c candidate) claim() Claim {
 	return claim
 }
 
-func (h *Hub) choose(owner access.Key, id string, options []candidate) int {
+func choose(preferences Preferences, owner access.Key, id string, options []candidate) int {
 	if len(options) == 1 {
 		return 0
 	}
@@ -173,7 +173,7 @@ func (h *Hub) choose(owner access.Key, id string, options []candidate) int {
 		// two configured connections of that plugin. Admission uses the unmodified source.
 		sources[i].ConnectionID = option.provider.key.Connection
 	}
-	return h.Prefer(owner, id, sources)
+	return preferred(preferences, owner, id, sources)
 }
 
 func ownerOf(subject signals.QuerySubject) access.Key {
@@ -191,20 +191,22 @@ type routes struct {
 // Retirement can therefore fence an answer even after the provider returned. The caller's goroutine waits;
 // there is no hub goroutine per reader.
 type reader struct {
-	ctx      context.Context
-	caller   invocation.Principal
-	share    *share
-	routes   map[access.Key]routes
-	serving  map[access.Key]signals.Provider
-	catalogs map[access.Key]*description
-	count    int
-	pairs    []pairSlot
-	missing  int
-	points   int
-	bytes    int
-	ready    chan struct{}
-	aborted  chan struct{}
-	err      error
+	ctx    context.Context
+	caller invocation.Principal
+	share  *share
+	routes map[access.Key]routes
+	// preferences are those of this read, taken once.
+	preferences Preferences
+	serving     map[access.Key]signals.Provider
+	catalogs    map[access.Key]*description
+	count       int
+	pairs       []pairSlot
+	missing     int
+	points      int
+	bytes       int
+	ready       chan struct{}
+	aborted     chan struct{}
+	err         error
 }
 
 func newReader(ctx context.Context, caller invocation.Principal, count int) *reader {
@@ -227,6 +229,7 @@ func (h *Hub) authorize(ctx context.Context, caller invocation.Principal, subjec
 }
 
 func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
+	r.preferences = h.preferencesNow()
 	for _, subject := range subjects {
 		key := ownerOf(subject)
 		if _, seen := r.routes[key]; !seen {

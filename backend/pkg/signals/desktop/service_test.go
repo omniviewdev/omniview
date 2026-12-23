@@ -738,8 +738,9 @@ func TestNoBoundMethodReturnsAProvider(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{
-		"Ack", "Catalog", "Close", "DeleteDatasource", "DiscoverLabels", "ListDatasources", "ListFacetValues", "ListSessions", "ListSources", "Open", "PreviewRecipe",
-		"Query", "Read", "SaveDatasource", "ServiceShutdown", "Settings", "TestDatasource", "UpdateSelection", "Watch",
+		"Ack", "AddBinding", "Catalog", "Close", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Query", "Read", "RemoveBinding", "SaveDatasource", "ServiceShutdown", "SetPreference", "Settings",
+		"TestDatasource", "UpdateSelection", "Watch",
 	}, bound)
 }
 

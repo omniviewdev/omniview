@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
@@ -22,11 +24,16 @@ import (
 type toldConnections struct {
 	begin   func(string, string) func()
 	retired func(string, string)
+	removed func(string, string) func() error
 	stopped int
 }
 
 func (c *toldConnections) SetConnectionChangeHook(begin func(string, string) func()) {
 	c.begin = begin
+}
+
+func (c *toldConnections) OnConnectionRemoved(removed func(string, string) func() error) {
+	c.removed = removed
 }
 
 func (c *toldConnections) OnCatalogRetired(retired func(string, string)) func() {
@@ -42,9 +49,79 @@ type signalsBackend struct {
 
 func (b signalsBackend) Dispense(string) (any, error) { return b.provider, nil }
 
+// keptDocuments is a settings store of a test.
+type keptDocuments struct {
+	held map[string][]byte
+	fail error
+}
+
+func (d *keptDocuments) LoadSignalDocument(name string, _ int) ([]byte, error) {
+	return d.held[name], nil
+}
+
+func (d *keptDocuments) SaveSignalDocument(name string, document []byte) error {
+	if d.fail != nil {
+		return d.fail
+	}
+	d.held[name] = document
+	return nil
+}
+
+// A removed connection is erased from what was saved, and an erasure that fails at an uninstall says what it is about.
+func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
+	const routes = `{"version":1,"bindings":[{"about":{"plugin":"alpha","connection":"a"},"datasource":"","told":{"plugin":"beta","connection":"b"}}],"preferences":null}`
+	documents := &keptDocuments{held: map[string][]byte{"routes": []byte(routes)}, fail: nil}
+	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil)
+	require.NoError(t, err)
+	defer func() { signals.close() }()
+	resources := &toldConnections{}
+	signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+	require.NotNil(t, resources.removed, "nothing hears of removals")
+	require.NoError(t, resources.removed("beta", "b")())
+	assert.NotContains(t, string(documents.held["routes"]), "beta")
+
+	// What neither write could keep is written when the host closes.
+	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
+	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil)
+	require.NoError(t, err)
+	told := &toldConnections{}
+	closing.retireOnConnectionChanges(told, func(string, string) func() { return nil })
+	require.Error(t, told.removed("beta", "b")())
+	documents.fail = nil
+	closing.close()
+	assert.NotContains(t, string(documents.held["routes"]), "beta")
+
+	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
+	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), accesstest.NewWindows(),
+		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+			return ctx, nil
+		},
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil)
+	require.NoError(t, err)
+	defer func() { signals.close() }()
+	err = signals.uninstalls.OnPluginUninstalled(t.Context(), "beta")
+	var about interface{ UninstallSubject() string }
+	require.ErrorAs(t, err, &about)
+	assert.Equal(t, "the signal connections that were saved about it", about.UninstallSubject())
+}
+
 // A connection that a watched list drops is said by its retirement alone, with no change hook around it: what the hub
 // kept of it is not served afterwards. A change that the host makes drops it too, and the metric fence still stands. A
 // subscriber that fell behind is told that anything may have changed, and then the hub keeps nothing.
+// signalDocuments is a settings store that holds nothing.
+type signalDocuments struct{}
+
+func (signalDocuments) LoadSignalDocument(string, int) ([]byte, error) { return nil, nil }
+func (signalDocuments) SaveSignalDocument(string, []byte) error        { return nil }
+
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
@@ -52,7 +129,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil)
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
