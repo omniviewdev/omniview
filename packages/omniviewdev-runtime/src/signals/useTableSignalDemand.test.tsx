@@ -272,6 +272,36 @@ describe('useTableSignalDemand', () => {
     expect(result.current.metrics.size).toBe(0);
   });
 
+  it('neither asks nor shows a row of another connection than the one the table is now of', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+
+    // Only the owner changes: the map still holds the records of the connection before.
+    rerender({ ...base, ownerConnectionID: 'other' });
+    await settle();
+    await pass(250);
+
+    expect(watches()).toHaveLength(1);
+    expect(cell(result.current, first)).toBe('none');
+    expect(result.current.metrics.size).toBe(0);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('loads a cell again in a scope it comes back to, though it was answered there before', async () => {
+    const { result, rerender } = table();
+    await mount(result, first);
+    await answer(0.5);
+    const ranged = { ...base, window: { range: { durationMs: 60_000, stepMs: 10_000 } } };
+
+    rerender(ranged);
+    await settle();
+    rerender(base);
+    await settle();
+
+    expect(cell(result.current, first)).toBe('loading');
+  });
+
   it('opens no watch while the document is hidden, and keeps values through a hidden spell', async () => {
     await hide(true);
     const { result } = table();

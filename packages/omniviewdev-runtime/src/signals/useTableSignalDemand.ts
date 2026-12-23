@@ -88,9 +88,15 @@ function heldBy(kept: Kept, scope: string, requested: ReadonlyMap<string, string
   return whole ? kept : { scope, values, identities: kept.identities };
 }
 
-/** What of an answer a demand still holds, by the same rule: `answered` itself where it holds all of it. One that holds less is the answer of no request. */
-function coveredBy(answered: AnsweredRequest | null, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): AnsweredRequest | null {
-  if (answered === null) {
+/** The targets of a demand that are read through `connection`: `resolved` itself where all of them are. */
+function ownedBy(resolved: ReturnType<typeof resolveTargets>, connection: string): ReturnType<typeof resolveTargets> {
+  const targets = resolved.targets.filter((target) => target.route?.connection === connection);
+  return targets.length === resolved.targets.length ? resolved : { targets, requested: new Map(targets.map(({ token }) => [token, resolved.requested.get(token) as string])) };
+}
+
+/** What of an answer a demand still holds, by the same rule: `answered` itself where it holds all of it. One that holds less is the answer of no request, and one of another scope covers nothing, then or later. */
+function coveredBy(answered: AnsweredRequest | null, scope: string, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): AnsweredRequest | null {
+  if (answered === null || answered.scope !== scope) {
     return null;
   }
   const rows = [...answered.requested].filter(([token, identity]) => requested.get(token) === identity);
@@ -108,7 +114,12 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
   const [demand] = useState(() => new DemandRegistry(setPublished));
   useEffect(() => demand.attach(), [demand]);
   useEffect(() => { demand.retarget(recordsByBody, owner); }, [demand, recordsByBody, owner]);
-  const resolved = useMemo(() => resolveTargets(published, recordsByBody, owner), [published, recordsByBody, owner]);
+  // A record read through another connection than the table's is no row of this table, whatever map still holds it: it is neither asked nor shown.
+  const recordOf = useCallback((body: object) => {
+    const record = recordsByBody.get(body);
+    return record?.route.connection === ownerConnectionID ? record : undefined;
+  }, [recordsByBody, ownerConnectionID]);
+  const resolved = useMemo(() => ownedBy(resolveTargets(published, recordsByBody, owner), ownerConnectionID), [published, recordsByBody, owner, ownerConnectionID]);
   // A replaced map that admits the same targets keeps the targets it had: nothing downstream is recomputed.
   const [admitted, setAdmitted] = useState(resolved);
   let current = admitted;
@@ -176,22 +187,21 @@ export function useTableSignalDemand(options: UseTableSignalDemandOptions): Tabl
 
   const isFetching = enabled && phase === 'loading';
   const [answered, setAnswered] = useState<AnsweredRequest | null>(null);
-  const holding = useMemo(() => coveredBy(answered, requested, selected), [answered, requested, selected]);
+  const holding = useMemo(() => coveredBy(answered, scope, requested, selected), [answered, scope, requested, selected]);
   if (fresh && answered?.key !== requestKey) setAnswered({ key: requestKey, scope, requested: sent, selected });
   else if (holding !== answered) setAnswered(holding);
-  const covering = holding?.scope === scope ? holding : null;
-  const inputs = useMemo<CellInputs<SignalResult>>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: covering, error }),
-    [recordsByBody, requested, metrics, selected, allowed, loading, covering, error]);
+  const inputs = useMemo<CellInputs<SignalResult>>(() => ({ recordsByBody, requested, metrics, selected, allowed, loading: !!loading, answered: holding, error }),
+    [recordsByBody, requested, metrics, selected, allowed, loading, holding, error]);
   // Replace accessors only when an answer they expose can change.
   const tokenFor = useCallback((body: object) => {
-    const record = recordsByBody.get(body);
+    const record = recordOf(body);
     return record ? tokenOf(record, requested, metrics) : undefined;
-  }, [recordsByBody, requested, metrics]);
+  }, [recordOf, requested, metrics]);
   const isLoadingFor = useCallback((body: object, signalID: string) => {
-    const record = inputs.recordsByBody.get(body);
+    const record = recordOf(body);
     return !!record && isAwaiting(inputs, record, sampleOf(inputs, record, signalID) !== undefined, signalID);
-  }, [inputs]);
-  const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(covering, requested, selected)));
+  }, [inputs, recordOf]);
+  const isLoading = !error && (!!loading || (allowed && targets.length > 0 && holds.values.size === 0 && !answersAny(holding, requested, selected)));
   const { refresh: again } = query;
   const refresh = useCallback(async () => { again(); }, [again]);
   return useMemo(() => ({ metrics, register: demand.register, tokenFor, error, isLoading, isLoadingFor, isFetching, refresh }),
