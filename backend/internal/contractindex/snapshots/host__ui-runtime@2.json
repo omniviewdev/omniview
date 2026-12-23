@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 28,
+  "revision": 29,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:7ef6b04c91c6d465bfc4a53b940152442c12bb2a2da2b51157d02821fa7832a9",
+  "digest": "sha256:c44ffbdceb02d1ef910d06f8de6e6a7149835f7b32cc0d66296739f32ea5ef3b",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -5060,6 +5060,10 @@
     {
       "key": "member:GraphResource.addressKey",
       "since": 19
+    },
+    {
+      "key": "member:GraphResource.handle",
+      "since": 29
     },
     {
       "key": "member:GraphResource.pluginID",
