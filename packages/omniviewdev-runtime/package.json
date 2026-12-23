@@ -43,6 +43,7 @@
       "types": "./dist/ui-v2/ui/testing.d.ts",
       "import": "./dist/ui/testing.js"
     },
+    "./contract/*": "./dist/contract/*",
     "./internal/bundle-v1": {
       "types": "./dist/ui-v2/ui/bundle/imports.d.ts",
       "import": "./dist/internal/bundle-v1.js",
@@ -70,7 +71,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && vite build && node --import ./scripts/build-ui-v2-types.ts scripts/check-ui-v2.ts",
+    "build": "tsc && vite build && node --import ./scripts/build-ui-v2-types.ts scripts/check-ui-v2.ts && node scripts/copy-contract.ts",
     "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
     "test:watch": "node node_modules/vitest/vitest.mjs --configLoader runner",
     "test:verbose": "node node_modules/vitest/vitest.mjs run --configLoader runner --reporter=verbose",
