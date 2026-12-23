@@ -151,6 +151,31 @@ func TestATimedSnoozeOfAWindowsRowEndsWhenTheRowSaysAnotherThing(t *testing.T) {
 	})
 }
 
+func TestASnoozeOfWhatAPluginWordedEndsWhenItSaysAnotherThing(t *testing.T) {
+	for _, name := range []string{"alerts", "devtools"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				source := problems.Source{Name: name}
+				said := problems.Record{
+					Key: "k", Severity: severity.Error, Label: "Disk", Title: "full",
+					Subject: problems.Subject{Kind: problems.SubjectPlugin, Plugin: "demo"},
+				}
+				r.registry.Publish(source, []problems.Record{said}, nil)
+				until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+				call, _ := r.ask(t, "", `,"until":"`+until+`"`)
+				require.Contains(t, call.Message, `A plugin reported "Disk"`)
+				require.NoError(t, call.Commit(t.Context()))
+
+				said.Title = "gone"
+				r.registry.Publish(source, []problems.Record{said}, nil)
+
+				require.Equal(t, problems.StateOpen, r.registry.Snapshot().Records[0].State)
+			})
+		})
+	}
+}
+
 func TestASnoozeGoesWithItsConnectionAndItsPlugin(t *testing.T) {
 	for name, remove := range map[string]func(r *problems.Registry) error{
 		"connection": func(r *problems.Registry) error { return r.Forget("demo", "c1") },

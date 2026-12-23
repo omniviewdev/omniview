@@ -8,6 +8,7 @@ import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing
 import { pluginOf } from '../../shell/dev-plugins-page/core/read';
 import type { DevPlugin } from '../../shell/dev-plugins-page';
 import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
+import type { StateRecord } from './connections/api';
 import { createConnectionsStore, type ConnectionsApi, type ConnectionsState, type ConnectionState, type HostConnection } from './connections';
 import type { CatalogueEntry, ExtensionRefusals } from './extensionAuthority';
 import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
@@ -39,7 +40,7 @@ describe('the corpus the host\'s sources share', () => {
   it('words the connections that failed as the corpus has them', async () => {
     const store = createConnectionsStore({
       ...unusedVerbs,
-      states: async () => corpus.connections.states,
+      states: async () => corpus.connections.states as unknown as Readonly<Record<string, readonly StateRecord[]>>,
       start: async () => {
         throw new Error('this window starts nothing');
       },

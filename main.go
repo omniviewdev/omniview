@@ -58,6 +58,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
+	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -104,6 +105,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
@@ -1054,6 +1056,46 @@ func main() {
 	defer checkProblems.Close()
 	checkHost.OnChange(checkProblems.Changed)
 	checkProblems.Changed("", "")
+	// What the host itself knows is wrong. The alerts name connections as the connections' source read them, and are
+	// worded again after each of its reads.
+	problemPlugin := func(id string) string {
+		if name, nameErr := pluginName(id); nameErr == nil && name != "" {
+			return name
+		}
+		return id
+	}
+	var alertProblems atomic.Pointer[problemsources.Alerts]
+	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
+		Registry: problemList, PluginName: problemPlugin,
+		States: func(ctx context.Context) (map[string][]resource.ConnectionState, error) {
+			return resourceController.GetAllConnectionStates(invocation.HostContext(ctx))
+		},
+		Read: func() {
+			if alerts := alertProblems.Load(); alerts != nil {
+				alerts.Changed()
+			}
+		},
+	})
+	defer connectionProblems.Close()
+	if observeErr := resource.OnConnectionsChange(resourceController, connectionProblems.Changed); observeErr != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", observeErr)
+		os.Exit(1)
+	}
+	alerts := problemsources.NewAlerts(problemsources.AlertsConfig{
+		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
+		Records: func() []sdkactivity.Record {
+			held := activityService.Snapshot().Records
+			records := make([]sdkactivity.Record, len(held))
+			for i := range held {
+				records[i] = held[i].Record
+			}
+			return records
+		},
+	})
+	defer alerts.Close()
+	activityService.OnAlertsChange(alerts.Changed)
+	alertProblems.Store(alerts)
+	alerts.Changed()
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Emit: func(topic, payload string) { app.Event.Emit(topic, payload) },
@@ -1258,7 +1300,19 @@ func main() {
 	pluginManager.SetDevServerManager(devServerManager)
 	// The plugins linked for development: one service that the window's developer page and the agent tools of the MCP relay
 	// both read and drive.
-	devTools := devtools.New(pluginManager, devServerManager, func(name string, data any) { app.Event.Emit(name, data) })
+	var devProblems atomic.Pointer[problemsources.Devtools]
+	devTools := devtools.New(pluginManager, devServerManager, func(name string, data any) {
+		app.Event.Emit(name, data)
+		if source := devProblems.Load(); source != nil && name == devtools.EventChanged {
+			source.Changed()
+		}
+	})
+	developmentProblems := problemsources.NewDevtools(problemsources.DevtoolsConfig{
+		Registry: problemList, Plugins: func() []devtools.Plugin { return devTools.List().Plugins },
+	})
+	defer developmentProblems.Close()
+	devProblems.Store(developmentProblems)
+	developmentProblems.Changed()
 
 	if pluginLogManager != nil {
 		pluginManager.SetPluginLogManager(pluginLogManager)

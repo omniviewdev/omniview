@@ -641,6 +641,7 @@ func (c *controller) emitConnectionSync(pluginID string) {
 	defer c.syncMu.Unlock()
 	displayed := c.displayed(pluginID, c.getConnections(pluginID))
 	c.emitter.Emit(pluginID+"/connection/sync", displayed)
+	c.connectionsChanged()
 	if c.visuals != nil {
 		c.visuals.SetConnections(pluginID, visualConnections(displayed))
 	}
@@ -652,6 +653,24 @@ func (c *controller) emitConnectionSync(pluginID string) {
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
 	c.emitter.Emit(EventConnectionStatus, payload)
+	c.connectionsChanged()
+}
+
+func (c *controller) connectionsChanged() {
+	if changed := c.connectionsObserver.Load(); changed != nil {
+		(*changed)()
+	}
+}
+
+// OnConnectionsChange has changed told whenever the windows are told that a connection, or the list of a plugin's, may
+// be another. It must not block. The host has one such observer.
+func OnConnectionsChange(ctrl Controller, changed func()) error {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return errors.New("connections are observed on the host's resource controller")
+	}
+	implementation.connectionsObserver.Store(&changed)
+	return nil
 }
 
 // RenameConnection gives a connection of a running plugin the name a person typed, which every window then says wherever it lists the

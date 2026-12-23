@@ -225,6 +225,8 @@ type controller struct {
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider
 	emitter          EventEmitter
+	// connectionsObserver is told as the windows are, see [OnConnectionsChange].
+	connectionsObserver atomic.Pointer[func()]
 
 	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
 	presentationNotices sync.Map

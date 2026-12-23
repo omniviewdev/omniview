@@ -76,8 +76,17 @@ func about(r *problems.Record) (string, string) {
 	return shown(r.SourceName + " " + r.Key), "problem"
 }
 
-// windowRow says a row is one that a window said, and not the host.
-func windowRow(r *problems.Record) bool { return strings.HasPrefix(r.Source.Name, windowSource) }
+// wordedBy says who wrote what a row says where it is not the host, or "".
+func wordedBy(r *problems.Record) string {
+	switch {
+	case strings.HasPrefix(r.Source.Name, windowSource):
+		return "A window"
+	// The alerts of plugins, and the problems that the tools of a linked plugin's source left.
+	case r.Source.Name == "alerts" || r.Source.Name == "devtools":
+		return "A plugin"
+	}
+	return ""
+}
 
 // parseID is the source and the key that the id of a row names.
 func parseID(id string) (problems.Source, string, bool) {
@@ -146,8 +155,9 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	} else {
 		what = "It"
 	}
-	if windowRow(r) {
-		what = "A window reported " + what
+	author := wordedBy(r)
+	if author != "" {
+		what = author + " reported " + what
 	}
 	what += " (" + string(r.Severity) + ")"
 	if plugin := shown(r.Subject.Plugin); plugin != "" {
@@ -183,8 +193,8 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 			if in.Clear {
 				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
-				// A window words its rows as it likes: its row is hidden only while it says what was asked about.
-				written = s.service.config.Registry.SnoozeSeen(seen, until, windowRow(r))
+				// What another words it words as it likes: its row is hidden only while it says what was asked about.
+				written = s.service.config.Registry.SnoozeSeen(seen, until, author != "")
 			}
 			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten

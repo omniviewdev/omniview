@@ -11,6 +11,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -123,6 +124,8 @@ type Service struct {
 	// hostWindows says which viewers are windows the host created itself, which are shown the label of the session of an agent. It is nil for a service that
 	// shows no viewer one.
 	hostWindows invocation.HostWindows
+	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
+	alertsChanged func()
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -397,6 +400,9 @@ func (s *Service) pruneLocked() []string {
 }
 
 func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
+	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
+		s.alertsChanged()
+	}
 	if s.emit == nil {
 		return
 	}
@@ -517,6 +523,14 @@ func (s *Service) snapshotLocked(principal invocation.Principal) Snapshot {
 		out.Records = append(out.Records, s.viewRecordLocked(s.state.Records[entry.id], principal, asReply))
 	}
 	return out
+}
+
+// OnAlertsChange has changed told when an alert is reported, resolved or changes, and when records are forgotten. It is
+// called with the service held: it must not block or call back. The host has one such observer.
+func (s *Service) OnAlertsChange(changed func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alertsChanged = changed
 }
 
 func (s *Service) Snapshot() Snapshot {
