@@ -164,6 +164,10 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 		if reason == "" {
 			reason = f.bodyReason
 		}
+		// A type of which every body that was asked for failed admission has none.
+		if reason == "" && f.admissions != nil && f.admissions.read.Load() == 0 && f.admissions.refused.Load() != 0 {
+			reason = CheckCoverageNoBody
+		}
 		f.mu.Unlock()
 		types[typ] = reason
 	}

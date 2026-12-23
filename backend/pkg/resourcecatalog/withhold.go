@@ -26,6 +26,8 @@ func OnlyNarrows(unvalidated []Constraint) bool {
 		case listTypeKeyword:
 		// Which members may be set together: each is still of its own schema.
 		case "x-kubernetes-unions":
+		// Rules that refuse a value: none names, types or places a member.
+		case "x-kubernetes-validations":
 		default:
 			return false
 		}

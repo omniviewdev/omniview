@@ -1,0 +1,16 @@
+{
+	"apiVersion": "v1",
+	"kind": "Event",
+	"metadata": {"name": "web-0.0000000000000001", "namespace": "default", "creationTimestamp": "2026-11-01T10:00:02Z"},
+	"involvedObject": {"kind": "Pod", "namespace": "default", "name": "web-0", "apiVersion": "v1"},
+	"reason": "Scheduled",
+	"message": "Successfully assigned default/web-0",
+	"source": {"component": "default-scheduler"},
+	"firstTimestamp": "2026-11-01T10:00:02Z",
+	"lastTimestamp": "2026-11-01T10:00:02Z",
+	"eventTime": null,
+	"count": 1,
+	"type": "Normal",
+	"reportingComponent": "",
+	"reportingInstance": ""
+}

@@ -16,9 +16,19 @@ func TestTheKubernetesPodSchemaOnlyNarrows(t *testing.T) {
 	if schema.Sensitive(t.Context()).Everything {
 		t.Fatal("the sensitive places of a Pod cannot be listed")
 	}
-	more := append(slices.Clone(schema.Unvalidated), Constraint{Pointer: "", Keyword: "x-kubernetes-validations"})
+	more := append(slices.Clone(schema.Unvalidated), Constraint{Pointer: "", Keyword: "not"})
 	if OnlyNarrows(more) {
 		t.Fatal("a keyword that is not listed passed")
+	}
+}
+
+// A rule of a type definition only refuses values: a schema that carries one is read.
+func TestASchemaWithValidationRulesOnlyNarrows(t *testing.T) {
+	schema := admitSchema(t, dOAS30, `{"components":{"schemas":{"T":{"type":"object","properties":{
+		"replicas":{"type":"integer"}},"x-kubernetes-validations":[{"rule":"self.replicas > 0"}]}}}}`, "#/components/schemas/T")
+
+	if schema.Validation != ValidationReduced || !OnlyNarrows(schema.Unvalidated) {
+		t.Fatalf("validation = %q, unvalidated = %v", schema.Validation, schema.Unvalidated)
 	}
 }
 

@@ -35,13 +35,19 @@ type checkFollower struct {
 	// refused says the open was refused: a reconnect is pointless until the connection decides again.
 	refused atomic.Bool
 
-	// body says a check on the type reads bodies. revision is the catalog's whose schema they are read under, and
-	// representation the revision of the representation that is followed.
-	body                     bool
-	revision, representation string
-	// schemas brings the schema once it is read, and schema is what the follower's goroutine took of it.
-	schemas chan checkSchema
-	schema  checkSchema
+	// body says a check on the type reads bodies, and revision is the catalog's whose schema was last asked for, which
+	// the connection's goroutine keeps.
+	body     bool
+	revision string
+	// asks holds the schema that is to be read next: nil where none ever is. The follower's goroutine takes it, and
+	// schemas brings the answer. stopRead ends the read before it, rereading says a schema that was taken is being
+	// replaced, and adopted that one was taken and the type is not yet staged with it.
+	asks      chan checkSchemaAsk
+	schemas   chan checkSchema
+	stopRead  context.CancelFunc
+	schema    checkSchema
+	rereading bool
+	adopted   bool
 
 	// mu guards what follows. Only the follower's goroutine writes it.
 	mu sync.Mutex
@@ -53,6 +59,8 @@ type checkFollower struct {
 	interest *sourceInterest
 	// bodyReason says why the checks that read bodies have none, empty when they have.
 	bodyReason CheckCoverageReason
+	// admissions counts what became of the bodies the engine asked for under the schema.
+	admissions *checkAdmissions
 }
 
 // stands says the follower may still have an effect.
@@ -67,13 +75,14 @@ func newCheckFollower(c *checkConnection, connection checks.Connection, typ stri
 
 // readsBodies sets what the follower is to do about bodies, before it runs. A sensitive type has none.
 func (f *checkFollower) readsBodies(w checkWant, revision string) {
-	f.body, f.revision, f.representation = w.body, revision, w.representation
+	f.body, f.revision = w.body, revision
 	switch {
 	case !w.body:
 	case f.spec.sensitive():
 		f.bodyReason = CheckCoverageNoBody
 	default:
-		f.bodyReason, f.schemas = CheckCoverageWaiting, make(chan checkSchema, 1)
+		f.bodyReason, f.asks, f.admissions = CheckCoverageWaiting, make(chan checkSchemaAsk, 1), new(checkAdmissions)
+		f.reread(revision, w.representation)
 	}
 }
 
@@ -143,8 +152,10 @@ func checkEndOfRead(err error) bool {
 func (f *checkFollower) run() {
 	h := f.conn.host
 	defer f.letGoRows()
-	if f.schemas != nil {
-		go f.resolveSchema()
+	select {
+	case ask := <-f.asks:
+		f.readSchema(ask)
+	default:
 	}
 	backoff := graphIngestBackoffFloor
 	unread := 0
@@ -262,6 +273,13 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 	ctx := invocation.HostContext(f.ctx)
 	var since sourceReadWatermark
 	for {
+		// A schema of a newer catalog is asked for before anything more is staged.
+		select {
+		case ask := <-f.asks:
+			f.rereading = f.schema.document != nil
+			f.readSchema(ask)
+		default:
+		}
 		var pass checkPass
 		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
 			var passErr error
@@ -286,6 +304,9 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		select {
 		case <-f.ctx.Done():
 			return f.ctx.Err()
+		case ask := <-f.asks:
+			f.rereading = f.schema.document != nil
+			f.readSchema(ask)
 		case schema := <-f.schemas:
 			f.adopt(schema)
 			since = sourceReadWatermark{epoch: "", revision: 0}

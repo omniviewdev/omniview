@@ -162,9 +162,13 @@ func (f *checkFollower) row(read sourceReadMember, attempt string, held map[stri
 		return row, false, false
 	}
 	before, known := held[h.key]
-	body := f.schema.reader(m)
+	var body func(context.Context) (resourcev2.Value, error)
+	// While the schema of a newer catalog is read, no member is read by the one before it.
+	if !f.rereading {
+		body = f.schema.reader(m, f.admissions)
+	}
 	// A row stands as it is while the member does, and has a body where one can be read now.
-	if known && before.receipt == h.memberRevision && (before.subject.Body != nil) == (body != nil) {
+	if known && before.receipt == h.memberRevision && (f.rereading || (before.subject.Body != nil) == (body != nil)) {
 		return before, true, true
 	}
 	facts := checkFacts(derived.CheckFacts(observedOf(h.key, m)), f.spec.history)
@@ -270,6 +274,10 @@ func (f *checkFollower) publish(pass checkPass) {
 		member.release()
 	}
 	f.mu.Lock()
+	// The bodies are covered once the type has been staged with them.
+	if f.adopted {
+		f.adopted, f.bodyReason = false, ""
+	}
 	f.attempt, f.reason = pass.attempt, ""
 	f.mu.Unlock()
 	if f.conn.settled(f.typ) || badged {
@@ -311,7 +319,8 @@ func (f *checkFollower) difference(pass checkPass) ([]checks.Subject, []checkRow
 		if known && before.subject.Version == row.subject.Version && before.subject.BodyRevision == row.subject.BodyRevision {
 			continue
 		}
-		if known {
+		// A badge is held on the facts version: a change of the body alone moves none.
+		if known && before.subject.Version != row.subject.Version {
 			replaced = append(replaced, before)
 		}
 		changed = append(changed, row.subject)

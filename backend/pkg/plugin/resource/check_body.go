@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"reflect"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
@@ -47,8 +48,35 @@ func newCheckSchema(ctx context.Context, revision string, entry *resourcecatalog
 	}, ctx.Err()
 }
 
-// sameAs says two schemas admit and withhold alike, as far as what was found under them may be kept.
-func (s checkSchema) sameAs(other checkSchema) bool { return reflect.DeepEqual(s.places, other.places) }
+// samePlaces says two schemas withhold alike, so that what was found under one may be kept under the other.
+func (s checkSchema) samePlaces(other checkSchema) bool {
+	return reflect.DeepEqual(s.places, other.places)
+}
+
+// sameBodies says two schemas admit, withhold and declare alike, so that what was read under one stands.
+func (s checkSchema) sameBodies(other checkSchema) bool {
+	if !s.samePlaces(other) || (s.document == nil) != (other.document == nil) {
+		return false
+	}
+	return s.document == nil || s.declared.ContentKey == other.declared.ContentKey && s.document.Root == other.document.Root &&
+		reflect.DeepEqual(s.document.Document.Nodes, other.document.Document.Nodes)
+}
+
+// checkAdmissions counts the bodies that were read and the ones admission refused.
+type checkAdmissions struct{ read, refused atomic.Uint64 }
+
+// counted notes what became of a body, unless the call was ended: that says nothing of the body.
+func (a *checkAdmissions) counted(ctx context.Context, err error) {
+	switch {
+	case err == nil:
+		a.read.Add(1)
+	case ctx.Err() == nil:
+		a.refused.Add(1)
+	}
+}
+
+// checkSchemaAsk is a schema to read: that of a representation, under a catalog revision.
+type checkSchemaAsk struct{ representation resourcev2.Representation }
 
 // admits says an admission is one a check may read.
 func (checkSchema) admits(admission resourcecatalog.Admission) bool {
@@ -57,15 +85,18 @@ func (checkSchema) admits(admission resourcecatalog.Admission) bool {
 
 // reader is the body of one member as a check reads it: decoded when asked, admitted whole, and then with every
 // sensitive value withheld. It is nil, so that the check does not know, for a member whose record is not whole.
-func (s checkSchema) reader(member sourceMember) func(context.Context) (resourcev2.Value, error) {
+func (s checkSchema) reader(member sourceMember, admissions *checkAdmissions) func(context.Context) (resourcev2.Value, error) {
 	if s.document == nil || member.header == nil || member.header.coverage.Kind != readCoverageComplete {
 		return nil
 	}
 	coverage := member.header.coverage
-	return func(ctx context.Context) (resourcev2.Value, error) {
+	read := func(ctx context.Context) (resourcev2.Value, error) {
 		var none resourcev2.Value
 		body, err := decodeSourceBody(member)
 		if err != nil {
+			return none, errCheckBody
+		}
+		if body, err = resourcecatalog.WithoutRefusedNulls(ctx, s.document, body, resourcecatalog.DefaultPolicy()); err != nil {
 			return none, errCheckBody
 		}
 		admission, err := resourcecatalog.Admit(ctx, s.document, body, coverage, resourcecatalog.DefaultPolicy())
@@ -77,6 +108,11 @@ func (s checkSchema) reader(member sourceMember) func(context.Context) (resource
 			return none, errCheckBody
 		}
 		return withheld, nil
+	}
+	return func(ctx context.Context) (resourcev2.Value, error) {
+		body, err := read(ctx)
+		admissions.counted(ctx, err)
+		return body, err
 	}
 }
 
@@ -110,29 +146,51 @@ func (c *controller) resolveCheckSchema(ctx context.Context, pluginID string, re
 	return newCheckSchema(work, resolution.Observation, admitted.entry, resolution.Schema)
 }
 
-// resolveSchema reads the schema of the follower's type off its goroutine, which a plugin that does not answer cannot
-// hold, and again after a growing delay while it cannot be read. The follower takes the answer when it comes.
-func (f *checkFollower) resolveSchema() {
+// reread asks for the schema of the type to be read, under the catalog of a revision, in place of one asked for before
+// and not yet taken. Only the connection's goroutine calls it, so the send has room.
+func (f *checkFollower) reread(revision, representation string) {
+	f.revision = revision
+	select {
+	case <-f.asks:
+	default:
+	}
+	f.asks <- checkSchemaAsk{representation: resourcev2.Representation{ID: f.spec.target.Representation, Revision: representation}}
+}
+
+// readSchema ends the read of a schema that was asked for before, and reads this one off the follower's goroutine.
+func (f *checkFollower) readSchema(ask checkSchemaAsk) {
+	if f.stopRead != nil {
+		f.stopRead()
+	}
+	var ctx context.Context
+	ctx, f.stopRead = context.WithCancel(f.ctx)
+	// An answer to an earlier ask goes to a channel that nothing reads.
+	f.schemas = make(chan checkSchema, 1)
+	go f.resolveSchema(ctx, ask, f.schemas)
+}
+
+// resolveSchema reads the schema of the follower's type, which a plugin that does not answer cannot hold the follower
+// by, and again after a growing delay while it cannot be read.
+func (f *checkFollower) resolveSchema(ctx context.Context, ask checkSchemaAsk, answer chan<- checkSchema) {
 	h := f.conn.host
-	representation := resourcev2.Representation{ID: f.spec.target.Representation, Revision: f.representation}
 	request := resourcev2.SchemaRequest{
 		Route: resourcev2.AccessRoute{Connection: f.conn.key.connection}, Type: f.typ,
-		Target: resourcev2.SchemaTarget{Representation: &representation, Auxiliary: nil},
+		Target: resourcev2.SchemaTarget{Representation: &ask.representation, Auxiliary: nil},
 	}
 	backoff := graphIngestBackoffFloor
 	for {
-		schema, err := h.ctrl.readCheckSchema(f.ctx, f.conn.key.pluginID, request)
+		schema, err := h.ctrl.readCheckSchema(ctx, f.conn.key.pluginID, request)
 		if err == nil {
-			f.schemas <- schema
+			answer <- schema
 			return
 		}
-		if !f.stands() {
+		if ctx.Err() != nil || !f.stands() {
 			return
 		}
 		f.setBodyReason(CheckCoverageNoBody)
-		h.log.Warnw(f.ctx, "checks could not read the schema of a type", "pluginID", f.conn.key.pluginID, "connection_id", f.conn.key.connection, "type", f.typ, "errorClass", telemetryutil.ErrorClass(err))
+		h.log.Warnw(ctx, "checks could not read the schema of a type", "pluginID", f.conn.key.pluginID, "connection_id", f.conn.key.connection, "type", f.typ, "errorClass", telemetryutil.ErrorClass(err))
 		select {
-		case <-f.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-h.clock.After(backoff):
 		}
@@ -160,17 +218,24 @@ func (f *checkFollower) adopt(schema checkSchema) {
 	if !stands {
 		return
 	}
-	if held && !before.sameAs(schema) {
+	// Under a schema that reads as before, the rows stand and nothing is judged again.
+	if held && !before.sameBodies(schema) {
 		f.lost(CheckCoverageWaiting)
-		h.engine.WithdrawType(f.connection.ID, f.typ, f.stands)
+		if !before.samePlaces(schema) {
+			h.engine.WithdrawType(f.connection.ID, f.typ, f.stands)
+		}
+		f.mu.Lock()
+		f.admissions = new(checkAdmissions)
+		f.mu.Unlock()
 	}
-	f.schema = schema
+	f.schema, f.rereading = schema, false
 	if h.feed.describeBody(f.connection, f.typ, schema.declared) {
 		h.feed.redescribed(f.connection, f.typ)
 	}
-	reason := CheckCoverageReason("")
 	if schema.document == nil {
-		reason = CheckCoverageNoBody
+		f.adopted = false
+		f.setBodyReason(CheckCoverageNoBody)
+		return
 	}
-	f.setBodyReason(reason)
+	f.adopted = true
 }

@@ -485,7 +485,12 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 	table := make(map[string]*checkEntry, len(want))
 	for typ, w := range want {
 		held := c.table[typ]
-		if held.keeps(w, catalog.Revision, decided) {
+		if held.keeps(w, decided) {
+			// The schema that bodies are read under is the one of a revision: another reads it again, and the follower
+			// stands.
+			if held.follower.asks != nil && held.follower.revision != catalog.Revision {
+				held.follower.reread(catalog.Revision, w.representation)
+			}
 			table[typ] = held
 			continue
 		}
@@ -538,12 +543,8 @@ func (c *checkConnection) changedLocked(catalog *resourcev2.Catalog) []string {
 }
 
 // keeps says the follower of the entry is the one that would be made for what is wanted.
-func (e *checkEntry) keeps(w checkWant, revision string, decided checkDecision) bool {
+func (e *checkEntry) keeps(w checkWant, decided checkDecision) bool {
 	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) || e.follower.body != w.body {
-		return false
-	}
-	// The schema that bodies are read under is the one of a revision: another revision reads it again.
-	if w.body && e.follower.revision != revision {
 		return false
 	}
 	return !e.follower.parked() || e.follower.decided == decided
