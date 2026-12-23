@@ -138,7 +138,7 @@ it('refuses a form submission when the list evidence changes before the header r
 
 it.each(['publication', 'commit'] as const)('cancels pending native consent after the displayed detail revision changes by %s', async (kind) => {
   const reference = { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: 'item' }, incarnation: 'original' };
-  const record = { reference, body: { kind: 'null' }, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '1' } as const;
+  const record = { reference, body: null, representation: { id: 'main', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '1' } as const;
   const before: ActionTargetV1 = { pluginID: target.pluginID, route: target.route, reference, record };
   const pending = Promise.withResolvers<never>();
   const cancel = vi.fn(() => {

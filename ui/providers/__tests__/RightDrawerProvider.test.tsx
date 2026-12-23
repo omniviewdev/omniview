@@ -2,7 +2,7 @@ import { act, render as renderView, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { useContext } from 'react';
-import { RightDrawerContext, jsonToValue, type HostRecord, type RightDrawerContextType } from '@omniviewdev/runtime';
+import { RightDrawerContext, type HostRecord, type RightDrawerContextType } from '@omniviewdev/runtime';
 import type * as Runtime from '@omniviewdev/runtime';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import RightDrawerProvider from '../RightDrawerProvider';
@@ -59,7 +59,7 @@ function render(element: ReactElement) {
   return renderView(element, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 }
 
-function observed(data: unknown): HostRecord {
+function observed(data: HostRecord['record']['body']): HostRecord {
   return {
     key: 'host-key',
     addressKey: 'host-address',
@@ -67,7 +67,7 @@ function observed(data: unknown): HostRecord {
     route: target.route,
     record: {
       reference: target.reference,
-      body: jsonToValue(data),
+      body: data,
       representation: { id: 'json', revision: 'format-1' },
       coverage: { kind: 'complete', paths: [] },
     },

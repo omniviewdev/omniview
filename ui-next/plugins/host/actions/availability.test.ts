@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionAvailability, ActionCondition, ResourceRecord, Value } from '@omniviewdev/runtime/ui/v2';
+import { tellBody } from '../../../testing/tellBody';
 import { actionDisabledReason } from './availability';
 import type { ActionTargetV1 } from './types';
 
@@ -9,7 +10,7 @@ const record: ResourceRecord = {
   reference,
   representation: { id: 'native', revision: '9' },
   coverage: { kind: 'complete', paths: [] },
-  body: { kind: 'map', value: {} },
+  body: {},
 };
 const failure = 'Widget state does not allow this action.';
 // Every sentence a plugin wrote is shown quoted and attributed to it, whichever arm gave it.
@@ -17,7 +18,7 @@ const attributed = `example says: “${failure}”`;
 const availability = (...when: ActionCondition[]): ActionAvailability => ({ representation: 'native', when, reason: failure });
 
 function reason(condition: ActionCondition, body: Readonly<Record<string, Value>> = {}, coverage = record.coverage) {
-  return actionDisabledReason(availability(condition), { ...target, record: { ...record, body: { kind: 'map', value: body }, coverage } });
+  return actionDisabledReason(availability(condition), { ...target, record: { ...record, ...tellBody({ kind: 'map', value: body }), coverage } });
 }
 
 describe('action availability evidence', () => {
@@ -69,9 +70,7 @@ describe('action availability evidence', () => {
   });
 
   it('uses delivered projection fields, but never treats a cut field as absent', () => {
-    const body = { kind: 'map', value: { status: { kind: 'map', value: {
-      phase: { kind: 'string', value: 'Running' }, stopped: { kind: 'null' },
-    } } } } as const;
+    const body = { status: { phase: 'Running', stopped: null } };
     const projected = { ...target, record: { ...record, body, coverage: { kind: 'partial', paths: [], projectedFrom: 'complete' } } };
     const running: ActionCondition = { field: ['status', 'phase'], op: 'equals', value: { kind: 'string', value: 'Running' } };
     expect(actionDisabledReason(availability(running, { field: ['status', 'stopped'], op: 'absent' }), projected)).toBeUndefined();
@@ -96,7 +95,7 @@ describe('action availability evidence', () => {
     const partial = { kind: 'partial', paths: ['/unknown'], reason: 'Partial.' };
     expect(actionDisabledReason(rule, { ...target, record })).toBe(attributed);
     expect(actionDisabledReason(rule, { ...target, record: { ...record, coverage: partial } })).toBe(attributed);
-    const body = { kind: 'map', value: { state: { kind: 'list', value: [] } } } as const;
+    const body = { state: [] };
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body, coverage: partial } })).toMatch(/unavailable/i);
     expect(actionDisabledReason(rule, { ...target, record: { ...record, body } })).toBeUndefined();
   });
@@ -125,7 +124,7 @@ describe('action availability evidence', () => {
 
   it('cleans the action’s declared reason as it cleans an answer: no line breaks, no control or bidi characters, no split pair', () => {
     const rule = (reason: string): ActionAvailability => ({ representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason });
-    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    const busy = { ...record, body: { state: 'busy' } } as const;
     const shown = (reason: string) => actionDisabledReason(rule(reason), { ...target, record: busy });
     // A new line cannot start a line that reads as free-standing text, and a run of spaces is one.
     expect(shown('First line.\n\nSecond   line.\t\u0007Third.')).toBe('example says: “First line. Second line. Third.”');
@@ -150,7 +149,7 @@ describe('action availability evidence', () => {
     const denied = { kind: 'answered', state: 'denied', reason: 'No.' } as const;
     expect(actionDisabledReason(both, { ...target, record }, allowed)).toBeUndefined();
     expect(actionDisabledReason(both, { ...target, record }, denied)).toBe('example says: “No.”');
-    const blocked = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    const blocked = { ...record, body: { state: 'busy' } } as const;
     expect(actionDisabledReason(both, { ...target, record: blocked }, allowed)).toBe(attributed);
     // A conditions arm that cannot be evaluated is disabled whatever the provider says.
     expect(actionDisabledReason(both, target, allowed)).toMatch(/unavailable/i);
@@ -160,7 +159,7 @@ describe('action availability evidence', () => {
     const both: ActionAvailability = {
       representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason: failure, provider: { operations: ['widgets:update'] },
     };
-    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    const busy = { ...record, body: { state: 'busy' } } as const;
     // The condition fails and the provider denies at once: one answer, the plugin's reason quoted, never the raw sentence.
     for (const access of [undefined, { kind: 'pending' }, { kind: 'answered', state: 'allowed' },
       { kind: 'answered', state: 'denied', reason: 'Your role cannot update.' }] as const) {
@@ -172,7 +171,7 @@ describe('action availability evidence', () => {
 
   it('quotes markup in a plugin’s reason of the conditions arm too: it is text', () => {
     const rule: ActionAvailability = { representation: 'native', when: [{ field: ['state'], op: 'absent' }], reason: '<img src=x onerror=alert(1)> ”x“' };
-    const busy = { ...record, body: { kind: 'map', value: { state: { kind: 'string', value: 'busy' } } } } as const;
+    const busy = { ...record, body: { state: 'busy' } } as const;
     expect(actionDisabledReason(rule, { ...target, record: busy })).toBe('example says: “<img src=x onerror=alert(1)> "x"”');
   });
 

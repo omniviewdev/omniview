@@ -12,6 +12,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
+import { tellBody } from '../../testing/tellBody';
 import { acme, answering, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import type { HistorySource } from './historyHost';
@@ -244,7 +245,7 @@ const record = (type: string, id: string, body: Value, read = 'complete') => ({
   key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' }, displayName: id, projectedFrom: read,
   record: {
     reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
-    body, representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: 'partial', paths: [], reason: 'Reader projection.' },
   },
 });
 
@@ -441,7 +442,7 @@ const whole = (type: string, id: string, body: Value, coverage = 'complete') => 
   key: `key-${id}`, addressKey: `address-${id}`, targetId: 't', route: { connection: 'north' },
   record: {
     reference: { address: { provider: 'acme', authority: 'a1', type, scope: [{ dimension: 'bay', value: 'east' }], id }, incarnation: `${id}-1` },
-    body, representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
+    ...tellBody(body), representation: { id: 'raw', revision: '1' }, coverage: { kind: coverage, paths: [] },
   },
 });
 

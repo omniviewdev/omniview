@@ -437,7 +437,7 @@ describe('window action store', () => {
     } })]);
     const [withEvidence] = store.items({ ...a, record: {
       reference: a.reference!, representation: { id: 'native', revision: '1' }, coverage: { kind: 'complete', paths: [] },
-      body: { kind: 'map', value: {} },
+      body: {},
     } });
     const [withoutEvidence] = store.items(a);
     expect(withEvidence.disabledReason).toBeUndefined();
@@ -461,7 +461,7 @@ describe('window action store', () => {
     ]);
     const record = {
       reference: structuredClone(reference), representation: { id: 'native', revision: 'representation-only' },
-      body: { kind: 'null' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '  opaque/007  ',
+      body: null, coverage: { kind: 'complete', paths: [] }, sourceRevision: '  opaque/007  ',
     } as const;
 
     for (const missing of [

@@ -13,7 +13,7 @@ const record: ResourceRecord = {
   reference: target.reference!,
   representation: { id: 'native', revision: '1' },
   coverage: { kind: 'complete', paths: [] },
-  body: { kind: 'map', value: {} },
+  body: {},
 };
 
 function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor {

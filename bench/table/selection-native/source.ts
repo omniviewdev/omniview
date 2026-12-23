@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { CollectionRootSource } from '#host-runtime/resource/v2/extensionRoot';
 import golden from '#corpus';
-import { jsonToValue, type HostRecord, type ResolvedResourceTarget } from '#host-runtime/ui/v2';
+import { type HostRecord, type ResolvedResourceTarget } from '#host-runtime/ui/v2';
 
 // Stub the read transport at the owner hooks, not the Kubernetes list/target code.
 export * from '#host-runtime/ui/v2';
@@ -63,10 +63,10 @@ function recordAt(index: number): HostRecord {
       reference: { address: { provider, authority, type, scope: [{ dimension: 'namespace', value: namespace }], id: name }, incarnation: uid },
       representation: { id: representation!, revision: representation! },
       sourceRevision: '1', coverage: { kind: 'complete', paths: [] },
-      body: jsonToValue({
+      body: {
         ...template,
         metadata: { ...template.metadata, name, namespace, uid, resourceVersion: '1' },
-      }),
+      },
     },
   };
 }
@@ -104,11 +104,11 @@ export function publishPatch() {
       ...previous,
       record: {
         ...previous.record, sourceRevision,
-        body: jsonToValue({
+        body: {
           ...original,
           metadata: { ...original.metadata, name: nameOf(index), namespace: namespaceOf(index), uid: previous.record.reference.incarnation, resourceVersion: sourceRevision },
           status: { ...original.status, phase: 'Running', containerStatuses: [{ name: 'app', ready: true, restartCount: pulse, state: { running: {} } }] },
-        }),
+        },
       },
     });
   }

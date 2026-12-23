@@ -58,7 +58,7 @@ function row(name: string, { id = name, revision = '7', bay = '2', restartable =
           incarnation,
         },
         sourceRevision: revision, representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] },
-        body: { kind: 'map', value: { restartable: { kind: 'bool', value: restartable } } },
+        body: { restartable: restartable },
       },
     },
   };

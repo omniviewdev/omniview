@@ -13,7 +13,7 @@ const VALUES = [
   'coverageUnitsOf',
   'createHistoryDouble',
   'defaultVersionRow',
-  'detailStateOf',
+  'detailStateOf', 'exactAt', 'exactBody',
   'extensionRootOf',
   'folderVisualKey',
   'gapSpansOf',

@@ -377,6 +377,11 @@ export interface BindingResult<Data> {
     readonly state: DataState;
 }
 
+// @public
+export type BodyKinds = 'int64' | 'uint64' | 'double' | 'timestamp' | {
+    readonly [member: string]: BodyKinds;
+};
+
 // @public (undocumented)
 export interface BranchCondition {
     // (undocumented)
@@ -777,6 +782,12 @@ export const ErrorTypes: {
     readonly VALIDATION: "omniview:validation";
     readonly NOT_IMPLEMENTED: "omniview:not-implemented";
 };
+
+// @public
+export function exactAt(input: PlainBody, path: FieldPath): Value | undefined;
+
+// @public
+export function exactBody(input: PlainBody): Value;
 
 // @public
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined;
@@ -2795,6 +2806,19 @@ export interface PathSegment {
 export type PathSegmentKind = 'field' | 'mapValue' | 'item';
 
 // @public
+export interface PlainBody {
+    // (undocumented)
+    readonly body: PlainValue;
+    // (undocumented)
+    readonly bodyKinds?: BodyKinds;
+}
+
+// @public
+export type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
+    readonly [member: string]: PlainValue;
+};
+
+// @public
 export interface PluginData {
     readonly getSnapshot: () => PluginDataSnapshot;
     readonly refresh: () => Promise<void>;
@@ -3126,6 +3150,20 @@ export type ReadVersion = {
     readonly endEventTime: string;
 };
 
+// @public (undocumented)
+interface Record_2 {
+    // (undocumented)
+    body: Value;
+    // (undocumented)
+    coverage: Coverage;
+    // (undocumented)
+    reference: ResourceReference;
+    // (undocumented)
+    representation: Representation;
+    // (undocumented)
+    sourceRevision?: string;
+}
+
 // @public
 export type RecordedFact = {
     readonly id: string;
@@ -3220,19 +3258,10 @@ export interface ResourceCapability {
     scope: QueryScope;
 }
 
-// @public (undocumented)
-export interface ResourceRecord {
-    // (undocumented)
-    body: Value;
-    // (undocumented)
-    coverage: Coverage;
-    // (undocumented)
-    reference: ResourceReference;
-    // (undocumented)
-    representation: Representation;
-    // (undocumented)
-    sourceRevision?: string;
-}
+// Warning: (ae-forgotten-export) The symbol "Record_2" needs to be exported by the entry point v2.d.ts
+//
+// @public
+export type ResourceRecord = Omit<Record_2, 'body'> & PlainBody;
 
 // @public (undocumented)
 export interface ResourceReference {
@@ -3594,7 +3623,7 @@ export interface SourcePage {
     // (undocumented)
     nextCursor?: string;
     // (undocumented)
-    records: readonly ResourceRecord[];
+    records: readonly Record_2[];
     // (undocumented)
     sourceRevision?: string;
 }

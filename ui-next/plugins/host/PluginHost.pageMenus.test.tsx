@@ -184,7 +184,7 @@ function observedRow(
   return { ...row, record: {
     key: row.key, addressKey: row.key, targetId: 'items-receipt', route: { connection },
     record: { reference: { address: { provider, authority, type, scope, id: row.name }, incarnation },
-      body: { kind: 'map', value: { tag: { kind: 'string', value: row.tag } } },
+      body: { tag: row.tag },
       representation: { id: 'item', revision: '1' }, coverage: { kind: 'complete', paths: [] }, sourceRevision },
   } };
 }

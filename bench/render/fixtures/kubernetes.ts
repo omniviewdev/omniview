@@ -1,6 +1,5 @@
 /** Deterministic Kubernetes fixtures shaped like what the plugin backend returns. */
 import { emit, handleAll } from '../harness/backend';
-import { jsonToValue } from '@omniviewdev/runtime';
 import type {
   EditorSchemaResult, HostEnumerateRequest, ViewDataEvent, HostSourceViewRequest, Representation, ResolveTargetRequest,
   SchemaBinding, SchemaDocumentRequest, SchemaFieldsRequest, SchemaFieldsResult, SchemaRequest,
@@ -204,7 +203,7 @@ export function servePods(initial: Pod[]): PodsFixture {
     const address = { provider, authority, type, scope: [{ dimension: 'namespace', value: pod.metadata.namespace }], id: pod.metadata.name };
     return {
       key: JSON.stringify([address, pod.metadata.uid]), addressKey: JSON.stringify(address), targetId: request.targetId, route: request.target.route,
-      record: { reference: { address, incarnation: pod.metadata.uid }, body: jsonToValue(pod), representation, coverage, sourceRevision: pod.metadata.resourceVersion },
+      record: { reference: { address, incarnation: pod.metadata.uid }, body: pod, representation, coverage, sourceRevision: pod.metadata.resourceVersion },
     };
   };
   const records = (request: HostSourceViewRequest, selected: Pod[]) => selected.map((pod) => record(request, pod));

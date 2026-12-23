@@ -11,7 +11,7 @@ function hostRecord(patch: { readonly provider?: string; readonly type?: string;
     key: 'alpha', addressKey, targetId: 'collection', route: { connection: 'north' },
     record: {
       reference: { address: { provider, authority: 'workshop', type, scope: [], id: 'alpha' }, incarnation: 'birth' },
-      sourceRevision: '1', representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] }, body: { kind: 'map', value: {} },
+      sourceRevision: '1', representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] }, body: {},
     },
   };
 }

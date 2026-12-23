@@ -58,7 +58,7 @@ function observed(name: string, patch: { readonly connection?: string; readonly 
     record: {
       reference: { address: { provider: 'acme', authority: 'workshop', type, scope: [], id: name }, ...(incarnation === null ? {} : { incarnation }) },
       sourceRevision: '1', representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] },
-      body: { kind: 'map', value: { secret: { kind: 'string', value: 'SECRET-ROW' } } },
+      body: { secret: 'SECRET-ROW' },
     },
   };
 }

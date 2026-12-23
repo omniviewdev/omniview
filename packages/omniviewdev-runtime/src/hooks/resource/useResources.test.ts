@@ -103,7 +103,7 @@ const row: HostRecord = {
       },
     },
     coverage: { kind: 'complete', paths: [] },
-    body: { kind: 'uint64', value: '18446744073709551615' },
+    body: '18446744073709551615', bodyKinds: 'uint64',
     representation: { id: 'raw', revision: 'r' },
   },
 };

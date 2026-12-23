@@ -163,7 +163,7 @@ function detailObservation(row: Row, target = rowTarget(row.name, row.incarnatio
   return {
     key: row.key, addressKey: row.name, targetId: 'widgets/north', route: { connection: 'north' },
     record: {
-      reference: target.reference, sourceRevision: target.expectedRevision, body: { kind: 'null' },
+      reference: target.reference, sourceRevision: target.expectedRevision, body: null,
       representation: { id: 'display', revision: '1' }, coverage: { kind: 'complete', paths: [] },
     },
   };

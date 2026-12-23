@@ -24,13 +24,13 @@ it('refreshes detail readers after resource cache invalidation', async () => {
     key: 'host-membership-key', addressKey: 'host-address-key', targetId: 'search-context', route: { connection: 'prod' },
     record: {
       reference: { address: { provider: 'kubernetes', authority: 'host-test-authority', type: 'k8s:/pods', id: 'api', scope: [{ dimension: 'namespace', value: 'apps' }] }, incarnation: 'pod' },
-      body: { kind: 'map', value: { version: { kind: 'string', value: '1' } } },
+      body: { version: '1' },
       representation: { id: 'json', revision: '1' },
       coverage: { kind: 'complete', paths: [] }, sourceRevision: '1',
     },
   };
   const version2: HostRecord = { ...version1, record: { ...version1.record,
-    body: { kind: 'map', value: { version: { kind: 'string', value: '2' } } }, sourceRevision: '2' } };
+    body: { version: '2' }, sourceRevision: '2' } };
   const request: HostGetRequest = { targetId: version1.targetId, request: {
     route: version1.route, reference: version1.record.reference, representation: 'json',
   } };

@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 23,
+      "revision": 24,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:fd34c653c5e99d3a3fa5a0251de3a157d794440ceeea4658247a4045b9d2e953",
+      "digest": "sha256:e70caaea179918bac24f978ee355df4d4cea6ad21fddd47065d67bfcefb19152",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -131,6 +131,10 @@
         {
           "key": "export:BindingResult",
           "since": 0
+        },
+        {
+          "key": "export:BodyKinds",
+          "since": 24
         },
         {
           "key": "export:BranchCondition",
@@ -789,6 +793,14 @@
           "since": 0
         },
         {
+          "key": "export:PlainBody",
+          "since": 24
+        },
+        {
+          "key": "export:PlainValue",
+          "since": 24
+        },
+        {
           "key": "export:PluginData",
           "since": 0
         },
@@ -1219,6 +1231,14 @@
         {
           "key": "export:detailStateOf",
           "since": 0
+        },
+        {
+          "key": "export:exactAt",
+          "since": 24
+        },
+        {
+          "key": "export:exactBody",
+          "since": 24
         },
         {
           "key": "export:extensionRootOf",

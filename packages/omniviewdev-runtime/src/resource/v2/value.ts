@@ -39,13 +39,13 @@ export function exactBody({ body, bodyKinds }: PlainBody): Value {
   return value;
 }
 
-/** The exact value at a path of a record's body, or undefined when the body has none there. Only that value is built. */
+/** The exact value at a path of a record's body, or undefined when the body has none there. A path goes through maps and into no list. Only that value is built. */
 export function exactAt({ body, bodyKinds }: PlainBody, path: FieldPath): Value | undefined {
   let at = body;
   let kinds = bodyKinds;
   for (const name of path) {
-    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, name)) return undefined;
-    at = (at as { readonly [member: string]: PlainValue })[name];
+    if (typeof at !== 'object' || at === null || isList(at) || !Object.hasOwn(at, name)) return undefined;
+    at = at[name];
     kinds = typeof kinds === 'object' && Object.hasOwn(kinds, name) ? kinds[name] : undefined;
   }
   return exact(at, kinds);

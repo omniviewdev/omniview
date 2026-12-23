@@ -212,7 +212,7 @@ async function openWindow() {
     key: row.key, addressKey: row.key, targetId: 'collection', route,
     record: {
       reference: reference(row.key), sourceRevision: '1', representation: { id: 'summary', revision: '1' },
-      coverage: { kind: 'complete', paths: [] }, body: { kind: 'map', value: {} },
+      coverage: { kind: 'complete', paths: [] }, body: {},
     },
   }));
   const dataReads = vi.fn(answering(rows));
