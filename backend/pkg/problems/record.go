@@ -20,6 +20,12 @@ type Source struct {
 	Plugin, Connection, Window string
 }
 
+// Tie is what a source holds a snooze of a record to. An empty member is the severity, the sentence and the evidence.
+type Tie struct {
+	// Timed holds a snooze that has an end, Open one that has none, and Shown the yes to the question that was asked.
+	Timed, Open, Shown string
+}
+
 // SubjectKind says what a record is about.
 type SubjectKind string
 
@@ -74,7 +80,10 @@ type Record struct {
 	TypeNames [3]string
 	Labels    map[string]string
 	// EvidenceDigest tells the evidence of the record apart from another, without holding any of it.
-	EvidenceDigest      string
+	EvidenceDigest string
+	// Tie is what a snooze is held to, or nil for the severity, the sentence and the evidence. The list keeps none of
+	// it.
+	Tie                 *Tie
 	FirstSeen, LastSeen time.Time
 	Count               int
 	State               State
@@ -234,6 +243,8 @@ func boundedLabels(m map[string]string, room int) map[string]string {
 
 // kept is a copy of r that holds nothing of its source's.
 func kept(r Record) Record {
+	// The marks of the record hold what the tie says.
+	r.Tie = nil
 	r.Labels = maps.Clone(r.Labels)
 	if part := r.Subject.Part; part != nil {
 		copied := *part

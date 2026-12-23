@@ -1,5 +1,6 @@
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
+import corpus from '../../../backend/pkg/problems/sources/testdata/conditions.json';
 import type { ActivityRecordLike, ActivitySeverity, SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
@@ -7,6 +8,7 @@ import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing
 import { pluginOf } from '../../shell/dev-plugins-page/core/read';
 import type { DevPlugin } from '../../shell/dev-plugins-page';
 import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
+import type { StateRecord } from './connections/api';
 import { createConnectionsStore, type ConnectionsApi, type ConnectionsState, type ConnectionState, type HostConnection } from './connections';
 import type { CatalogueEntry, ExtensionRefusals } from './extensionAuthority';
 import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
@@ -22,6 +24,45 @@ const contribution: ContributionV1 = { plugin: { name: 'Alpha Cloud' }, sidebar:
 const failed = (id: string, name: string, failure: LoadFailure): PluginEntry => ({ id, name, phase: 'failed', failure });
 const loading = (id: string, name: string): PluginEntry => ({ id, name, phase: 'loading' });
 const ready = (id: string, name: string): PluginEntry => ({ id, name, phase: 'ready', contribution });
+
+// One corpus of inputs and rows holds these three functions and the host's Go sources of them (`backend/pkg/problems/sources`), which read the same file, to the same words.
+describe('the corpus the host\'s sources share', () => {
+  const names: Readonly<Record<string, string>> = corpus.pluginNames;
+  const known: Readonly<Record<string, Readonly<Record<string, string>>>> = corpus.alerts.connectionNames;
+  const nameOf = (id: string): string => names[id] ?? id;
+  const resolver: SourceResolver = {
+    plugin: (id) => (id === undefined || id === '' ? { id: 'host', name: 'Omniview' } : { id, name: nameOf(id) }),
+    connection: (plugin, key) => known[plugin]?.[key],
+  };
+  // Order is not the functions' contract, and a row with no target or subject has none in the corpus.
+  const sorted = (rows: ReadonlyArray<{ readonly title: string }>) => JSON.parse(JSON.stringify([...rows].sort((a, b) => (a.title < b.title ? -1 : 1)))) as unknown;
+
+  it('words the connections that failed as the corpus has them', async () => {
+    const store = createConnectionsStore({
+      ...unusedVerbs,
+      states: async () => corpus.connections.states as unknown as Readonly<Record<string, readonly StateRecord[]>>,
+      start: async () => {
+        throw new Error('this window starts nothing');
+      },
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    });
+    await store.refresh();
+
+    expect(sorted(connectionConditions(store.getSnapshot(), nameOf))).toEqual(sorted(corpus.connections.rows));
+  });
+
+  it('words the alerts as the corpus has them', () => {
+    expect(sorted(alertConditions(corpus.alerts.records as unknown as readonly ActivityRecordLike[], resolver))).toEqual(sorted(corpus.alerts.rows));
+  });
+
+  it('words the problems of linked plugins as the corpus has them', () => {
+    const plugins = corpus.devPlugins.plugins.flatMap((wire) => pluginOf(wire) ?? []);
+    const rows = devPluginConditions(plugins).map(({ key: _key, ...row }) => row);
+
+    expect(sorted(rows)).toEqual(sorted(corpus.devPlugins.rows));
+  });
+});
 
 describe('pluginConditions: the plugins that could not be kept running', () => {
   const INCOMPATIBLE = incompatibleFailure({ pluginProtocol: 3, accepted: { oldest: 1, newest: 2 } });

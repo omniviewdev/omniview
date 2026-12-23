@@ -641,6 +641,7 @@ func (c *controller) emitConnectionSync(pluginID string) {
 	defer c.syncMu.Unlock()
 	displayed := c.displayed(pluginID, c.getConnections(pluginID))
 	c.emitter.Emit(pluginID+"/connection/sync", displayed)
+	c.connectionsChanged()
 	if c.visuals != nil {
 		c.visuals.SetConnections(pluginID, visualConnections(displayed))
 	}
@@ -652,6 +653,62 @@ func (c *controller) emitConnectionSync(pluginID string) {
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
 	c.emitter.Emit(EventConnectionStatus, payload)
+	c.connectionsChanged()
+}
+
+func (c *controller) connectionsChanged() {
+	if changed := c.connectionsObserver.Load(); changed != nil {
+		(*changed)()
+	}
+}
+
+// ListedConnections are the ids of the connections that the host lists of each plugin, read from its own lists: no
+// plugin is asked.
+func ListedConnections(ctrl Controller) map[string][]string {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return nil
+	}
+	implementation.connsMu.RLock()
+	defer implementation.connsMu.RUnlock()
+	out := make(map[string][]string, len(implementation.connections))
+	for plugin, listed := range implementation.connections {
+		ids := make([]string, len(listed))
+		for i := range listed {
+			ids[i] = listed[i].ID
+		}
+		out[plugin] = ids
+	}
+	return out
+}
+
+// PluginConnectionStates reads of one plugin what GetAllConnectionStates answers a window. A plugin that could not say
+// its states is an error, so that no other's rows wait on it.
+func PluginConnectionStates(ctx context.Context, ctrl Controller, pluginID string) ([]ConnectionState, error) {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return nil, errors.New("connections are read on the host's resource controller")
+	}
+	read, err := implementation.DiscoverConnectionStates(ctx, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	states, answered := read[pluginID]
+	if !answered {
+		return nil, errors.New("the plugin did not say the states of its connections")
+	}
+	return states, nil
+}
+
+// OnConnectionsChange has changed told whenever the windows are told that a connection, or the list of a plugin's, may
+// be another. It must not block. The host has one such observer.
+func OnConnectionsChange(ctrl Controller, changed func()) error {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return errors.New("connections are observed on the host's resource controller")
+	}
+	implementation.connectionsObserver.Store(&changed)
+	return nil
 }
 
 // RenameConnection gives a connection of a running plugin the name a person typed, which every window then says wherever it lists the

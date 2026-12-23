@@ -48,7 +48,7 @@ func (r *Registry) Seen(source Source, key string) (Seen, bool) {
 	if it == nil || it.shown == nil {
 		return Seen{}, false //nolint:exhaustruct // Of no problem.
 	}
-	return Seen{Record: it.shown, fingerprint: it.fingerprint, removals: r.removed(it.shown)}, true
+	return Seen{Record: it.shown, fingerprint: it.marks.shown, removals: r.removed(it.shown)}, true
 }
 
 // holds says why what was seen is not what holds, or nil. mu is held.
@@ -57,7 +57,7 @@ func (r *Registry) holds(seen Seen) error {
 	switch {
 	case it == nil:
 		return ErrNoRecord
-	case it.fingerprint != seen.fingerprint || r.removed(seen.Record) != seen.removals:
+	case it.marks.shown != seen.fingerprint || r.removed(seen.Record) != seen.removals:
 		return ErrChanged
 	}
 	return nil

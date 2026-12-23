@@ -58,7 +58,7 @@ func TestTheQuestionOfASnoozeSaysWhatIsHiddenAndHowFar(t *testing.T) {
 			subject, title string
 			message        []string
 		}{
-			"severity:error widget": {"widget one (area north)", "error", []string{"Widget has failed (error)", "on connection c1", "this one problem"}},
+			"severity:error widget": {"widget one (area north)", "error", []string{`"Widget has failed" (error)`, "on connection c1", "this one problem"}},
 			"checked":               {"c1", "info", []string{"(info)", "on connection c1", "this one problem"}},
 			"bundle":                {"demo", "error", []string{"(error)", "this one problem"}},
 		} {
@@ -127,6 +127,84 @@ func TestAYesHidesOnlyWhatWasAskedAbout(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestATimedSnoozeOfAWindowsRowEndsWhenTheRowSaysAnotherThing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		publish := func(label string) {
+			_, err := r.service.Publish(t.Context(), `{"source":"plugins","rows":[{"key":"k","severity":"error","label":"`+label+`"}]}`)
+			require.NoError(t, err)
+		}
+		publish(`Harmless \"text\"`)
+		until := time.Now().Add(100 * 365 * 24 * time.Hour).UTC().Format(time.RFC3339)
+		call, _ := r.ask(t, "", `,"until":"`+until+`"`)
+		require.Contains(t, call.Message, `A window reported "Harmless 'text'" (error)`)
+		require.NoError(t, call.Commit(t.Context()))
+		require.Equal(t, problems.StateSnoozed, r.registry.Snapshot().Records[0].State)
+
+		_, err := r.service.Publish(t.Context(), `{"source":"plugins","rows":[{"key":"k","severity":"error","label":"x","title":"the real one"}]}`)
+		require.NoError(t, err)
+
+		require.Equal(t, problems.StateOpen, r.registry.Snapshot().Records[0].State)
+	})
+}
+
+func TestASnoozeOfWhatAPluginWordedEndsWhenItSaysAnotherThing(t *testing.T) {
+	for _, name := range []string{"alerts", "devtools"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				source := problems.Source{Name: name}
+				said := problems.Record{
+					Key: "k", Severity: severity.Error, Label: "Disk", Title: "full",
+					Subject: problems.Subject{Kind: problems.SubjectPlugin, Plugin: "demo"},
+				}
+				r.registry.Publish(source, []problems.Record{said}, nil)
+				until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+				call, _ := r.ask(t, "", `,"until":"`+until+`"`)
+				require.Contains(t, call.Message, `A plugin reported "Disk"`)
+				require.NoError(t, call.Commit(t.Context()))
+
+				said.Title = "gone"
+				r.registry.Publish(source, []problems.Record{said}, nil)
+
+				require.Equal(t, problems.StateOpen, r.registry.Snapshot().Records[0].State)
+			})
+		})
+	}
+}
+
+func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
+	until := "2000-01-01T01:00:00Z"
+	for name, one := range map[string]struct{ open, timed string }{
+		"checks":      {"until what it says changes.", "until " + until + "."},
+		"alerts":      {"until what it says changes.", "until " + until + ", or until its title or severity changes."},
+		"devtools":    {"until what it says changes.", "until " + until + ", or until what it says changes."},
+		"connections": {"until it fails in another way.", "until " + until + ", or until it fails in another way."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				kind := problems.SubjectConnection
+				if name == "alerts" || name == "devtools" {
+					kind = problems.SubjectPlugin
+				}
+				r.registry.Publish(problems.Source{Name: name}, []problems.Record{{
+					Key: "k", Severity: severity.Error, Label: "Connection failed", Title: "it",
+					Subject: problems.Subject{Kind: kind, Plugin: "demo", Connection: "c1"},
+				}}, nil)
+
+				open, _ := r.ask(t, "", "")
+				require.Contains(t, open.Message, "this one problem is hidden "+one.open)
+				timed, _ := r.ask(t, "", `,"until":"`+until+`"`)
+				require.Contains(t, timed.Message, "this one problem is hidden "+one.timed)
+				if name == "connections" {
+					require.NotContains(t, open.Message, "reported", "the word of a connection's failure is the host's")
+				}
+			})
+		})
 	}
 }
 

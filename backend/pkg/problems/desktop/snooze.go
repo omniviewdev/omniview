@@ -76,6 +76,42 @@ func about(r *problems.Record) (string, string) {
 	return shown(r.SourceName + " " + r.Key), "problem"
 }
 
+// wordedBy says who wrote what a row says where it is not the host, or "".
+func wordedBy(r *problems.Record) string {
+	switch {
+	case strings.HasPrefix(r.Source.Name, windowSource):
+		return "A window"
+	// The alerts of plugins, and the problems that the tools of a linked plugin's source left.
+	case r.Source.Name == "alerts" || r.Source.Name == "devtools":
+		return "A plugin"
+	}
+	return ""
+}
+
+// failedConnection says a row is of a connection that failed: the word of its failure is the host's, and the sentence
+// about it can be the plugin's own.
+func failedConnection(r *problems.Record) bool {
+	return r.Source.Name == "connections" && r.Subject.Kind == problems.SubjectConnection
+}
+
+// ends says in the question what ends the snooze: what the list compares it with, its time, or both.
+func ends(r *problems.Record, until time.Time, tied bool) string {
+	change := "what it says changes"
+	switch {
+	case failedConnection(r):
+		change = "it fails in another way"
+	case r.Source.Name == "alerts" && !until.IsZero():
+		change = "its title or severity changes"
+	}
+	switch {
+	case until.IsZero():
+		return "until " + change
+	case !tied:
+		return "until " + until.Format(time.RFC3339)
+	}
+	return "until " + until.Format(time.RFC3339) + ", or until " + change
+}
+
 // parseID is the source and the key that the id of a row names.
 func parseID(id string) (problems.Source, string, bool) {
 	var none problems.Source
@@ -136,9 +172,16 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		Problem: clean(r.Title), Severity: string(r.Severity), Check: clean(r.Label), Source: clean(r.SourceName),
 		Target: clean(r.TargetName), Connection: connection, Until: "",
 	}
+	// The label is quoted: it is what a source wrote, within a sentence of the host's.
 	what := shown(r.Label)
-	if what == "" {
+	if what != "" {
+		what = `"` + strings.ReplaceAll(what, `"`, "'") + `"`
+	} else {
 		what = "It"
+	}
+	author := wordedBy(r)
+	if author != "" {
+		what = author + " reported " + what
 	}
 	what += " (" + string(r.Severity) + ")"
 	if plugin := shown(r.Subject.Plugin); plugin != "" {
@@ -148,14 +191,15 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		what += " on connection " + connection
 	}
 	title := "Snooze this " + string(r.Severity) + " problem?"
-	message := what + ": this one problem is hidden until what it says changes."
+	tied := author != "" || failedConnection(r)
+	message := what + ": this one problem is hidden " + ends(r, time.Time{}, tied) + "."
 	switch {
 	case in.Clear:
 		title = "Show this " + string(r.Severity) + " problem again?"
 		message = what + ": the snooze of this one problem ends now."
 	case !until.IsZero():
 		arguments.Until = until.Format(time.RFC3339)
-		message = fmt.Sprintf("%s: this one problem is hidden until %s.", what, arguments.Until)
+		message = fmt.Sprintf("%s: this one problem is hidden %s.", what, ends(r, until, tied))
 	}
 	details, err := json.Marshal(arguments)
 	if err != nil {
@@ -174,7 +218,8 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 			if in.Clear {
 				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
-				written = s.service.config.Registry.SnoozeSeen(seen, until)
+				// What another words it words as it likes: its row is hidden only while it says what was asked about.
+				written = s.service.config.Registry.SnoozeSeen(seen, until, tied)
 			}
 			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten
