@@ -922,6 +922,16 @@ describe('source views', () => {
     expect(mocks.offReconnect).toHaveBeenCalledOnce();
   });
 
+  it('hands the signal of its opener to the first open and to one after a reconnect, so that closing the view ends either', async () => {
+    const { signal } = new AbortController();
+    const view = await openSourceView('plugin', request, signal);
+    mocks.open.mockReturnValueOnce(new Promise(() => {}));
+    reconnect();
+    await vi.waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(mocks.open.mock.calls.map(([, given]) => given)).toEqual([signal, signal]);
+    view.close();
+  });
+
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
     const view = await openSourceView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
