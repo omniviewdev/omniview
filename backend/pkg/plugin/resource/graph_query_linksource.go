@@ -119,7 +119,7 @@ func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
 	for _, held := range connections {
-		plan, planned := held.planned()
+		plan, planned := held.currentPlan()
 		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
 		if bearing.Planned {
 			for i := range plan.types {

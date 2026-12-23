@@ -23,9 +23,9 @@ func (g *GraphIngest) connection(pluginID, connection string) *ingestConnection 
 	return g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
 }
 
-// planned returns the plan that the connection decided last, and whether it was made from the catalog in force: the two are read together, so that a plan that is outdated is not taken
+// currentPlan returns the plan that the connection decided last, and whether it was made from the catalog in force: the two are read together, so that a plan that is outdated is not taken
 // for the current one.
-func (c *ingestConnection) planned() (ingestPlan, bool) {
+func (c *ingestConnection) currentPlan() (ingestPlan, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.plan, c.plan.revision != "" && !c.outdated
