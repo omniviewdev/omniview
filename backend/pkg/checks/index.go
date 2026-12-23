@@ -124,9 +124,10 @@ type typeState struct {
 	envErr  error
 	envRead bool
 
-	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. The
+	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. A check maps
+	// to true when it waits only because it joined the type: what it has judged since then it does not judge again. The
 	// connection's lock guards both.
-	pending  map[string]struct{}
+	pending  map[string]bool
 	scanning bool
 }
 
@@ -134,7 +135,7 @@ func newTypeState(typ string) *typeState {
 	ts := new(typeState)
 	ts.typ = typ
 	ts.table = make(map[digest]entry)
-	ts.pending = make(map[string]struct{})
+	ts.pending = make(map[string]bool)
 	return ts
 }
 

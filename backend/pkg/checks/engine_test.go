@@ -150,9 +150,10 @@ func TestEngineKeepsAFindingStaleAcrossARelistAndSettlesIt(t *testing.T) {
 			checks.TransitionOpened, checks.TransitionOpened, checks.TransitionOpened,
 			checks.TransitionStale, checks.TransitionStale, checks.TransitionStale,
 			checks.TransitionStale, checks.TransitionStale, checks.TransitionStale,
-			// The relist confirmed what was judged again and fired, and resolved the rest.
-			checks.TransitionConfirmed, checks.TransitionCleared, checks.TransitionConfirmed,
-			checks.TransitionConfirmed, checks.TransitionConfirmed, checks.TransitionSubjectGone,
+			// The relist resolved what the list no longer names, before it judged the list, and then confirmed what was judged
+			// again and fired, and resolved the rest.
+			checks.TransitionSubjectGone, checks.TransitionConfirmed, checks.TransitionCleared,
+			checks.TransitionConfirmed, checks.TransitionConfirmed, checks.TransitionConfirmed,
 		)
 	})
 }

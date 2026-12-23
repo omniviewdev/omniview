@@ -380,11 +380,23 @@ type feed struct {
 	c *connState
 	// live says the observation has not been stopped.
 	live atomic.Bool
+	// replaces is the observation that this one takes over from, while it is being set up. From the first thing this one
+	// delivers, that one is muted: one observation at a time delivers, so no list is judged twice.
+	replaces atomic.Pointer[feed]
+	muted    atomic.Bool
 }
 
 var _ InputSink = (*feed)(nil)
 
-func (f *feed) enter() bool { return f.live.Load() && f.e.enter(f.c, false) }
+func (f *feed) enter() bool {
+	if !f.live.Load() || f.muted.Load() {
+		return false
+	}
+	if old := f.replaces.Load(); old != nil {
+		old.muted.Store(true)
+	}
+	return f.e.enter(f.c, false)
+}
 
 func (f *feed) leave() { f.e.leave(f.c) }
 
@@ -485,6 +497,7 @@ func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
+	p.removeAbsent(subjects)
 	ts.mu.Unlock()
 	if first {
 		for _, run := range runs {
@@ -558,6 +571,26 @@ func (p *pass) complete() {
 	}
 	p.e.store.PassDone(p.c.conn.ID)
 	p.finish()
+}
+
+// removeAbsent resolves the findings on the subjects of the type that a whole list does not name, before an object of
+// the list is judged: what is gone takes no room of a budget from what replaced it. ts.mu is held.
+func (p *pass) removeAbsent(subjects []Subject) {
+	keys := p.e.store.liveSubjects(p.c.conn.ID, p.ts.typ)
+	if len(keys) == 0 {
+		return
+	}
+	absent := make(map[digest]string, len(keys))
+	for _, key := range keys {
+		absent[p.e.seeds.key(key)] = key
+	}
+	for i := range subjects {
+		delete(absent, p.e.seeds.key(subjects[i].Key))
+	}
+	for _, key := range slices.Sorted(maps.Values(absent)) {
+		delete(p.ts.table, p.e.seeds.key(key))
+		p.e.store.Gone(p.c.conn.ID, key)
+	}
 }
 
 // connectionQuery asks for the live findings of one connection.
@@ -747,12 +780,21 @@ func (e *Engine) reconcile(c *connState) error {
 	if suppressionsErr == nil {
 		e.suppress(c, suppressions)
 	}
+	// The counts of a check that is new start before a new observation replays the lists to it, and the scan of its join
+	// adds only what the replay did not judge.
+	for _, run := range pl.scan {
+		for _, ts := range known {
+			if run.c.Matches(c.conn.Provider, ts.typ) {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
+		}
+	}
 	err := e.observe(c, pl.wants)
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
 			if run.c.Matches(c.conn.Provider, ts.typ) {
-				e.requestScan(c, ts.typ, run.fc.ID)
+				e.request(c, ts.typ, true, run.fc.ID)
 			}
 		}
 	}
@@ -938,11 +980,20 @@ func (e *Engine) observe(c *connState, wants []Want) error {
 	var next *feed
 	var stop func()
 	if len(wants) > 0 {
-		next = &feed{e: e, c: c, live: atomic.Bool{}}
+		next = &feed{e: e, c: c, live: atomic.Bool{}, replaces: atomic.Pointer[feed]{}, muted: atomic.Bool{}}
 		next.live.Store(true)
+		c.mu.Lock()
+		old := c.feed
+		c.mu.Unlock()
+		next.replaces.Store(old)
 		var err error
-		if stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, wants, next); err != nil {
+		stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, wants, next)
+		next.replaces.Store(nil)
+		if err != nil {
 			next.live.Store(false)
+			if old != nil {
+				old.muted.Store(false)
+			}
 			return err
 		}
 	}
@@ -1003,6 +1054,12 @@ func (e *Engine) scanSchema(c *connState, typ string, changed schemaChange) {
 // requestScan asks for the objects of a type to be judged again with checks. The checks that are asked for while a scan of the
 // type runs join the next one, so a burst of changes is one scan and a type has at most one goroutine.
 func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
+	e.request(c, typ, false, ids...)
+}
+
+// request is requestScan, or with join the scan of checks that joined the type, which leaves out what they have judged
+// since. A check that is also asked for without it judges every object.
+func (e *Engine) request(c *connState, typ string, join bool, ids ...string) {
 	if len(ids) == 0 {
 		return
 	}
@@ -1013,7 +1070,9 @@ func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
 		return
 	}
 	for _, id := range ids {
-		ts.pending[id] = struct{}{}
+		if was, waits := ts.pending[id]; !waits || was {
+			ts.pending[id] = join
+		}
 	}
 	start := !ts.scanning
 	ts.scanning = true
@@ -1036,47 +1095,49 @@ func (e *Engine) scanLoop(c *connState, ts *typeState) {
 	defer e.scans.Done()
 	defer e.leave(c)
 	for {
-		runs := e.takePending(c, ts)
+		runs, join := e.takePending(c, ts)
 		if runs == nil {
 			return
 		}
-		e.scan(c, ts, runs)
+		e.scan(c, ts, runs, join)
 	}
 }
 
 // takePending returns the runs that wait for a scan of a type, ordered by check id, and clears the wait. It returns nil, and
 // ends the scanning, when none is left or the engine is closing.
-func (e *Engine) takePending(c *connState, ts *typeState) []*checkRun {
+func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*checkRun]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for len(ts.pending) > 0 && e.ctx.Err() == nil && !c.closing.Load() {
 		var runs []*checkRun
+		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
 			if run := c.runs[id]; run != nil && !run.retired.Load() {
 				runs = append(runs, run)
+				join[run] = ts.pending[id]
 			}
 		}
 		clear(ts.pending)
 		if len(runs) > 0 {
-			return runs
+			return runs, join
 		}
 	}
 	ts.scanning = false
 	clear(ts.pending)
-	return nil
+	return nil, nil
 }
 
 // scan is one pass over the objects of a type with some checks: the objects are asked of the adapter, and the checks start
 // their counts over.
-func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
+func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
 	p := e.newPass(c, ts, classBackground, modeScan)
-	p.scan = runs
+	p.scan, p.join = runs, join
 	ts.mu.Lock()
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
 	ts.mu.Unlock()
 	for _, run := range runs {
-		if !run.retired.Load() {
+		if !run.retired.Load() && !join[run] {
 			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 		}
 	}

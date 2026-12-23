@@ -1,10 +1,8 @@
 package checks_test
 
 import (
-	"context"
 	"slices"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -135,38 +133,16 @@ func TestAResolvedFindingKeepsItsSentenceAndDropsItsEvidence(t *testing.T) {
 	}
 }
 
-// wantsSeen records what each observation asked of the adapter.
-type wantsSeen struct {
-	*memports.Inputs
-	mu    sync.Mutex
-	asked [][]checks.Want
-}
-
-func (w *wantsSeen) Observe(
-	ctx context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink,
-) (func(), error) {
-	w.mu.Lock()
-	w.asked = append(w.asked, slices.Clone(wants))
-	w.mu.Unlock()
-	return w.Inputs.Observe(ctx, connection, wants, sink)
-}
-
 func TestACheckThatComesToReadTheBodyObservesAgain(t *testing.T) {
-	inputs := &wantsSeen{Inputs: memports.NewInputs()}
-	engine := checks.New(t.Context(), checks.Ports{
-		Inputs: inputs, Settings: memports.NewSettings(), Clock: memports.NewClock(rigEpoch()),
-		Sink: nil, Redactor: memports.NewRedactor(),
-	}, checks.Options{})
-	t.Cleanup(func() { _ = engine.Close() })
+	inputs := &duringObserve{Inputs: memports.NewInputs()}
+	engine := newEngineOver(t, inputs)
 	facts := widgetCheck()
 	body := widgetCheck()
 	body.ID = demo + "/widget.body"
 	body.Needs, body.When = []check.Need{check.NeedBody}, `self.body.state == "bad"`
 	load := func(list ...check.Check) {
 		t.Helper()
-		if issues := engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: list}}); len(issues) != 0 {
-			t.Fatal(issues)
-		}
+		loadInto(t, engine, list...)
 	}
 	load(facts)
 	if err := engine.Observe(connA()); err != nil {
@@ -175,6 +151,9 @@ func TestACheckThatComesToReadTheBodyObservesAgain(t *testing.T) {
 	load(facts, body)
 	load(facts, body)
 	load(facts)
+	if inputs.stops != 2 {
+		t.Fatalf("%d observations stopped, want each one that was replaced", inputs.stops)
+	}
 	want := [][]checks.Want{
 		{{Type: widgetType, Body: false}},
 		{{Type: widgetType, Body: true}},
@@ -189,7 +168,7 @@ func TestACheckThatComesToReadTheBodyObservesAgain(t *testing.T) {
 func TestTheClockFloorSlowsAClockCheck(t *testing.T) {
 	inBubble(t, checks.Options{MinClockStep: time.Minute}, func(t *testing.T, r *rig) {
 		c := widgetCheck()
-		c.Clock = "1s"
+		c.Clock = "5s"
 		c.When = `now >= timestamp("2000-01-01T00:00:00Z")`
 		c.Evidence = map[string]string{"at": "now"}
 		r.load(t, c)
@@ -206,11 +185,14 @@ func TestTheClockFloorSlowsAClockCheck(t *testing.T) {
 		if got := passes(59 * time.Second); got != 0 {
 			t.Fatalf("%d evaluations before the floor passed", got)
 		}
-		if got := passes(31500 * time.Millisecond); got != 1 {
-			t.Fatalf("%d evaluations in 90 s, want one", got)
+		// The timer of the floor fires late: now is rounded to the step of the check, not to the floor.
+		r.clock.Advance(8500 * time.Millisecond)
+		r.settle()
+		if got := r.engine.Evaluations() - before; got != 1 {
+			t.Fatalf("%d evaluations in 67.5 s, want one", got)
 		}
 		found := r.engine.Findings(checks.Query{Connection: "conn-a"}).At(0)
-		if got, want := string(found.Evidence[0].Value), `"`+rigEpoch().Add(time.Minute).Format(time.RFC3339)+`"`; got != want {
+		if got, want := string(found.Evidence[0].Value), `"`+rigEpoch().Add(65*time.Second).Format(time.RFC3339)+`"`; got != want {
 			t.Fatalf("now = %s, want %s", got, want)
 		}
 	})
