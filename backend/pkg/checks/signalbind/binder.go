@@ -1,0 +1,311 @@
+package signalbind
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
+)
+
+// Hub is what the binder reads signals from: signals.Hub.
+type Hub interface {
+	Catalog(ctx context.Context, caller invocation.Principal, request hubsignals.CatalogRequest) (hubsignals.Catalog, error)
+	Query(ctx context.Context, caller invocation.Principal, request hubsignals.QueryRequest) (hubsignals.Answer, error)
+	Read(ctx context.Context, caller invocation.Principal, request hubsignals.ReadRequest) (hubsignals.ReadAnswer, error)
+}
+
+// Route is the connection of the host behind a connection of the engine.
+type Route struct {
+	Connection checks.Connection
+	// Key is the plugin and the connection that the hub reads.
+	Key access.Key
+}
+
+// Host is what the binder asks the host about its connections. Each answers from memory.
+type Host interface {
+	// Route gives the route of a connection of the engine, and false for one that is not connected.
+	Route(connection string) (Route, bool)
+	// Connected says whether a plugin's connection is connected.
+	Connected(key access.Key) bool
+	// Serves says whether a plugin serves signals.
+	Serves(pluginID string) bool
+	// Population returns a function that fails once the objects of a type of a connection are no longer those it holds
+	// now.
+	Population(connection, typ string) func() error
+}
+
+// Saved are the sources that a person saved for connections: signals.Saved.
+type Saved interface {
+	Bindings(subject access.Key) []hubsignals.Binding
+}
+
+// Engine is what the binder asks of the engine that asks it: checks.Engine.
+type Engine interface {
+	Reads(connection string) []checks.Read
+	Rejudge(connection string, checkIDs []string)
+}
+
+// Config are the ports of a binder. Saved may be nil.
+type Config struct {
+	Hub    Hub
+	Inputs checks.Inputs
+	Clock  checks.Clock
+	Host   Host
+	Saved  Saved
+}
+
+// groupKey names what one read serves: the checks of a type that read one signal over one window share its values.
+type groupKey struct {
+	typ, signal string
+	// window is zero for the current value.
+	window time.Duration
+}
+
+func compareGroups(a, b groupKey) int {
+	return cmp.Or(cmp.Compare(a.typ, b.typ), cmp.Compare(a.signal, b.signal), cmp.Compare(a.window, b.window))
+}
+
+// use is one binding of one check that reads a group.
+type use struct{ check, binding string }
+
+// tally is what keeps values from a group.
+type tally struct {
+	subjects int
+	since    time.Time
+}
+
+// group is what is held of one group. The binder's lock guards it.
+type group struct {
+	uses []use
+	// values are the readings by subject key.
+	values  map[string]reading
+	reports map[Reason]tally
+	// last is the start of the round that last read the group.
+	last time.Time
+	// provider is the plugin of the source that serves the signal, once a catalog has named it.
+	provider string
+}
+
+// connection is what is held of one connection that a check reads a signal of. The binder's lock guards it.
+type connection struct {
+	route  Route
+	groups map[groupKey]*group
+	// ctx ends the calls made for the connection. generation moves when what was asked under it may not be kept.
+	ctx        context.Context //nolint:containedctx // The life of the calls of a connection.
+	cancel     context.CancelFunc
+	generation uint64
+	// unreached are the saved sources of the connection that are not connected, and since when.
+	unreached map[access.Key]time.Time
+}
+
+// Binder is a checks.Bindings for metric bindings.
+type Binder struct {
+	config Config
+	caller invocation.Principal
+	ctx    context.Context //nolint:containedctx // The life of the binder.
+	cancel context.CancelFunc
+	// poke wakes the loop, and done brings it the calls that ended.
+	poke chan struct{}
+	done chan result
+	work sync.WaitGroup
+
+	mu          sync.Mutex
+	engine      Engine
+	connections map[string]*connection
+	// changed are the connections of the engine whose reads are to be asked again.
+	changed         map[string]bool
+	running, closed bool
+	// lastRound and lastRead are the loop's alone, and are kept from one goroutine of it to the next.
+	lastRound, lastRead time.Time
+}
+
+var _ checks.Bindings = (*Binder)(nil)
+
+// New returns a binder over the ports of config, which reads as the host until ctx ends or it is closed. It reads
+// nothing before Start gives it the engine.
+func New(ctx context.Context, config Config) *Binder {
+	b := new(Binder)
+	b.config = config
+	b.ctx, b.cancel = context.WithCancel(invocation.HostContext(ctx))
+	b.caller, _ = invocation.PrincipalOf(b.ctx)
+	b.poke = make(chan struct{}, 1)
+	b.done = make(chan result, maxInFlight)
+	b.connections = make(map[string]*connection)
+	b.changed = make(map[string]bool)
+	return b
+}
+
+// Start gives the binder the engine that was built with it.
+func (b *Binder) Start(engine Engine) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.engine = engine
+	if len(b.changed) > 0 {
+		b.wakeLocked()
+	}
+}
+
+// Kinds implements checks.Bindings.
+func (*Binder) Kinds() []check.Kind { return []check.Kind{check.KindMetric} }
+
+// Changed implements checks.Bindings.
+func (b *Binder) Changed(connection string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	b.changed[connection] = true
+	b.wakeLocked()
+}
+
+// wakeLocked starts the loop, or tells the one that runs. b.mu is held.
+func (b *Binder) wakeLocked() {
+	if b.engine == nil || b.closed {
+		return
+	}
+	if !b.running {
+		b.running = true
+		b.work.Go(b.run)
+		return
+	}
+	select {
+	case b.poke <- struct{}{}:
+	default:
+	}
+}
+
+// Binding implements checks.Bindings, from memory.
+func (b *Binder) Binding(_ context.Context, subject *checks.Subject, request eval.BindingRequest) (eval.BindingValue, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var unread eval.BindingValue
+	unread.Reason = check.ReasonUnavailable
+	c := b.connections[subject.Connection]
+	if c == nil {
+		return unread, nil
+	}
+	metric := request.Binding.Metric
+	g := c.groups[groupKey{typ: subject.Type, signal: metric.Signal, window: request.Window}]
+	if g == nil {
+		return unread, nil
+	}
+	held, ok := g.values[subject.Key]
+	if !ok || !sameIncarnation(held.incarnation, subject.Reference.Incarnation) {
+		return unread, nil
+	}
+	return held.answer(metric.Aggregate, request.Now), nil
+}
+
+// Retired drops what was read from the connections of a plugin, or from a source that it served, and has the checks
+// judge without it until it is read again. It is for a plugin whose sessions the hub lets go of.
+func (b *Binder) Retired(pluginID string) {
+	engine, judge := b.retire(pluginID)
+	for id, checkIDs := range judge {
+		engine.Rejudge(id, checkIDs)
+	}
+}
+
+func (b *Binder) retire(pluginID string) (Engine, map[string][]string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	judge := make(map[string][]string)
+	for id, c := range b.connections {
+		own := c.route.Key.Plugin == pluginID
+		var checkIDs []string
+		for _, g := range c.groups {
+			if !own && g.provider != pluginID {
+				continue
+			}
+			clear(g.values)
+			g.last = time.Time{}
+			checkIDs = appendChecks(checkIDs, g.uses)
+		}
+		if len(checkIDs) == 0 {
+			continue
+		}
+		c.cancel()
+		c.ctx, c.cancel = context.WithCancel(b.ctx)
+		c.generation++
+		judge[id] = checkIDs
+		b.changed[id] = true
+	}
+	if len(judge) > 0 {
+		b.wakeLocked()
+	}
+	return b.engine, judge
+}
+
+func appendChecks(ids []string, uses []use) []string {
+	for _, u := range uses {
+		if !slices.Contains(ids, u.check) {
+			ids = append(ids, u.check)
+		}
+	}
+	return ids
+}
+
+// Sources says what keeps the checks of a connection of the engine from their sources, ordered by check, binding and
+// reason. The sources that are not connected come first.
+func (b *Binder) Sources(connection string) []Source {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c := b.connections[connection]
+	if c == nil {
+		return nil
+	}
+	var out []Source
+	for key, since := range c.unreached {
+		out = append(out, Source{
+			Check: "", Binding: "", Kind: check.KindMetric, Reason: ReasonNotConnected, Subjects: 0, Since: since, Source: key,
+		})
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(c.groups), compareGroups) {
+		g := c.groups[key]
+		for reason, t := range g.reports {
+			for _, u := range g.uses {
+				out = append(out, Source{
+					Check: u.check, Binding: u.binding, Kind: check.KindMetric, Reason: reason, Subjects: t.subjects, Since: t.since,
+					Source: access.Key{Plugin: "", Connection: ""},
+				})
+			}
+		}
+	}
+	slices.SortStableFunc(out, compareSources)
+	return out
+}
+
+func compareSources(a, b Source) int {
+	return cmp.Or(
+		cmp.Compare(a.Check, b.Check), cmp.Compare(a.Binding, b.Binding), cmp.Compare(a.Reason, b.Reason),
+		cmp.Compare(a.Source.Plugin, b.Source.Plugin), cmp.Compare(a.Source.Connection, b.Source.Connection),
+	)
+}
+
+// Close ends the calls of the binder, drops what it holds, and returns when its goroutines have ended.
+func (b *Binder) Close() {
+	b.shut()
+	b.work.Wait()
+}
+
+func (b *Binder) shut() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	b.cancel()
+	clear(b.connections)
+	clear(b.changed)
+	select {
+	case b.poke <- struct{}{}:
+	default:
+	}
+}
