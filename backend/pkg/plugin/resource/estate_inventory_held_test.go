@@ -43,6 +43,7 @@ func heldScan(t *testing.T) (*audienceRig, *atomic.Int32) {
 	}
 	_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
 	require.NoError(t, err)
+	synctest.Wait() // The start binds the connection again, which would open a list again that a reader opened meanwhile.
 	return rig, asked
 }
 
