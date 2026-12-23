@@ -206,6 +206,49 @@ func TestTheFactsSayWhatIsNoCredentialAndWhatCannotBeRead(t *testing.T) {
 	require.Error(t, err, "a recipe that cannot be read, which leaves the facts unknown")
 }
 
+// failingDelete is a store on a disk that deletes nothing and cannot say so.
+type failingDelete struct{ recordStore }
+
+func (failingDelete) Delete(context.Context, string) error { return credentialstore.ErrIO }
+
+func TestADamagedRecordThatCannotBeRemovedWakesNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newBindingFixture(t)
+		f.install(factsPlugin, bindingInventory(factsPlugin))
+		f.set(factsPlugin, "conn-1", bindingSlotNarrow, f.createLogin(factsPlugin))
+		record := bindingRecordID(factsPlugin, "conn-1")
+		require.True(t, f.records.oweRemoval(t.Context(), factsPlugin, record))
+		var reads atomic.Int32
+		told := hookCount(t, f.pm, func() {
+			// The bound ends a test that would not end.
+			if reads.Add(1) < 20 {
+				f.pm.CredentialFacts(t.Context())
+			}
+		})
+		damage := &recordDamage{ids: map[string]struct{}{}}
+		damage.mark(record)
+		f.held = &damagingStore{recordStore: failingDelete{f.held}, damage: damage}
+
+		f.pm.credentialDeclarationsChanged()
+
+		assert.Equal(t, 1, told())
+	})
+}
+
+func TestARemovalThatAReadSettlesIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newBindingFixture(t)
+		f.install(factsPlugin, bindingInventory(factsPlugin))
+		f.set(factsPlugin, "conn-1", bindingSlotNarrow, f.createLogin(factsPlugin))
+		require.True(t, f.records.oweRemoval(t.Context(), factsPlugin, bindingRecordID(factsPlugin, "conn-1")))
+		told := hookCount(t, f.pm, nil)
+
+		f.pm.CredentialFacts(t.Context())
+
+		assert.Positive(t, told())
+	})
+}
+
 // countedList is a stuckList that counts the lists that reached it.
 type countedList struct {
 	stuckList

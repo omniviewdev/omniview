@@ -1179,7 +1179,5 @@ func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id 
 	if !damaged {
 		return credentialstore.ErrNotFound
 	}
-	err = store.Delete(ctx, id)
-	o.records.noteWrite(id, err)
-	return err
+	return store.Delete(ctx, id)
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -666,6 +667,35 @@ func (h *Host) name(ctx context.Context, epoch uint64) (graphhistory.Environment
 	return handle, nil
 }
 
+// inEnvironment returns the listings with the host's environment on each edge to a resource of the host that names none,
+// which only the host knows. What the writer gave is not written into: it may keep it for the next listing, in an
+// environment that by then is another. An edge to anything else is left as it is, and refused.
+func inEnvironment(environment graphhistory.Environment, listings []Listing) []Listing {
+	own := func(edge graphhistory.Edge) bool {
+		return edge.Target.Environment == "" && strings.HasPrefix(edge.Target.Type, Prefix)
+	}
+	out := slices.Clone(listings)
+	for i := range out {
+		copied := false
+		for j, member := range out[i].Members {
+			if !slices.ContainsFunc(member.Edges, own) {
+				continue
+			}
+			if !copied {
+				out[i].Members, copied = slices.Clone(out[i].Members), true
+			}
+			edges := slices.Clone(member.Edges)
+			for k := range edges {
+				if own(edges[k]) {
+					edges[k].Target.Environment = environment
+				}
+			}
+			out[i].Members[j].Edges = edges
+		}
+	}
+	return out
+}
+
 // list records what a writer says of a topic: each [Ended] scope as a listing of nothing and then as an observation that stopped, each [Unvouched] scope as an observation
 // that stopped, and then each [Listed] scope as a complete listing of its population, in which the members it names are the population and the history closes the ones it
 // does not. What ends is withdrawn before anything is published, whatever order the writer names the scopes in, so that a scope is never observed together with the one that
@@ -675,17 +705,7 @@ func (h *Host) list(ctx context.Context, epoch uint64, index int, environment gr
 	if err != nil {
 		return err
 	}
-	// An edge of a writer to another resource of the host names it in no environment, which only the host knows.
-	for _, listing := range listings {
-		for _, member := range listing.Members {
-			for i := range member.Edges {
-				if member.Edges[i].Target.Environment == "" {
-					member.Edges[i].Target.Environment = environment
-				}
-			}
-		}
-	}
-	ready, left := accepted(w.Sensitivity(), listings)
+	ready, left := accepted(w.Sensitivity(), inEnvironment(environment, listings))
 	// The closings are owed before any frame is queued, so that a pass that fails part of the way loses none of them.
 	h.owe(index, ready)
 	var ending []string

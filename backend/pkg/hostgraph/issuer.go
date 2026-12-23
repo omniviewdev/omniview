@@ -90,11 +90,13 @@ func (w *IssuerWriter) Lists(ctx context.Context, topic string) ([]Listing, erro
 	facts := w.source(ctx)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	members, bound := w.membersOf(facts)
+	members, bound, cut := w.membersOf(facts)
 	var ended, unvouched, listed []Listing
 	for _, plugin := range slices.Sorted(maps.Keys(w.listed)) {
 		switch _, runs := bound[plugin]; {
+		case runs && !cut[plugin]:
 		case runs:
+			unvouched = append(unvouched, Listing{Scope: IssuerScope(plugin), Members: nil, Fate: Unvouched, Owner: ""})
 		case gone(plugin, installed, known):
 			delete(w.listed, plugin)
 			ended = append(ended, Listing{Scope: IssuerScope(plugin), Members: nil, Fate: Ended, Owner: ""})
@@ -104,7 +106,7 @@ func (w *IssuerWriter) Lists(ctx context.Context, topic string) ([]Listing, erro
 	}
 	for _, plugin := range slices.Sorted(maps.Keys(bound)) {
 		// A plugin that declares no issuer and never did has no population.
-		if _, was := w.listed[plugin]; !was && len(members[plugin]) == 0 {
+		if _, was := w.listed[plugin]; cut[plugin] || !was && len(members[plugin]) == 0 {
 			continue
 		}
 		w.listed[plugin] = struct{}{}
@@ -119,12 +121,13 @@ func gone(plugin string, installed map[string]struct{}, known bool) bool {
 	return known && !present
 }
 
-// membersOf is the nodes of the issuers of each bound plugin, inside the bound, by plugin and then by issuer, and the
-// bound plugins. Facts that are not known bind no plugin. Caller holds mu.
-func (w *IssuerWriter) membersOf(facts Credentials) (map[string][]graphhistory.Upsert, map[string]struct{}) {
+// membersOf is the nodes of the issuers of each bound plugin, the bound plugins, and the ones whose issuers do not all fit
+// in the bound: such a plugin has no nodes here, so that it is not said to have fewer than it has. The bound is filled in
+// the order of the plugins. Facts that are not known bind no plugin. Caller holds mu.
+func (w *IssuerWriter) membersOf(facts Credentials) (map[string][]graphhistory.Upsert, map[string]struct{}, map[string]bool) {
 	bound := make(map[string]struct{}, len(facts.BoundPlugins))
 	if !facts.Known {
-		return nil, bound
+		return nil, bound, nil
 	}
 	for _, plugin := range facts.BoundPlugins {
 		bound[plugin] = struct{}{}
@@ -134,20 +137,25 @@ func (w *IssuerWriter) membersOf(facts Credentials) (map[string][]graphhistory.U
 		return cmp.Or(strings.Compare(a.Plugin, b.Plugin), strings.Compare(a.Issuer, b.Issuer))
 	})
 	members, taken := make(map[string][]graphhistory.Upsert), 0
+	cut := make(map[string]bool)
 	w.over = 0
 	for _, issuer := range issuers {
 		if _, runs := bound[issuer.Plugin]; !runs || issuer.Issuer == "" {
 			continue
 		}
-		if taken == MaxIssuers {
-			w.over++
-			continue
-		}
-		taken++
 		members[issuer.Plugin] = append(members[issuer.Plugin], graphhistory.Upsert{
 			Scope: "", Name: IssuerName(issuer.Plugin, issuer.Issuer), Incarnation: "", Keys: nil, Labels: nil, WithheldLabels: nil,
 			Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
 		})
 	}
-	return members, bound
+	for _, plugin := range slices.Sorted(maps.Keys(members)) {
+		if count := len(members[plugin]); taken+count > MaxIssuers {
+			w.over += count
+			cut[plugin] = true
+			delete(members, plugin)
+		} else {
+			taken += count
+		}
+	}
+	return members, bound, cut
 }

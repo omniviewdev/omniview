@@ -2,6 +2,7 @@ package hostgraph_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -96,13 +97,21 @@ func (r *credentialRig) liveOf(t *testing.T, typ string) []string {
 	t.Helper()
 	environment := r.host.Environment()
 	require.NotEmpty(t, environment)
-	result, err := r.sink.Find(context.Background(), graphhistory.FindQuery{
-		Environment: environment, Type: typ, Allow: []graphhistory.Population{{Environment: environment, Type: typ, Scope: ""}},
-	})
-	require.NoError(t, err)
+	query := graphhistory.FindQuery{
+		Environment: environment, Type: typ, Limit: graphhistory.MaxFindResults,
+		Allow: []graphhistory.Population{{Environment: environment, Type: typ, Scope: ""}},
+	}
 	var names []string
-	for _, match := range result.Matches {
-		names = append(names, match.Ref.Name)
+	for {
+		result, err := r.sink.Find(context.Background(), query)
+		require.NoError(t, err)
+		for _, match := range result.Matches {
+			names = append(names, match.Ref.Name)
+		}
+		if result.Next == "" {
+			break
+		}
+		query.Cursor = result.Next
 	}
 	slices.Sort(names)
 	return names
@@ -218,4 +227,92 @@ func TestTheConnectionWriterAsksItsSourceNothingOfTheTopicOfCredentials(t *testi
 
 	after, _ := r.source.asked()
 	assert.Equal(t, before, after)
+}
+
+// many is facts of the count of credentials, and of the issuers of two plugins, the first in order with as many as it says.
+func many(credentials, first, second int) hostgraph.Credentials {
+	held := hostgraph.Credentials{Known: true, Credentials: nil, Issuers: nil, BoundPlugins: []string{"aaa", "zzz"}}
+	for i := range credentials {
+		held.Credentials = append(held.Credentials, hostgraph.Credential{
+			ID: fmt.Sprintf("crd-%03d", i), Unreadable: false, IssuerPlugin: "", Issuer: "", Inputs: nil,
+		})
+	}
+	for plugin, count := range map[string]int{"aaa": first, "zzz": second} {
+		for i := range count {
+			held.Issuers = append(held.Issuers, hostgraph.Issuer{Plugin: plugin, Issuer: fmt.Sprintf("i%03d", i)})
+		}
+	}
+	return held
+}
+
+func TestThePluginWhoseIssuersDoNotFitIsNotSaidToHaveNone(t *testing.T) {
+	r := newCredentialRig(t, newRecordingSink())
+	r.facts.set(many(600, 0, 100))
+	r.start(t)
+	r.settle()
+	assert.Len(t, r.liveOf(t, hostgraph.CredentialType), hostgraph.MaxCredentials)
+	assert.Equal(t, 600-hostgraph.MaxCredentials, r.host.Marks().OverCap)
+
+	r.credentialsChanged(t, many(1, 200, 100))
+
+	assert.Len(t, r.liveOf(t, hostgraph.IssuerType), 300, "what was seen of the plugin that is left out stays")
+	assert.Equal(t, 100, r.host.Marks().OverCap)
+	_, observed := r.host.Observed()
+	for _, typ := range observed {
+		if typ.Type == hostgraph.IssuerType {
+			assert.Equal(t, []string{hostgraph.IssuerScope("aaa")}, typ.Scopes, "and nobody vouches for it")
+		}
+	}
+}
+
+func TestWhatAnEarlierRunLeftIsVouchedForOrEnded(t *testing.T) {
+	unknown := func(context.Context) hostgraph.Credentials {
+		return hostgraph.Credentials{Known: false, Credentials: nil, Issuers: nil, BoundPlugins: nil}
+	}
+	nothing := func() (map[string]struct{}, bool) { return map[string]struct{}{}, true }
+
+	credentials := hostgraph.NewCredentialWriter(unknown)
+	listings, err := credentials.Lists(t.Context(), "")
+	require.NoError(t, err)
+	assert.Empty(t, listings, "not known and never listed: nothing is said")
+	credentials.Remembers([]string{hostgraph.CredentialScope()})
+	listings, err = credentials.Lists(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, listings, 1)
+	assert.Equal(t, hostgraph.Unvouched, listings[0].Fate)
+
+	issuers := hostgraph.NewIssuerWriter(unknown, nothing)
+	issuers.Remembers([]string{hostgraph.IssuerScope("acme")})
+	listings, err = issuers.Lists(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, listings, 1)
+	assert.Equal(t, hostgraph.Ended, listings[0].Fate)
+}
+
+func TestTheHostNamesItsOwnEnvironmentOnAnEdgeToItsOwnAndOnNoOther(t *testing.T) {
+	r := newRig(t, hostgraph.Sensitive)
+	edge := func(typ string) graphhistory.Edge {
+		return graphhistory.Edge{
+			Relationship: "uses", Sense: graphhistory.SenseForward, Label: "",
+			Target: graphhistory.Ref{Environment: "", Type: typ, Scope: "", Name: "other"}, Origin: "test", Attributes: nil,
+		}
+	}
+	own, foreign := gadget("own"), gadget("foreign")
+	own.Edges, own.EdgeOrigins = []graphhistory.Edge{edge("omniview/gadget")}, []string{"test"}
+	foreign.Edges, foreign.EdgeOrigins = []graphhistory.Edge{edge("widgets")}, []string{"test"}
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{own, foreign}, Fate: hostgraph.Listed, Owner: ""})
+	r.start(t)
+	r.settle()
+
+	recorded := make(map[string]graphhistory.Environment)
+	for _, frame := range r.sink.of("part") {
+		for _, member := range frame.upserts {
+			for _, held := range member.Edges {
+				recorded[member.Name] = held.Target.Environment
+			}
+		}
+	}
+	assert.Equal(t, r.host.Environment(), recorded["own"])
+	assert.Empty(t, recorded["foreign"], "a writer that forgot the environment of a plugin's resource is not covered for")
+	assert.Empty(t, own.Edges[0].Target.Environment, "what the writer holds is not written into")
 }

@@ -21,6 +21,7 @@ No plugin change: what a plugin declares of credentials is what is read.
 | Before | Now |
 | --- | --- |
 | The history of the host environment held connections only. | It also holds `omniview/credential`, one node for each stored or issued credential, and `omniview/issuer`, one for each issuer a running plugin declares. A node is an identifier: no label, no name a person typed and nothing a credential is made of. A credential that a plugin issues is `issued_by` its issuer and `uses` each of its inputs. Only the host and a window it created read them. While the credential store cannot be read nothing is closed. A topic of the host's writers that holds a `/` is no plugin's. |
+| Which credential was made from which was in the credential store only, behind the keychain. | It is in the history file too, by the random IDs of the credentials. A reset of the credential store closes their nodes and does not remove the old IDs from what the history holds of the past, and a person cannot clear the history of the host environment on its own. |
 
 ## Linked resources on a destructive question (L8)
 

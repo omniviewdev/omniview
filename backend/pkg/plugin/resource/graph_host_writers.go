@@ -174,6 +174,19 @@ func (g *GraphIngest) PluginsInstalled(ids []string) {
 	g.hostChanged()
 }
 
+// pluginInstalled adds a plugin that was loaded after the plugin system said which plugins are installed, as one that was
+// installed or installed again while the app runs: left out, it would be taken for uninstalled whenever it does not run.
+func (g *GraphIngest) pluginInstalled(pluginID string) {
+	if g == nil {
+		return
+	}
+	g.connectionListsMu.Lock()
+	defer g.connectionListsMu.Unlock()
+	if g.installed != nil {
+		g.installed[pluginID] = struct{}{}
+	}
+}
+
 // installedPlugins says which plugins are installed, and whether the plugin system has said so yet.
 func (g *GraphIngest) installedPlugins() (map[string]struct{}, bool) {
 	g.connectionListsMu.Lock()
