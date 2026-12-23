@@ -244,6 +244,12 @@ func mutations(t *testing.T) map[string]map[string]string {
 			"path":       swap(schemaJSON, `"path":"/spec/size"`, `"path":"/spec/shape"`),
 			"whole":      swap(schemaJSON, `,"path":"/spec/size"`, ``),
 		},
+		string(SourceCounts): {
+			"plugin":     swap(countsJSON, `"plugin":"acme"`, `"plugin":"acme2"`),
+			"connection": swap(countsJSON, `"connection":"prod"`, `"connection":"dev"`),
+			"types":      swap(countsJSON, `"gadgets",`, ``),
+			"values":     swap(countsJSON, `"values":["a","b"]`, `"values":["a"]`),
+		},
 	}
 }
 

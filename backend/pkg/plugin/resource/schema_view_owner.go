@@ -232,6 +232,7 @@ func (o *schemaViewOwner) authoritiesChanged(pluginID, connection string, curren
 }
 
 func (c *controller) dropSchemasLocked(pluginID, connection string) {
+	c.countViews.retire(pluginID, connection)
 	c.forgetPresentations(pluginID, connection)
 	if o := c.schemaViews; o != nil {
 		o.mu.Lock()

@@ -1344,7 +1344,7 @@ func main() {
 	resourceViews := resourceController.ViewArm()
 	readViews := resourceController.ReadArm(graphHub)
 	graphViews := resourceController.GraphViewArm(graphQuery)
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), readViews, graphViews)
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
 
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {

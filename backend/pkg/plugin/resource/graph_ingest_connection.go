@@ -64,6 +64,8 @@ type ingestConnection struct {
 	handles map[string]graphhistory.Environment
 	// removing is set while a person removes the connection: what its sources read is then refused, which is the end of the removal and no warning.
 	removing atomic.Bool
+	// planned is set once the connection has tried to decide what it follows, whether it could or not.
+	planned atomic.Bool
 	// noting is held while a decision of the connection tells the record of the details what it decided, and by the removal while it takes the connection out of
 	// the record: a decision that was under way when the connection was removed is finished with the record before the removal forgets the connection, or finds the
 	// connection ended and writes nothing, so it never puts back what the removal forgot.
@@ -78,7 +80,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 		checkPass: sync.RWMutex{}, checked: atomic.Pointer[checks.Connection]{},
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -169,6 +171,9 @@ func (c *ingestConnection) run() {
 	defer c.stopAll(graphhistory.ResetStopped)
 	for {
 		retry := c.reconcile()
+		if !c.planned.Swap(true) {
+			c.ingest.stateChangedOf(c.key)
+		}
 		select {
 		case <-c.ctx.Done():
 			return

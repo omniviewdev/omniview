@@ -316,10 +316,10 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding;
+export type Binding = ResourcesBinding | ObjectBinding | SchemaBinding | ReadBinding | CountsBinding;
 
 // @public
-export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -588,6 +588,25 @@ export interface Count {
     kind: string;
     // (undocumented)
     value?: string;
+}
+
+// @public
+export interface CountsAnswer {
+    // (undocumented)
+    readonly rows: readonly TypeCount[];
+}
+
+// @public
+export interface CountsBinding {
+    // (undocumented)
+    readonly connection: string;
+    // (undocumented)
+    readonly plugin: string;
+    // (undocumented)
+    readonly scope?: QueryScope;
+    // (undocumented)
+    readonly source: 'counts';
+    readonly types: readonly string[];
 }
 
 // @public (undocumented)
@@ -3622,6 +3641,16 @@ export interface TypeActionTarget {
     scope: QueryScope;
     // (undocumented)
     type: string;
+}
+
+// @public
+export interface TypeCount {
+    readonly approximate?: boolean;
+    // (undocumented)
+    readonly count?: number;
+    readonly reason?: 'loading' | 'noAccess' | 'unavailable';
+    // (undocumented)
+    readonly type: string;
 }
 
 // @public (undocumented)

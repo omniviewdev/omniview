@@ -512,7 +512,7 @@ func fillFiniteQueryWindow(ctx context.Context, interest *sourceInterest, window
 	if err != nil {
 		return err
 	}
-	out.Count = resourcev2.Count{Kind: "exact", Value: new(strconv.FormatUint(count, 10))}
+	out.Count = resourcev2.Count{Kind: sourceCountExact, Value: new(strconv.FormatUint(count, 10))}
 	out.Truncated = count > uint64(len(rows))
 	out.Rows = make([]FiniteQueryRow, 0, len(rows))
 	for _, row := range rows {

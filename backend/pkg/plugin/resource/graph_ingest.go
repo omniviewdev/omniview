@@ -397,6 +397,27 @@ func (g *GraphIngest) held() []*ingestConnection {
 	return all
 }
 
+// listing says that the ingest is about to list the type of a connection, or is listing it for the first time: a session of it is there soon, and nobody else needs to ask the plugin
+// what it holds. A source that was refused, or that lost its place, is not waited for, and neither is a type that is listed only now and then.
+func (g *GraphIngest) listing(pluginID, connection, typ string) bool {
+	if g == nil || !g.settings.Enabled(pluginID, connection) {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil {
+		return false
+	}
+	if !held.planned.Load() {
+		return true
+	}
+	held.mu.Lock()
+	source := held.sources[typ]
+	held.mu.Unlock()
+	return source != nil && !source.typ.polled && source.status() == GraphHistoryTypeStarting
+}
+
 // Shutdown ends every interest, resets every unit and drains action history, then returns when the work of the
 // ingest has ended or ctx is done. The sink is not closed: it belongs to whoever opened it.
 func (g *GraphIngest) Shutdown(ctx context.Context) error {

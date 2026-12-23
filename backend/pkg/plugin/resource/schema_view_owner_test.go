@@ -230,7 +230,7 @@ func openSchemaPage(t *testing.T, ctrl *controller, read ResolveTargetRequest) (
 	owner := window.Principal().Owner()
 	d := newDeliveryUnderTest()
 	ctrl.sources.delivery = d.Delivery
-	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithSchemaClock(d.clock.Now))
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithAnswerClock(d.clock.Now))
 	d.windows.reach(owner, &deliveredPage{deliveredWindow: newDeliveredWindow()})
 	binding := viewdata.SchemaBinding{Plugin: "p1", Connection: read.Route.Connection, Type: read.Type}
 	view, err := ctrl.schemaArm.Open(ctx, binding, viewdata.Reader{})

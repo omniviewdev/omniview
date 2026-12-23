@@ -157,6 +157,7 @@ func newSourceCoordinator(c *controller) *sourceCoordinator {
 	return sc
 }
 func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
+	sc.ctrl.countViews.sourceChanged(s.pluginID, s.target.Route.Connection, s.target.Type)
 	key := sourceStateKey{pluginID: s.pluginID, route: s.target.Route, kind: s.target.Type}
 	sc.stateMu.Lock()
 	defer sc.stateMu.Unlock()

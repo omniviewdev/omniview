@@ -9,24 +9,25 @@ import { useConnectionGeneration } from '../hooks/resource/useConnectionGenerati
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, GraphAnswers, ObjectBinding, PluginGraphBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, ObjectBinding, PluginGraphBinding, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import { openAnswerView } from './answerView';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
-import { openSchemaView } from './schemaView';
 import { failedState, idleState, loadingState, ownState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
 import { useGraphBinding } from './useGraphBinding';
 
 /**
- * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` binding, the output (or none yet) of the action of a `read`
+ * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` or a `counts` binding, the output (or none yet) of the action of a `read`
  * binding, the answer (or none yet) of a plugin page's `graph` binding, and nothing of no binding.
  */
 export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? GraphAnswers[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
+    : B extends CountsBinding ? CountsAnswer | undefined
       : B extends ReadBinding ? Value | undefined : undefined;
 
 /** What a panel gets of a binding. `data` and `state` are the same objects for as long as nothing about them changes. */
@@ -56,14 +57,14 @@ export interface BindingResult<Data> {
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | Value | undefined; readonly state: DataState; readonly answers: number; readonly publication?: string | undefined };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | CountsAnswer | Value | undefined; readonly state: DataState; readonly answers: number; readonly publication?: string | undefined };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
 
-/** What the shared registry holds a binding's view by. A schema binding's view is the schema view's: it holds no records. */
+/** What the shared registry holds a binding's view by. The view of a schema or a counts binding holds one answer and no records. */
 const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): ViewSpec => ({
-  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' ? openSchemaView(open) : openView(open), bindingKey,
+  pluginID: open.pluginID, connectionID: open.connection ?? '', open: () => source === 'schema' || source === 'counts' ? openAnswerView(open, source) : openView(open), bindingKey,
 });
 
 /**
@@ -72,10 +73,10 @@ const specOf = (open: ViewOpen, source: Binding['source'], bindingKey: string): 
 const unsupported: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, 'This binding is not read through useBinding.'));
 
 /** The sources that `useBinding` reads through a session, the catalog or the action hub. The graph is read apart (`useGraphBinding`), and only for a plugin's page. A source of a binding that is none of them is refused. */
-const served: readonly string[] = ['resources', 'object', 'schema', 'read'];
+const served: readonly string[] = ['resources', 'object', 'schema', 'read', 'counts'];
 
 const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown => ({
-  data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' ? snapshot.schema : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
+  data: source === 'resources' ? recordsOf(snapshot.records) : source === 'schema' || source === 'counts' ? snapshot.answer : source === 'read' ? snapshot.read : snapshot.records.values().next().value,
   state: snapshot.state,
   answers: snapshot.answers,
   publication: snapshot.readableGeneration,
@@ -86,7 +87,7 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * `idle`), so that a panel opens its data once it knows what it names. The binding opens once its connection is ready, and again when the connection is replaced. A plugin's own pages read the data of their own plugin, as `useResources`
  * does: the plugin of the page is the plugin of the binding.
  *
- * Views of `resources`, `object` and `schema` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
+ * Views of `resources`, `object`, `schema` and `counts` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
  * last reader leaves.
  * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
  * with its last view (30 s later, for a source of resources), so a forgotten tab holds no watch of a plugin. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.

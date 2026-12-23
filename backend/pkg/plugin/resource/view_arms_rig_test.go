@@ -134,7 +134,7 @@ func newArmsRig(tb testing.TB) *armsRig {
 		return time.After(wait)
 	}
 	ctrl.sources.runAfterFunc = r.after
-	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery, viewdata.WithSchemaAfter(r.after))
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery, viewdata.WithAnswerAfter(r.after))
 	r.resources = ctrl.ViewArm()
 	r.reads = viewdata.NewReadArm(&readHost{c: ctrl, hub: tick.reader.hub}, ctrl.sources.delivery, viewdata.WithReadClock(time.Now, r.after))
 	r.schemas = ctrl.schemaArm

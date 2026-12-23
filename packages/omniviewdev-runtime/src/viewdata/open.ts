@@ -78,6 +78,8 @@ export function isComplete(binding: Binding): boolean {
     case 'resources':
     case 'schema':
       return isText(binding.type) && isText(binding.connection);
+    case 'counts':
+      return isText(binding.connection) && Array.isArray(binding.types);
     case 'object':
       return isText(binding.subject?.route?.connection) && isText(binding.subject.reference?.address?.type);
     case 'read': {
@@ -99,6 +101,8 @@ export function bindingOpenOf(binding: Binding, projection?: BindingProjection):
     case 'resources':
     case 'schema':
       return { request, pluginID: binding.plugin, resourceType: binding.type, connection: binding.connection };
+    case 'counts':
+      return { request, pluginID: binding.plugin, resourceType: '', connection: binding.connection };
     case 'object':
       return { request, pluginID: binding.plugin, resourceType: binding.subject.reference.address.type, connection: binding.subject.route.connection };
     case 'read':

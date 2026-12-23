@@ -36,7 +36,7 @@ const (
 )
 
 // Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
-// (Graph, Read, Schema), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+// (Graph, Read, Schema, Counts), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
 type Event struct {
 	ViewID         string               `json:"viewId"`
 	ViewGeneration string               `json:"viewGeneration"`
@@ -59,10 +59,11 @@ type Event struct {
 	// ViewSyncFailed marks a host delivery failure, not a provider status.
 	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 
-	// Graph, Read and Schema are the payloads of the graph, read and schema arms. No arm fills one yet: each lands with its arm, with the fields that arm tells.
+	// Graph, Read, Schema and Counts are the payloads of the graph, read, schema and counts arms.
 	Graph  *GraphPayload  `json:"graph,omitempty"`
 	Read   *ReadPayload   `json:"read,omitempty"`
 	Schema *SchemaPayload `json:"schema,omitempty"`
+	Counts *CountsPayload `json:"counts,omitempty"`
 	// State is the one state of the binding that the event is of (DataState).
 	State *DataState `json:"state,omitempty"`
 }
@@ -88,7 +89,7 @@ type ReadPayload struct {
 
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
-	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil
 }
 
 // HostRecordRemoval names a row that a view no longer holds.
