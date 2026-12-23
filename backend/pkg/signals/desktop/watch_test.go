@@ -209,7 +209,7 @@ func TestAWatchDeliversAndAcks(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
 
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		settle()
 
 		sent := w.events.of(sessionOne)
@@ -237,7 +237,7 @@ func TestAWindowThatNeverAcksIsSentOneAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 
 		time.Sleep(10 * cadence)
 		settle()
@@ -255,7 +255,7 @@ func TestAWatchOutlivesTheCallThatStartedIt(t *testing.T) {
 		window, _ := w.realm.window(t)
 		call, cancel := context.WithCancel(window)
 
-		require.NoError(t, w.service.Watch(call, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(call, loadWatch(sessionOne)))
 		cancel()
 		settle()
 		require.NoError(t, w.service.Ack(window, sessionOne, 1))
@@ -274,7 +274,7 @@ func TestAnotherWindowsSessionDoesNotExist(t *testing.T) {
 		w := newWatching(t)
 		owner, _ := w.realm.window(t)
 		other, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(owner, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(owner, loadWatch(sessionOne)))
 		settle()
 
 		foreignAck, unknownAck := w.service.Ack(other, sessionOne, 1), w.service.Ack(other, sessionTwo, 1)
@@ -300,14 +300,14 @@ func TestATakenSessionIDIsRefusedWhoeverHoldsIt(t *testing.T) {
 		w := newWatching(t)
 		owner, _ := w.realm.window(t)
 		other, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(owner, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(owner, loadWatch(sessionOne)))
 
-		own, foreign := w.service.Watch(owner, loadWatch(sessionOne)), w.service.Watch(other, loadWatch(sessionOne))
+		own, foreign := w.watch(owner, loadWatch(sessionOne)), w.watch(other, loadWatch(sessionOne))
 
 		assert.Equal(t, "INVALID_REQUEST", code(t, own))
 		assert.Equal(t, own.Error(), foreign.Error())
 		require.NoError(t, w.service.Close(owner, sessionOne))
-		require.NoError(t, w.service.Watch(other, loadWatch(sessionOne)), "a closed session's id is free")
+		require.NoError(t, w.watch(other, loadWatch(sessionOne)), "a closed session's id is free")
 		require.NoError(t, w.service.Close(other, sessionOne))
 	})
 }
@@ -317,8 +317,8 @@ func TestARetiredWindowLeavesNoSessionAndNoInterest(t *testing.T) {
 		w := newWatching(t)
 		window, scope := w.realm.window(t)
 		kept, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
-		require.NoError(t, w.service.Watch(kept, loadWatch(sessionTwo)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(kept, loadWatch(sessionTwo)))
 		settle()
 
 		w.realm.retire(scope)
@@ -329,7 +329,7 @@ func TestARetiredWindowLeavesNoSessionAndNoInterest(t *testing.T) {
 		time.Sleep(3 * cadence)
 		settle()
 		assert.Len(t, w.events.of(sessionOne), before)
-		require.NoError(t, w.service.Watch(kept, loadWatch(sessionOne)), "its id is free")
+		require.NoError(t, w.watch(kept, loadWatch(sessionOne)), "its id is free")
 		require.NoError(t, w.service.Close(kept, sessionOne))
 		require.NoError(t, w.service.Close(kept, sessionTwo))
 	})
@@ -342,7 +342,7 @@ func TestAWindowRetiredWhileItsWatchStartsLeavesNothing(t *testing.T) {
 		window, scope := w.realm.window(t)
 		w.admitting = func(string) { w.realm.retire(scope) }
 
-		err := w.service.Watch(window, loadWatch(sessionOne))
+		err := w.watch(window, loadWatch(sessionOne))
 		settle()
 
 		require.Error(t, err)
@@ -350,7 +350,7 @@ func TestAWindowRetiredWhileItsWatchStartsLeavesNothing(t *testing.T) {
 		assert.Zero(t, w.events.count())
 		other, _ := w.realm.window(t)
 		w.admitting = nil
-		require.NoError(t, w.service.Watch(other, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(other, loadWatch(sessionOne)))
 		require.NoError(t, w.service.Close(other, sessionOne))
 	})
 }
@@ -359,7 +359,7 @@ func TestARestartedPluginEndsTheWatchAsRestarted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		settle()
 
 		w.hub.Retire(hubtest.Alpha, "")
@@ -381,11 +381,11 @@ func TestCloseSendsTheWindowNothingMore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		settle()
 
 		require.NoError(t, w.service.Close(window, sessionOne))
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionTwo)))
+		require.NoError(t, w.watch(window, loadWatch(sessionTwo)))
 		time.Sleep(3 * cadence)
 		settle()
 
@@ -402,18 +402,18 @@ func TestTheSessionCapAnswersResourceLimit(t *testing.T) {
 		window, _ := w.realm.window(t)
 		other, _ := w.realm.window(t)
 		for i := range desktop.MaxSessions {
-			require.NoError(t, w.service.Watch(window, loadWatch(sessionNamed(i))))
+			require.NoError(t, w.watch(window, loadWatch(sessionNamed(i))))
 		}
 		settle()
 		admitted := len(w.admissions())
 
-		err := w.service.Watch(window, loadWatch(sessionNamed(desktop.MaxSessions)))
+		err := w.watch(window, loadWatch(sessionNamed(desktop.MaxSessions)))
 
 		assert.Equal(t, "RESOURCE_LIMIT", code(t, err))
 		assert.Len(t, w.admissions(), admitted, "the cap is asked before a plugin is")
-		require.NoError(t, w.service.Watch(other, loadWatch(sessionNamed(desktop.MaxSessions))), "each window has its own")
+		require.NoError(t, w.watch(other, loadWatch(sessionNamed(desktop.MaxSessions))), "each window has its own")
 		require.NoError(t, w.service.Close(window, sessionNamed(0)))
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionNamed(0))))
+		require.NoError(t, w.watch(window, loadWatch(sessionNamed(0))))
 		require.NoError(t, w.service.ServiceShutdown())
 		assert.Zero(t, w.pollers())
 	})
@@ -429,9 +429,9 @@ func TestAWatchRequestIsRefusedBeforeAnyPluginIsAsked(t *testing.T) {
 			"a long session":           {loadWatch(strings.Repeat("0", 4096)), "RESOURCE_LIMIT"},
 			"an interval below zero":   {strings.Replace(loadWatch(sessionOne), "{", `{"intervalMs":-1,`, 1), "INVALID_REQUEST"},
 			"an interval past the cap": {strings.Replace(loadWatch(sessionOne), "{", `{"intervalMs":86400000001,`, 1), "INVALID_REQUEST"},
-			"an unknown member":        {strings.Replace(loadWatch(sessionOne), "{", `{"transport":"inline",`, 1), "INVALID_REQUEST"},
+			"an unknown member":        {strings.Replace(loadWatch(sessionOne), "{", `{"carrier":"inline",`, 1), "INVALID_REQUEST"},
 		} {
-			assert.Equal(t, test.code, code(t, w.service.Watch(window, test.request)), name)
+			assert.Equal(t, test.code, code(t, w.watch(window, test.request)), name)
 		}
 		assert.Empty(t, w.admissions())
 		assert.Zero(t, w.pollers())
@@ -442,12 +442,12 @@ func TestACallThatNoWindowMadeStartsAndReachesNoSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		settle()
 
 		_, list := w.service.ListSessions(t.Context())
 		for name, err := range map[string]error{
-			"Watch": w.service.Watch(t.Context(), loadWatch(sessionTwo)), "Ack": w.service.Ack(t.Context(), sessionOne, 1),
+			"Watch": w.watch(t.Context(), loadWatch(sessionTwo)), "Ack": w.service.Ack(t.Context(), sessionOne, 1),
 			"Close": w.service.Close(t.Context(), sessionOne), "ListSessions": list,
 		} {
 			assert.Equal(t, "FORBIDDEN", code(t, err), name)
@@ -464,7 +464,7 @@ func TestARefusedWatchHoldsNoPlaceAndNoID(t *testing.T) {
 		w.refused["two"] = apperror.ForResource(resourcev2.NewError("FORBIDDEN", "token=plugin-secret"), "request")
 
 		for i := range desktop.MaxSessions + 1 {
-			err := w.service.Watch(window, watchOf(sessionNamed(i), subjectNamed("two"), `"load"`, currentWindow))
+			err := w.watch(window, watchOf(sessionNamed(i), subjectNamed("two"), `"load"`, currentWindow))
 			require.Equal(t, "FORBIDDEN", code(t, err))
 			assert.NotContains(t, err.Error(), "plugin-secret")
 		}
@@ -473,7 +473,7 @@ func TestARefusedWatchHoldsNoPlaceAndNoID(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, listed)
 		delete(w.refused, "two")
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionNamed(0))))
+		require.NoError(t, w.watch(window, loadWatch(sessionNamed(0))))
 		require.NoError(t, w.service.Close(window, sessionNamed(0)))
 	})
 }
@@ -488,12 +488,12 @@ func TestWatchesThatStartAndEndTogetherLeaveNothing(t *testing.T) {
 		for i := range 8 {
 			calls.Go(func() {
 				// Each call may find that its window or the service is already gone.
-				_ = w.service.Watch(window, loadWatch(sessionNamed(i)))
+				_ = w.watch(window, loadWatch(sessionNamed(i)))
 				_ = w.service.Ack(window, sessionNamed(i), 1)
 				_, _ = w.service.ListSessions(window)
 				_ = w.service.Close(window, sessionNamed(i))
-				_ = w.service.Watch(window, loadWatch(sessionNamed(i)))
-				_ = w.service.Watch(kept, loadWatch(sessionNamed(100+i)))
+				_ = w.watch(window, loadWatch(sessionNamed(i)))
+				_ = w.watch(kept, loadWatch(sessionNamed(100+i)))
 			})
 		}
 		calls.Go(func() { w.realm.retire(scope) })
@@ -507,7 +507,7 @@ func TestWatchesThatStartAndEndTogetherLeaveNothing(t *testing.T) {
 		time.Sleep(3 * cadence)
 		settle()
 		assert.Equal(t, before, w.events.count())
-		assert.Equal(t, "UNAVAILABLE", code(t, w.service.Watch(kept, loadWatch(sessionOne))))
+		assert.Equal(t, "UNAVAILABLE", code(t, w.watch(kept, loadWatch(sessionOne))))
 	})
 }
 
@@ -531,13 +531,13 @@ func TestAClosingSessionKeepsItsIDUntilItHasSentItsLast(t *testing.T) {
 		other, _ := w.realm.window(t)
 		release := w.events.hold(sessionOne)
 		defer release()
-		require.NoError(t, w.service.Watch(owner, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(owner, loadWatch(sessionOne)))
 		settle()
 
 		closing := inBackground(func() error { return w.service.Close(owner, sessionOne) })
 		require.False(t, finished(closing), "Close waits for what is being sent")
 
-		taken := w.service.Watch(other, loadWatch(sessionOne))
+		taken := w.watch(other, loadWatch(sessionOne))
 		assert.Equal(t, "INVALID_REQUEST", code(t, taken))
 		assert.Equal(t, "NOT_FOUND", code(t, w.service.Ack(owner, sessionOne, 1)))
 		assert.Equal(t, "NOT_FOUND", code(t, w.service.Close(owner, sessionOne)))
@@ -547,7 +547,7 @@ func TestAClosingSessionKeepsItsIDUntilItHasSentItsLast(t *testing.T) {
 
 		release()
 		require.NoError(t, <-closing)
-		require.NoError(t, w.service.Watch(other, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(other, loadWatch(sessionOne)))
 		require.NoError(t, w.service.Close(other, sessionOne))
 	})
 }
@@ -558,7 +558,7 @@ func TestShutdownWaitsForASessionThatIsBeingClosed(t *testing.T) {
 		window, _ := w.realm.window(t)
 		release := w.events.hold(sessionOne)
 		defer release()
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		settle()
 		closing := inBackground(func() error { return w.service.Close(window, sessionOne) })
 		require.False(t, finished(closing))
@@ -589,7 +589,7 @@ func TestShutdownWaitsForAWatchThatIsStarting(t *testing.T) {
 				return interest, err
 			}
 		})
-		starting := inBackground(func() error { return w.service.Watch(window, loadWatch(sessionOne)) })
+		starting := inBackground(func() error { return w.watch(window, loadWatch(sessionOne)) })
 		require.False(t, finished(starting))
 
 		shutting := inBackground(w.service.ServiceShutdown)
@@ -636,7 +636,7 @@ func TestASessionEndedWhileItsWatchStartsLeavesNothing(t *testing.T) {
 					})
 				}
 
-				err := w.service.Watch(window, loadWatch(sessionOne))
+				err := w.watch(window, loadWatch(sessionOne))
 				settle()
 
 				assert.Equal(t, "NOT_FOUND", code(t, err))
@@ -663,7 +663,7 @@ func TestAnAnswerRefusedBeforeObserveReturnsClosesTheInterest(t *testing.T) {
 			}
 		})
 
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		assert.Zero(t, w.pollers(), "closed by the time that Watch returns, not at a later answer")
 		settle()
 
@@ -686,7 +686,7 @@ func TestAWatchCancelledAfterItsAdmissionStartsNoSession(t *testing.T) {
 			}
 		})
 
-		err := w.service.Watch(call, loadWatch(sessionOne))
+		err := w.watch(call, loadWatch(sessionOne))
 		settle()
 
 		assert.Equal(t, "CANCELLED", code(t, err))
@@ -705,10 +705,10 @@ func TestAWatchKeepsTheRefusalOfItsSecondWindowCheck(t *testing.T) {
 		window, _ := w.realm.window(t)
 		w.realm.answers = []error{nil, invocation.ErrBrowserWindowPending}
 
-		err := w.service.Watch(window, loadWatch(sessionOne))
+		err := w.watch(window, loadWatch(sessionOne))
 
 		assert.Equal(t, "UNAVAILABLE", code(t, err))
-		require.NoError(t, w.service.Watch(window, loadWatch(sessionOne)))
+		require.NoError(t, w.watch(window, loadWatch(sessionOne)))
 		require.NoError(t, w.service.Close(window, sessionOne))
 	})
 }
@@ -719,12 +719,12 @@ func TestAWatchReleasesItsAdmissionBatch(t *testing.T) {
 		w := newWatching(t)
 		window, _ := w.realm.window(t)
 
-		require.NoError(t, w.service.Watch(window, watchOf(sessionOne, subjectNamed("one"), `"load"`, currentWindow)))
+		require.NoError(t, w.watch(window, watchOf(sessionOne, subjectNamed("one"), `"load"`, currentWindow)))
 		assert.Equal(t, 1, w.releasedBatches())
 		require.NoError(t, w.service.Close(window, sessionOne))
 
 		w.refused["two"] = apperror.ForResource(resourcev2.NewError("FORBIDDEN", "no"), "request")
-		require.Error(t, w.service.Watch(window, watchOf(sessionOne, subjectNamed("two"), `"load"`, currentWindow)))
+		require.Error(t, w.watch(window, watchOf(sessionOne, subjectNamed("two"), `"load"`, currentWindow)))
 		assert.Equal(t, 2, w.releasedBatches(), "a refused call keeps nothing either")
 	})
 }
@@ -750,7 +750,7 @@ func TestAnAnswerThatIsNotTakenClosesTheInterest(t *testing.T) {
 		})
 		window, _ := w.realm.window(t)
 
-		require.NoError(t, w.service.Watch(window, watchOf(sessionOne, subjectOne, `"happened"`, rowsWindow)))
+		require.NoError(t, w.watch(window, watchOf(sessionOne, subjectOne, `"happened"`, rowsWindow)))
 		settle()
 
 		assert.Equal(t, "failed", w.events.end(sessionOne))

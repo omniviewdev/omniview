@@ -29,6 +29,8 @@ type Session struct {
 type session struct {
 	id    string
 	scope *invocation.Scope
+	// key is what the payload route asks of a reader of the session, and empty when the session holds no payload.
+	key string
 
 	// Guarded by Service.mu. queue is set before the hub is asked, and feed when the hub answered.
 	queue *Queue
@@ -50,7 +52,7 @@ type closer interface{ Close() }
 
 // reserve holds the id and a place of the window for a session that is about to be made, whose release calls end. An id is one session's at a time, whichever window holds it,
 // since its topic goes to every window. The call that makes it is part of the work that a shutdown waits for, which it says it has finished with s.work.Done.
-func (s *Service) reserve(id string, scope *invocation.Scope, end context.CancelFunc) (*session, error) {
+func (s *Service) reserve(id string, scope *invocation.Scope, key string, end context.CancelFunc) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -68,7 +70,7 @@ func (s *Service) reserve(id string, scope *invocation.Scope, end context.Cancel
 	if held >= MaxSessions {
 		return nil, sessionError(hub.ClassTooLarge, sentenceTooManySessions)
 	}
-	made := &session{id: id, scope: scope, queue: nil, feed: nil, live: nil, watched: false, end: end, gone: false, refused: false}
+	made := &session{id: id, scope: scope, key: key, queue: nil, feed: nil, live: nil, watched: false, end: end, gone: false, refused: false}
 	s.sessions[id] = made
 	s.work.Add(1)
 	return made, nil
@@ -136,12 +138,18 @@ func (s *Service) releaseAll(matches func(*session) bool) {
 // start makes a session of the id for the window of scope, which ask asks the hub for. A session that is not made is not held, nor is one of a call that the page
 // cancelled: the page does not know of it. ask admits the references on the context that it is given, which ends with the call, with the session and after
 // [hub.OpenDeadline].
-func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string, ask func(context.Context, *session) error) error {
+func (s *Service) start(
+	ctx context.Context, scope *invocation.Scope, id, transport string, ask func(context.Context, *session) error,
+) (*SessionKey, error) {
+	key, err := keyOf(transport)
+	if err != nil {
+		return nil, err
+	}
 	opening, abort := context.WithTimeout(ctx, hub.OpenDeadline)
 	defer abort()
-	made, err := s.reserve(id, scope, abort)
+	made, err := s.reserve(id, scope, key, abort)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer s.work.Done()
 	started := false
@@ -153,10 +161,10 @@ func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string,
 	// The window may have been retired since it was admitted, before there was a session for its retirement to find.
 	now, refused := s.scope(ctx)
 	if refused != nil {
-		return refused
+		return nil, refused
 	}
 	if now != scope {
-		return windowError(invocation.ErrWindowUnavailable)
+		return nil, windowError(invocation.ErrWindowUnavailable)
 	}
 	err = ask(opening, made)
 	s.mu.Lock()
@@ -165,16 +173,16 @@ func (s *Service) start(ctx context.Context, scope *invocation.Scope, id string,
 	// What ended the making of the session says more than the error that it left.
 	switch {
 	case err != nil && gone:
-		return sessionError(hub.ClassNotFound, sentenceNoSession)
+		return nil, sessionError(hub.ClassNotFound, sentenceNoSession)
 	case ctx.Err() != nil:
-		return appError(ctx.Err())
+		return nil, appError(ctx.Err())
 	case err != nil && opening.Err() != nil:
-		return classError(hub.ClassDeadline)
+		return nil, classError(hub.ClassDeadline)
 	case err != nil:
-		return err
+		return nil, err
 	}
 	started = true
-	return nil
+	return &SessionKey{Key: key}, nil
 }
 
 // refuse closes the feed of a session whose queue did not take what it was given. A feed that the hub has not returned yet is closed by whoever asked for it.
@@ -189,11 +197,12 @@ func (s *Service) refuse(made *session) {
 }
 
 // queueOf is the queue of a session, which sends on its topic.
-func (s *Service) queueOf(id string) (*Queue, error) {
-	topic := topicPrefix + id
+func (s *Service) queueOf(made *session) (*Queue, error) {
+	topic := topicPrefix + made.id
 	queue, err := NewQueue(QueueConfig{
 		Emit:      func(payload string) { s.config.Emit(topic, payload) },
 		AfterFunc: func(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) },
+		Fetch:     made.key != "",
 	})
 	if err != nil {
 		return nil, classError(hub.ClassFailed)

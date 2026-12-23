@@ -81,8 +81,9 @@ func newWire(t *testing.T) wire {
 		server.Stop()
 		serving.Wait()
 	})
-	require.NoError(t, w.service.Open(w.window,
-		`{"session":"`+sessionOne+`","subject":{"pluginId":"`+minimal.PluginID+`","route":{"connection":"a"}},"signal":"`+minimal.Logs+`","follow":true}`))
+	_, err = w.service.Open(w.window,
+		`{"session":"`+sessionOne+`","subject":{"pluginId":"`+minimal.PluginID+`","route":{"connection":"a"}},"signal":"`+minimal.Logs+`","follow":true}`)
+	require.NoError(t, err)
 	return w
 }
 

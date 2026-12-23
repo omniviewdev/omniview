@@ -11,8 +11,8 @@
 //	Catalog(request)    -> CatalogAnswer
 //	Query(request)      -> QueryAnswer
 //	Read(request)       -> ReadAnswer
-//	Watch(request)
-//	Open(request)
+//	Watch(request)      -> {key}
+//	Open(request)       -> {key}
 //	UpdateSelection(id, request) -> SelectionAnswer
 //	ListSources(id, request)     -> SourcesAnswer
 //	ListFacetValues(id, request) -> FacetValuesAnswer
@@ -158,6 +158,25 @@
 // A call of a session that is a watch is UNSUPPORTED, and of one that has ended NOT_FOUND. A cancelled Open is
 // answered and left as a cancelled Watch is, and both have 64 sessions of a window between them. The hub gives a
 // provider 90 seconds to open a session and 15 to close one.
+//
+// # Transports
+//
+// Watch and Open take "transport": "inline", which is what is used when it is left out, or "fetch", and answer {"key"}.
+// An inline session sends every payload in its event, and its key is empty. A fetch session sends a payload of more than
+// 8 KiB as {"seq":n,"type":"fetch","bytes":k} and holds it until it is acknowledged: the window reads it from the host's
+// assets,
+//
+//	GET /_/signals/<session>/<seq>
+//	X-Omniview-Signals-Key: <key>
+//
+// and acknowledges it as any other. The answer is the payload as it would have been sent, of the content type
+// application/json and never to be cached. key is 32 random bytes that Watch or Open returns to its caller: it is in no
+// event, address or log, and a page that lost it closes the session. Every other request under /_/signals gets the same
+// 404, whatever is wrong with it: another method, a path written in any other way, a query, a wrong or missing key, a
+// session or a number that holds nothing, or one that was acknowledged, closed or retired. There is no range, condition
+// or cross-origin access. A held payload counts in what is sent and not acknowledged, as an emitted one does. The key
+// keeps other windows and the audit gateway from a payload; a plugin page shares its window's realm and can make the
+// calls that the window can.
 //
 // # Answers
 //

@@ -118,7 +118,7 @@ func TestLinesArriveWithTheirSourceDescribedFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 
 		send(t, l.provided(t, 0), "first", "second")
 		settle()
@@ -138,7 +138,7 @@ func TestALogBodyIsTheBytesTheSourceWrote(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		// Nothing is escaped away or redacted for a window. The frame's JSON replaces NUL and what is not UTF-8.
 		body := "<script>\x1b[31m token=plugin-secret\x1b[0m\t"
 
@@ -156,7 +156,7 @@ func TestASessionOutlivesTheCallThatOpenedIt(t *testing.T) {
 		window, _ := l.realm.window(t)
 		call, cancel := context.WithCancel(window)
 
-		require.NoError(t, l.service.Open(call, linesOpen(sessionOne)))
+		require.NoError(t, l.open(call, linesOpen(sessionOne)))
 		cancel()
 		settle()
 		require.NoError(t, l.provided(t, 0).Context.Err())
@@ -172,7 +172,7 @@ func TestCloseSendsTheWindowNothingMoreOfALiveSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		provided := l.provided(t, 0)
 
 		require.NoError(t, l.service.Close(window, sessionOne))
@@ -190,7 +190,7 @@ func TestARetiredWindowLosesItsLiveSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, scope := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 
 		l.realm.retire(scope)
 		settle()
@@ -198,7 +198,7 @@ func TestARetiredWindowLosesItsLiveSessions(t *testing.T) {
 		assert.Equal(t, 1, l.provided(t, 0).Closes())
 		assert.Zero(t, l.events.count())
 		other, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(other, linesOpen(sessionOne)))
+		require.NoError(t, l.open(other, linesOpen(sessionOne)))
 		require.NoError(t, l.service.Close(other, sessionOne))
 	})
 }
@@ -209,7 +209,7 @@ func TestAResetOrAChangedConnectionEndsTheSessionAfterWhatWasTaken(t *testing.T)
 			synctest.Test(t, func(t *testing.T) {
 				l := newLiving(t)
 				window, _ := l.realm.window(t)
-				require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+				require.NoError(t, l.open(window, linesOpen(sessionOne)))
 				send(t, l.provided(t, 0), "taken")
 
 				l.hub.Retire(hubtest.Alpha, connection)
@@ -227,7 +227,7 @@ func TestTheProvidersEndMessageIsNotSent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		provided := l.provided(t, 0)
 
 		require.NoError(t, provided.Sink.Report(provided.Context, signals.SessionEvent{
@@ -247,7 +247,7 @@ func TestDroppedIsAbsentWhenUnknown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		provided, none := l.provided(t, 0), 0
 		summary := signals.Summary{Streaming: 1, Limit: 20, Ceiling: 100, Revision: 1}
 
@@ -271,11 +271,11 @@ func TestAnUnstreamedSignalIsUnsupported(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
 
-		err := l.service.Open(window, openOf(sessionOne, subjectOne, "load"))
+		err := l.open(window, openOf(sessionOne, subjectOne, "load"))
 
 		assert.Equal(t, "UNSUPPORTED", code(t, err))
 		assert.Empty(t, l.stream.Sessions())
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)), "nothing of the refused one is held")
+		require.NoError(t, l.open(window, linesOpen(sessionOne)), "nothing of the refused one is held")
 		require.NoError(t, l.service.Close(window, sessionOne))
 	})
 }
@@ -295,7 +295,7 @@ func TestASessionOvertakenDuringOpenIsNotFound(t *testing.T) {
 					return ctx.Err()
 				})
 
-				err := l.service.Open(window, linesOpen(sessionOne))
+				err := l.open(window, linesOpen(sessionOne))
 				settle()
 
 				assert.Equal(t, "NOT_FOUND", code(t, err))
@@ -318,7 +318,7 @@ func TestASessionClosedWhileTheProviderAnswersIsClosedAtTheProvider(t *testing.T
 			return l.service.Close(window, sessionOne)
 		})
 
-		err := l.service.Open(window, linesOpen(sessionOne))
+		err := l.open(window, linesOpen(sessionOne))
 		settle()
 
 		assert.Equal(t, "NOT_FOUND", code(t, err))
@@ -337,7 +337,7 @@ func TestACancelledOpenStartsNoSession(t *testing.T) {
 			return ctx.Err()
 		})
 
-		err := l.service.Open(call, linesOpen(sessionOne))
+		err := l.open(call, linesOpen(sessionOne))
 		settle()
 
 		assert.Equal(t, "CANCELLED", code(t, err))
@@ -355,13 +355,13 @@ func TestShutdownEndsAnOpenThatWaitsForItsProvider(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		})
-		opening := inBackground(func() error { return l.service.Open(window, linesOpen(sessionOne)) })
+		opening := inBackground(func() error { return l.open(window, linesOpen(sessionOne)) })
 		require.False(t, finished(opening))
 
 		require.NoError(t, l.service.ServiceShutdown())
 
 		assert.Equal(t, "NOT_FOUND", code(t, <-opening))
-		assert.Equal(t, "UNAVAILABLE", code(t, l.service.Open(window, linesOpen(sessionTwo))))
+		assert.Equal(t, "UNAVAILABLE", code(t, l.open(window, linesOpen(sessionTwo))))
 	})
 }
 
@@ -399,7 +399,7 @@ func TestAReferenceThatIsNoLongerCurrentOpensNothing(t *testing.T) {
 		})
 		window, _ := r.window(t)
 
-		err := f.service.Open(window, linesOpen(sessionOne))
+		err := f.open(window, linesOpen(sessionOne))
 		settle()
 
 		assert.Equal(t, "UNAVAILABLE", code(t, err))
@@ -420,7 +420,7 @@ func TestAConnectionThatIsNotPermittedIsNeverOpened(t *testing.T) {
 		f := newFixture(t, options{windows: r, retired: r.onRetire, stream: stream, policy: nobody{}})
 		window, _ := r.window(t)
 
-		err := f.service.Open(window, linesOpen(sessionOne))
+		err := f.open(window, linesOpen(sessionOne))
 
 		assert.Equal(t, "FORBIDDEN", code(t, err))
 		assert.Empty(t, stream.Sessions())
@@ -439,8 +439,8 @@ func TestASessionThatIsBeingAdmittedIsEndedByWhatEndsIt(t *testing.T) {
 		"deadline": {func(living, context.Context, *invocation.Scope) {}, "TIMEOUT"},
 	} {
 		for method, start := range map[string]func(living, context.Context) error{
-			"open":  func(l living, ctx context.Context) error { return l.service.Open(ctx, linesOpen(sessionOne)) },
-			"watch": func(l living, ctx context.Context) error { return l.service.Watch(ctx, loadWatch(sessionOne)) },
+			"open":  func(l living, ctx context.Context) error { return l.open(ctx, linesOpen(sessionOne)) },
+			"watch": func(l living, ctx context.Context) error { return l.watch(ctx, loadWatch(sessionOne)) },
 		} {
 			t.Run(method+" "+name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -480,7 +480,7 @@ func TestALineThatArrivesBeforeTheOpenIsAnsweredIsNotLost(t *testing.T) {
 			return provided.Sink.Send(ctx, frame)
 		})
 
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		settle()
 
 		assert.Equal(t, []string{"early"}, bodies(l.events.framesOf(t, sessionOne)))
@@ -493,7 +493,7 @@ func TestTheRowsSentBeforeASummaryHaveALowerSequenceNumber(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		provided := l.provided(t, 0)
 
 		send(t, provided, "before")
@@ -515,7 +515,7 @@ func TestASelectionThatIsNotNamedChangesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		var asked []signals.Selection
 		l.provided(t, 0).OnUpdate = func(_ context.Context, selection signals.Selection) (signals.SelectionResult, error) {
 			asked = append(asked, selection)
@@ -552,10 +552,10 @@ func TestAnOpenRequestIsBoundedBeforeAnyPluginIsAsked(t *testing.T) {
 			"a text":    {with(`"selection":{"rules":[{"text":` + long(signals.MaxSelectionTextBytes+1) + `}]}`), "RESOURCE_LIMIT"},
 			"a signal":  {openOf(sessionOne, subjectOne, strings.Repeat("x", signals.MaxNameBytes+1)), "RESOURCE_LIMIT"},
 			"no id":     {openOf("x", subjectOne, "lines"), "INVALID_REQUEST"},
-			"a member":  {with(`"transport":"inline"`), "INVALID_REQUEST"},
+			"a member":  {with(`"carrier":"inline"`), "INVALID_REQUEST"},
 			"a tail":    {with(`"tail":-1`), "INVALID_REQUEST"},
 		} {
-			assert.Equal(t, test.code, code(t, l.service.Open(window, test.request)), name)
+			assert.Equal(t, test.code, code(t, l.open(window, test.request)), name)
 		}
 		assert.Empty(t, l.stream.Sessions())
 		listed, err := l.service.ListSessions(window)
@@ -568,14 +568,14 @@ func TestTheSelectionThatIsAskedForIsTheProviders(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		assert.Equal(t, signals.DefaultSelection(), l.provided(t, 0).Request.Selection, "a request that names none asks for the defaults")
 		require.NoError(t, l.service.Close(window, sessionOne))
 
 		request := strings.Replace(linesOpen(sessionOne), "{",
 			`{"selection":{"rules":[{"text":"web","where":[{"key":"part","values":["main"],"not":true}]}],"include":["one"],"limit":3},`+
 				`"since":5,"tail":7,"previous":true,`, 1)
-		require.NoError(t, l.service.Open(window, request))
+		require.NoError(t, l.open(window, request))
 
 		asked := l.provided(t, 1).Request
 		assert.Equal(t, signals.Selection{
@@ -594,7 +594,7 @@ func TestTheCallsOfASessionGoToItsProvider(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		provided, two := l.provided(t, 0), 2
 		var selected signals.Selection
 		var asked signals.SourcesRequest
@@ -638,8 +638,8 @@ func TestACallOfASessionThatIsNotTheCallersLiveOneReachesNoProvider(t *testing.T
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
 		other, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
-		require.NoError(t, l.service.Watch(window, loadWatch(sessionTwo)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.watch(window, loadWatch(sessionTwo)))
 		var reached sync.Once
 		called := false
 		l.provided(t, 0).OnListSources = func(context.Context, signals.SourcesRequest) (signals.SourcePage, error) {
@@ -664,7 +664,7 @@ func TestACallOfASessionThatIsNotTheCallersLiveOneReachesNoProvider(t *testing.T
 		for name, err := range calls(t.Context(), sessionOne) {
 			assert.Equal(t, "FORBIDDEN", code(t, err), name)
 		}
-		assert.Equal(t, "FORBIDDEN", code(t, l.service.Open(t.Context(), linesOpen(sessionNamed(3)))))
+		assert.Equal(t, "FORBIDDEN", code(t, l.open(t.Context(), linesOpen(sessionNamed(3)))))
 		assert.False(t, called)
 		assert.Len(t, l.stream.Sessions(), 1)
 
@@ -681,7 +681,7 @@ func TestAPageOverItsBoundIsNotAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLiving(t)
 		window, _ := l.realm.window(t)
-		require.NoError(t, l.service.Open(window, linesOpen(sessionOne)))
+		require.NoError(t, l.open(window, linesOpen(sessionOne)))
 		l.provided(t, 0).OnListFacetValues = func(context.Context, signals.FacetValuesRequest) (signals.FacetValuePage, error) {
 			return signals.FacetValuePage{Values: make([]signals.FacetValue, signals.MaxPageSize+1), Next: ""}, nil
 		}
@@ -718,7 +718,7 @@ func TestAFrameThatIsNotTakenClosesTheProvidersSession(t *testing.T) {
 				}
 				window, _ := l.realm.window(t)
 
-				require.NoError(t, l.service.Open(window, openOf(sessionOne, subjectOne, "happened")))
+				require.NoError(t, l.open(window, openOf(sessionOne, subjectOne, "happened")))
 				if !before {
 					untakeable(l.provided(t, 0))
 				}
@@ -746,12 +746,12 @@ func TestLiveSessionsThatStartAndEndTogetherLeaveNothing(t *testing.T) {
 		var calls sync.WaitGroup
 		for i := range 8 {
 			calls.Go(func() {
-				_ = l.service.Open(window, linesOpen(sessionNamed(i)))
+				_ = l.open(window, linesOpen(sessionNamed(i)))
 				_, _ = l.service.ListSources(window, sessionNamed(i), `{}`)
 				_ = l.service.Ack(window, sessionNamed(i), 1)
 				_ = l.service.Close(window, sessionNamed(i))
-				_ = l.service.Open(window, linesOpen(sessionNamed(i)))
-				_ = l.service.Open(kept, linesOpen(sessionNamed(100+i)))
+				_ = l.open(window, linesOpen(sessionNamed(i)))
+				_ = l.open(kept, linesOpen(sessionNamed(100+i)))
 			})
 		}
 		calls.Go(func() { l.realm.retire(scope) })

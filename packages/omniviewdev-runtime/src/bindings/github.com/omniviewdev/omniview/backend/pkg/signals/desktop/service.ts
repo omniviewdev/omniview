@@ -94,8 +94,10 @@ export function ListSources(id: string, request: string): $CancellablePromise<$m
  * Open starts a live session of one logs or events signal of a subject, and sends what it reads to the window on the topic of the session, which the window has subscribed
  * to before it calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
  */
-export function Open(request: string): $CancellablePromise<void> {
-    return $Call.ByID(573237122, request);
+export function Open(request: string): $CancellablePromise<$models.SessionKey | null> {
+    return $Call.ByID(573237122, request).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 /**
@@ -103,7 +105,7 @@ export function Open(request: string): $CancellablePromise<void> {
  */
 export function PreviewRecipe(request: string): $CancellablePromise<$models.QueryAnswer | null> {
     return $Call.ByID(1907192868, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType15($result);
     });
 }
 
@@ -112,7 +114,7 @@ export function PreviewRecipe(request: string): $CancellablePromise<$models.Quer
  */
 export function Query(request: string): $CancellablePromise<$models.QueryAnswer | null> {
     return $Call.ByID(3159914822, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType15($result);
     });
 }
 
@@ -121,7 +123,7 @@ export function Query(request: string): $CancellablePromise<$models.QueryAnswer 
  */
 export function Read(request: string): $CancellablePromise<$models.ReadAnswer | null> {
     return $Call.ByID(4205532738, request).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType17($result);
     });
 }
 
@@ -130,7 +132,7 @@ export function Read(request: string): $CancellablePromise<$models.ReadAnswer | 
  */
 export function SaveDatasource(request: string): $CancellablePromise<$models.SaveAnswer | null> {
     return $Call.ByID(2103438026, request).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType19($result);
     });
 }
 
@@ -139,7 +141,7 @@ export function SaveDatasource(request: string): $CancellablePromise<$models.Sav
  */
 export function Settings(request: string): $CancellablePromise<$models.SettingsAnswer | null> {
     return $Call.ByID(1351440319, request).then(($result: any) => {
-        return $$createType19($result);
+        return $$createType21($result);
     });
 }
 
@@ -148,7 +150,7 @@ export function Settings(request: string): $CancellablePromise<$models.SettingsA
  */
 export function TestDatasource(request: string): $CancellablePromise<$models.TestAnswer | null> {
     return $Call.ByID(3462341879, request).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType23($result);
     });
 }
 
@@ -158,7 +160,7 @@ export function TestDatasource(request: string): $CancellablePromise<$models.Tes
  */
 export function UpdateSelection(id: string, request: string): $CancellablePromise<$models.SelectionAnswer | null> {
     return $Call.ByID(413571671, id, request).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -166,8 +168,10 @@ export function UpdateSelection(id: string, request: string): $CancellablePromis
  * Watch starts a session that reads the signals at a cadence and sends each answer to the window on the topic of the session, which the window has subscribed to before it
  * calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
  */
-export function Watch(request: string): $CancellablePromise<void> {
-    return $Call.ByID(238981985, request);
+export function Watch(request: string): $CancellablePromise<$models.SessionKey | null> {
+    return $Call.ByID(238981985, request).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 // Private type creation functions
@@ -183,15 +187,17 @@ const $$createType8 = $models.Session.createFrom;
 const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = $models.SourcesAnswer.createFrom;
 const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = $models.QueryAnswer.createFrom;
+const $$createType12 = $models.SessionKey.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = $models.ReadAnswer.createFrom;
+const $$createType14 = $models.QueryAnswer.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $models.SaveAnswer.createFrom;
+const $$createType16 = $models.ReadAnswer.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = $models.SettingsAnswer.createFrom;
+const $$createType18 = $models.SaveAnswer.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = $models.TestAnswer.createFrom;
+const $$createType20 = $models.SettingsAnswer.createFrom;
 const $$createType21 = $Create.Nullable($$createType20);
-const $$createType22 = $models.SelectionAnswer.createFrom;
+const $$createType22 = $models.TestAnswer.createFrom;
 const $$createType23 = $Create.Nullable($$createType22);
+const $$createType24 = $models.SelectionAnswer.createFrom;
+const $$createType25 = $Create.Nullable($$createType24);

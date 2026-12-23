@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -59,6 +60,11 @@ func scopeRetirements(realm *invocation.WindowRealm) func(func(*invocation.Scope
 	return func(told func(*invocation.Scope)) {
 		realm.OnScopeRetire(func(_ invocation.WindowIdentity, scope *invocation.Scope) { told(scope) })
 	}
+}
+
+// payloads is the host's assets with the route of the payloads that signal sessions hold for their windows in front of them.
+func (s *hostSignals) payloads(next http.Handler) http.Handler {
+	return signalsdesktop.PayloadMiddleware(s.service)(next)
 }
 
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
