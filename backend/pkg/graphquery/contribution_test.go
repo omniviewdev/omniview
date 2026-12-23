@@ -124,13 +124,6 @@ func TestASubjectWhoseTypeDeclaresNoKeyIsLinkedToNothing(t *testing.T) {
 	assert.Equal(t, LinkedNo, got.Asks[0].Linked)
 }
 
-// keyed tells the live index of one resource again under a name and an incarnation: its keys as the scenario has them, and more when the test adds one.
-func (w *hubWorld) keyed(id, name, incarnation string, more ...graphhistory.Key) {
-	r := w.byID(id)
-	source := graphextract.KeySource{Plugin: r.Plugin, Connection: w.connectionOf(r), Type: r.Type, Session: 1, Polled: false}
-	w.src.Update(source, "", []graphextract.KeyMember{{Scope: scopeKeyOf(r.Scope), Name: name, Incarnation: incarnation, Keys: append(w.keysOf(r), more...)}}, nil)
-}
-
 // holds tells the live index of one resource with the keys named and no other; with none it holds the resource no more.
 func (w *hubWorld) holds(id, incarnation string, keys ...graphhistory.Key) {
 	r := w.byID(id)
@@ -567,4 +560,22 @@ func (w *hubWorld) awaits(t *testing.T, plugin, typ string) {
 	w.sourcesWith(t, plugin, func(one *accesstest.Connection) {
 		one.Unobserved = append(one.Unobserved, access.Unobserved{Type: typ, Reason: access.Pending})
 	})
+}
+
+// A plugin UI is given handles of other plugins' resources too, by an anchored read; this door opens its own plugin's alone.
+func TestAPageHandleOfAnotherPluginsResourceDoesNotOpen(t *testing.T) {
+	w := shared(t, 1, 0, false)
+	window := invocation.ForWindow(nil, "", nil)
+	r := w.byID("kubernetes/ingresses/web")
+	principal, ctx := w.callerFor(OperationLinked, window, r)
+	contributor := invocation.ForPluginUI("aws", principal).Principal()
+	key := w.hub.handleKey(contributor, true)
+	foreign := w.target(r)
+	handle, err := key.seal(&foreign, true)
+	require.NoError(t, err)
+
+	_, err = w.hub.OpenPageHandle(ctx, principal, contributor, handle)
+
+	require.Error(t, err)
+	assert.Equal(t, "NOT_FOUND", codeOf(err))
 }

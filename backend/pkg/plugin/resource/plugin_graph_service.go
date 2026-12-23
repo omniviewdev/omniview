@@ -138,6 +138,24 @@ func (s *PluginGraphService) Contribution(ctx context.Context, caller PluginGrap
 	return graphquery.Withdrawn(request), ctx.Err()
 }
 
+// Open names the resource that the handle of a row of [PluginGraphService.Contribution] was given for, so that the plugin's page or view reads its own resource by its route and reference. It
+// answers the plugin UI the handle was given to alone, the same plugin in the same window, and grants nothing: the read that follows is held to its own reach.
+func (s *PluginGraphService) Open(ctx context.Context, caller PluginGraphCaller, handle graphquery.Handle) (graphquery.Target, error) {
+	var none graphquery.Target
+	if err := s.admitPage(ctx, caller); err != nil {
+		return none, err
+	}
+	window, _ := s.queries.policy.AuthenticatedWindow(ctx)
+	if !s.queries.ownsWindow(ctx, window) {
+		return none, resourcev2.NewError("FORBIDDEN", "Links are read by the person's own window.")
+	}
+	admitted, err := s.queries.boundary.Admit(ctx, graphquery.OperationLinked, noTarget())
+	if err != nil {
+		return none, err
+	}
+	return s.queries.hub.OpenPageHandle(admitted, window, invocation.ForPluginUI(caller.Plugin, window).Principal(), handle)
+}
+
 // History is [GraphQueryService.History] of a resource of the plugin.
 func (s *PluginGraphService) History(ctx context.Context, caller PluginGraphCaller, request graphquery.HistoryRequest) (graphquery.HistoryResult, error) {
 	read, err := narrowed(ctx, s, caller, historyRead{request: request})
