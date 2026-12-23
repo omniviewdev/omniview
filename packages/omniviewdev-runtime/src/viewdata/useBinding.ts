@@ -9,13 +9,13 @@ import { useConnectionGeneration } from '../hooks/resource/useConnectionGenerati
 import type { Value } from '../resource/v2/domain';
 import type { HostRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
+import type { Binding, BindingProjection, CountsAnswer, CountsBinding, GraphAnswers, GraphFeed, GraphFeedRead, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadBinding, ResourcesBinding, SchemaBinding } from './binding';
 import { openAnswerView } from './answerView';
 import { openSourceDenial } from './failure';
 import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
-import { useOpenedHandle } from './handleBinding';
+import { handleRefused, useOpenedHandle } from './handleBinding';
 import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
@@ -121,9 +121,11 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
   const written = sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
   // An object binding by handle is that of the subject the host says the handle names, once it has said.
-  const { handle } = (written?.source === 'object' && !('subject' in written) ? written : {}) as { readonly handle?: string };
+  // Only the handle is replaced: what else the binding says (`require`, `representation`) goes to the host with the subject. A handle that is no text names nothing, and the binding is refused as incomplete.
+  const { handle: given, ...rest } = (written?.source === 'object' && !('subject' in written) ? written : {}) as Partial<HandleBinding>;
+  const handle = typeof given === 'string' ? given || undefined : undefined;
   const opened = useOpenedHandle(queryClient, written?.plugin, handle);
-  const candidate = handle ? opened?.subject && { source: 'object' as const, plugin: written!.plugin, subject: opened.subject } : written;
+  const candidate = handle === undefined ? written : opened?.subject && { ...(rest as Omit<HandleBinding, 'handle'>), subject: opened.subject };
   const refused = unserved || candidate !== undefined && !isComplete(candidate) || isGraph && owner === undefined;
   const named = refused ? undefined : candidate;
   const taking = cut as BindingProjection | undefined;
@@ -190,13 +192,15 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   // A view that stayed open since its last reader left shows its rows in the first commit of the next, once it has read them all.
   const snapshot = told ? undefined : entry?.attempt.view?.getSnapshot();
   const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
+  const again = opened?.again;
   const refresh = React.useCallback(async () => {
+    again?.();
     const live = registry?.views.get(viewKey);
     if (!registry || !open || !source || !live || generation === undefined) return;
     await refreshView(registry, viewKey, live, specOf(open, source, key), generation).catch((error: unknown) => {
       if (!(error instanceof CancelledError)) throw error;
     });
-  }, [registry, open, source, viewKey, generation, key]);
+  }, [registry, open, source, viewKey, generation, key, again]);
   // The count is the view's, added to what the binding's readers had before the view opened, so every reader of the view reports the same number. With no view (the connection is not ready) a reader reports what it last told.
   const answered = entry ? entry.base + (shown?.answers ?? 0) : published ? published.entry.base + published.answers : 0;
   // A list's data is a list whatever is wrong with its binding.
@@ -205,7 +209,7 @@ export function useBinding<B extends Binding | PluginGraphBinding | undefined>(b
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state
-      ?? (opened?.error ? refusedState(parseAppError(opened.error)) : registry || handle && !named ? loadingState : idleState),
+      ?? (opened?.error ? handleRefused(opened.error) : registry || handle && !named ? loadingState : idleState),
     generation: answered,
     publication: shown?.publication,
     refresh,

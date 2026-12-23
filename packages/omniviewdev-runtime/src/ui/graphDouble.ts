@@ -40,12 +40,12 @@ export type GraphOperations = {
   readonly linked: { readonly request: GraphByHandleV1<GraphLinkedRequest>; readonly answer: GraphLinked };
   readonly history: { readonly request: GraphByHandleV1<GraphHistoryRequest>; readonly answer: GraphHistoryResult };
   readonly changes: { readonly request: GraphByHandleV1<GraphPageChangesRequest>; readonly answer: GraphChanges };
-  readonly find: { readonly request: GraphByHandleV1<GraphFindRequest>; readonly answer: GraphMatches };
+  readonly find: { readonly request: GraphFindRequest; readonly answer: GraphMatches };
   readonly path: { readonly request: GraphByHandleV1<GraphPathRequest>; readonly answer: GraphPath };
   readonly diff: { readonly request: GraphByHandleV1<GraphDiffRequest>; readonly answer: GraphChanges };
   readonly explain: { readonly request: GraphByHandleV1<GraphExplainRequest>; readonly answer: GraphExplanation };
   readonly dependents: { readonly request: GraphByHandleV1<GraphDependentsRequest>; readonly answer: GraphDependents };
-  readonly coverage: { readonly request: GraphByHandleV1<GraphCoverageRequest>; readonly answer: GraphCoverageResult };
+  readonly coverage: { readonly request: GraphCoverageRequest; readonly answer: GraphCoverageResult };
   readonly catalog: { readonly request: GraphByHandleV1<GraphCatalogRequest>; readonly answer: GraphCatalogResult };
   readonly actionRuns: { readonly request: GraphByHandleV1<GraphPageActionRunsRequest>; readonly answer: GraphActionRunsResult };
 };

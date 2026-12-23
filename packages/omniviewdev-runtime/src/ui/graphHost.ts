@@ -81,7 +81,7 @@ export type GraphHostV1 = {
   /** What changed among one resource and its neighbours in a window, a page at a time. No runs. */
   readonly changes: (request: GraphByHandleV1<GraphPageChangesRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
   /** The resources of a connection whose names begin with a prefix, or that carry labels, hold a key or have a name. */
-  readonly find: (request: GraphByHandleV1<GraphFindRequest>, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
+  readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
   /** The shortest chain of relationships between two resources of one connection. */
   readonly path: (request: GraphByHandleV1<GraphPathRequest>, options?: GraphReadOptionsV1) => Promise<GraphPath>;
   /** What differs around a resource between two instants. No runs. */
@@ -91,7 +91,7 @@ export type GraphHostV1 = {
   /** How many resources depend on one resource, in all and by type. */
   readonly dependents: (request: GraphByHandleV1<GraphDependentsRequest>, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
   /** Since when, and when not, populations of a connection were observed. */
-  readonly coverage: (request: GraphByHandleV1<GraphCoverageRequest>, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
+  readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
   /** The types, relationships and label keys the history of a connection holds. */
   readonly catalog: (request: GraphByHandleV1<GraphCatalogRequest>, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
   /** The completed action runs of one resource's incarnation, newest first, without the session or the parameters of a run. */

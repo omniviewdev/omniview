@@ -551,12 +551,12 @@ type GraphHostV1 = {
     readonly linked: (request: GraphByHandleV1<GraphLinkedRequest>, options?: GraphReadOptionsV1) => Promise<GraphLinked>;
     readonly history: (request: GraphByHandleV1<GraphHistoryRequest>, options?: GraphReadOptionsV1) => Promise<GraphHistoryResult>;
     readonly changes: (request: GraphByHandleV1<GraphPageChangesRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
-    readonly find: (request: GraphByHandleV1<GraphFindRequest>, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
+    readonly find: (request: GraphFindRequest, options?: GraphReadOptionsV1) => Promise<GraphMatches>;
     readonly path: (request: GraphByHandleV1<GraphPathRequest>, options?: GraphReadOptionsV1) => Promise<GraphPath>;
     readonly diff: (request: GraphByHandleV1<GraphDiffRequest>, options?: GraphReadOptionsV1) => Promise<GraphChanges>;
     readonly explain: (request: GraphByHandleV1<GraphExplainRequest>, options?: GraphReadOptionsV1) => Promise<GraphExplanation>;
     readonly dependents: (request: GraphByHandleV1<GraphDependentsRequest>, options?: GraphReadOptionsV1) => Promise<GraphDependents>;
-    readonly coverage: (request: GraphByHandleV1<GraphCoverageRequest>, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
+    readonly coverage: (request: GraphCoverageRequest, options?: GraphReadOptionsV1) => Promise<GraphCoverageResult>;
     readonly catalog: (request: GraphByHandleV1<GraphCatalogRequest>, options?: GraphReadOptionsV1) => Promise<GraphCatalogResult>;
     readonly actionRuns: (request: GraphByHandleV1<GraphPageActionRunsRequest>, options?: GraphReadOptionsV1) => Promise<GraphActionRunsResult>;
     readonly show: (request: GraphShowRequestV1) => GraphShowResultV1;
@@ -745,7 +745,7 @@ export type GraphOperations = {
         readonly answer: GraphChanges;
     };
     readonly find: {
-        readonly request: GraphByHandleV1<GraphFindRequest>;
+        readonly request: GraphFindRequest;
         readonly answer: GraphMatches;
     };
     readonly path: {
@@ -765,7 +765,7 @@ export type GraphOperations = {
         readonly answer: GraphDependents;
     };
     readonly coverage: {
-        readonly request: GraphByHandleV1<GraphCoverageRequest>;
+        readonly request: GraphCoverageRequest;
         readonly answer: GraphCoverageResult;
     };
     readonly catalog: {

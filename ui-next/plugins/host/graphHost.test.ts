@@ -98,3 +98,11 @@ describe('a page’s graph handle and the handle of a row', () => {
     expect(neighbourhood).not.toHaveBeenCalled();
   });
 });
+
+// A find and a coverage name a connection and no resource, so a handle, which names a resource, is no target of theirs.
+export const takesNoHandle = (graph: GraphHostV1): void => {
+  // @ts-expect-error a find takes no handle
+  void graph.find({ target: { handle: 'h1' } });
+  // @ts-expect-error a coverage takes no handle
+  void graph.coverage({ target: { handle: 'h1' } });
+};

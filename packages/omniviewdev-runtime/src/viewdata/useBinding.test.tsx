@@ -904,13 +904,48 @@ describe('an object binding by the handle of a row', () => {
     expect(opened).not.toHaveProperty('handle');
   });
 
+  it('passes on everything else the binding says: what the type must be among it', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route, reference: object.subject.reference });
+
+    await ready(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1', require: 'pointNotSensitive', representation: 'table' }));
+
+    const opened = JSON.parse((mocks.open.mock.calls[0]![0] as { binding: string }).binding) as Record<string, unknown>;
+    expect(opened).toMatchObject({ require: 'pointNotSensitive', representation: 'table', subject: object.subject });
+  });
+
+  it('refuses a handle that is no text, and asks nothing', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockReturnValue(new Promise(() => undefined));
+
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 7 } as never), { wrapper });
+    await advance(50);
+
+    expect(view.result.current.state).toMatchObject({ phase: 'failed' });
+    expect(mocks.openHandle).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+
+  it('asks the host again when a binding whose handle did not open is refreshed', async () => {
+    owner = 'plugin';
+    mocks.openHandle.mockRejectedValueOnce(new Error(JSON.stringify({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'Not now.' })))
+      .mockResolvedValue({ pluginID: 'plugin', route, reference: object.subject.reference });
+    const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
+    await waitFor(() => { expect(view.result.current.state.error).toBeDefined(); });
+
+    await act(async () => view.result.current.refresh());
+
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    expect(mocks.openHandle).toHaveBeenCalledTimes(2);
+  });
+
   it('opens nothing for a handle that does not open, and says why', async () => {
     owner = 'plugin';
     mocks.openHandle.mockRejectedValue(new Error(JSON.stringify({ code: 'NOT_FOUND', title: 'Not found', message: 'No history was found for this request.' })));
 
     const view = renderHook(() => useBinding({ source: 'object', plugin: 'plugin', handle: 'h1' }), { wrapper });
 
-    await waitFor(() => { expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'NOT_FOUND' } }); });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('not-found'); });
     expect(mocks.open).not.toHaveBeenCalled();
   });
 });
