@@ -1,0 +1,176 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+)
+
+const sentenceNamesTooLong = "The names of these connections are too long to show whole in a question, so nothing was bound."
+
+// SavedConnection is a connection of a plugin.
+type SavedConnection struct {
+	PluginID   string `json:"pluginId"`
+	Connection string `json:"connection"`
+}
+
+// SavedBinding is a provider's connection that is bound to the connection that was asked about.
+type SavedBinding struct {
+	Provider   SavedConnection `json:"provider"`
+	Datasource string          `json:"datasource"`
+}
+
+// BindingsAnswer is the bindings of a connection.
+type BindingsAnswer struct {
+	Bindings []SavedBinding `json:"bindings"`
+}
+
+// SavedPreference is the source that serves a signal of the connection that was asked about.
+type SavedPreference struct {
+	Signal     string          `json:"signal"`
+	Source     SavedConnection `json:"source"`
+	Datasource string          `json:"datasource"`
+}
+
+// PreferencesAnswer is the preferences of a connection.
+type PreferencesAnswer struct {
+	Preferences []SavedPreference `json:"preferences"`
+}
+
+type aboutRequest struct {
+	About connectionRequest `json:"about"`
+}
+
+type bindingRequest struct {
+	About      connectionRequest `json:"about"`
+	Provider   connectionRequest `json:"provider"`
+	Datasource string            `json:"datasource"`
+}
+
+type preferenceRequest struct {
+	About      connectionRequest  `json:"about"`
+	Signal     string             `json:"signal"`
+	Source     *connectionRequest `json:"source"`
+	Datasource string             `json:"datasource"`
+}
+
+func (c connectionRequest) key() access.Key {
+	return access.Key{Plugin: c.PluginID, Connection: c.Connection}
+}
+
+func (b bindingRequest) binding() hub.Binding {
+	return hub.Binding{Subject: b.About.key(), Provider: b.Provider.key(), Datasource: b.Datasource}
+}
+
+// admitted admits the window that calls, and then reads its request.
+func (s *Service) admitted(ctx context.Context, request string, out any) (invocation.Principal, error) {
+	caller, err := s.window(ctx)
+	if err != nil {
+		return caller, err
+	}
+	return caller, decode(request, out)
+}
+
+// ListBindings answers the bindings of a connection's resources.
+func (s *Service) ListBindings(ctx context.Context, request string) (*BindingsAnswer, error) {
+	var in aboutRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	bindings, err := s.config.Hub.ListBindings(caller, in.About.key())
+	if err != nil {
+		return nil, appError(err)
+	}
+	out := &BindingsAnswer{Bindings: make([]SavedBinding, 0, len(bindings))}
+	for _, b := range bindings {
+		out.Bindings = append(out.Bindings, SavedBinding{
+			Provider: SavedConnection{PluginID: b.Provider.Plugin, Connection: b.Provider.Connection}, Datasource: b.Datasource,
+		})
+	}
+	return out, nil
+}
+
+// AddBinding lets another plugin be told of a connection's resources, after a person has allowed it.
+func (s *Service) AddBinding(ctx context.Context, request string) error {
+	var in bindingRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return err
+	}
+	if s.config.Names == nil {
+		return classError(hub.ClassUnsupported)
+	}
+	err = s.config.Hub.AddBinding(ctx, caller, hub.BindCall{
+		Binding: in.binding(),
+		Names: func(key access.Key) (string, string, error) {
+			return s.config.Names(ctx, key.Plugin, key.Connection)
+		},
+		Current: func() error {
+			if !s.config.Windows.CallerCurrent(ctx, caller) {
+				return classError(hub.ClassUnavailable)
+			}
+			return nil
+		},
+	})
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, hub.ErrQuestionTooLong):
+		return sessionError(hub.ClassTooLarge, sentenceNamesTooLong)
+	}
+	return datasourceError(err)
+}
+
+// RemoveBinding removes a binding, which stops at once.
+func (s *Service) RemoveBinding(ctx context.Context, request string) error {
+	var in bindingRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return err
+	}
+	if err = s.config.Hub.RemoveBinding(ctx, caller, in.binding()); err != nil {
+		return appError(err)
+	}
+	return nil
+}
+
+// ListPreferences answers which sources a person chose for the signals of a connection.
+func (s *Service) ListPreferences(ctx context.Context, request string) (*PreferencesAnswer, error) {
+	var in aboutRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	preferences, err := s.config.Hub.ListPreferences(caller, in.About.key())
+	if err != nil {
+		return nil, appError(err)
+	}
+	out := &PreferencesAnswer{Preferences: make([]SavedPreference, 0, len(preferences))}
+	for _, p := range preferences {
+		out.Preferences = append(out.Preferences, SavedPreference{
+			Signal: p.Signal, Source: SavedConnection{PluginID: p.Source.Plugin, Connection: p.Source.Connection}, Datasource: p.Datasource,
+		})
+	}
+	return out, nil
+}
+
+// SetPreference saves which source serves a signal of a connection; a null source removes the choice.
+func (s *Service) SetPreference(ctx context.Context, request string) error {
+	var in preferenceRequest
+	caller, err := s.admitted(ctx, request, &in)
+	if err != nil {
+		return err
+	}
+	preference := hub.Preference{Subject: in.About.key(), Signal: in.Signal, Source: access.Key{Plugin: "", Connection: ""}, Datasource: ""}
+	if in.Source != nil {
+		preference.Source, preference.Datasource = in.Source.key(), in.Datasource
+	}
+	if err = s.config.Hub.SetPreference(ctx, caller, preference); err != nil {
+		return appError(err)
+	}
+	return nil
+}

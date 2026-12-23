@@ -1,0 +1,90 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	hubsignals "github.com/omniviewdev/omniview/backend/pkg/signals"
+)
+
+func bindQuestion() hubsignals.ConfigQuestion {
+	return hubsignals.ConfigQuestion{
+		Operation: hubsignals.ConfigBind, Plugin: "beta", Connection: "b1", DatasourceID: "ds-1", Datasource: "main",
+		Binding: &hubsignals.BindingQuestion{
+			About: hubsignals.NamedConnection{Plugin: "atlas", PluginName: "Atlas", Connection: "a1", ConnectionName: "production"},
+			Told:  hubsignals.NamedConnection{Plugin: "beta", PluginName: "Beta", Connection: "b1", ConnectionName: "metrics"},
+		},
+	}
+}
+
+func TestTheBindingQuestionSaysWhoIsToldWhatBeforeAnyName(t *testing.T) {
+	q := bindQuestion()
+	q.Binding.Told.PluginName = "MMMMMMMMMM Nothing is sent"
+	got := text(t, q)
+	said := strings.Index(got, "the names, kinds and scopes of its resources leave one connection and are told to another plugin")
+	require.GreaterOrEqual(t, said, 0, got)
+	assert.Less(t, said, strings.Index(got, "MMMMMMMMMM"))
+	for _, part := range []string{
+		"Share resource names with a plugin?", `Told: plugin "MMMMMMMMMM Nothing is sent"`, `its id "beta"`, `connection "metrics"`, `its id "b1"`,
+		`About: plugin "Atlas"`, `its id "atlas"`, `connection "production"`, `its id "a1"`, `Datasource: "main"`, `its id "ds-1"`,
+		"whichever datasource it reads", "until it is removed",
+	} {
+		assert.Contains(t, got, part)
+	}
+	assert.Less(t, strings.Index(got, "Told: "), strings.Index(got, "About: "))
+
+	none := bindQuestion()
+	none.DatasourceID, none.Datasource = "", ""
+	assert.Contains(t, text(t, none), "Datasource: none named")
+}
+
+func TestEachOriginIsOnItsOwnLineAndBrokenOnlyAfterADot(t *testing.T) {
+	const long = "https://metrics.example.com.abcdefghijklmnop.evil.example:443"
+	q := saveQuestion()
+	q.Settings[0].Value, q.Settings[0].URLOrigins = long, []string{long, "https://second.example:443"}
+	q.Origins = []string{long, "https://third.example:443"}
+	got := lines(t, q)
+	var parts []string
+	for i, line := range got {
+		if !strings.HasPrefix(line, "  https://metrics.") {
+			continue
+		}
+		origin := strings.TrimPrefix(line, "  ")
+		for _, next := range got[i+1:] {
+			if !strings.HasSuffix(origin, ".") {
+				break
+			}
+			origin += strings.TrimPrefix(next, continuation)
+		}
+		parts = append(parts, origin)
+	}
+	assert.Equal(t, []string{long, long}, parts, "%s", strings.Join(got, "\n"))
+	assert.Contains(t, got, "  https://second.example:443")
+	assert.Contains(t, got, "  https://third.example:443")
+}
+
+func TestASettingThatMayAlsoNameAnAddressIsSaidAtTheTop(t *testing.T) {
+	q := saveQuestion()
+	q.Settings = []hubsignals.QuestionSetting{
+		{Name: "host", Value: "elsewhere.example"},
+		{Name: "note", Value: "see https://docs.example", URL: true, URLOrigins: []string{"https://docs.example:443"}},
+	}
+	got := text(t, q)
+	said := strings.Index(got, "Other settings, below, may also name an address.")
+	require.GreaterOrEqual(t, said, 0, got)
+	assert.Less(t, said, strings.Index(got, "Plugin: "))
+
+	all := saveQuestion()
+	all.Settings = all.Settings[:1]
+	assert.NotContains(t, text(t, all), "may also name")
+}
+
+func TestTheWindowOfAQuestionIsTheHostsText(t *testing.T) {
+	_, message, fits := configQuestionText(previewQuestion())
+	require.True(t, fits)
+	joined := strings.ReplaceAll(message, "\n"+continuation, "")
+	assert.Contains(t, joined, "Window: rows since no limit until no limit, newest first, at most 5")
+}

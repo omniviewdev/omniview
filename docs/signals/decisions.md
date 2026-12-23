@@ -106,6 +106,10 @@ undecided: S0 records the proposal and builds nothing on it.
 | 97 | What does the call that starts a session answer? | Decided Dec 23 (S4) | `{"key"}`, empty for the inline transport. The key is made with the session, before the hub is asked, and dies with it. |
 | 98 | What is held of a fetch session? | Decided Dec 23 (S4) | The payloads of more than 8 KiB that are sent and not acknowledged, under the bounds that emitted payloads have. A request that is being answered keeps the bytes it writes and nothing of the session, so a slow reader delays no close. |
 | 99 | Which requests does the payload route take? | Decided Dec 23 (S4) | Every path that cleans to `/_/signals` or below it, so that no spelling falls to the plugin asset handler, which answers otherwise. Only an exact `GET` with one key header and no query is answered with a payload; all else is one 404. |
+| 100 | What names a connection in a saved binding or preference? | Decided Dec 24 (S4) | Its ids, as in the access rules. A renamed connection keeps its records, and one that is removed and made again under the same id has them: the host has no other identity of a connection. A person removes a binding to end it. |
+| 101 | What happens to saved records when their document cannot be read and a plugin is uninstalled? | Decided Dec 24 (S4) | The erasure is saved apart, as owed, and made before anything of the document is used. The document is not written over. |
+| 102 | Does the datasource of a binding narrow what its provider is told? | Decided Dec 24 (S4) | No. It is recorded, checked against the provider's list, and said in the question as no limit: a query carries no datasource yet. |
+| 103 | Which connections' resources does a binding reach? | Decided Dec 24 (S4) | Those of a connection whose own plugin serves signals, as the hub reaches that provider first. |
 
 ## The listeners of the per-line plugin log event
 

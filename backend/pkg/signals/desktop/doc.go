@@ -28,8 +28,14 @@
 //	DiscoverLabels(request)   -> DiscoverAnswer
 //	PreviewRecipe(request)    -> QueryAnswer
 //
-// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below). They are the host's own screens': the runtime does not export
-// them to plugins.
+//	ListBindings(request)     -> BindingsAnswer
+//	AddBinding(request)
+//	RemoveBinding(request)
+//	ListPreferences(request)  -> PreferencesAnswer
+//	SetPreference(request)
+//
+// The calls after ListSessions are the settings of a connection's datasources (see "Datasources" below) and what a person saved about a connection's signals (see
+// "Saved routes"). They are the host's own screens': the runtime does not export them to plugins.
 //
 // Every time and step is in microseconds since the Unix epoch, as in a frame.
 //
@@ -246,6 +252,22 @@
 // window learns no more than that, except that a question too long to show whole has a sentence of its own, as RESOURCE_LIMIT. A connection has one of these calls at a
 // time: a second is refused as UNAVAILABLE. A save of a new datasource whose outcome the plugin did not say is UNAVAILABLE with its id in the sentence: List says
 // whether it is there.
+//
+// # Saved routes
+//
+// A binding lets another plugin's connection answer for a connection's resources, and so be told their names, kinds and scopes. A preference names the source of a signal
+// that two claim. Every request names the connection whose resources they are, "about": {"pluginId": "…", "connection": "…"}, and has these members besides:
+//
+//	ListBindings, ListPreferences    none
+//	AddBinding, RemoveBinding        "provider": {"pluginId": "…", "connection": "…"}, "datasource": "" or an id of the provider's list
+//	SetPreference                    "signal": "…", "source": {"pluginId": "…", "connection": "…"} or null to remove the choice, "datasource": "…"
+//
+// AddBinding alone asks the person. A window needs its rules' permission for every connection that it names, except that RemoveBinding needs the "about" connection's
+// alone; a list holds only the records whose other connection the window may read. A change ends the watches and sessions of the "about" connection, which a window then
+// opens again. Removing what is not there succeeds.
+//
+// Both sides are named by connection ids: a renamed connection keeps its records, and one that is made again under the same id has them. Uninstalling a plugin removes
+// every record that names it. A binding is consulted only for a connection whose own plugin serves signals.
 //
 // # A session and its queue
 //

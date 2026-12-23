@@ -23,7 +23,20 @@ const (
 	ConfigTest     ConfigOperation = "test"
 	ConfigDiscover ConfigOperation = "discover"
 	ConfigPreview  ConfigOperation = "preview"
+	// ConfigBind lets another plugin be told of a connection's resources ([ConfigQuestion.Binding]).
+	ConfigBind ConfigOperation = "bind"
 )
+
+// NamedConnection is a connection with the names that a person knows it and its plugin by.
+type NamedConnection struct {
+	Plugin, PluginName, Connection, ConnectionName string
+}
+
+// BindingQuestion is who would be told of whose resources.
+type BindingQuestion struct {
+	// About is the connection whose resources are named, and Told the plugin's connection that is told of them.
+	About, Told NamedConnection
+}
 
 // MaxQuestionTextBytes is the most of one text of a request that a question holds.
 const MaxQuestionTextBytes = 512
@@ -102,6 +115,8 @@ type ConfigQuestion struct {
 	Replaces *ReplacedDatasource
 	// Details are what a discovery or a preview sends besides the destination.
 	Details []QuestionDetail
+	// Binding is set for [ConfigBind] alone. DatasourceID and Datasource are then the datasource that is recorded with the binding, and both empty for none.
+	Binding *BindingQuestion
 }
 
 var (

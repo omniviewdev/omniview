@@ -26,6 +26,9 @@ type Config struct {
 	Sources func(access.Key) []access.Key
 	// Preferences chooses the source of a signal that two claim. It is optional: a hub without it takes [NativeFirst].
 	Preferences Preferences
+	// Saved are the bindings and preferences that a person saved. It is optional: a hub without it has none, and saves none. It supplies Sources and Preferences
+	// where those are not set.
+	Saved *Saved
 	// Approver asks a person before an operation on datasource settings that sends a credential or changes where one is sent. It is optional: a hub without it does
 	// none of those.
 	Approver ConfigApprover
@@ -42,6 +45,7 @@ type Hub struct {
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
+	saved       *Saved
 
 	// mu is the only lock. It guards admission, dispatch, retirement and both caches. Never call a port,
 	// provider or sink under it. Published catalogs and pair results are immutable, even after eviction.
@@ -87,12 +91,18 @@ func New(config Config) (*Hub, error) {
 	if config.Policy == nil {
 		return nil, errors.New("signals: the hub needs a policy for who may read")
 	}
-	preferences := config.Preferences
+	preferences, sources := config.Preferences, config.Sources
+	if config.Saved != nil && sources == nil {
+		sources = config.Saved.Sources
+	}
+	if config.Saved != nil && preferences == nil {
+		preferences = config.Saved
+	}
 	if preferences == nil {
 		preferences = NativeFirst{}
 	}
 	h := new(Hub)
-	h.providers, h.policy, h.preferences, h.sources = config.Providers, config.Policy, preferences, config.Sources
+	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)
 	h.catalogs = make(map[access.Key]*description)

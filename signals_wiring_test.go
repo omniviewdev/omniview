@@ -45,6 +45,12 @@ func (b signalsBackend) Dispense(string) (any, error) { return b.provider, nil }
 // A connection that a watched list drops is said by its retirement alone, with no change hook around it: what the hub
 // kept of it is not served afterwards. A change that the host makes drops it too, and the metric fence still stands. A
 // subscriber that fell behind is told that anything may have changed, and then the hub keeps nothing.
+// signalDocuments is a settings store that holds nothing.
+type signalDocuments struct{}
+
+func (signalDocuments) LoadSignalDocument(string, int) ([]byte, error) { return nil, nil }
+func (signalDocuments) SaveSignalDocument(string, []byte) error        { return nil }
+
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
@@ -52,7 +58,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil)
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{

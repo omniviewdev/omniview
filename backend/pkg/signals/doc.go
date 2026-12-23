@@ -57,6 +57,12 @@
 // and flags the characters that are not ASCII in the value of a setting that has no origin: nothing else says that a host is not the one it looks like. The audit gateway
 // keeps these calls denied. A plugin page shares its window's realm: it can raise a question, and never answer one.
 //
+// # Saved routes
+//
+// [Saved] holds what a person saved: bindings, which give a connection further sources, and preferences, which choose among them. It reads its two documents once, and
+// its reads do no I/O. [Hub.AddBinding] asks a person first, as the settings do, and holds both connections while the question stands. A change retires the connection that it
+// is about. A document that cannot be read gives nothing and is not written over; an uninstall that comes then is owed, and made when it can be read.
+//
 // # Lifetime and diagnostics
 //
 // Close an [Interest] when its answers are no longer needed, and a [Live] when its frames are not. [Hub.Close] cancels readers, provider calls and sinks, ends the live
