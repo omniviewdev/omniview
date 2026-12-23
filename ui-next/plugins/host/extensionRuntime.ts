@@ -178,6 +178,10 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('openLogSession');
       return track(own.openLogSession(request, options));
     },
+    openSignalLogs: (request, options) => {
+      ready('openSignalLogs');
+      return track(own.openSignalLogs(request, options));
+    },
   } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
 
   const graph = Object.fromEntries(GRAPH.map((name) => [name, runtime[name]]));

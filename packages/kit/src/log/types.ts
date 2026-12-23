@@ -143,6 +143,10 @@ export type LogFeedSnapshot = {
   /** Why the feed failed; undefined unless `state` is `failed`. */
   readonly cause: LogFeedCause | undefined;
   /**
+   * True once, and for good, what the feed gave may no longer be shown: access to it ended. A view lets go of every line, the names of its sources and every copy it handed out, at once and without a frame. A feed that says it holds nothing of its own any more.
+   */
+  readonly revoked?: boolean | undefined;
+  /**
    * The sources the feed has heard of, in the order it heard of them. A feed that follows several lists them here, so the view has the column before a second source speaks; a feed that lists none is
    * read from its lines. The runtime's session lists them (`LogSessionSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
    * than its first line, so that the view's first screen waits for it; the listing it sees when the first lines are taken in is the one that decides.

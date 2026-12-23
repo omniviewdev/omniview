@@ -31,6 +31,7 @@ export const entries = {
       'A feed that has a line\'s time as a number passes atUs, microseconds since the Unix epoch, and may leave timestamp empty: the view orders by the number, shows its clock and writes it in the tip.',
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
+      'A feed whose access ended says revoked in its snapshot: the view lets go of its lines, source names and copies at once. A writer of LogViewRows asks revoked() and gives up its file.',
       'Use createPushLogFeed when the stream already exists elsewhere: the producer pushes lines with their own numbers and times, calls drop for the lines it lost and setState when the stream ended or failed, and the view reads at its own pace.',
       'Every level has a glyph, a word and a colour of its own, trace quietest to fatal loudest; a fatal is never folded into an error. A feed gives a line its level, or the view reads one from the text (FATAL, panic and critical are fatal). The level choice (All, Debug+, Info+, Warn+, Error+) keeps the lines at or above it, and a line that says no level counts as info.',
     ],

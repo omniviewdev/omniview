@@ -1158,6 +1158,8 @@ export type LogFeedSummaryV1 = {
   readonly revision: number;
   /** The feed has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
   readonly catalogStopped?: boolean | undefined;
+  /** How many sources the catalog leaves out, when the feed says. */
+  readonly unlisted?: number | undefined;
 };
 
 /** Which of the options a session may be opened with the feed's resource supports, each with the word a view shows for it. A view offers an option only when it is here. */
@@ -1188,6 +1190,8 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
   readonly summary?: LogFeedSummaryV1 | undefined;
   readonly options?: LogFeedOptionsV1 | undefined;
   readonly stalled?: LogFeedStalledV1 | undefined;
+  /** True, and for good, once what the feed gave may no longer be shown: a view lets go of every line, source and copy at once. */
+  readonly revoked?: boolean | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
   readonly endMessage?: string | undefined;
 };

@@ -59,5 +59,6 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
     // oxlint-disable-next-line typescript/promise-function-async -- the entry's own promise is the answer, and a call that throws throws
     listConnections: options => runtime.listConnections({ ...hearing(options, 'plugin'), plugin }),
     openLogSession: (request, options) => runtime.openLogSession({ ...hearing(request, 'plugin'), plugin }, options),
+    openSignalLogs: (request, options) => runtime.openSignalLogs({ ...hearing(request, 'plugin'), plugin }, options),
   } satisfies Partial<typeof Runtime>;
 }

@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 25,
+  "revision": 26,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:764dc2e4b731f51d3620fd340ecd0262d05224ea030d15320932971d87b5e4cf",
+  "digest": "sha256:873456487d2d424d16a7bb472cbb9f1285b294bb620a33680c5242472c370330",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1118,6 +1118,10 @@
       "since": 25
     },
     {
+      "key": "export:SignalLogRequest",
+      "since": 26
+    },
+    {
       "key": "export:SignalQuery",
       "since": 25
     },
@@ -1392,6 +1396,10 @@
     {
       "key": "export:openResource",
       "since": 0
+    },
+    {
+      "key": "export:openSignalLogs",
+      "since": 26
     },
     {
       "key": "export:parseAppError",
@@ -5654,6 +5662,10 @@
       "since": 0
     },
     {
+      "key": "member:LogLine.atUs",
+      "since": 26
+    },
+    {
       "key": "member:LogLine.level",
       "since": 0
     },
@@ -5878,6 +5890,10 @@
       "since": 0
     },
     {
+      "key": "member:LogSessionSnapshot.revoked",
+      "since": 26
+    },
+    {
       "key": "member:LogSessionSnapshot.sources",
       "since": 0
     },
@@ -5988,6 +6004,10 @@
     {
       "key": "member:LogSessionSummary.total",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSummary.unlisted",
+      "since": 26
     },
     {
       "key": "member:LogSessionSummary.waiting",
@@ -8092,6 +8112,70 @@
     {
       "key": "member:SignalLabel.length",
       "since": 25
+    },
+    {
+      "key": "member:SignalLogRequest.connection",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.follow",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.limit",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.plugin",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.previous",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.selection",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.signal",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.since",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.sinceSeconds",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.sourceVisual",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part.kind",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.part.name",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.subject.reference",
+      "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.tail",
+      "since": 26
     },
     {
       "key": "member:SignalQuery.error",

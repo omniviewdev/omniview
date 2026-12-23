@@ -2989,6 +2989,7 @@ export type LogFeedSnapshot = {
     readonly state: LogFeedState;
     readonly paused: boolean;
     readonly cause: LogFeedCause | undefined;
+    readonly revoked?: boolean | undefined;
     readonly sources?: readonly LogFeedSource[] | undefined;
     readonly dimensions?: readonly LogFeedDimension[] | undefined;
 };
@@ -3095,6 +3096,7 @@ export type LogViewRows = {
     readonly text: (from: number, to: number, timestamps?: LogTimestamps) => string;
     readonly read: (from: number, to: number) => readonly LogViewRow[];
     readonly release: (to: number) => void;
+    readonly revoked: () => boolean;
 };
 
 // @public

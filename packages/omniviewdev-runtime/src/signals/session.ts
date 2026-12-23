@@ -75,6 +75,10 @@ export interface SessionOptions {
 export interface Session {
   /** Ends the session and leaves no listener, timer or fetch behind. */
   readonly close: () => void;
+  /** The id of the attempt that runs, or ran last: what the calls of a live session's catalog name. */
+  readonly id: () => string;
+  /** Settles when the host holds nothing of the last attempt, which `close` alone does not wait for. */
+  readonly released: () => Promise<void>;
   /** Opens it again after it ended or failed, as soon as the last attempt is released. */
   readonly refresh: () => void;
   /**
@@ -91,12 +95,17 @@ const gapMs = 5000;
 const ackRetries = 5;
 // The host holds no more than this unacknowledged.
 const maxWaiting = 256;
+// What a live session holds of what is sent before `Open` answers: rows, characters of payloads and reports (docs/ui-next/optimisations.md, MNR-L5).
+const maxEarlyRows = 10_000;
+const maxEarlyText = 8 * 1024 * 1024;
+const maxEarlyReports = 100;
 // The bound of the tables of a session (`pkg/signals/stream_limits.go`).
 const maxTableEntries = 16_384;
 // The refusals that asking again cannot change. Any other can be that of a plugin which is starting again.
 const lastingRefusals: ReadonlySet<string> = new Set(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT']);
 
 interface Attempt {
+  readonly id: string;
   /** Ends it without a word to the consumer. */
   readonly end: () => void;
   readonly isOver: () => boolean;
@@ -115,6 +124,95 @@ const isDenial = ({ type, event }: Readonly<Record<string, unknown>>): boolean =
   const said = event as { readonly kind?: unknown; readonly cause?: unknown } | null | undefined;
   return type === 'event' && said?.kind === 'ended' && said.cause === 'denied';
 };
+
+type Body = Readonly<Record<string, unknown>>;
+
+const rowsOf = (frame: unknown): number => {
+  const count = (frame as { readonly r?: unknown } | null)?.r;
+  return typeof count === 'number' && count > 0 ? count : 0;
+};
+
+/** A payload of rows without its rows: the entries of its tables stay, and what left is counted by the source or the subject of each row, beside what the host had dropped. */
+function withoutRows(body: Body): Body {
+  const dropped = new Map(Object.entries((typeof body.dropped === 'object' && body.dropped !== null ? body.dropped : {}) as Readonly<Record<string, number>>));
+  const frames = (body.frames as readonly unknown[]).map((frame) => {
+    if (rowsOf(frame) === 0) {
+      return frame;
+    }
+
+    const { f: fields } = frame as { readonly f?: unknown };
+    const of = Array.isArray(fields) ? (fields as ReadonlyArray<{ readonly t?: unknown; readonly v?: unknown }>).find((field) => field?.t === 'source' || field?.t === 'subject')?.v : undefined;
+    for (const n of Array.isArray(of) ? of : []) {
+      dropped.set(String(n), (dropped.get(String(n)) ?? 0) + 1);
+    }
+
+    return { ...(frame as object), r: 0, f: [] };
+  });
+  return { ...body, frames, dropped: Object.fromEntries(dropped) };
+}
+
+/** What a later report says again: the summary, or the state of one source. Undefined for a report that no later one replaces. */
+function saidAgainBy(body: Body): string | undefined {
+  const event = body.event as { readonly kind?: unknown; readonly source?: { readonly id?: unknown } } | null | undefined;
+  if (event?.kind === 'summary') {
+    return 'summary';
+  }
+
+  return event?.kind === 'source' ? `source ${String(event.source?.id)}` : undefined;
+}
+
+/**
+ * Holds what waits for the answer within its bounds, letting go of the oldest first and of no more than is over. A report goes only when a later one says it again, and the newest payload of rows stays whole, whatever it holds.
+ * `sizes` are the characters of each, by its number.
+ */
+function boundEarly(waiting: Map<number, unknown>, sizes: Map<number, number>): void {
+  let rows = 0;
+  let text = 0;
+  let reports = 0;
+  const held: Array<readonly [seq: number, body: Body, rows: number]> = [];
+  for (const [seq, value] of waiting) {
+    if (value instanceof Promise) {
+      continue;
+    }
+
+    const body = value as Body;
+    const count = body.type === 'rows' && Array.isArray(body.frames) ? body.frames.reduce((sum: number, frame) => sum + rowsOf(frame), 0) : 0;
+    rows += count;
+    text += sizes.get(seq) ?? 0;
+    // One that was let go of is not held, and is counted no more.
+    reports += body.type === 'event' && (body.event as { readonly kind?: unknown } | null)?.kind !== 'superseded' ? 1 : 0;
+    held.push([seq, body, count]);
+  }
+
+  held.sort(([a], [b]) => a - b);
+  const newestRows = held.findLast(([, , count]) => count > 0)?.[0];
+  const saidLater = new Set<string>();
+  const replaced = new Set<number>();
+  for (let at = held.length - 1; at >= 0; at -= 1) {
+    const [seq, body] = held[at]!;
+    const key = body.type === 'event' ? saidAgainBy(body) : undefined;
+    if (key !== undefined) {
+      if (saidLater.has(key)) {
+        replaced.add(seq);
+      }
+
+      saidLater.add(key);
+    }
+  }
+
+  for (const [seq, body, count] of held) {
+    if (count > 0 && seq !== newestRows && (rows > maxEarlyRows || text > maxEarlyText)) {
+      rows -= count;
+      text -= sizes.get(seq) ?? 0;
+      sizes.delete(seq);
+      waiting.set(seq, withoutRows(body));
+    } else if (reports > maxEarlyReports && replaced.has(seq)) {
+      reports -= 1;
+      // Its number stays, so that nothing looks lost: a report of no kind says nothing.
+      waiting.set(seq, { seq, type: 'event', event: { kind: 'superseded' } });
+    }
+  }
+}
 
 const after = (lost: () => void): (() => void) => {
   const timer = setTimeout(lost, gapMs);
@@ -168,6 +266,7 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   });
 
   const waiting = new Map<number, unknown>();
+  const sizes = new Map<number, number>();
   let next = 1;
   let draining = false;
   const subjects = new Map<number, SignalSubject>();
@@ -450,6 +549,10 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
       waiting.set(seq, held);
     } else {
       waiting.set(seq, body);
+      if (!answered && kind === 'live') {
+        sizes.set(seq, String(data).length);
+        boundEarly(waiting, sizes);
+      }
     }
 
     void drain();
@@ -497,7 +600,7 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
   tell({ status: 'opening' });
   void run();
 
-  return { end: () => end(), isOver: () => over.signal.aborted, released };
+  return { id, end: () => end(), isOver: () => over.signal.aborted, released };
 }
 
 export function openSession(options: SessionOptions): Session {
@@ -571,6 +674,10 @@ export function openSession(options: SessionOptions): Session {
   void live();
 
   return {
+    id: () => attempt?.id ?? '',
+    released: async () => {
+      await attempt?.released;
+    },
     close: () => {
       closed = true;
       attempt?.end();

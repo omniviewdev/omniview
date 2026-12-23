@@ -26,6 +26,7 @@ const transport = vi.hoisted(() => {
     metrics: vi.fn((_options: { ownerPluginID: string }) => ({})),
     tableMetrics: vi.fn((_options: { ownerPluginID: string }) => ({})),
     logs: vi.fn((_request: { plugin: string }) => ({})),
+    signalLogs: vi.fn((_request: { plugin: string }) => ({})),
   };
 });
 vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/client', async (original) => ({ ...await original<Record<string, unknown>>(), Open: transport.open }));
@@ -37,9 +38,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/metric/useMetricObservation', async (original) => ({ ...await original<Record<string, unknown>>(), useMetricCatalog: transport.metricCatalog, useMetricObservation: transport.metrics }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/metric/useTableMetricObservation', () => ({ useTableMetricObservation: transport.tableMetrics }));
 vi.mock('../../../packages/omniviewdev-runtime/src/logSession', () => ({ openLogSession: transport.logs }));
+vi.mock('../../../packages/omniviewdev-runtime/src/signals/logs', () => ({ openSignalLogs: transport.signalLogs }));
 vi.mock('../../../packages/omniviewdev-runtime/src/activity/context', async (original) => ({ ...await original<Record<string, unknown>>(), useNotifications: () => ({ notify: vi.fn() }) }));
 
-const NAMES = ['useBinding', 'useResourceTypes', 'useConnections', 'listConnections', 'useConnectionReadiness', 'useConnectionMetadata', 'useResolvedResourceTarget', 'useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation', 'openLogSession', 'pluginData'] as const;
+const NAMES = ['useBinding', 'useResourceTypes', 'useConnections', 'listConnections', 'useConnectionReadiness', 'useConnectionMetadata', 'useResolvedResourceTarget', 'useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'pluginData'] as const;
 const BUNDLE = `System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){${NAMES.map((name) => `e("${name}",m.${name})`).join(';')}}],execute:function(){}}});`;
 const otherMeta = JSON.parse('{}') as PluginContextType['meta'];
 type Page = Pick<typeof Runtime, (typeof NAMES)[number]>;
@@ -224,6 +226,7 @@ const ENTRIES: ReadonlyArray<{ readonly name: (typeof NAMES)[number]; readonly h
   { name: 'useMetricObservation', hook: (page) => page.useMetricObservation({ ownerPluginID: 'other', ownerConnectionID: 'north', resourceKey: 'widgets', targets: [], metricIDs: [] }), named: () => transport.metrics.mock.calls.map(([options]) => options.ownerPluginID) },
   { name: 'useTableMetricObservation', hook: (page) => page.useTableMetricObservation({ ownerPluginID: 'other', ownerConnectionID: 'north', resourceKey: 'widgets', metricIDs: [], recordsByBody: new WeakMap() }), named: () => transport.tableMetrics.mock.calls.map(([options]) => options.ownerPluginID) },
   { name: 'openLogSession', call: (page) => page.openLogSession({ plugin: 'other', connection: 'north', origins: [] }), named: () => transport.logs.mock.calls.map(([request]) => request.plugin) },
+  { name: 'openSignalLogs', call: (page) => page.openSignalLogs({ plugin: 'other', connection: 'north', signal: 's' }), named: () => transport.signalLogs.mock.calls.map(([request]) => request.plugin) },
   { name: 'pluginData', call: (page) => page.pluginData({ pluginID: 'other', key: 'saved' }).subscribe(() => undefined), named: () => transport.data.mock.calls.map(([plugin]) => plugin) },
 ];
 

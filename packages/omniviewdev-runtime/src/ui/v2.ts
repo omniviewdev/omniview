@@ -396,6 +396,9 @@ export type { PluginTelemetry, PluginTelemetryAttrs, PluginTelemetrySpan, Plugin
 // drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/logSession.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`. A MINOR addition, on the terms of rule 4:
 // a host that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry has it, bound to the contributor's own plugin and closed when its load ends (`ui-next/plugins/host/extensionRuntime.ts`).
 export { openLogSession } from '../logSession';
+// The same log store over a logs signal of one subject (src/signals/logs.ts): the lines of the sources that stream, their states, and the calls that page them and change which of them stream. A MINOR addition, as above.
+export { openSignalLogs } from '../signals/logs';
+export type { SignalLogRequest } from '../signals/logs';
 export type {
   LogBatch,
   LogFacet,

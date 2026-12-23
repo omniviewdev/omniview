@@ -630,6 +630,7 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
     readonly summary?: LogFeedSummaryV1 | undefined;
     readonly options?: LogFeedOptionsV1 | undefined;
     readonly stalled?: LogFeedStalledV1 | undefined;
+    readonly revoked?: boolean | undefined;
     readonly endMessage?: string | undefined;
 };
 
@@ -675,6 +676,7 @@ export type LogFeedSummaryV1 = {
     readonly ceiling: number;
     readonly revision: number;
     readonly catalogStopped?: boolean | undefined;
+    readonly unlisted?: number | undefined;
 };
 
 // @public

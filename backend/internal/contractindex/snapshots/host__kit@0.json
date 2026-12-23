@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 2,
+  "revision": 3,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:35c11c15c849914592328089074c43986e1e2b9bff32973830a007989ec2c366",
+  "digest": "sha256:ea8201842b871a5a7fa211a1df7f173db681c684b4429fff183ffacef004842b",
   "items": [
     {
       "key": "export:AccessChip",
@@ -9522,6 +9522,10 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedSnapshot.revoked",
+      "since": 3
+    },
+    {
       "key": "member:LogFeedSnapshot.sources",
       "since": 0
     },
@@ -9728,6 +9732,10 @@
     {
       "key": "member:LogViewRows.release",
       "since": 0
+    },
+    {
+      "key": "member:LogViewRows.revoked",
+      "since": 3
     },
     {
       "key": "member:LogViewRows.text",
