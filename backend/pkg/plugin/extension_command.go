@@ -345,7 +345,7 @@ func extensionCommandFact(kind string, value any) bool {
 }
 
 // commandConditions reports whether the facts meet every condition of a binding on a field. A condition's field is tested once. A condition on a link, on the resource's type or on what the connection
-// serves is the window's to hold: it decides what a menu offers and grants nothing. A `label` condition is refused: nothing answers it.
+// serves, or on a label of the resource, is the window's to hold: it decides what a menu offers and grants nothing.
 func commandConditions(binding *extmanifest.Binding, facts map[string]any) bool {
 	if binding.When == nil {
 		return true
@@ -364,14 +364,14 @@ func commandConditions(binding *extmanifest.Binding, facts map[string]any) bool 
 	return len(binding.When) != 0
 }
 
-// windowCondition reports whether a condition is one test that the window holds by itself: `linked`, `type` or `serves`
-// and nothing with it.
+// windowCondition reports whether a condition is one test that the window holds by itself: `linked`, `type`, `serves` or
+// `label` (with or without `equals`) and nothing else with it.
 func windowCondition(condition extmanifest.Comparison) bool {
-	if condition.Field != nil || condition.Equals != nil || condition.Includes != nil || condition.Label != nil {
+	if condition.Field != nil || condition.Includes != nil || condition.Equals != nil && condition.Label == nil {
 		return false
 	}
 	held := 0
-	for _, has := range []bool{condition.Linked != nil, condition.Type != nil, condition.Serves != nil} {
+	for _, has := range []bool{condition.Linked != nil, condition.Type != nil, condition.Serves != nil, condition.Label != nil} {
 		if has {
 			held++
 		}

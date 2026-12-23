@@ -35,6 +35,38 @@ async function rig(when: ReadonlyArray<Record<string, unknown>> = [widgets]) {
 const C1 = JSON.stringify(['owner', 'c1']);
 const C2 = JSON.stringify(['owner', 'c2']);
 
+describe('a label of the resource an outlet is at', () => {
+  const at = { plugin: 'owner', connection: 'c1', resourceKey: 'one' };
+  const key = JSON.stringify(['owner', 'c1', 'one', 'tier', 'web']);
+
+  it('draws an offer only where the host says yes, keeps it while the answer is not known, and follows the answer', async () => {
+    const { authority, drawn, at: go } = await rig([{ label: 'tier', equals: 'web' }]);
+    expect(servedNeeds(authority)).toEqual('');
+    go(at);
+    expect(servedNeeds(authority)).toEqual(key);
+    expect(drawn()).toEqual([]);
+
+    setServed(authority, key, null);
+    expect(drawn()).toEqual([]);
+    setServed(authority, key, true);
+    expect(drawn()).toEqual(['tested/pulse']);
+    setServed(authority, key, null);
+    expect(drawn()).toEqual(['tested/pulse']);
+    setServed(authority, key, false);
+    expect(drawn()).toEqual([]);
+
+    go({ ...at, resourceKey: 'two' });
+    expect(drawn()).toEqual([]);
+  });
+
+  it('asks once for two offers of the same test', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([source('tested', [{ label: 'tier' }]), source('other', [{ label: 'tier' }])]);
+    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: at });
+    expect(servedNeeds(authority)).toEqual(JSON.stringify(['owner', 'c1', 'one', 'tier', null]));
+  });
+});
+
 describe('what a connection serves', () => {
   it('draws an offer only where the answer is yes, and follows the catalog with the page open', async () => {
     const { authority, drawn } = await rig();

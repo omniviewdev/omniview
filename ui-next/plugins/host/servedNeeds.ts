@@ -1,4 +1,4 @@
-import { isPlacementOf, type Served } from '@omniviewdev/runtime/internal/extensions-v2';
+import { isPlacementOf, type Answered } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { Asking, ExtensionAuthority } from './extensionAuthority';
 import type { PreparedEdge } from './extensionContract';
 
@@ -28,8 +28,8 @@ export function servedNeeds(authority: ExtensionAuthority): string {
   return [...new Set(needs)].join('\n');
 }
 
-/** What the catalog of one needed connection says; nothing when the connection has no catalog now, which takes every answer of it. */
-export function setServed(authority: ExtensionAuthority, key: string, catalog: Served | undefined): void {
+/** What one needed answer is now: a connection's catalog, or yes or no of a label (`null`: not known); nothing when it is followed no longer, which takes what was held of it. */
+export function setServed(authority: ExtensionAuthority, key: string, catalog: Answered | undefined): void {
   const asking = authority.asking();
   const [, , , served, , reanswer] = asking;
   const before = served.get(key);
@@ -37,7 +37,7 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: S
     return;
   }
 
-  if (catalog) {
+  if (catalog !== undefined) {
     served.set(key, { catalog, held: before?.held ?? new WeakMap() });
   } else {
     served.delete(key);

@@ -262,7 +262,7 @@ func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 }
 
 // A `type` and a `serves` test are the window's to decide, as a test on a link is: they grant nothing, so a command that
-// asks first and has one resolves. A `label` test is answered by nothing yet.
+// asks first and has one resolves; so does a `label` test.
 func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 	selectors := []any{map[string]any{"provider": "kubernetes", "type": "core::v1::Pod"}}
 	entry, ok := extplace.Lookup(extplace.PlacementStatusBar)
@@ -273,7 +273,8 @@ func TestResolveExtensionCommandLeavesTypeAndServesToTheWindow(t *testing.T) {
 	}{
 		"serves": {condition: map[string]any{"serves": selectors}, resolves: true},
 		"type":   {condition: map[string]any{"type": selectors}, resolves: true},
-		"label":  {condition: map[string]any{"label": "app"}, resolves: false},
+		"label":        {condition: map[string]any{"label": "app"}, resolves: true},
+		"label equals": {condition: map[string]any{"label": "app", "equals": "web"}, resolves: true},
 	} {
 		t.Run("host point, "+name, func(t *testing.T) {
 			pm, request, _ := hostCommandPlugin(t, entry, nil, probe.condition)
