@@ -1,7 +1,8 @@
 import { Events } from '@wailsio/runtime';
-import type { QueryClient, QueryFilters } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { observeEventsLink } from '../../eventsReconnect';
-import type { Catalog, ResourceType } from '../../resource/v2/domain';
+import { CatalogType } from '../../resource/v2/client';
+import type { AccessRoute, Catalog, ResourceType } from '../../resource/v2/domain';
 
 /** The host's signal that the presentation hints of a connection's types changed. It carries no hint. */
 const PRESENTATION_EVENT = 'resource/catalog/presentation';
@@ -31,8 +32,8 @@ function withoutValueHints(type: ResourceType): ResourceType {
 }
 
 /** The catalogs a change is about. A catalog's key is (plugin, 'resource-v2', 'catalog', route, generation): see `catalogQueryKey`. */
-const catalogsOf = ({ pluginId, connectionId }: PresentationChange, onlyHeld = false): QueryFilters => ({
-  predicate: ({ queryKey, state }) => queryKey[1] === 'resource-v2' && queryKey[2] === 'catalog' && (!onlyHeld || state.data !== undefined)
+const catalogsOf = ({ pluginId, connectionId }: PresentationChange, onlyHeld = false) => ({
+  predicate: ({ queryKey, state }: Query) => queryKey[1] === 'resource-v2' && queryKey[2] === 'catalog' && (!onlyHeld || state.data !== undefined)
     && (!pluginId || (queryKey[0] === pluginId && (queryKey[3] as { connection?: string } | undefined)?.connection === connectionId)),
 });
 
@@ -44,14 +45,40 @@ const withoutHintsOf = (catalog: Catalog, only?: string): Catalog => ({
 const drop = (client: QueryClient, change: PresentationChange) =>
   client.setQueriesData<Catalog>(catalogsOf(change), (catalog) => catalog && withoutHintsOf(catalog, change.type));
 
+/** The last change of each type that a catalog was told of: an answer that was asked for before it is not taken. */
+const lastChanges = new WeakMap<Query, Map<string, PresentationChange>>();
+
+/** Reads the one type that changed into the catalog that holds the others, which says the same as reading them all again. */
+async function readType(client: QueryClient, query: Query, change: PresentationChange, type: string) {
+  let changes = lastChanges.get(query);
+  if (!changes) lastChanges.set(query, changes = new Map());
+  changes.set(type, change);
+  const admit = presentationAdmission(client);
+  const answer = await CatalogType(change.pluginId, query.queryKey[3] as AccessRoute, type).catch(() => undefined);
+  if (changes.get(type) !== change) return;
+  changes.delete(type);
+  const held = query.state.data as Catalog | undefined;
+  const read = answer?.types[0];
+  if (!held || !read || answer.revision !== held.revision) {
+    await client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    return;
+  }
+  client.setQueryData<Catalog>(query.queryKey, admit({ ...held, types: held.types.map((each) => each.type === type ? read : each) }));
+}
+
 async function apply(client: QueryClient, change: PresentationChange) {
-  const filters = catalogsOf(change);
-  if (change.withdrawn) drop(client, change);
+  const { type, withdrawn } = change;
+  if (withdrawn) drop(client, change);
+  // A catalog that is held, and is not being read, needs only the type that changed.
+  const oneType = new Set(type ? client.getQueryCache().findAll(catalogsOf(change, true)).filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated) : []);
+  const { predicate } = catalogsOf(change);
+  const whole = { predicate: (query: Query) => predicate(query) && !oneType.has(query) };
+  for (const query of client.getQueryCache().findAll(whole)) lastChanges.delete(query);
   // An answer that is on its way may have been made before the change: it is not taken, and the catalog is read again.
   // What a screen does with more to show is its own to decide.
-  await client.cancelQueries(filters);
-  if (change.withdrawn) drop(client, change);
-  await client.invalidateQueries(filters);
+  await client.cancelQueries(whole);
+  if (withdrawn) drop(client, change);
+  await Promise.all([client.invalidateQueries(whole), ...[...oneType].map(async (query) => readType(client, query, change, type!))]);
 }
 
 /** What the window knows of its events connection, which is what says whether an answer's hints can be kept. */

@@ -34,6 +34,15 @@ export function Catalog(pluginID: string, request: resourcev2$0.CatalogRequest):
     });
 }
 
+/**
+ * CatalogType is Catalog with no type but one, for a window that holds the others and was told that this one changed (EventCatalogPresentation). A type that the catalog does not have leaves none.
+ */
+export function CatalogType(pluginID: string, route: resourcev2$0.AccessRoute, typ: string): $CancellablePromise<$models.WindowCatalog> {
+    return $Call.ByID(122761568, pluginID, route, typ).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
 export function CheckConnection(pluginID: string, connectionID: string): $CancellablePromise<types$0.ConnectionStatus> {
     return $Call.ByID(1688967279, pluginID, connectionID).then(($result: any) => {
         return $$createType1($result);

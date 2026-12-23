@@ -2,10 +2,12 @@ package resource
 
 import (
 	"context"
+	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -70,6 +72,17 @@ func (s *ServiceWrapper) Catalog(ctx context.Context, pluginID string, request r
 		return none, err
 	}
 	return WindowCatalog{Catalog: catalog, WriteOnly: answer.writeOnly}, nil
+}
+
+// CatalogType is Catalog with no type but one, for a window that holds the others and was told that this one changed (EventCatalogPresentation). A type that the catalog does not have leaves none.
+func (s *ServiceWrapper) CatalogType(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) (WindowCatalog, error) {
+	served, err := s.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return served, err
+	}
+	served.Catalog = validatedTypeCatalog(served.Catalog, typ)
+	maps.DeleteFunc(served.WriteOnly, func(other string, _ resourcecatalog.WriteOnly) bool { return other != typ })
+	return served, nil
 }
 func (s *ServiceWrapper) ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error) {
 	return s.Ctrl.ResolveTarget(s.realmContext(ctx), pluginID, request)
