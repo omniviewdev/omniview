@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/querylex"
 	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
@@ -153,13 +154,20 @@ func parseText(text string) (parsedText, bool) {
 	}
 	text = strings.TrimSpace(text)
 	var name nameText
+	// keyedField is the field of the last key that was accepted, so that a label is resolved once.
+	var keyedField field
+	keyed := func(label string) bool {
+		var ok bool
+		keyedField, ok = qualifier(label)
+		return ok
+	}
 	for rest := text; rest != ""; {
-		atom, trailing, ok := cutQueryAtom(rest)
+		atom, trailing, ok := querylex.Next(rest, keyed, false)
 		if !ok {
 			return parsed, false
 		}
-		if atom.filter {
-			if !parsed.setFacet(atom.field, textfold.Fold(atom.value)) {
+		if atom.Key != "" {
+			if !parsed.setFacet(keyedField, textfold.Fold(atom.Value)) {
 				return parsed, false
 			}
 			name.afterFilter = true
@@ -173,15 +181,15 @@ func parseText(text string) (parsedText, bool) {
 	return parsed, true
 }
 
-func (p *parsedText) countName(atom queryAtom, first bool) {
-	if atom.quoted {
-		for range strings.FieldsSeq(atom.value) {
+func (p *parsedText) countName(atom querylex.Atom, first bool) {
+	if atom.Quoted {
+		for range strings.FieldsSeq(atom.Value) {
 			p.nameWords++
 		}
 		return
 	}
 	if first {
-		p.leading = atom.value
+		p.leading = atom.Value
 	}
 	p.nameWords++
 }
@@ -195,8 +203,8 @@ type nameText struct {
 	afterFilter bool
 }
 
-func (n *nameText) append(text string, start, end int, atom queryAtom) {
-	if !atom.quoted && !n.afterFilter && n.start != n.end {
+func (n *nameText) append(text string, start, end int, atom querylex.Atom) {
+	if !atom.Quoted && !n.afterFilter && n.start != n.end {
 		n.end = end
 		return
 	}
@@ -210,9 +218,9 @@ func (n *nameText) append(text string, start, end int, atom queryAtom) {
 	}
 	n.start, n.end = start, end
 	n.afterFilter = false
-	if atom.quoted {
+	if atom.Quoted {
 		n.start = end
-		n.quoted = atom.value
+		n.quoted = atom.Value
 	}
 }
 
@@ -232,72 +240,12 @@ func (n *nameText) finish(text string) string {
 	return n.prefix.String()
 }
 
-type queryAtom struct {
-	value  string
-	field  field
-	filter bool
-	quoted bool
-}
-
-func cutQueryAtom(text string) (queryAtom, string, bool) {
-	word, trailing := cutWord(text)
-	var atom queryAtom
-	atom.value = word
-	if label, value, hasColon := strings.Cut(word, ":"); hasColon {
-		if f, known := qualifier(label); known {
-			atom.value, atom.field, atom.filter = value, f, true
-			text = text[len(label)+1:]
-		}
-	}
-	atom.quoted = strings.HasPrefix(atom.value, `"`)
-	if !atom.quoted {
-		return atom, trailing, true
-	}
-	var ok bool
-	atom.value, trailing, ok = quoted(text)
-	return atom, trailing, ok
-}
-
 func (p *parsedText) setFacet(f field, value string) bool {
 	if value == "" || p.inline[f] != "" && p.inline[f] != value {
 		return false
 	}
 	p.inline[f] = value
 	return true
-}
-
-func cutWord(s string) (string, string) {
-	if n := strings.IndexFunc(s, unicode.IsSpace); n >= 0 {
-		return s[:n], s[n:]
-	}
-	return s, ""
-}
-
-func quoted(s string) (string, string, bool) {
-	var decoded strings.Builder
-	start := 1
-	for at := 1; at < len(s); at++ {
-		switch s[at] {
-		case '\\':
-			if at+1 < len(s) && (s[at+1] == '"' || s[at+1] == '\\') {
-				decoded.WriteString(s[start:at])
-				at++
-				decoded.WriteByte(s[at])
-				start = at + 1
-			}
-		case '"':
-			trailing := s[at+1:]
-			if r, _ := utf8.DecodeRuneInString(trailing); trailing != "" && !unicode.IsSpace(r) {
-				return "", "", false
-			}
-			if start == 1 {
-				return s[1:at], trailing, true
-			}
-			decoded.WriteString(s[start:at])
-			return decoded.String(), trailing, true
-		}
-	}
-	return "", "", false
 }
 
 func qualifier(label string) (field, bool) {
