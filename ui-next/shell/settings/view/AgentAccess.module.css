@@ -1,0 +1,42 @@
+@layer ov.shell {
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .connection {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+  }
+
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .id {
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+    font-family: var(--ov-font-code);
+    color: var(--ov-fg);
+  }
+
+  .gone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+}

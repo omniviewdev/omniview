@@ -10,6 +10,7 @@
 //   &values=<json>  settings that differ from their default, by id (`{"terminal.shellIntegration":false}`)        &stored=<json>  the secrets the host holds, by id (`{"telemetry.endpoint_header":true}`)
 //   &theme=<id>   the theme the document starts in        &request=<json>   the request the window case starts from (a host that was asked to show Settings, on a page)
 //   &plugins=installed  the inventory includes Acme Resources, with a writable plugin-scoped setting; otherwise no plugin is installed
+//   &agents=demo        the host declares the Agent access page, over five invented connections of which two were blocked under an earlier id, and a rule of a connection that is gone
 //   &plugins=views      Acme Resources contributes a custom editor and a custom page (plugins/fixture/src/entry-settings-views.tsx); &views=fail  its bundle does not load, so the standard rows stand in
 //
 // `window.__host` is the host in memory (its calls, its values, `change`, `listeners()`, `next`); `window.__hold()` makes the NEXT answer of the host wait for `window.__release()`, which is how the probe sees an open before and after
@@ -20,7 +21,8 @@ import { Button, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { createSettingsControl, Shell, type ShellRegistration } from '..';
 import { deferred, type Deferred } from '../core/fields/testing';
-import { category, fakeHost, fakeWindows, hostSnapshot, setting, withKeymap } from '../settings/model/testing';
+import { agentRow, category, fakeHost, fakeWindows, hostSnapshot, setting, withAgentAccess, withKeymap } from '../settings/model/testing';
+import type { AgentAccessClient, AgentAccessRow } from '../settings/model/agentAccess';
 import { memoryBindings, memoryHost } from '../chords/testing';
 import { provideKeymapBindings } from '../chords/windowBindings';
 import { platformOf } from '../core/chords';
@@ -127,7 +129,9 @@ if (HOST === 'held') {
 }
 
 /** Core snapshot faults must not replace a plugin's own scoped answer. */
-const base: SettingsClient = KEYMAP ? withKeymap(host.client) : host.client;
+const AGENTS = params.get('agents') === 'demo';
+const keyed: SettingsClient = KEYMAP ? withKeymap(host.client) : host.client;
+const base: SettingsClient = AGENTS ? withAgentAccess(keyed) : keyed;
 const client: SettingsClient = HOST === 'down' || HOST === 'empty' ? {
   ...base,
   snapshot: async (scope) => {
@@ -190,7 +194,25 @@ Reflect.set(window, '__control', control);
 
 // The views of plugins as this fixture loads them: the fixture plugin's own module, or a bundle that does not load.
 const views = createPluginViews({ load: async () => (params.get('views') === 'fail' ? Promise.reject(new Error('The bundle did not load.')) : fixtureViews), timeoutMs: 4000 });
-const slots = createHostSlots(views);
+// The policy for agents in memory: what the host says after two connections blocked in an earlier release took new ids.
+const clusters = ['production', 'staging', 'development', 'sandbox', 'tools'].map((name) => agentRow({
+  pluginID: 'acme', pluginName: 'Acme Resources', connectionID: `${name}-7f3a`, connectionName: name,
+  ...(name === 'production' || name === 'staging'
+    ? { access: 'blocked', effectiveAccess: false, blockedFrom: name, blockedFromClaimed: true }
+    : {}),
+}));
+let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true })];
+const agents: AgentAccessClient = {
+  list: async () => held,
+  setAccess: async (row, access) => {
+    held = held.map((other) => (other.connectionID === row.connectionID ? { ...other, access, blockedFrom: '', effectiveAccess: access !== 'blocked' } : other));
+  },
+  remove: async (row) => {
+    held = held.filter((other) => other.connectionID !== row.connectionID);
+  },
+  onChanged: () => () => undefined,
+};
+const slots = createHostSlots(views, agents);
 
 const root = createRoot(document.getElementById('root')!);
 const draw = (): void => {

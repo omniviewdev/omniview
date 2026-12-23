@@ -44,6 +44,7 @@ func pages() map[string]navPage {
 		"graphHistory":    {"", 60, "Resource History"},
 		"graph":           {"", 65, "Graph"},
 		"extensions":      {"", 70, "Extensions"},
+		"agentAccess":     {"", 75, "Agent access"},
 		"telemetry":       {"", 80, "Privacy & Diagnostics"},
 		"developer":       {"", 90, "Advanced"},
 	}

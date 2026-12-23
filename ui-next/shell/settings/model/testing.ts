@@ -1,3 +1,4 @@
+import type { AgentAccessRow } from './agentAccess';
 import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
 import type { HostCategory, HostCommit, HostOption, HostSetting, HostSettingType, HostSnapshot, HostValidation, SettingsChange, SettingsClient, SettingsPlugin, SettingsRequest, SettingsWindowClient } from './types';
@@ -144,6 +145,15 @@ export const KEYMAP = category('keymap', 'Keymap', '', 'LuKeyboard', [
   setting('bindings', 'text', 'Keyboard bindings', '', '{"version":2,"revision":0,"active":"omniview","schemes":[]}', { order: 1, editor: 'host:keymap' }),
 ], { order: 20 });
 
+/** One connection of an invented plugin as the host's policy list says it: open, with nothing saved about it. */
+export function agentRow(overrides: Partial<AgentAccessRow> = {}): AgentAccessRow {
+  return {
+    pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, preset: '', effectivePreset: 'read-only',
+    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false,
+    ...overrides,
+  };
+}
+
 /** The host's own categories, in the order the Go side lists them (`Definitions`). */
 export const HOST_CATEGORIES: readonly HostCategory[] = [GENERAL, APPEARANCE, TERMINAL, EDITOR, DEVELOPER, TELEMETRY];
 
@@ -154,6 +164,20 @@ export function withKeymap(client: SettingsClient): SettingsClient {
     snapshot: async (scope) => {
       const answer = await client.snapshot(scope);
       return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, keymap: KEYMAP } } : answer;
+    },
+  };
+}
+
+/** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', 'Which connections agents may use.', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+
+/** A host that declares the Agent access page. */
+export function withAgentAccess(client: SettingsClient): SettingsClient {
+  return {
+    ...client,
+    snapshot: async (scope) => {
+      const answer = await client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, agentAccess: AGENT_ACCESS } } : answer;
     },
   };
 }
