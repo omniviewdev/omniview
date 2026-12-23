@@ -221,7 +221,7 @@ describe('the agent server on the Agent access page', () => {
     expect(screen.getByText('A port is a number from 1024 to 65535.')).toBeInTheDocument();
     const reads = made.client.read.mock.calls.length;
     await enter('9600');
-    expect(screen.getByText('Port changed. Set up every client again, and rotate the token: a client that still uses the old port sends it there.')).toBeInTheDocument();
+    expect(screen.getByText('Port changed. Set up every client again, then rotate the token.')).toBeInTheDocument();
     expect(made.client.read.mock.calls.length).toBeGreaterThan(reads);
 
     await made.change({ ...OFF, enabled: true, error: 'Another program uses port 9590.' });

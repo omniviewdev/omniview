@@ -27,7 +27,8 @@ const LANE: Partial<Record<Control, Control>> = { token: 'copy', graph: 'tools' 
 
 const WAITING = 'Waiting for your answer.';
 const BAD_PORT = `A port is a number from ${MIN_PORT} to ${MAX_PORT}.`;
-const PORT_CHANGED = 'Port changed. Set up every client again, and rotate the token: a client that still uses the old port sends it there.';
+// One line of the row holds it: why to rotate is in the host's question.
+const PORT_CHANGED = 'Port changed. Set up every client again, then rotate the token.';
 
 const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label: string }> = [
   { kind: 'claude', label: 'Copy command' },
