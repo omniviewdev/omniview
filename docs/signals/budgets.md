@@ -523,12 +523,128 @@ done
 go test -count=1 "$sdk/pkg/signals/signalstest/minimal" # five times; the median of the reported times
 ```
 
+## Host delivery (S4)
+
+The signals path of the host, from the provider's send to the window, beside logs v2. The rows of logs v2 are in
+`backend/pkg/plugin/logsv2`, those of signals in `backend/pkg/signals/desktop` under the same names, and
+`scripts/signals/logs-compare.sh host-signals` runs both sides in one run, signals with its payloads inline and fetched
+(`SIGNALS_TRANSPORT=fetch`).
+
+**No time was recorded.** The machine was under load (load average 80 to 130) when the rows were written. Counts,
+bytes and allocations do not depend on it and are below: 2-CPU container `ci2-linux-arm64:latest` on Apple arm64,
+`GOMAXPROCS=2`, the code of commit `e1a456e3f3`, median of five runs of 100 iterations (`-benchtime 100x -count 5`), and of
+five runs of one scenario for the stalled window and idle rows. They are a local approximation, to be re-recorded on the
+CI runner class. No test asserts them.
+
+### Bytes and allocations
+
+A frame is 100 lines, or one line of 1 MiB. "Wire" is the bytes of what a window is given for a line: the event, and for
+a fetched payload the payload it reads.
+
+| Row | logs v2: B/op, allocs/op | signals inline | signals fetch |
+|-----|--------------------------|----------------|---------------|
+| `WindowAppend/plain-120B` | 28.5 KiB, 111 | 20.5 KiB, 13 | 20.5 KiB, 13 |
+| `WindowAppend/json-167B` | 33.2 KiB, 111 | 26.0 KiB, 13 | 25.1 KiB, 13 |
+| `WindowAppend/escapes-120B` | 28.5 KiB, 111 | 20.5 KiB, 13 | 19.9 KiB, 13 |
+| `WindowAppend/4KB` | 416 KiB, 111 | 433 KiB, 13 | 433 KiB, 13 |
+| `WindowAppend/1MiB` | 1.00 MiB, 3 | 1.02 MiB, 13 | 1.02 MiB, 13 |
+| `HostToWindow/windows=1/plain-120B` | 125 KiB, 121 | 81.9 KiB, 19 | 65.9 KiB, 23 |
+| `HostToWindow/windows=1/json-167B` | 179 KiB, 121 | 119 KiB, 19 | 87.1 KiB, 23 |
+| `HostToWindow/windows=1/escapes-120B` | 255 KiB, 121 | 157 KiB, 19 | 65.9 KiB, 23 |
+| `HostToWindow/windows=1/4KB` | 2.69 MiB, 125 | 2.62 MiB, 28 | 2.01 MiB, 31 |
+| `HostToWindow/windows=1/1MiB` | 6.14 MiB, 15 | 5.46 MiB, 23 | 4.23 MiB, 28 |
+| `HostToWindow/windows=3/plain-120B` | 247 KiB, 137 | 180 KiB, 34 | 98.7 KiB, 39 |
+| `HostToWindow/windows=3/json-167B` | 373 KiB, 137 | 268 KiB, 35 | 131 KiB, 39 |
+| `HostToWindow/windows=3/escapes-120B` | 545 KiB, 137 | 404 KiB, 35 | 98.7 KiB, 39 |
+| `HostToWindow/windows=3/4KB` | 5.14 MiB, 143 | **5.45 MiB** (+6%), 49 | 3.01 MiB, 50 |
+| `HostToWindow/windows=3/1MiB` | 12.3 MiB, 32 | 12.1 MiB, 43 | 6.44 MiB, 47 |
+
+| Wire bytes per line | logs v2 | signals inline | signals fetch |
+|---------------------|---------|----------------|---------------|
+| plain-120B | 193.8 | 147.1 | 144.6 |
+| json-167B | 288.8 | 242.1 | 207.6 |
+| escapes-120B | 433.8 | 348.1 | 146.6 |
+| 4KB | 4,170 | 4,123 | 4,121 |
+| 1MiB | 1,049,000 | 1,049,000 | 1,049,000 |
+
+The two `WindowAppend` rows are not the same work: signals writes the JSON of the lines there, and logs v2 does not.
+`B/op` is higher than logs v2's at p < 0.05 for `WindowAppend/4KB` (+4%) and `1MiB` (+2%), and inline
+`HostToWindow/windows=3/4KB` (+6%); allocations are higher for the 1 MiB rows (13 to 47 beside 3 to 32 per frame).
+
+### Stalled window and idle
+
+The window takes what it is sent and acknowledges nothing. Lines: 3,000 frames of 100 lines of 120 bytes. Events:
+30,000 frames of one new event each.
+
+| Row | logs v2 | signals inline | signals fetch |
+|-----|---------|----------------|---------------|
+| `StalledWindow`: unacknowledged payloads | 256 | 224 | 224 |
+| `StalledWindow`: waiting | 2 payloads | 100 rows | 100 rows |
+| `StalledWindow`: rows dropped of 300,000 | 278,000 | 277,600 | 277,600 |
+| `StalledWindow`: heap | 0.29 MiB | 0.02 MiB | 3.5 MiB (the held payloads) |
+| `StalledWindowEvents`: unacknowledged, waiting | none | 224, 2,607 rows | 224, 2,607 rows |
+| `StalledWindowEvents`: rows dropped of 30,001 | none | 27,170 | 27,170 |
+| `StalledWindowEvents`: heap | none | **10.5 MiB** | **10.4 MiB** |
+| `IdleSessions`: goroutines, timers per session | 1, 0 | 0, 0 | 0, 0 |
+| `IdleSessions`: heap per session | 1.3 KB | 2.0 KB | 1.8 KB |
+
+**One-event frames cost the most memory of what waits:** about 4 KB of heap for each waiting row, several times what the
+row is on the wire. It is bounded (the rows stop at 2,607 here), and it is the case to look at first if a stalled window
+is found to cost too much.
+
+### Not recorded
+
+Each row is **Not recorded: the machine was under load.** Run each in the container of "How the numbers were taken", one
+at a time, on a quiet machine, with `GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2` and, for the fetch transport,
+`SIGNALS_TRANSPORT=fetch` in the environment. `H` stands for `go test ./backend/pkg/signals/desktop -run '^$' -cpu 2 -benchmem`
+and `L` for `go test ./backend/pkg/plugin/logsv2 -run '^$' -cpu 2 -benchmem`; a row that compares runs both.
+
+| Row | Budget | Command |
+|-----|--------|---------|
+| Hub query, cache hit, window round trip | p95 at most 5 ms | `H -bench '^BenchmarkCachedQuery$' -benchtime 500ms -count 5` |
+| Frame to payload, time | no worse than logs v2 | `H -bench '^BenchmarkWindowAppend$' -benchtime 500ms -count 5` (and `L`) |
+| Host to window, one and three windows, time | no worse than logs v2 | `H -bench '^BenchmarkHostToWindow$' -benchtime 500ms -count 5` (and `L`) |
+| 4 KB and 1 MiB lines, host to window, against logs v2 (about 10% slower at `73b5376bc4`) | no worse than logs v2 | `H -bench '^BenchmarkHostToWindow$/^windows=[13]$/^(4KB\|1MiB)$' -benchtime 500ms -count 5` (and `L`) |
+| 4 KB and 1 MiB lines, throughput, against logs v2 | no worse than logs v2 | `H -bench '^BenchmarkThroughput$/^(4KB\|1MiB)$' -benchtime 500ms -count 5` (and `L`) |
+| Throughput of one session | no worse than logs v2 | `H -bench '^BenchmarkThroughput$' -benchtime 500ms -count 5` (and `L`) |
+| End to end at 1k, 10k, 50k lines/s, 1 and 20 sources | no dropped payload; no worse than logs v2 | `H -bench '^BenchmarkEndToEnd$' -benchtime 1x` (and `L`) |
+| One line every 500 ms | p95 at most 100 ms | `H -bench '^BenchmarkLowRate$' -benchtime 1x` (and `L`) |
+| Longest wait of the plugin at a stalled window | plugin never blocked | `H -bench '^BenchmarkStalledWindow' -benchtime 1x` (and `L`) |
+
+The whole comparison, with `benchstat` over the frame, window and throughput rows:
+
+```bash
+OUT=/path/to/results scripts/signals/logs-compare.sh host-signals
+```
+
+The plan's S4 line "throughput meets today's baseline" is **not met**: only a recorded row meets it. A row where signals
+is slower at p < 0.05 is to be named when the times are recorded.
+
+### Rows for the nightly run, host delivery
+
+For the same later change as below, after the pin holds these benchmarks. The inline rows only, as the script chooses
+the transport by the environment.
+
+```bash
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/signals/desktop <<'CASES'
+BenchmarkCachedQuery
+BenchmarkWindowAppend/plain-120B
+BenchmarkWindowAppend/4KB
+BenchmarkWindowAppend/1MiB
+BenchmarkHostToWindow/windows=1/plain-120B
+BenchmarkHostToWindow/windows=1/4KB
+BenchmarkHostToWindow/windows=1/1MiB
+BenchmarkHostToWindow/windows=3/plain-120B
+BenchmarkThroughput/plain-120B
+CASES
+```
+
 ## Rows that cannot be measured today
 
 | Plan row or suite row | Why |
 |-----------------------|-----|
 | Check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (binding, chart, events list, metrics view) does not exist yet. |
-| Hub query through the desktop adapter | The [hub](#hub-s3) is measured in process. The adapter is not built yet. |
+| Hub query through the desktop adapter | `BenchmarkCachedQuery` measures the host's side of it; [Host delivery (S4)](#host-delivery-s4) says why it is not recorded. |
 | Runtime ingest, kit, hidden and background windows, window taking, table scroll, logs view, window memory in logs | Need a browser. The container image has no Playwright browsers and S0 did not install them, so none was run. See "Browser rows". |
 | Multi-source ordering, catch-up and view changes | Window and kit behaviours; not built. |
 | k8s native metrics; the Kubernetes plugin's own Prometheus decoder | Live in the Kubernetes plugin repository, outside this change. |
