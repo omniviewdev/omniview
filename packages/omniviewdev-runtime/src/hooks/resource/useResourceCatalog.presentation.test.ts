@@ -135,7 +135,40 @@ describe('a signal about the presentation of a catalog', () => {
     await signal(later);
     await act(async () => early.resolve(only(hinted)));
 
+    // What the cache holds, which the answer writes as it arrives: a screen is told later, on the query client's own timer.
+    expect(client.getQueriesData<Catalog>({})[0]?.[1]?.types[0]?.presentation).toEqual(status);
     expect(screen.result.current.data?.[0]?.presentation).toEqual(status);
+  });
+
+  /** A screen on a catalog, and a read of one type of it that has not answered. */
+  const pendingTypeRead = async () => {
+    const early = Promise.withResolvers<unknown>();
+    native.catalog.mockResolvedValueOnce(answer(status)).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    native.type.mockReturnValueOnce(early.promise).mockReturnValue(Promise.withResolvers<unknown>().promise);
+    const screen = mount();
+    await waitFor(() => expect(screen.result.current.data?.[0]?.presentation).toEqual(status));
+    await signal({ type: 'widgets', withdrawn: false });
+    return { early, screen };
+  };
+
+  it('takes no answer for a type of a catalog that the cache has since let go', async () => {
+    const { early, screen } = await pendingTypeRead();
+    screen.unmount();
+    client.removeQueries();
+
+    await act(async () => early.resolve(only(hinted)));
+
+    expect(client.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it('ends the pending read of a type that is withdrawn before it waits for anything', async () => {
+    const { early } = await pendingTypeRead();
+    vi.spyOn(client, 'cancelQueries').mockReturnValueOnce(Promise.withResolvers<void>().promise);
+
+    await signal({ type: 'widgets', withdrawn: true });
+    await act(async () => early.resolve(only(hinted)));
+
+    expect(client.getQueriesData<Catalog>({})[0]?.[1]?.types[0]?.presentation).toEqual(status);
   });
 
   it('takes no value hint of a type whose answer arrives while the events connection is down', async () => {

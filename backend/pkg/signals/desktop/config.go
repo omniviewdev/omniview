@@ -291,7 +291,7 @@ func (s *Service) PreviewRecipe(ctx context.Context, request string) (*QueryAnsw
 			return admitted()
 		}
 	}
-	recipe := signals.Recipe{ID: in.Recipe.ID, Evaluator: in.Recipe.Evaluator, Expression: in.Recipe.Expression, Params: nil}
+	recipe := signals.Recipe{ID: in.Recipe.ID, Evaluator: in.Recipe.Evaluator, Expression: in.Recipe.Expression, Params: nil, Unit: ""}
 	for _, param := range in.Recipe.Params {
 		recipe.Params = append(recipe.Params, signals.RecipeParam{Name: param.Name, Value: param.Value})
 	}
