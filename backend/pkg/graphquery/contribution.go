@@ -99,8 +99,8 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 		kinds = append(kinds, request.Asks[i].Kinds...)
 	}
 	of := h.subjectKeys(subject)
-	rests := &answerSet{contributor: contributor, kinds: kinds, subject: of.self, entries: map[links.Resource]uint64{of.self: of.revision}, states: nil}
-	rests.states = h.statesOf(rests)
+	rests := &answerSet{kinds: kinds, subject: of.self, entries: map[links.Resource]uint64{of.self: of.revision}, states: nil}
+	rests.states = h.statesOf(contributor, rests)
 	err := h.present(ctx, principal, subject)
 	if ReadReasonOf(err) == ReadNotRecorded {
 		answer.Unrecorded = true
@@ -123,11 +123,10 @@ func (h *Hub) Contributed(ctx context.Context, principal, contributor invocation
 // answerSet is what of the index an answer was joined from: the entry of the subject, the entry of each far end that a key led to, and the states of the asked types and of the subject's. A
 // number of an entry that was not held is 0. Nothing else of the index matters to the answer.
 type answerSet struct {
-	contributor invocation.Principal
-	kinds       []string
-	subject     links.Resource
-	entries     map[links.Resource]uint64
-	states      []heldState
+	kinds   []string
+	subject links.Resource
+	entries map[links.Resource]uint64
+	states  []heldState
 }
 
 // heldState is what an answer read of the listing of a type.
@@ -138,11 +137,11 @@ type heldState struct {
 	dropped                 int
 }
 
-// statesOf reads the states that an answer set rests on.
-func (h *Hub) statesOf(set *answerSet) []heldState {
+// statesOf reads the states that an answer set of a contributor rests on.
+func (h *Hub) statesOf(contributor invocation.Principal, set *answerSet) []heldState {
 	var held []heldState
 	for _, one := range h.links.States(nil) {
-		asked := one.Plugin == set.contributor.Plugin() && slices.Contains(set.kinds, one.Type) && h.policy.Permits(set.contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
+		asked := one.Plugin == contributor.Plugin() && slices.Contains(set.kinds, one.Type) && h.policy.Permits(contributor, access.Key{Plugin: one.Plugin, Connection: one.Connection})
 		if asked || one.Plugin == set.subject.Plugin && one.Connection == set.subject.Connection && one.Type == set.subject.Type {
 			held = append(held, heldState{plugin: one.Plugin, connection: one.Connection, typ: one.Type, phase: one.Phase, whole: one.Whole, dropped: one.Dropped})
 		}
@@ -154,7 +153,7 @@ func (h *Hub) statesOf(set *answerSet) []heldState {
 }
 
 // Stands says whether every entry and state an answer was joined from is as it was. It reads the index alone, so that the caller can look last, after every check of the host.
-func (h *Hub) Stands(answer *Contribution) bool {
+func (h *Hub) Stands(contributor invocation.Principal, answer *Contribution) bool {
 	set := answer.rests
 	if set == nil {
 		return true
@@ -164,7 +163,7 @@ func (h *Hub) Stands(answer *Contribution) bool {
 			return false
 		}
 	}
-	return slices.Equal(set.states, h.statesOf(set))
+	return slices.Equal(set.states, h.statesOf(contributor, set))
 }
 
 // contributorKeys are the connections of the contributor's plugin that the index or the plan knows and that the contributor reads, each once.
@@ -322,38 +321,54 @@ type joinedEnd struct {
 // joinEnds joins the keys of the subject with the index, and keeps the resources that wanted accepts, with every rule that joins each. A join is made of the entry of the far end as it was
 // read, and the entry is put into the set the answer rests on. Nothing is bounded here.
 func (h *Hub) joinEnds(of *subjectKeys, rules []graphhistory.KeyLinkRule, wanted func(links.Resource) bool, rests *answerSet) map[links.Resource]*joinedEnd {
-	ends := make(map[links.Resource]*joinedEnd)
-	read := make(map[links.Resource]links.Entry)
+	join := endJoin{hub: h, of: of, rests: rests, read: make(map[links.Resource]links.Entry), ends: make(map[links.Resource]*joinedEnd)}
 	var hits []links.Hit
 	for _, key := range of.keys {
 		for i := range rules {
-			rule := &rules[i]
-			as, relationship, joins := joinsAs(rule, key)
+			as, relationship, joins := joinsAs(&rules[i], key)
 			if !joins {
 				continue
 			}
 			hits = h.links.Lookup(key.Digest, hits[:0])
 			for _, hit := range hits {
-				if hit.Relationship != relationship || hit.Resource == of.self || !wanted(hit.Resource) {
-					continue
+				if hit.Relationship == relationship && hit.Resource != of.self && wanted(hit.Resource) {
+					join.take(hit.Resource, relationship, keyedBy{rule: &rules[i], key: key, as: as})
 				}
-				entry, known := read[hit.Resource]
-				if !known {
-					entry, _ = h.links.Entry(hit.Resource, nil)
-					read[hit.Resource], rests.entries[hit.Resource] = entry, entry.Revision
-				}
-				carried := slices.ContainsFunc(entry.Keys, func(one links.Key) bool { return one.Digest == key.Digest && one.Relationship == relationship })
-				if !carried || rule.Join == graphhistory.JoinPair && !sharesHeld(of.keys, entry.Keys, rule.With) {
-					continue
-				}
-				if ends[hit.Resource] == nil {
-					ends[hit.Resource] = &joinedEnd{incarnation: entry.Incarnation, by: nil}
-				}
-				ends[hit.Resource].by = append(ends[hit.Resource].by, keyedBy{rule: rule, key: key, as: as})
 			}
 		}
 	}
-	return ends
+	return join.ends
+}
+
+// endJoin gathers the ends of one join, reading the entry of each far end once.
+type endJoin struct {
+	hub   *Hub
+	of    *subjectKeys
+	rests *answerSet
+	read  map[links.Resource]links.Entry
+	ends  map[links.Resource]*joinedEnd
+}
+
+// take keeps a far end that a key led to by a rule, if its entry carries what the rule joins.
+func (j *endJoin) take(far links.Resource, relationship string, by keyedBy) {
+	entry, known := j.read[far]
+	if !known {
+		entry, _ = j.hub.links.Entry(far, nil)
+		j.read[far], j.rests.entries[far] = entry, entry.Revision
+	}
+	if !carriesJoin(j.of, by.rule, by.key.Digest, relationship, &entry) {
+		return
+	}
+	if j.ends[far] == nil {
+		j.ends[far] = &joinedEnd{incarnation: entry.Incarnation, by: nil}
+	}
+	j.ends[far].by = append(j.ends[far].by, by)
+}
+
+// carriesJoin says whether the entry of a far end carries what a key of the subject joins it by: the value under the relationship, and for a rule of two kinds one of the second.
+func carriesJoin(of *subjectKeys, rule *graphhistory.KeyLinkRule, digest links.Digest, relationship string, entry *links.Entry) bool {
+	carried := slices.ContainsFunc(entry.Keys, func(one links.Key) bool { return one.Digest == digest && one.Relationship == relationship })
+	return carried && (rule.Join != graphhistory.JoinPair || sharesHeld(of.keys, entry.Keys, rule.With))
 }
 
 // joinsAs says what a key of the subject is to a rule, and under which relationship the far ends it joins carry the value.
@@ -509,11 +524,9 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 			out.catalog[waited.Type] = true
 		}
 	}
-	for _, key := range own {
-		for _, kind := range kinds {
-			if ends.reach.Observes(key, kind) {
-				out.catalog[kind] = true
-			}
+	for _, kind := range kinds {
+		if slices.ContainsFunc(own, func(key access.Key) bool { return ends.reach.Observes(key, kind) }) {
+			out.catalog[kind] = true
 		}
 	}
 	out.known = out.known && len(out.unplanned) == 0

@@ -153,7 +153,8 @@ func TestAnAnswerStandsOnlyWhileWhatItRestsOnIsTheSame(t *testing.T) {
 
 		one.change(w)
 
-		assert.Equal(t, one.stands, w.hub.Stands(&got), "a change of %s", name)
+		contributor := invocation.ForPluginUI("aws", invocation.ForWindow(nil, "", nil).Principal()).Principal()
+		assert.Equal(t, one.stands, w.hub.Stands(contributor, &got), "a change of %s", name)
 	}
 }
 
