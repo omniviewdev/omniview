@@ -133,7 +133,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
 	cfg.Enabled = true
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	write := pluginDescriptor("custom", sdkaction.ScopePlugin)
 	write.Effect = sdkaction.EffectWrite
 	write.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{"input": {Type: sdkaction.SchemaString}})
@@ -164,7 +164,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 		},
 		end: endCall,
 		revoke: func() {
-			cfg.Global.Preset = PresetNone
+			cfg.Global.Preset = actions.PresetNone
 			a.UpdatePolicy(cfg)
 		},
 		foreign: map[string]func() string{
@@ -226,7 +226,7 @@ func openSettingsRig(t *testing.T, person *relayApprover) relayRig {
 		return relay.configRevision
 	}
 	started := revision()
-	details := map[string]string{settingsScopeKey: Scope{}.String(), settingsBeforeKey: string(PresetReadOnly), settingsAfterKey: string(PresetAll)}
+	details := map[string]string{settingsScopeKey: Scope{}.String(), settingsBeforeKey: string(actions.PresetReadOnly), settingsAfterKey: string(actions.PresetAll)}
 	arguments, err := json.Marshal(details)
 	require.NoError(t, err)
 	run := func(ctx context.Context) string { return relayOutcome(service.ApplyPreset(ctx, Scope{}, PresetAll)) }

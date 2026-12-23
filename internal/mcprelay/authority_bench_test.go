@@ -39,7 +39,7 @@ func benchmarkAuthorizeAgent(b *testing.B) {
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
 	cfg.Enabled = true
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdatePolicy(cfg)
 	a.UpdateCatalog([]ToolInfo{tool})

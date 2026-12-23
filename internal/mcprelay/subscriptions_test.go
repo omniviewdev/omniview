@@ -1635,7 +1635,7 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 	require.True(t, first.call.Sees(fixturePlugin, connection), "the connection is allowed")
 	f.quiet(t, c)
 
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, actions.AccessBlocked))
 	first.wait(t) // Its bound read no longer says what the policy says: the subscription is admitted again, and its provider refuses.
 	f.relay.subs.attempts.Wait()
 	first.updated()

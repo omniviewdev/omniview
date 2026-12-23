@@ -113,7 +113,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			InputSchema: map[string]any{
 				actions.SchemaKeyType:                 actions.SchemaTypeObject,
 				actions.SchemaKeyProperties:           properties,
-				actions.SchemaKeyRequired:             []string{connectionIDArg, groupOperationArg, "arguments"},
+				actions.SchemaKeyRequired:             []string{actions.MCPConnectionID, groupOperationArg, "arguments"},
 				actions.SchemaKeyOneOf:                alternatives,
 				actions.SchemaKeyAdditionalProperties: false,
 			},
@@ -212,7 +212,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 	if err := json.Unmarshal(request.Arguments, &original); err != nil || original == nil {
 		return ToolInfo{}, nil, errors.New("arguments must be an object")
 	}
-	if _, exists := original[connectionIDArg]; exists {
+	if _, exists := original[actions.MCPConnectionID]; exists {
 		return ToolInfo{}, nil, errors.New("arguments must not contain connection_id")
 	}
 	if op.routeLane && op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
@@ -269,7 +269,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 			}
 		}
 	}
-	args[connectionIDArg] = connectionID
+	args[actions.MCPConnectionID] = connectionID
 	schemaJSON, err := json.Marshal(selected.InputSchema)
 	if err != nil {
 		return ToolInfo{}, nil, err

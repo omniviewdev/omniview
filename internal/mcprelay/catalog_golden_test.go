@@ -27,7 +27,7 @@ func goldenHarness(t *testing.T) *harness {
 	declared := hubDeclared()
 	taken := pluginAction("resource_read", sdkaction.ScopeConnection, "")
 	reserved := pluginAction("reserved", sdkaction.ScopeConnection, "")
-	reserved.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{connectionIDArg: {Type: sdkaction.SchemaString}})
+	reserved.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{actions.MCPConnectionID: {Type: sdkaction.SchemaString}})
 	declared["widgets"] = append(declared["widgets"], reserved, pluginAction("Bad-ID", sdkaction.ScopePlugin, ""))
 	declared["kubernetes"] = slices.Concat(fixtureActions()["kubernetes"], []sdkaction.Descriptor{taken})
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}}}
@@ -42,7 +42,7 @@ func goldenHarness(t *testing.T) *harness {
 		}
 	})
 	h.relay.mu.Lock()
-	h.relay.cfg.Global.Preset = PresetAll
+	h.relay.cfg.Global.Preset = actions.PresetAll
 	h.relay.mu.Unlock()
 	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "c1"})
 	rediscover(h.relay)

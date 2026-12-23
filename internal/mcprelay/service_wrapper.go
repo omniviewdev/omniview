@@ -287,9 +287,9 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 		if !enabled || before.Enabled {
 			return settingsWithoutConfirmation(nil)
 		}
-		defaultAccess := AccessAllowed
+		defaultAccess := actions.AccessAllowed
 		if next.BlockConnectionsByDefault {
-			defaultAccess = AccessBlocked
+			defaultAccess = actions.AccessBlocked
 		}
 		return settingsConfirmation("enable", "Enable MCP relay",
 			"Clients with the relay credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
@@ -362,7 +362,7 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 		return settingsConfirmation("connection-default", "Allow connections by default",
 			"Clients may use current and future connections that inherit the default. Explicitly blocked connections stay blocked.",
 			"Allow by default", globalPolicyScope(), map[string]string{
-				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: AccessBlocked, settingsAfterKey: AccessAllowed,
+				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: actions.AccessBlocked, settingsAfterKey: actions.AccessAllowed,
 			}), nil
 	})
 	if err == nil {
@@ -662,8 +662,8 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 			return settingsWithoutConfirmation(setErr)
 		}
 		old := before.scopedPolicy(scope).Access
-		grant := level == AccessAllowed && old != AccessAllowed
-		unblock := old == AccessBlocked && level == AccessInherit
+		grant := level == actions.AccessAllowed && old != actions.AccessAllowed
+		unblock := old == actions.AccessBlocked && level == actions.AccessInherit
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
@@ -697,9 +697,9 @@ func (s *ServiceWrapper) ListPresets() []PresetView {
 		}
 	}
 	out := []PresetView{
-		{Name: PresetAll, BuiltIn: true, ToolCount: okTools},
-		{Name: PresetReadOnly, BuiltIn: true, ToolCount: readOnly},
-		{Name: PresetNone, BuiltIn: true, ToolCount: 0},
+		{Name: actions.PresetAll, BuiltIn: true, ToolCount: okTools},
+		{Name: actions.PresetReadOnly, BuiltIn: true, ToolCount: readOnly},
+		{Name: actions.PresetNone, BuiltIn: true, ToolCount: 0},
 	}
 	names := make([]string, 0, len(r.cfg.UserPresets))
 	for name := range r.cfg.UserPresets {
@@ -891,7 +891,7 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.EnabledSource = "graph-reads-off"
 	case !scope.global() && !cfg.connectionAllowed(scope):
 		view.EnabledSource = "connection-blocked"
-		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == AccessInherit && cfg.ConnectionAccess(scope.OwnerID, scope.ConnectionID) {
+		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == actions.AccessInherit && cfg.ConnectionAccess(scope.OwnerID, scope.ConnectionID) {
 			view.EnabledSource = "connection-not-allowed"
 		}
 	case view.OverrideEnabled != nil:

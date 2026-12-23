@@ -42,7 +42,7 @@ func TestNamesOnTheWireOfTheFixtureEstateAreStable(t *testing.T) {
 	f := newProvidersFixture(t, func(o *Options) {
 		o.Connections = &hubFake{declared: plugins, fakeConnections: &fakeConnections{connections: connections}}
 	})
-	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, actions.PresetAll))
 	var resources []ResourceSpec
 	prompts := []PromptSpec{hostPromptSpec("triage"), hostPromptSpec("summarize_all")}
 	for id := range plugins {

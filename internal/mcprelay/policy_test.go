@@ -125,8 +125,8 @@ func TestValidateRejectsBadValues(t *testing.T) {
 
 func TestConnectionPolicyLayering(t *testing.T) {
 	cfg := DefaultConfig("tok")
-	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetReadOnly))
-	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "test"}, PresetAll))
+	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetReadOnly))
+	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "test"}, actions.PresetAll))
 
 	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", deleteTool))
 	require.True(t, cfg.ConnectionEnabled("kubernetes", "test", deleteTool))
@@ -150,7 +150,7 @@ func TestConnectionPolicyLayering(t *testing.T) {
 
 	// Applying a preset clears Enabled overrides but keeps Confirm overrides.
 	require.NoError(t, cfg.SetToolOverride(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, deleteTool.MCPName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
-	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetReadOnly))
+	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetReadOnly))
 	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", deleteTool))
 	retained := cfg.Connections["kubernetes"]["prod"].ToolOverrides[deleteTool.MCPName]
 	require.Nil(t, retained.Enabled)
@@ -173,17 +173,17 @@ func TestConnectionAccess(t *testing.T) {
 	require.False(t, cfg.ConnectionAccess("kubernetes", "prod"))
 	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", listTool))
 
-	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, AccessAllowed))
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.AccessAllowed))
 	require.True(t, cfg.ConnectionAccess("kubernetes", "prod"))
 	require.True(t, cfg.ConnectionEnabled("kubernetes", "prod", listTool))
 
-	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, AccessBlocked))
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.AccessBlocked))
 	cfg.BlockConnectionsByDefault = false
 	require.False(t, cfg.ConnectionAccess("kubernetes", "prod"))
 	require.NoError(t, cfg.SetToolOverride(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, listTool.MCPName, ToolOverride{Enabled: new(true)}))
 	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", listTool), "an override cannot unblock a connection")
 	require.ErrorContains(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, "maybe"), "access")
-	require.ErrorContains(t, cfg.SetConnectionAccess(Scope{PluginID: "", ConnectionID: "prod"}, AccessAllowed), "scope needs")
+	require.ErrorContains(t, cfg.SetConnectionAccess(Scope{PluginID: "", ConnectionID: "prod"}, actions.AccessAllowed), "scope needs")
 }
 
 func TestPluginSwitchAndConfirmDefaults(t *testing.T) {
@@ -224,7 +224,7 @@ func TestUserPresets(t *testing.T) {
 
 	require.ErrorContains(t, cfg.DeleteUserPreset("Ops set"), "in use by global")
 	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "test"}, "Ops set"))
-	require.NoError(t, cfg.ApplyPreset(Scope{}, PresetAll))
+	require.NoError(t, cfg.ApplyPreset(Scope{}, actions.PresetAll))
 	require.ErrorContains(t, cfg.DeleteUserPreset("Ops set"), "in use by kubernetes/test")
 	require.NoError(t, cfg.ApplyPreset(Scope{PluginID: "kubernetes", ConnectionID: "test"}, ""))
 	require.NoError(t, cfg.DeleteUserPreset("Ops set"))
@@ -244,7 +244,7 @@ func TestListedResourceToolRequiresItsBoundRoute(t *testing.T) {
 	require.True(t, cfg.Listed(tool, []string{"staging", "prod"}))
 	require.False(t, cfg.Listed(tool, []string{"staging"}))
 
-	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, AccessBlocked))
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.AccessBlocked))
 	require.False(t, cfg.Listed(tool, []string{"staging", "prod"}))
 }
 

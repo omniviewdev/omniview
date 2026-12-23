@@ -17,7 +17,7 @@ import (
 
 func TestBorrowedPolicyAndToolViewsUseConsumerScope(t *testing.T) {
 	cfg := DefaultConfig("test-token")
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "flux_status", PluginID: "flux", PluginName: "Flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
 	connections := &fakeConnections{plugins: []string{"flux", "kubernetes"}, connections: map[string][]sdktypes.Connection{}, stateErr: errors.New("unrelated readiness must not be probed")}
 	relay := &Relay{cfg: cfg, catalog: []ToolInfo{tool}, connections: connections, registered: map[string]bool{"flux_status": true}}
@@ -49,7 +49,7 @@ func TestBorrowedPolicyAndToolViewsUseConsumerScope(t *testing.T) {
 
 func TestUnavailableBorrowedOwnerDoesNotBreakOtherSettings(t *testing.T) {
 	cfg := DefaultConfig("test-token")
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	catalog := []ToolInfo{
 		{MCPName: "flux_status", PluginID: "flux", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK},
 		{MCPName: "other_status", PluginID: "other", Scope: ScopeConnection, Status: StatusOK},
@@ -110,7 +110,7 @@ func borrowedActionSession(t *testing.T, started bool) *mcp.ClientSession {
 		return []sdktypes.Connection{{ID: "lent", Name: "Lent"}}, nil
 	}
 	h.relay.mu.Lock()
-	h.relay.cfg.Global.Preset = PresetAll
+	h.relay.cfg.Global.Preset = actions.PresetAll
 	h.relay.mu.Unlock()
 	allowBorrowedDirectly(t, h.relay, Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "lent"})
 	rediscover(h.relay)
@@ -123,7 +123,7 @@ func allowBorrowedDirectly(t *testing.T, relay *Relay, scope Scope) {
 	t.Helper()
 	relay.mu.Lock()
 	defer relay.mu.Unlock()
-	require.NoError(t, relay.cfg.SetConnectionAccess(scope, AccessAllowed))
+	require.NoError(t, relay.cfg.SetConnectionAccess(scope, actions.AccessAllowed))
 	relay.configRevision++
 	relay.authority.UpdatePolicy(relay.cfg)
 }
@@ -131,6 +131,6 @@ func allowBorrowedDirectly(t *testing.T, relay *Relay, scope Scope) {
 // allowBorrowedInAuthority is allowBorrowedDirectly for an authority fixture.
 func allowBorrowedInAuthority(t *testing.T, a *Authority, cfg Config, scope Scope) {
 	t.Helper()
-	require.NoError(t, cfg.SetConnectionAccess(scope, AccessAllowed))
+	require.NoError(t, cfg.SetConnectionAccess(scope, actions.AccessAllowed))
 	a.UpdatePolicy(cfg)
 }

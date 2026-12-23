@@ -189,7 +189,7 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeActionTools(t *testing.T) {
 	h.hub.declared["bad/name"] = []sdkaction.Descriptor{pluginAction("read", sdkaction.ScopePlugin, "")}
 	h.hub.mu.Unlock()
 	// The person allows every tool, so that what keeps the tools below off the wire is what the relay made of them and not the default preset.
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	rediscover(h.relay)
 
 	// What the relay made of each: a refused name and refused schemas keep their statuses, the action that takes the built-in's name is the one in conflict.
@@ -237,7 +237,7 @@ func TestActionToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T)
 	h.hub.mu.Lock()
 	h.hub.declared["kubernetes"] = append([]sdkaction.Descriptor{base}, excluded...)
 	h.hub.mu.Unlock()
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	h.relay.resync()
 
 	session := h.connect(t, nil)
