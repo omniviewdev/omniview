@@ -159,7 +159,7 @@ func run(ctx context.Context) (resultErr error) {
 		}
 		cmd.Env = append(cmd.Env, entry)
 	}
-	cmd.Env = append(cmd.Env, devcompose.RootEnvironment+"="+*host, "OV_K8S_PLUGIN_DIST="+assets, "OV_K8S_PLUGIN_METADATA="+filepath.Join(plugin, "plugin.json"), "KUBERNETES_SOURCE="+plugin)
+	cmd.Env = append(cmd.Env, devcompose.RootEnvironment+"="+*host, "OV_K8S_PLUGIN_DIST="+assets, "OV_K8S_PLUGIN_METADATA="+filepath.Join(plugin, "plugin.yaml"), "KUBERNETES_SOURCE="+plugin)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return devworkspace.RunRepositoryCommand(ctx, cmd, devsession.ProcessOwner{
 		WorkspaceID: workspace.Manifest.WorkspaceID,
