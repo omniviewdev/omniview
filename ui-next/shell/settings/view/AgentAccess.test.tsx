@@ -466,7 +466,7 @@ describe('Agent access', () => {
   it('says that there is nothing to set where no connection is listed', async () => {
     await page([]);
 
-    expect(screen.getByText('No connections yet.')).toBeInTheDocument();
+    expect(screen.getByText('There are no connections yet.')).toBeInTheDocument();
   });
 
   it('says that the connections could not be read, and reads them again on request', async () => {

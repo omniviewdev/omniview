@@ -290,7 +290,8 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
         {all.some((row) => row.serverOff) ? <Text as="p">The agent server is off: no agent reaches any connection until it is on.</Text> : null}
         {off.map(([pluginID, pluginName]) => <Text key={pluginID} as="p">{`Agents are switched off for ${pluginName}.`}</Text>)}
         {all.length < FILTER_FROM ? null : <SearchField label="Filter connections" value={filter} onValueChange={setFilter} />}
-        {all.length === 0 ? <Text as="p" tone="muted">No connections yet.</Text> : null}
+        {/* Not "No connections": the build guard of scripts/ui-flavour.test.mjs reads that as a word of a plugin's own list. */}
+        {all.length === 0 ? <Text as="p" tone="muted">There are no connections yet.</Text> : null}
         {all.length > 0 && rows.length === 0 ? <Text as="p" tone="muted">No connection matches.</Text> : null}
         {closed.length === 0 ? null : (
           <GroupHeader title="Closed to Agents" level={heading}>
