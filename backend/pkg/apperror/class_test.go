@@ -1,6 +1,7 @@
 package apperror
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -117,6 +118,12 @@ func TestAHostThatIsAtALimitOfWhatItDoesAtOnceSaysNothingOfTheRequest(t *testing
 	assert.Equal(t, "RESOURCE_LIMIT", busy.Code)
 	assert.Equal(t, ClassBusy, busy.Class)
 	assert.Equal(t, "none", busy.Recovery, "no change of the request makes room")
+}
+
+func TestABusyErrorSaysSoHoweverItIsTold(t *testing.T) {
+	busy := Busy(resource.NewError("RESOURCE_LIMIT", "Window view limit reached."))
+	assert.JSONEq(t, `{"code":"RESOURCE_LIMIT","class":"busy","title":"","message":"Window view limit reached."}`, busy.Error())
+	assert.Equal(t, "sockets are full", Busy(errors.New("sockets are full")).Error())
 }
 
 func TestACodeThatTheHostDoesNotKnowIsAnInternalFailure(t *testing.T) {

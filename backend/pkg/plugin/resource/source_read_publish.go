@@ -198,9 +198,12 @@ func (x *sourceReadSnapshot) preserveLocked(key string, old sourceReadMember) {
 	}
 	ledger := &x.interest.reads().metadata
 	bytes := sourceReadPreimageOverhead + len(key)
-	if len(x.undo) >= maxSourceReadPreimages || bytes+old.member.size > maxSourceReadPreimageBytes-x.undoBytes ||
-		!ledger.reserveLimit(bytes, maxSourceReadMetadataBytes) {
+	if len(x.undo) >= maxSourceReadPreimages || bytes+old.member.size > maxSourceReadPreimageBytes-x.undoBytes {
 		x.end = errSourceReadLimit
+	} else if !ledger.reserveLimit(bytes, maxSourceReadMetadataBytes) {
+		x.end = apperror.Busy(errSourceReadLimit)
+	}
+	if x.end != nil {
 		x.releasePreimagesLocked()
 		return
 	}

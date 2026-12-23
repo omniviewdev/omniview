@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -208,6 +209,9 @@ func (c *call) liveWords(ctx context.Context, err error) error {
 	reason := ReadReasonOf(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return reason.Wrap(context.DeadlineExceeded)
+	}
+	if apperror.IsBusy(err) {
+		return ReadBusy.Wrap(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "The host is reading too much of the live graph to take another read now.")))
 	}
 	var classified *resourcev2.ResourceOperationError
 	if errors.As(err, &classified) && classified != nil {

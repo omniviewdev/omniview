@@ -1021,6 +1021,10 @@ func (u *graphUpstream) record(encoded graphEncoded, err error, first bool, walk
 		u.pic.admission = &graphAdmission{up: u, far: encoded.answer.far, notice: encoded.answer.notice, badges: encoded.answer.badges}
 	}
 	u.setStateLocked(changed)
+	if err != nil && asked {
+		// The reader that asked waits for what came of it, though it is what it was told before.
+		u.pic.stateVersion++
+	}
 	views := u.viewListLocked()
 	u.mu.Unlock()
 	for _, v := range views {

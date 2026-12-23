@@ -425,9 +425,9 @@ func rowIDs(t *testing.T, events *recordingEmitter, topic string) []string {
 // A caller of another audience never reads a session, a view of another principal is never open to a caller, and a connection hidden from a caller stays hidden when
 // another principal of its audience reads it.
 //
-// The last two columns are for the linger of a session and for the delivery of events to the window that owns a view. "after the holder left": the holder reads, leaves, and the
-// caller then opens the view of the same target, so that it meets a session that has no reader; the linger lets it join the session of its audience and read what the session holds,
-// where it opened a session of its own before, and no caller reads the rows of a session that its principal is not admitted to. "events of its views told to": which windows are told
+// The last two columns are for a session with no reader and for the delivery of events to the window that owns a view. "after the holder left": the holder reads, leaves, and the
+// caller then opens the view of the same target. A session with no reader stays for a person or a plugin, so the caller joins the session of its audience and reads what it holds,
+// where it opened a session of its own before; an agent's goes with its last call, whose authority it reads under. No caller reads the rows of a session that its principal is not admitted to. "events of its views told to": which windows are told
 // the events of the caller's view, with a window of its own for the caller and for the holder; before, every event of a view went to a topic that every listener of the event bus
 // hears. The "before" of these two columns was observed: the cells were run against the code of main at the commit this change is built on (c87910bfd), with this harness but for the
 // windows (main has none: the events of a view were emitted on the host's emitter, under the topic of the view). Every cell but the automation's, which main refused too, gave the
@@ -477,7 +477,7 @@ host       | after the holder left      | own(window)                      | sha
 window     | after the holder left      | own(window)                      | shared(window)
 plugin-ui  | after the holder left      | own(plugin)                      | shared(plugin)
 plugin     | after the holder left      | own(plugin)                      | shared(plugin)
-agent      | after the holder left      | own(agent)                       | shared(agent)
+agent      | after the holder left      | own(agent)                       | own(agent)
 automation | after the holder left      | refused                          | refused
 host       | events of its views told to | other windows too               | its own window only
 window     | events of its views told to | other windows too               | its own window only

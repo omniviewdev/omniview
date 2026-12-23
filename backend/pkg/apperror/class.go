@@ -1,6 +1,11 @@
 package apperror
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
 
 // Class says what a failure of the data plane asks of whoever meets it. It is for deciding what to do next, where the code says what happened: every code has one class, in the one
 // table below, and the runtime decides by the class whether it asks again and what it tells the person.
@@ -80,6 +85,24 @@ func ClassOf(code string) Class {
 type busyError struct{ error }
 
 func (e busyError) Unwrap() error { return e.error }
+
+// Error is the envelope that a page reads of the failure, with its class: a busy error that is told as it is, and not through [ForResource], says that it is one.
+func (e busyError) Error() string {
+	var failure *resource.ResourceOperationError
+	if !errors.As(e.error, &failure) {
+		return e.error.Error()
+	}
+	encoded, err := json.Marshal(struct {
+		Code    string `json:"code"`
+		Class   Class  `json:"class"`
+		Title   string `json:"title"`
+		Message string `json:"message"`
+	}{failure.Code, ClassBusy, failure.Title, failure.Message})
+	if err != nil {
+		return e.error.Error()
+	}
+	return string(encoded)
+}
 
 // Busy marks the refusal of a host that is at a limit of what it does at once, whoever asks: the same code as a request that is too large, and another class.
 func Busy(err error) error { return busyError{err} }

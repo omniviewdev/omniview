@@ -117,10 +117,10 @@ type sourceCoordinator struct {
 	interests           map[string]*sourceInterest
 	viewInterests       map[string]*sourceInterest
 	connectionInterests map[string]*sourceInterest
-	// What a window reads and what the host reads for itself (the graph, the counts, the checks) have an allowance each, so that neither can use up the other's.
-	windowReads, hostReads sourceReads
-	readRouteMu            sync.Mutex
-	readRoutes             map[catalogAdmission]*sourceReadRoute
+	// What the pages read and what is read in the background (the graph, the checks, plugins and agents) have an allowance each, so that neither can use up the other's.
+	pageReads, backgroundReads sourceReads
+	readRouteMu                sync.Mutex
+	readRoutes                 map[catalogAdmission]*sourceReadRoute
 	// delivery tells each window the events of its views (viewdata.Delivery).
 	delivery *viewdata.Delivery
 	now      func() time.Time
@@ -492,7 +492,7 @@ func (sc *sourceCoordinator) acquireInterestFor(ctx context.Context, pluginID st
 	}
 	target = sourceInterestTarget(target)
 	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
-	interest := &sourceInterest{id: uuid.NewString(), viewKey: viewKey, owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil, unconditional: sc.ctrl.boundary.Unconditional(ctx)}
+	interest := &sourceInterest{id: uuid.NewString(), viewKey: viewKey, owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, background: request.Principal().Kind() != invocation.KindWindow || ctx.Value(backgroundInterestKey{}) != nil, ctx: ctx, operation: request.Operation(), target: target, demand: ctx.Value(demandInterestKey{}) != nil, unconditional: sc.ctrl.boundary.Unconditional(ctx)}
 	interest.joinPolicy = policy
 	if object != nil && interest.window {
 		object.window = interest.owner
@@ -621,7 +621,7 @@ func (sc *sourceCoordinator) registerInterest(interest *sourceInterest) error {
 	}
 	held := 0
 	for _, other := range sc.interests {
-		if other.window == interest.window {
+		if other.background == interest.background {
 			held++
 		}
 	}
@@ -677,6 +677,7 @@ func (sc *sourceCoordinator) joinSession(opctx context.Context, s *sourceSession
 		// The type is read in another way now. The session stays with the readers it has, and leaves its key to the one that this reader opens.
 		delete(sc.sessions, key)
 		s.key = key + "#" + uuid.NewString()
+		s.superseded = true
 		sc.sessions[s.key] = s
 		return false, nil
 	}
@@ -710,6 +711,8 @@ type sourceInterest struct {
 	id, owner, operation string
 	// window says that the owner of the interest is a window.
 	window bool
+	// background says that no page waits for the interest: it is not a window's, or it is the graph's own for the windows that follow it (graphWatchTicks).
+	background bool
 	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
 	holdsView bool
 	// demand says that the interest keeps open a source that the rows of a session link to (visualDemand).
@@ -1016,7 +1019,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 			closing = append(closing, s)
 		}
 	}
-	closing = append(closing, sc.trimIdleLocked()...)
+	closing = append(append(closing, sc.closeUnreachableLocked()...), sc.trimIdleLocked()...)
 	sc.mu.Unlock()
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {

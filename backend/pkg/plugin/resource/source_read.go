@@ -148,10 +148,10 @@ type sourceReads struct {
 }
 
 func (i *sourceInterest) reads() *sourceReads {
-	if i.window {
-		return &i.session.coordinator.windowReads
+	if i.background {
+		return &i.session.coordinator.backgroundReads
 	}
-	return &i.session.coordinator.hostReads
+	return &i.session.coordinator.pageReads
 }
 
 // Native subscriptions use the existing interest reservation and source. A

@@ -65,6 +65,7 @@ func TestWindowRealmRefusesTheNextWindowWithALimitCodeNotAPermissionDenial(t *te
 
 	refused := appError(t, admitAs(realm, refusedPage(maxRealmWindows+1), allow))
 	require.Equal(t, "RESOURCE_LIMIT", refused.Code)
+	require.Equal(t, apperror.ClassBusy, refused.Class, "a slot comes free by itself, so the page asks again")
 	require.Equal(t, apperror.TypeResourceLimit, refused.Type)
 	require.Equal(t, 429, refused.Status)
 	// The request id is a random UUID: its digits can spell the limit ("64") with no leak in the host's text, so the claim is made on

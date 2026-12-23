@@ -61,6 +61,10 @@ type sourceSession struct {
 	// warm says that the session holds a committed snapshot: the rows that a reader that joins it is given at once. It is hasSnapshot, which the session's lock guards, where the
 	// coordinator can read it under its own lock alone, to decide whether a session that lost its last reader is worth keeping.
 	warm atomic.Bool
+	// failed says that the status of the session is a failure, where the coordinator can read it under its own lock alone.
+	failed atomic.Bool
+	// superseded says that a session of a newer contract has the key that readers ask for. It changes under the coordinator's lock.
+	superseded bool
 	// confirmed is when the session last read its snapshot to its end, as nanoseconds of the coordinator's clock: when the host last confirmed the rows it holds. It is the time that
 	// a reader is told its data stands as of (viewdata.DataState.AsOf); zero while the session has read none. The replacement of a snapshot sets it, and a view's worker reads it
 	// without the session's lock.
@@ -212,6 +216,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		}
 	}
 	s.status.State = state
+	s.failed.Store(state == sourceStateFailed)
 	if state == sourceStateFailed {
 		s.discardStagingLocked()
 	}

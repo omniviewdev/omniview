@@ -13,7 +13,6 @@ import { closeHostView, listenToView, viewVisibility, type SourceViewClient, typ
 /** The sources whose answer is told whole. */
 export type AnswerSource = 'schema' | 'counts';
 
-/** How long a reopen waits before it asks again, in turn: the host may be busy, or may still hold the window's earlier view. */
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
 const MAX_RESYNCS = 3;
 const RESYNC_WINDOW_MS = 10_000;

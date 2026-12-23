@@ -81,6 +81,15 @@ func TestGraphViewReportsTheStepThatUsedItsDeadline(t *testing.T) {
 		require.Len(t, lines, 2)
 		require.Contains(t, lines[1], "stage=live_population")
 
+		before := lastTold(reader, opened)
+		require.NoError(t, rig.arm.Refresh(reader.ctx, opened.ViewID))
+		sourceNextOpen(t, provider.scriptedSourceProvider)
+		time.Sleep(q.readTimeout)
+		synctest.Wait()
+		again := lastTold(reader, opened)
+		require.NotEqual(t, before.Sequence, again.Sequence, "a reader that asked again is told that the read failed again, though the state is the same")
+		require.Equal(t, before.State.Error, again.State.Error)
+
 		require.NoError(t, rig.arm.Refresh(reader.ctx, opened.ViewID))
 		open := sourceNextOpen(t, provider.scriptedSourceProvider)
 		demandSnapshot(open, root)

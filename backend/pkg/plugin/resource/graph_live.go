@@ -244,8 +244,11 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 	if err != nil {
 		return nil, err
 	}
-	if len(encoded) > acquisitionScratch || !walk.reserveMetadata(8*len(encoded)+1024*len(catalog.Types)) {
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Graph catalog metadata is saturated.")
+	if len(encoded) > acquisitionScratch {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", graphCatalogTooLarge)
+	}
+	if err = walk.reserveMetadata(8*len(encoded)+1024*len(catalog.Types), graphCatalogTooLarge); err != nil {
+		return nil, err
 	}
 	walk.observation = Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil}
 	if !finding {
@@ -321,8 +324,11 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 		if err != nil {
 			return err
 		}
-		if len(declared) > acquisitionScratch || !w.reserveMetadata(8*len(declared)+512*len(declarations)) {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph declaration metadata is saturated.")
+		if len(declared) > acquisitionScratch {
+			return resourcev2.NewError("RESOURCE_LIMIT", graphDeclarationsTooLarge)
+		}
+		if err = w.reserveMetadata(8*len(declared)+512*len(declarations), graphDeclarationsTooLarge); err != nil {
+			return err
 		}
 		w.declarations[descriptor.Type] = declarations
 	}
@@ -453,12 +459,21 @@ func (w *liveWalk) close() {
 	w.releaseResult()
 }
 
-func (w *liveWalk) reserveMetadata(size int) bool {
-	if size < 0 || size > maxGraphMetadataBytes-w.metadataUsed || !w.live.ctrl.graphMetadata.reserveLimit(size, maxGraphAggregateMetadataBytes) {
-		return false
+const (
+	graphCatalogTooLarge      = "Graph catalog metadata is saturated."
+	graphDeclarationsTooLarge = "Graph declaration metadata is saturated."
+)
+
+// reserveMetadata charges the walk for what it holds beside the rows. It fails with the sentence when the walk itself is too large, and as a host that is busy when it is the walks together that are.
+func (w *liveWalk) reserveMetadata(size int, tooLarge string) error {
+	if size < 0 || size > maxGraphMetadataBytes-w.metadataUsed {
+		return resourcev2.NewError("RESOURCE_LIMIT", tooLarge)
+	}
+	if !w.live.ctrl.graphMetadata.reserveLimit(size, maxGraphAggregateMetadataBytes) {
+		return apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", tooLarge))
 	}
 	w.metadataUsed += size
-	return true
+	return nil
 }
 
 func (w *liveWalk) releaseMetadata(size int) {
@@ -951,8 +966,8 @@ func (w *liveWalk) admitHeader(ctx context.Context, header *sourceMemberHeader) 
 // projectMembers reads the members of complete populations, whether held open for a walk or listed once for a deletion review.
 func (w *liveWalk) projectMembers(ctx context.Context, seen map[string]sourceMember, metadataBytes int) error {
 	if metadataBytes > w.memberMetadataCharge {
-		if !w.reserveMetadata(metadataBytes - w.memberMetadataCharge) {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph member metadata is saturated.")
+		if err := w.reserveMetadata(metadataBytes-w.memberMetadataCharge, "Graph member metadata is saturated."); err != nil {
+			return err
 		}
 		w.memberMetadataCharge = metadataBytes
 	}
@@ -1052,8 +1067,8 @@ func (w *liveWalk) holdEdges(ref graphhistory.Ref, edges []graphhistory.Edge) er
 	}
 	switch charged := w.edgeBytes[ref]; {
 	case cost > charged:
-		if !w.reserveMetadata(cost - charged) {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph edge limit reached.")
+		if err := w.reserveMetadata(cost-charged, "Graph edge limit reached."); err != nil {
+			return err
 		}
 	case cost < charged:
 		w.releaseMetadata(charged - cost)
@@ -1079,8 +1094,8 @@ func (w *liveWalk) holdKeys(ref graphhistory.Ref, keys []graphhistory.Key) error
 	}
 	switch charged := w.keyBytes[ref]; {
 	case cost > charged:
-		if !w.reserveMetadata(cost - charged) {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph key limit reached.")
+		if err := w.reserveMetadata(cost-charged, "Graph key limit reached."); err != nil {
+			return err
 		}
 	case cost < charged:
 		w.releaseMetadata(charged - cost)

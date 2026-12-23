@@ -1,6 +1,9 @@
 package resource
 
-import resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
 
 // A session that follows its source is a replica of a list. It stays open when its last reader has gone, for as long as the host has the memory for it: a reader that comes back is
 // given the rows it still holds at once, where a session that had closed would make the plugin watch the source again and send every row again. An idle session is the host's, not a
@@ -8,7 +11,8 @@ import resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 // as to any reader that joins a session another reads: after the host has been asked about that reader, by its own principal (lockAdmitted, source_readers.go).
 //
 // Only a session that follows its source and holds a snapshot stays: one that reads once (update mode none, which QueryOnce uses) closes with its last reader, and so does one that
-// has no rows to give a reader that returns (it is still opening, or its access was lost). So does one that fails while it is idle.
+// has no rows to give a reader that returns (it is still opening, it failed, or its access was lost), and one that no reader can ask for again (unreachableLocked). So does one that fails while
+// it is idle.
 //
 // What is bounded is the memory that the idle sessions of the host hold together (maxIdleBytes), and not how many sessions there are: when they hold more, the one that has been idle
 // longest closes first. A session that has a reader is never closed for another, whoever reads it, so work in the background neither uses up the place of a page nor loses its own. An
@@ -31,7 +35,7 @@ func (s *sourceSession) idleBytes() int {
 // keepIdleLocked lets the session, which has just lost its last reader, stay under its key. It reports whether it does: a session that does not follow its source, or holds no
 // snapshot, closes with its last reader, and the caller closes it. The caller holds the coordinator's lock, and trims what is idle after.
 func (sc *sourceCoordinator) keepIdleLocked(s *sourceSession) bool {
-	if s.mode != resourcev2.SourceModeSnapshotAndUpdates || !s.warm.Load() {
+	if s.mode != resourcev2.SourceModeSnapshotAndUpdates || !s.warm.Load() || s.failed.Load() || sc.unreachableLocked(s) {
 		return false
 	}
 	if s.idle.Load() == 0 {
@@ -39,6 +43,30 @@ func (sc *sourceCoordinator) keepIdleLocked(s *sourceSession) bool {
 		s.idle.Store(sc.idleSeq)
 	}
 	return true
+}
+
+// unreachableLocked says that no reader can ask for the session again: another took its key, or its key names a caller that is gone or that goes with its last call (an agent's session, a
+// grant), under whose authority the source would be read on. The caller holds the coordinator's lock.
+func (sc *sourceCoordinator) unreachableLocked(s *sourceSession) bool {
+	if class := s.audience.Class(); class != access.ClassPerson && class != access.ClassPlugin {
+		return true
+	}
+	return s.superseded || s.object != nil && s.object.window != "" && sc.delivery.Retired(s.object.window)
+}
+
+// closeUnreachableLocked takes the idle sessions that no reader can ask for any more out of the coordinator. The caller holds the coordinator's lock, and closes what it answers once it
+// holds none.
+func (sc *sourceCoordinator) closeUnreachableLocked() []*sourceSession {
+	var closing []*sourceSession
+	for _, s := range sc.sessions {
+		if s.idle.Load() != 0 && sc.unreachableLocked(s) {
+			closing = append(closing, s)
+		}
+	}
+	for _, s := range closing {
+		sc.removeSessionLocked(s)
+	}
+	return closing
 }
 
 // trimIdleLocked takes idle sessions out of the coordinator until the rest hold no more than the host allows them, the one that has been idle longest first. The caller holds the

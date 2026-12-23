@@ -222,6 +222,17 @@ describe('the panel that reads a view', () => {
     await view.close();
   });
 
+  it.each(['TIMEOUT', 'CONNECTION_ERROR'])('says again that a panel is shown when the call failed with %s', async code => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    mocks.visible.mockRejectedValueOnce({ code, title: '', message: '' });
+    const hiding = view.visible(false);
+    await vi.advanceTimersByTimeAsync(100);
+    await hiding;
+    expect(mocks.visible.mock.calls).toEqual([['view', false], ['view', false]]);
+    await view.close();
+  });
+
   it('retries a transient visibility failure at most three times and cancels a pending retry on close', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);

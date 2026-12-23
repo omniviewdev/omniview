@@ -129,6 +129,48 @@ func TestAnIdleSessionThatFailsIsLetGo(t *testing.T) {
 }
 
 // The graph follows many types for as long as a connection is open, and a person opens one list after another. Neither is refused for the other.
+func TestASessionThatFailedBeforeItsReaderLeftClosesWithIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		view := sourceTestOpen(t, ctrl, target)
+		open := sourceNextOpen(t, provider)
+		snapshot(open, "pod-1")
+		sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "PROVIDER_ERROR", Message: "private"}})
+		synctest.Wait()
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
+		synctest.Wait()
+		ctrl.sources.mu.Lock()
+		defer ctrl.sources.mu.Unlock()
+		require.Empty(t, ctrl.sources.sessions)
+	})
+}
+
+// The key of an object session names the window that opened it, so once the window is gone nobody can ask for it: it goes with the window, also when its reader left before.
+func TestTheObjectSessionsOfAWindowThatClosesGoWithIt(t *testing.T) {
+	for name, leaveFirst := range map[string]bool{"while it is read": false, "after its reader left": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target, _ := pointWidgetsCatalogFixture(t, true)
+				scope, ctx := windowScope(t, ctrl)
+				opened := openBinding(ctx, t, ctrl, pointWidgetBinding(target.Target, "w1"))
+				open := readPoint(t, provider)
+				synctest.Wait()
+				if leaveFirst {
+					require.NoError(t, ctrl.ViewArm().Close(ctx, opened.ViewID))
+					synctest.Wait()
+					require.False(t, streamClosed(open), "the window can come back to it")
+				}
+				ctrl.RetireSourceOwner(scope.Principal().Owner())
+				synctest.Wait()
+				require.True(t, streamClosed(open))
+				ctrl.sources.mu.Lock()
+				defer ctrl.sources.mu.Unlock()
+				require.Empty(t, ctrl.sources.sessions)
+			})
+		})
+	}
+}
+
 func TestAListIsNeverRefusedForWhatTheGraphFollows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const followed, lists = 48, 40
@@ -145,7 +187,7 @@ func TestAListIsNeverRefusedForWhatTheGraphFollows(t *testing.T) {
 		rig.ctrl.sources.mu.Lock()
 		for i := len(rig.ctrl.sources.interests); i < maxSourceViews; i++ {
 			id := strconv.Itoa(i)
-			rig.ctrl.sources.interests[id] = &sourceInterest{id: id}
+			rig.ctrl.sources.interests[id] = &sourceInterest{id: id, background: true}
 		}
 		rig.ctrl.sources.mu.Unlock()
 		synctest.Wait()

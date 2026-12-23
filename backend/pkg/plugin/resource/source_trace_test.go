@@ -102,7 +102,7 @@ func TestSourceTraceOpenInterestLimit(t *testing.T) {
 	sc.mu.Lock()
 	for i := range maxSourceViews {
 		id := strconv.Itoa(i)
-		sc.interests[id] = &sourceInterest{id: id}
+		sc.interests[id] = &sourceInterest{id: id, background: true}
 	}
 	sc.mu.Unlock()
 	_, err := ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})

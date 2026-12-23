@@ -23,6 +23,9 @@ type graphWatchTicks struct {
 	scope   *invocation.Scope
 }
 
+// backgroundInterestKey marks the context of an interest that is read for a window and that no page waits for.
+type backgroundInterestKey struct{}
+
 var _ graphquery.Ticks = (*graphWatchTicks)(nil)
 
 // newGraphWatchTicks returns the means to follow sources, and none for a host that has no controller.
@@ -142,6 +145,7 @@ func (t *graphWatchTicks) serve(interest *sourceInterest, cancel context.CancelF
 // notices of change; a call that fails after the interest was made returns it too, so that the caller lets go of it.
 func (t *graphWatchTicks) open(ctx context.Context, population graphquery.LivePopulation) (*sourceInterest, error) {
 	base := context.WithValue(t.scope.Context(ctx), skipVisualDemandKey{}, true)
+	base = context.WithValue(base, backgroundInterestKey{}, true)
 	route := resourcev2.AccessRoute{Connection: population.Connection}
 	resolved, err := t.ctrl.ResolveTarget(base, population.Plugin, ResolveTargetRequest{Route: route, Type: population.Type, Representation: "", Scope: population.Scope})
 	if err != nil {

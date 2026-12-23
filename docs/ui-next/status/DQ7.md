@@ -10,6 +10,7 @@
 - 2026-12-23: an idle session is kept by memory (256 MiB for the host, 1 MiB charged for each stream beside its rows) and not by a count and a timer. The one left longest ago closes first, and one that has a reader never does. The readers of the host itself count apart from those of the windows.
 - 2026-12-23: every code has one class in one table (`backend/pkg/apperror/class.go`). A test reads the Go sources of the host and fails for a code that is raised and is not in it: it found `INVALID_RESPONSE`, and an `INVALID_ARGUMENT` that a page was told as an internal failure.
 - 2026-12-23: the runtime decides by the class what it asks again and what it tells the person, in one place for the first open, an open after a reconnect and a graph read (`viewdata/retry.ts`). Four copies of the list of codes to retry are gone.
+- 2026-12-23: an independent review found ten gaps, each fixed, with a test where behaviour changed. The ones that a person would have met: a busy host was told as a request that is too large by every source but `resources`, and by the live graph; a page that came back while the host held every window slot gave up at once; and a graph read that was refused twice in a row stayed loading. The others: sessions that nobody could ask for again (of a window that closed, an agent, an older contract, or one that failed) were kept, the graph's own watches counted as a page's, and shared limits of the graph read as limits of one request.
 
 ## Measured
 

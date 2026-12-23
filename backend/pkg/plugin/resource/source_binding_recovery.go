@@ -160,6 +160,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		} else {
 			delete(sc.sessions, s.key)
 			s.key = key
+			s.superseded = false
 			sc.sessions[key] = s
 			s.rebindLocked(target, opener, nextGeneration, nextCtx, cancel, nextMode)
 			cancel = nil

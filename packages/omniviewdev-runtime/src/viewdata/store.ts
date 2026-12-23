@@ -127,14 +127,15 @@ export function viewVisibility(reopen: () => Promise<void>) {
           if (shown === (hiddenAt === undefined)) return;
         } catch (error) {
           if (channel !== current) return;
-          const code = parseAppError(error).code;
+          const { code, class: kind } = parseAppError(error);
           if (code === 'NOT_FOUND') {
             channel.gone = true;
             if (hiddenAt === undefined) await reopen();
             return;
           }
           if (shown === (hiddenAt === undefined)) {
-            if (retries === 3 || (code !== undefined && !mayPass(error))) return;
+            // To say it twice does no harm, so a call that timed out is made again too: a panel that the host takes for hidden is told nothing.
+            if (retries === 3 || (code !== undefined && kind !== 'busy' && kind !== 'offline')) return;
             await new Promise<void>(resolve => {
               const wake = () => {
                 clearTimeout(timer);

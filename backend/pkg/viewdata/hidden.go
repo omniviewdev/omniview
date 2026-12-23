@@ -9,9 +9,8 @@ import (
 // stays hidden longer is a reader that nobody looks at, and the host stops telling it (it gets no delta, and is charged no bytes), frees what the view held and gives back its place in the
 // window. When its panel is shown again the reader asks for a view again, and is told the upstream's current snapshot: the view that it held answers not found, as any view that is gone does.
 //
-// The three clocks of a list that its page left are this one, the linger of the upstream that its last reader leaves (30 s: it holds its rows for a reader that returns) and the runtime's own
-// linger of the view's rows (300 s). A page that left is a panel that is hidden, so the upstream closes about 35 s after it, and the runtime keeps the rows it last held, stale, until its linger
-// ends or the page returns.
+// A list that its page left has two clocks: this one, and the runtime's own linger of the view's rows (300 s). A page that left is a panel that is hidden, so its view closes after the pause. The
+// upstream stays for as long as the host has the memory for it, and the runtime keeps the rows it last held, stale, until its linger ends or the page returns.
 const HiddenPause = 5 * time.Second
 
 // Hidden is the clock of one view's panel. A panel is shown until its reader says that it is hidden; the pause that follows is the one timer that the view holds, and it exists only while the

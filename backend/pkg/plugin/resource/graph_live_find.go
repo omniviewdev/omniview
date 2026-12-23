@@ -201,8 +201,8 @@ func (s *livePageSelection) visit(ctx context.Context, w *liveWalk, member sourc
 	if len(query.Attributes) == 0 {
 		member.facts = nil
 	}
-	if !w.reserveMetadata(member.retainedHeaderBytes() + liveMemberMetadataBytes) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Graph listing metadata limit reached.")
+	if err := w.reserveMetadata(member.retainedHeaderBytes()+liveMemberMetadataBytes, "Graph listing metadata limit reached."); err != nil {
+		return err
 	}
 	s.matches = slices.Insert(s.matches, i, liveMatch{ref: ref, member: member})
 	return nil

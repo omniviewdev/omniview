@@ -153,9 +153,12 @@ func (w *liveWalk) contributes(ref graphhistory.Ref) {
 		return
 	}
 	const entryBytes = 128
-	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems ||
-		!w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name)) {
-		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", "Graph admission limit reached.")
+	const tooLarge = "Graph admission limit reached."
+	if len(w.contributors) >= graphhistory.MaxCountScan+maxGraphResultItems {
+		w.contributionErr = resourcev2.NewError("RESOURCE_LIMIT", tooLarge)
+		return
+	}
+	if w.contributionErr = w.reserveMetadata(entryBytes+len(ref.Type)+len(ref.Scope)+len(ref.Name), tooLarge); w.contributionErr != nil {
 		return
 	}
 	if w.contributors == nil {
