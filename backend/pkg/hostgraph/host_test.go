@@ -95,7 +95,7 @@ func (s *recordingSink) SnapshotPart(population graphhistory.Population, upserts
 		told[i].Keys = slices.Clone(told[i].Keys)
 	}
 	if err := s.note(call{kind: "part", population: population, upserts: told}); err != nil {
-		return err
+		return taken(err)
 	}
 	return s.Reference.SnapshotPart(population, upserts)
 }
@@ -168,6 +168,8 @@ type gate struct {
 	observing chan struct{}
 	now       time.Time
 	history   finder
+	// reading runs inside each call that reads back what the history holds, with no lock held.
+	reading func()
 }
 
 // finder is the read of the history that the host reads back what an earlier run left through.
@@ -199,6 +201,12 @@ func (g *gate) Observing() { g.observing <- struct{}{} }
 
 // Live reads the scopes of a type that the history holds a live resource of, as the ingest does: through the read of the history, a page at a time.
 func (g *gate) Live(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error) {
+	g.mu.Lock()
+	reading := g.reading
+	g.mu.Unlock()
+	if reading != nil {
+		reading()
+	}
 	if g.history == nil {
 		return nil, nil
 	}
@@ -647,6 +655,130 @@ func TestHostNamesAgainTheEnvironmentTheHistoryForgotWhileItWasNamed(t *testing.
 	r.settle()
 
 	assert.Len(t, r.sink.of("ensure"), 2)
+}
+
+// Forgetting the environment while the host reads back what the history holds ends the pass before it takes what waits to be listed: the next one lists it.
+func TestHostListsEverythingAfterTheHistoryForgotTheEnvironmentWhileItWasReadBack(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}})
+	var once sync.Once
+	r.gate.reading = func() { once.Do(r.host.Forget) }
+	r.start(t)
+	r.gate.pass(t)
+	r.settle()
+
+	assert.Len(t, r.sink.of("end"), 1)
+}
+
+// A request that may be taken up only after a wait holds its population back until it is taken up, though the wait ends while a pass runs: the population is written once.
+func TestHostWritesOnceWhatItHeldBackWhenTheWaitEndsWhileAPassRuns(t *testing.T) {
+	acme, other := scopeOf("acme"), scopeOf("other")
+	r := newRig(t, hostgraph.Recorded)
+	listings := func(member string) []hostgraph.Listing {
+		return []hostgraph.Listing{
+			{Scope: other, Members: []graphhistory.Upsert{gadget(member)}},
+			{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}},
+		}
+	}
+	r.writer.set(listings("two")...)
+	r.start(t)
+	r.written(t, 2)
+	r.settle()
+	population := listedPopulation(r)
+	r.host.Relist(population)
+	r.written(t, 1)
+	r.settle()
+	r.host.Relist(population)
+	r.settle()
+
+	var once sync.Once
+	r.sink.atEnd(1, func() { once.Do(func() { r.gate.advance(hostgraph.RetryAfter) }) })
+	before := len(r.sink.of("end"))
+	r.writer.set(listings("three")...)
+	r.host.Wake()
+	r.written(t, 2)
+	r.settle()
+	for len(r.gate.passes) > 0 {
+		<-r.gate.passes
+	}
+	r.host.Wake()
+	r.gate.pass(t)
+	r.settle()
+
+	var written []string
+	for _, end := range r.sink.of("end")[before:] {
+		written = append(written, end.population.Scope)
+	}
+	assert.Equal(t, []string{other, acme}, written)
+}
+
+// A closing that the history refuses after it took it, with the listing that replaced it, stays owed: what comes back under the name is another connection, and begins when the
+// one before it has ended.
+func TestHostClosesWhatCameBackBeforeItPublishesItWhenTheClosingWasNotApplied(t *testing.T) {
+	for name, again := range map[string]func(t *testing.T, r *connectionRig){
+		"the history asks": func(t *testing.T, r *connectionRig) {
+			t.Helper()
+			for len(r.gate.passes) > 0 {
+				<-r.gate.passes
+			}
+			r.host.Relist(graphhistory.Population{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: hostgraph.ConnectionScope("p1", "a")})
+			r.gate.pass(t)
+			r.settle()
+		},
+		"the history says nothing": func(t *testing.T, r *connectionRig) {
+			t.Helper()
+			require.NotEmpty(t, r.gate.delays(), "the host waits to try again")
+			for len(r.gate.passes) > 0 {
+				<-r.gate.passes
+			}
+			r.gate.fire()
+			r.gate.pass(t)
+			r.settle()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newConnectionRig(t)
+			r.installed.set("p1")
+			listed := hostgraph.PluginConnections{Plugin: "p1", Connections: []hostgraph.Connection{{ID: "a", Name: "Alpha"}}}
+			r.source.set(listed)
+			r.start(t)
+			r.written(t, 1)
+			r.settle()
+
+			r.sink.mu.Lock()
+			r.sink.fail = func(kind string) error {
+				if kind == "begin" || kind == "part" || kind == "end" {
+					return errDropped
+				}
+				return nil
+			}
+			r.sink.mu.Unlock()
+			// The plugin was uninstalled and installed again before the writer was told.
+			r.source.set(hostgraph.PluginConnections{Plugin: "p1", Removed: true}, listed)
+			for len(r.gate.passes) > 0 {
+				<-r.gate.passes
+			}
+			r.host.WakeTopic("p1")
+			r.gate.pass(t)
+			r.settle()
+			r.source.set(listed)
+
+			r.sink.mu.Lock()
+			r.sink.fail = nil
+			r.sink.mu.Unlock()
+			again(t, r)
+
+			assert.Equal(t, []string{hostgraph.ConnectionScope("p1", "a") + " p1/a"}, r.live(t))
+			history, err := r.sink.History(context.Background(), graphhistory.HistoryQuery{
+				Node:  graphhistory.Ref{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: hostgraph.ConnectionScope("p1", "a"), Name: "p1/a"},
+				Allow: []graphhistory.Population{{Environment: r.host.Environment(), Type: hostgraph.ConnectionType}},
+			})
+			require.NoError(t, err)
+			require.Len(t, history.Versions, 2, "the connection before it ended, and another began")
+			assert.NotEmpty(t, history.Versions[1].To)
+			assert.Empty(t, history.Versions[0].To)
+		})
+	}
 }
 
 // A closing that stays owed holds back its own scope and no other.
