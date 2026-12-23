@@ -27,8 +27,10 @@ const transport = vi.hoisted(() => {
     tableMetrics: vi.fn((_options: { ownerPluginID: string }) => ({})),
     logs: vi.fn((_request: { plugin: string }) => ({})),
     signalLogs: vi.fn((_request: { plugin: string }) => ({})),
+    signalCatalog: vi.fn(async (_request: string) => never()),
   };
 });
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', async (original) => ({ ...await original<Record<string, unknown>>(), Catalog: transport.signalCatalog }));
 vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/client', async (original) => ({ ...await original<Record<string, unknown>>(), Open: transport.open }));
 vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', async (original) => ({ ...await original<Record<string, unknown>>(), CheckConnection: transport.check }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
@@ -41,7 +43,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/logSession', () => ({ openLog
 vi.mock('../../../packages/omniviewdev-runtime/src/signals/logs', () => ({ openSignalLogs: transport.signalLogs }));
 vi.mock('../../../packages/omniviewdev-runtime/src/activity/context', async (original) => ({ ...await original<Record<string, unknown>>(), useNotifications: () => ({ notify: vi.fn() }) }));
 
-const NAMES = ['useBinding', 'useResourceTypes', 'useConnections', 'listConnections', 'useConnectionReadiness', 'useConnectionMetadata', 'useResolvedResourceTarget', 'useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'pluginData'] as const;
+const NAMES = ['useBinding', 'useResourceTypes', 'useConnections', 'listConnections', 'useConnectionReadiness', 'useConnectionMetadata', 'useResolvedResourceTarget', 'useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'useSignalEvents', 'pluginData'] as const;
 const BUNDLE = `System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){${NAMES.map((name) => `e("${name}",m.${name})`).join(';')}}],execute:function(){}}});`;
 const otherMeta = JSON.parse('{}') as PluginContextType['meta'];
 type Page = Pick<typeof Runtime, (typeof NAMES)[number]>;
@@ -141,6 +143,18 @@ describe('a binding from a bundle the loader loaded', () => {
     act(() => {
       detached.unmount();
     });
+  });
+
+  it('reads the events of its own plugin when the subject names another', async () => {
+    const page = await load();
+    render(drawn(() => {
+      page.useSignalEvents({ subject: { pluginId: 'other', route: { connection: 'events' } }, signal: 'other.events' });
+    }, 'other'));
+
+    await waitFor(() => {
+      expect(transport.signalCatalog).toHaveBeenCalled();
+    });
+    expect(transport.signalCatalog.mock.calls.map(([asked]) => (JSON.parse(asked) as { readonly subject: { readonly pluginId: string } }).subject.pluginId)).toEqual(['acme']);
   });
 
   it('names it whatever the binding is made of: no toJSON, accessor or member of a prototype says otherwise', async () => {

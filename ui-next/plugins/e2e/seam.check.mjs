@@ -236,7 +236,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { SHARED_SPECIFIERS_V1 } from '../loader/specifiers.ts';
-import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, CONNECTIONS_ID, EXTENSION_OWNER_CONNECTION, EXTENSION_OWNER_ID, EXTENSION_PEER_CONNECTION, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin } from '../fixture/build.mjs';
+import { AGAIN_LABEL, buildConnectionsProcess, buildPortsProcess, buildProcess, buildSignalsProcess, CONNECTIONS_ID, EXTENSION_OWNER_CONNECTION, EXTENSION_OWNER_ID, EXTENSION_PEER_CONNECTION, EXTENSION_PEER_ID, FORWARD_LABEL, PORTS_CONNECTION_KEY, PORTS_CONNECTION_NAME, PORTS_ID, STOP_LABEL, TARGET_GREETING, TARGET_ID, TARGET_PORT, writeAll, writeConnectionsPlugin, writeExtensionPair, writePlugin, writePortsPlugin, writeSignalsPlugin } from '../fixture/build.mjs';
 import { ASKED, LAPSE_MS, LAPSE_WORDS, LAPSED_LABEL, LONG_ID_LABEL, MANY_LABEL, STOP_ALL_LABEL } from '../fixture/src/ports.ts';
 import { startWithPortRetry } from './hostStart.mjs';
 import { uninstallWords } from '../../shell/plugins-page/core/words.ts';
@@ -727,6 +727,10 @@ const ISOLATION_PAGES = new WeakSet();
 const ENDED_BY_CALL_PAGES = new WeakSet();
 const PT_GROUP = 'problems-operations';
 const PORTS_GROUP = 'ports';
+const SIGNALS_GROUP = 'signals';
+/** The signals fixture's plugin and its one connection (`fixture/signals-process/main.go`). */
+const SIGNALS_ID = 'fixture-h-signals';
+const SIGNALS_CONNECTION = 'station-1f0c3a9b72';
 const EXTENSIONS_GROUP = 'extensions';
 const RENAME_GROUP = 'rename';
 const SCOPE_GROUP = 'scope';
@@ -820,6 +824,7 @@ const PHASE_IDS = [
   'activity-reconnect',
   'scope',
   'connection-settings',
+  'signals',
 ];
 const PHASES_ASKED = (process.env.SEAM_PHASES ?? '').split(',').filter((id) => id !== '');
 // A selection that selects nothing must not be a full run: SEAM_PHASES set to an empty list, or to commas, is an error.
@@ -14911,6 +14916,54 @@ async function checkPorts(browser, engine, binary, work) {
 }
 
 /**
+ * ac. Signals on the real host (S6), on a host of its own whose plugin `fixture-h-signals` has a PROCESS that serves signals of two stations of one connection (`fixture/signals-process`). Its one page draws each way a plugin reads a
+ * signal, and each must draw what the process answers: the load now (`Stat`), its history (`LineChart`), the load of each station in the rows of a table that asks for what is in view, the station's log (`LogView`) and the connection's
+ * events (`EventList`). What is drawn must also move: the process adds an event every ten seconds and samples the load every fifteen, so one more event than the page had, and a load other than the one it showed, are waited for.
+ */
+async function checkSignals(browser, engine, binary, work) {
+  const dir = await mkdtemp(path.join(work, `signals-${engine}-`));
+  const host = await startHost(dir, await freePort(), undefined, async (plugins) => [await writeSignalsPlugin(plugins, binary)]);
+  const exited = new Promise((resolve) => host.child.once('exit', resolve));
+  let page;
+  try {
+    page = await freshPage(browser, host.base);
+    PAGE_LABELS.set(page, "the window of scenario ac, opened at the signals plugin's page");
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await open(page, host.base, `#/${SIGNALS_ID}/signals?connection=${SIGNALS_CONNECTION}`);
+    const part = (name) => page.locator(`[data-signals-part="${name}"]`);
+    const shows = async (locator, what) => {
+      await locator.first().waitFor({ state: 'visible', timeout: 40_000 }).catch(async (error) => {
+        const drawn = (await page.locator('main').allInnerTexts()).join('\n').slice(0, 1500);
+        throw new Error(`${engine}: ${what}: ${error.message}\npage errors: ${JSON.stringify(errors)}\nthe page: ${drawn}`);
+      });
+    };
+    await shows(part('now').filter({ hasText: /\d+%/ }), 'the load now is not drawn');
+    await shows(part('history').getByRole('img', { name: /Load, last ten minutes.*\d+%/ }), 'the history of the load is not drawn');
+    for (const station of ['alpha', 'beta']) {
+      await shows(page.locator(`[data-station-load="${station}"]`).filter({ hasText: new RegExp(`^${station} \\d+%$`) }), `the row of station ${station} has no load`);
+    }
+    await shows(part('log').getByText(/of the station log/), 'the log of the station has no line');
+    await shows(part('events').getByText('The station was sampled.'), 'the connection has no event');
+    assert.equal(await part('events').getAttribute('data-signals-phase'), 'ready', `${engine}: the events are followed`);
+    const sampled = part('events').getByText('The station was sampled.');
+    const had = await sampled.count();
+    await shows(sampled.nth(had), 'no event came to the events that were listed');
+    const loads = () => page.locator('[data-station-load]').allInnerTexts();
+    const first = JSON.stringify(await loads());
+    // The two stations are a quarter turn apart, so the load of one of them always moves.
+    await page.waitForFunction((was) => JSON.stringify([...document.querySelectorAll('[data-station-load]')].map((row) => row.innerText)) !== was, first, { timeout: 60_000 }).catch((error) => {
+      throw new Error(`${engine}: the load of the stations did not change from ${first}: ${error.message}`);
+    });
+    assert.deepEqual(errors, [], `${engine}: the page raised no error`);
+  } finally {
+    if (page !== undefined && !page.isClosed()) await page.close();
+    host.child.kill();
+    await untilExited(exited);
+  }
+}
+
+/**
  * x. Extension points on the real host (EX3), on a host of its own with the extension pair (`writeExtensionPair`): an owner, `fixture-x-owner`, installed as a directory, whose process (the connections fixture's) gives it the connection its points are placed in, and a route-less
  * contributor, `fixture-y-peer`, which is not installed when the window is opened on the owner's page of `alpha` and is installed from a LOCAL ARCHIVE (`InstallPluginFromPath`: no registry, no signature) while the window is on it. No grant, pin or approval is asked, and the contributions
  * appear at the points the owner declares, one of each kind: the contributor's tabs after the owner's (its body draws the owner's fact), a card in the Overview with its value, the owner's menu with the contributor's two items and the text of its information item, and a group of the sidebar
@@ -17566,6 +17619,9 @@ try {
   /** The ports fixture's process (scenario w), built once for every host scenario w starts. */
   let portsBinary;
   const portsFixture = async () => (portsBinary ??= await buildPortsProcess(path.join(work, 'ports-binary')));
+  /** The signals fixture's process (the signals phase). */
+  let signalsBinary;
+  const signalsFixture = async () => (signalsBinary ??= await buildSignalsProcess(path.join(work, 'signals-binary')));
 
   // ENGINES=webkit (or chromium) runs one engine, for a developer who is chasing one.
   const engineNames = (process.env.ENGINES ?? 'webkit,chromium').split(',');
@@ -17889,6 +17945,7 @@ try {
         [ACTIVITY_GROUP]: async () => checkActivityReconnect(browser, () => host, name),
         [SCOPE_GROUP]: async () => checkScope(browser, name, await connectionsFixture(), work),
         [CONNECTION_SETTINGS_GROUP]: async () => checkConnectionSettings(browser, name, await connectionsFixture(), work),
+        [SIGNALS_GROUP]: async () => checkSignals(browser, name, await signalsFixture(), work),
       };
       assert.deepEqual(Object.keys(phases), PHASE_IDS, 'the phases that run are the phases PHASE_IDS names, in its order');
       for (const id of PHASE_IDS) if (PHASES_ASKED.length === 0 || PHASES_ASKED.includes(id)) await phase(id, name, phases[id]);

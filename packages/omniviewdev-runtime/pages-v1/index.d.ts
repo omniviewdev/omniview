@@ -871,6 +871,19 @@ export type OpenPageOptionsV1 = {
  * this plugin, which the host's `LinkProvider` opens) and the runtime's data hooks, and it is given its `context`. The host runs it inside the page's own error boundary: a Body that throws is replaced, alone, by `This page failed to display.` with a Retry, and the frame, the sidebar and the
  * other tabs stay. It is kept alive, and loses what it keeps in state when the tab's page is evicted, as every page does (the tab model's keep-alive policy, which keeps pages by tab). A change of its parameters alone (KL7: `context.setParams`, a link, an entry of the sidebar, Back and Forward) does not draw it again.
  *
+ * Opening a page STARTS NO CONNECTION: a page that reads one asks for it, once, so that a connection which a person then disconnects stays so.
+ *
+ * ```tsx
+ * const { phase, connect } = useConnectionReadiness({ connectionID: context.route.connection ?? '' });
+ * const asked = useRef(false);
+ * useEffect(() => {
+ *   if (phase === 'disconnected' && !asked.current) {
+ *     asked.current = true;
+ *     void connect();
+ *   }
+ * }, [phase, connect]);
+ * ```
+ *
  * `scope: 'plugin'` is a page read in NO connection: the route names none (a connection that a link or a sidebar entry carries to it is dropped, so the page is one place whoever opened it), there is no scope lane, the panel handle it is given has no `ports` member (nothing says which connection to
  * forward in), and the tab is told from another plugin's by the plugin's name. While it is on screen the plugin's rail entry is current, and the window draws the plugin's sidebar only as the sidebar's hook answers it for the page (`SidebarV1`: the skeleton's entries are pages of a connection, and there is
  * none to open them in). `scope: 'connection'` is a page of a connection as a list page is: its route names the connection, taken from the tab it is opened from, and a route that names none is the plugin's landing when it has one (else the one the plugin was last used in, else Home); a connection

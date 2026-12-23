@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 27,
+  "revision": 28,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fd34f4061597b5f29746f2740f1d0771df852c498f7e18eaaf96f7533997c5ed",
+  "digest": "sha256:7ef6b04c91c6d465bfc4a53b940152442c12bb2a2da2b51157d02821fa7832a9",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1110,6 +1110,18 @@
       "since": 25
     },
     {
+      "key": "export:SignalEventRow",
+      "since": 28
+    },
+    {
+      "key": "export:SignalEvents",
+      "since": 28
+    },
+    {
+      "key": "export:SignalEventsOptions",
+      "since": 28
+    },
+    {
       "key": "export:SignalFailure",
       "since": 25
     },
@@ -1512,6 +1524,10 @@
     {
       "key": "export:useSignalCatalog",
       "since": 25
+    },
+    {
+      "key": "export:useSignalEvents",
+      "since": 28
     },
     {
       "key": "export:useSignalQuery",
@@ -8092,6 +8108,66 @@
     {
       "key": "member:SignalClaim.unit",
       "since": 25
+    },
+    {
+      "key": "member:SignalEventRow.at",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.count",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.id",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.message",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.reason",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.severity",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventRow.subject",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.error",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.events",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.incomplete",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.phase",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEvents.refresh",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.enabled",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.signal",
+      "since": 28
+    },
+    {
+      "key": "member:SignalEventsOptions.subject",
+      "since": 28
     },
     {
       "key": "member:SignalFailure.class",

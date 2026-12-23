@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 27,
+      "revision": 28,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:fd34f4061597b5f29746f2740f1d0771df852c498f7e18eaaf96f7533997c5ed",
+      "digest": "sha256:7ef6b04c91c6d465bfc4a53b940152442c12bb2a2da2b51157d02821fa7832a9",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1117,6 +1117,18 @@
           "since": 25
         },
         {
+          "key": "export:SignalEventRow",
+          "since": 28
+        },
+        {
+          "key": "export:SignalEvents",
+          "since": 28
+        },
+        {
+          "key": "export:SignalEventsOptions",
+          "since": 28
+        },
+        {
           "key": "export:SignalFailure",
           "since": 25
         },
@@ -1519,6 +1531,10 @@
         {
           "key": "export:useSignalCatalog",
           "since": 25
+        },
+        {
+          "key": "export:useSignalEvents",
+          "since": 28
         },
         {
           "key": "export:useSignalQuery",
@@ -2306,13 +2322,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 3,
+      "revision": 4,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ea8201842b871a5a7fa211a1df7f173db681c684b4429fff183ffacef004842b",
+      "digest": "sha256:be8db4224b811f962eece411ec191fea55f682919e48464919e16472ed792f94",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2981,6 +2997,18 @@
         {
           "key": "export:ErrorBody",
           "since": 0
+        },
+        {
+          "key": "export:EventList",
+          "since": 4
+        },
+        {
+          "key": "export:EventListEntry",
+          "since": 4
+        },
+        {
+          "key": "export:EventListProps",
+          "since": 4
         },
         {
           "key": "export:ExpandState",

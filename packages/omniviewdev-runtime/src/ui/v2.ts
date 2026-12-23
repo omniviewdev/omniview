@@ -261,6 +261,9 @@ export type { SignalQuery, SignalQueryOptions, SignalRange, SignalResult, Signal
 // The signals of the rows of a table that are in view, watched as one request. As above.
 export { useTableSignalDemand } from '../signals/useTableSignalDemand';
 export type { TableSignalDemand, UseTableSignalDemandOptions } from '../signals/useTableSignalDemand';
+// The events of a subject as rows that the kit's `EventList` draws. As above.
+export { useSignalEvents } from '../signals/useSignalEvents';
+export type { SignalEventRow, SignalEvents, SignalEventsOptions } from '../signals/useSignalEvents';
 export type { SignalSubjectRequest } from '../signals/request';
 export type { SignalLabel } from '../signals/frame';
 
