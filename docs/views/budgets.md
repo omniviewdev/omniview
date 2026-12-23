@@ -179,6 +179,21 @@ The two rows above, "Data plane memory at 256 bindings" and "Wakeups with 1,000 
 
 What is left out: the owners' data (the answers a graph, read or schema binding holds are small here because the hub has no history and the plugin's schema and action are fixtures), goroutine wakeups and CPU, and the webview.
 
+## Schema pages and writes (V5)
+
+The V5 rows of section 12.3 of the plan, and the two V5 adds. None has a figure here. A budget is recorded from the 2-CPU container under the shared bench lock, median of five, and no V5 run was made there.
+
+| Measure | Budget | Measured | What exists to measure it |
+| --- | --- | --- | --- |
+| Schema list of 1,000 objects, first paint, schema cached, p95 | 150 ms | **Not recorded** | No leaf or probe of the page. |
+| Schema detail page, first paint, schema not cached, p95 | 600 ms | **Not recorded** | No leaf or probe of the page. |
+| `resourcecatalog.Navigate` per tier, p95, with annotations, before and after | 5 ms | **Not recorded** | `BenchmarkNavigatePodSpec` times one tier and gives a mean, not a p95. |
+| `ObjectTree` with 10,000 nodes: scrolling, and expand | 60 fps; under 16 ms | **Not recorded** | No probe of `ObjectTree` exists. |
+| `SchemaForm` with 500 fields, first render | 50 ms | **Not recorded** | No probe of `SchemaForm` exists. |
+| Dry-run review, without the plugin's own call: time to draw the diff | 100 ms | **Not recorded** | `BenchmarkApplyLocalDiff` times the host's diff, not the drawing. |
+| Apply, added cost over a plain update for a 50 KiB object: time, bytes, allocations | none set | **Not recorded** | `BenchmarkApplyLocalDiff` times the diff alone. |
+| Memory the Kubernetes plugin keeps for its wider watch of 500 definitions | none set | **Not recorded** | No leaf in the host; the plugin owns the watch. |
+
 ## Not measured
 
 - The Wails bridge, the runtime's listener and the store commit: the owner-change row is the Go part and the 100 ms interval.

@@ -92,7 +92,7 @@ The checks plan's problems vocabulary (`stale`, `flapping`, `unknown`) and the s
 | M10 | Extension and registry pages | Local forms | `ui-next/plugins/host/extensions-page/ExtensionsPage.tsx`; `ui-next/shell/plugins-page/ThemeRegistryPreview.tsx` | Those pages |
 | M11 | Kit form parts | Presentational parts that hold no draft | `packages/kit/src/components/Field`, `FormControl`, `FormActions`, `TextInput`, `NumberInput`, `SecretInput`, `SearchField` | All of the above except M1, which has its own rows |
 
-`react-hook-form`, `@rjsf` and `formik` are not dependencies of the host, the runtime or the kit (`package.json`, `packages/*/package.json`). The schema form the plan needs (section 8) has no code to extend: M1 compiles a settings schema into field constraints and is the closest, and M2 builds a draft from an action's input schema. The two do not share a type for drafts, errors or submit.
+`react-hook-form`, `@rjsf` and `formik` are not dependencies of the host, the runtime or the kit (`package.json`, `packages/*/package.json`). The schema form the plan needs (section 8) has no code to extend: M1 compiles a settings schema into field constraints and is the closest, and M2 built a draft from an action's input schema. V5 added the schema form (kit `SchemaForm`) and moved M2 to it; M1 has its own.
 
 ## 4. Callers of the source view methods
 

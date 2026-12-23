@@ -27,7 +27,7 @@ Why: the host needs to know which types a plugin already draws a page for (decis
 
 ## Apply uses a plugin's dry run and field patch
 
-Nothing was removed. For a plugin that declares neither, `omniview/resource.apply.v1` sends the same whole-object update as before, and its preview now says "This plugin cannot preview a write." before "The server has not checked this change.". For a plugin that declares a patch, the host sends the fields that differ with what was read at each, never the whole object; the input of the action does not change. For one that declares a dry run, the preview and the question also list where the server would store something other than the edit, and a refused dry run ends a run before the question.
+Nothing was removed. For a plugin that declares neither, `omniview/resource.apply.v1` sends the same whole-object update as before, and its preview now says "This plugin cannot preview a write." before "The server has not checked this change.". For a plugin that declares a patch, the host sends the fields that differ with what was read at each; an edit that a patch cannot carry is still sent as the whole object, and the question says so. The input of the action does not change. For one that declares a dry run, the preview and the question also list where the server would store something other than the edit, and a refused dry run ends a run before the question.
 
 For every plugin: the question lists every change, where it listed the first 16 and counted the rest; an apply with more than 256 changes, or one at a path that cannot be shown, is now refused; and an edit of a `readOnlyPaths` place is refused. See [the apply entry](../actions/README.md).
 
@@ -427,7 +427,7 @@ Added, in the new UI (`ui-next`):
 - Two page ids of the host's in every plugin's route space: `omniview.schema` (`{ type }`), the host's list of a type, and `omniview.schema-object` (`{ type, id, scope.<dimension> }`), the page of one object. The value of a dimension is written after a `=`, so that an empty one stays in the route (`scope.bay: '='`). An address whose scope names a dimension twice, or a dimension with no name, has no page. "The host shows an object of a type that no page of its plugin claims" below says what the second draws.
 - `BindingProjection.noBody` (`@omniviewdev/runtime/ui/v2`, and `viewdata.Projection.NoBody` in Go): a reader that says `{ noBody: true }` takes of a body only the `fields` it names, and each record has an empty body when it names none. A reader that names nothing still takes whole records.
 - A list is claimed by a `list` or `filter-list` page of the plugin that names the type in `resourceType`, and by a `detail` page that names it and whose `definition.list` names a page. An object is claimed by a `detail` page that names the type. One page is enough; their order does not matter. A page claims only types of its own plugin's catalog.
-- The host serves `omniview.schema` for a type of the catalog with no claim on its list and no `Presentation.List: "none"`. Its columns are the name, the identity dimensions, the age where `createdField` is set, then `Presentation.Columns` (a column that draws the creation time is the age). Its view takes of each body only what the columns draw. A record that its source read only partly has nothing in the hinted columns. A column of priority 1 starts hidden in a window under 1440 px wide.
+- The host serves `omniview.schema` for a type of the catalog with no claim on its list and no `Presentation.List: "none"`. Its columns are the name, the identity dimensions, the status where the type says how to read one, the age where `createdField` is set, then `Presentation.Columns` (a column that draws the creation time is the age). Its view takes of each body only what the columns draw. A record that its source read only partly has nothing in the hinted columns. A column of priority 1 starts hidden in a window under 1440 px wide.
 - A leaf of a plugin's sidebar may open `{ page: 'omniview.schema', params: { type } }`.
 
 Changed:
@@ -460,6 +460,20 @@ Added, in the new UI (`ui-next`):
 - The host's editor document of a schema (the `schema` binding's `document`) now says `readOnly` and `writeOnly` where the schema does.
 
 What a plugin changes: nothing. A type can be edited when it declares the update and its plugin serves point reads.
+
+## The Kubernetes plugin's page of a custom resource is gone
+
+Removed, in the Kubernetes plugin, which takes this change with the host release:
+
+- Its page of a custom resource, page id `custom-resource`. The host's schema pages show custom resources.
+
+Changed:
+
+- The sidebar's Custom resources group lists the catalog types grouped as custom resources and opens the host's list of each.
+- A link to a custom resource opens the host's page of the object.
+- A tab saved on the old page opens the plugin's Overview, which still records the connection in Recent. A schema page opened directly does not record it.
+
+See [the guide to schema pages](schema-pages.md) for what a type declares.
 
 ## A binding says which snapshot its rows are of
 
