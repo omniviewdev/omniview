@@ -472,13 +472,12 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	native := c.watchedNative(ctx, pluginID)
-	connections, release, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
+	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
 	if err != nil {
 		return nil, err
 	}
-	if release != nil {
-		defer release()
-	}
+	defer judged.release()
+	native, connections = judged.native, judged.listed
 	// The plugin retires the credential sources of a connection whose configuration it changed itself, and nothing else tells
 	// the host: the references of the sources the host attached for it are revoked and its routes retired, as for a change the
 	// host made, before the new list is published or a connection is started under it. What the sources were attached under is

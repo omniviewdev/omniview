@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -101,7 +102,7 @@ func (claims formerClaims) keepOwn(
 	return moved
 }
 
-// remove disables what was removed, and every connection that claims a removed id and has nothing of its own saved.
+// remove disables what was removed, and every connection that claims a removed id, and lays nothing saved over either.
 func (claims formerClaims) remove(stored desiredConnectionState, resolved *resolvedConnections) {
 	for _, id := range stored.DisabledIDs {
 		if !claims.moved(id) {
@@ -161,8 +162,9 @@ func (claims formerClaims) signIns(stored desiredConnectionState, resolved *reso
 
 // readFor is the saved profile as the one of the connection that claims its id. The data says where the connection goes,
 // so what the claimer says stays and the saved data only adds what it does not say; what a person chose, the name, the
-// labels and the rest, is as saved. The sign-in comes only where the connection says nothing that the saved
-// configuration does not: see sameTarget.
+// labels and the rest, is as saved. Two things act without a person and come only with their target: auto-connect, where
+// no data that both say differs (see agrees), and the sign-in, where the connection says nothing that the saved
+// configuration does not (see sameTarget). Anybody who writes the plugin's configuration can claim a former id.
 func readFor(saved desiredConnectionProfile, connection types.Connection) desiredConnectionProfile {
 	read := desiredConnectionProfile{
 		Source: saved.Source, Configuration: saved.Configuration, CredentialsRef: "", credentials: nil, carried: false,
@@ -170,6 +172,9 @@ func readFor(saved desiredConnectionProfile, connection types.Connection) desire
 	read.Configuration.ID = connection.ID
 	read.Configuration.Data = overlaid(saved.Configuration.Data, connection.Data)
 	read.Configuration.Labels = overlaid(connection.Labels, saved.Configuration.Labels)
+	if !agrees(saved.Configuration.Data, connection.Data) {
+		read.Configuration.Lifecycle = connection.Lifecycle
+	}
 	// A sign-in that a person cleared is saved as an empty one, which keeps the plugin's own from being used: it goes
 	// with the entry wherever that is read.
 	cleared := saved.credentials != nil && len(saved.credentials) == 0
@@ -188,75 +193,150 @@ func overlaid(under, over map[string]any) map[string]any {
 	return merged
 }
 
-// sameTarget says that a sign-in saved with the data saved may be given to a connection with the data listed. Anybody who
-// writes the plugin's configuration can claim a former id, and whatever its data says beyond the saved data, a proxy or
-// another server, would be where the sign-in goes: so every key it has must be saved, with the same value.
+// sameTarget says that a sign-in saved with the data saved may be given to a connection with the data listed: whatever
+// the listed data says beyond the saved data, a proxy or another server, would be where the sign-in goes, so every key it
+// has must be saved, with the same value.
 func sameTarget(saved, listed map[string]any) bool {
 	for key, value := range listed {
 		held, ok := saved[key]
-		if !ok {
-			return false
-		}
-		// The saved values were read from a file and keep their numbers as written; compare what each encodes to.
-		a, errA := json.Marshal(value)
-		b, errB := json.Marshal(held)
-		if errA != nil || errB != nil || !bytes.Equal(a, b) {
+		if !ok || !sameValue(value, held) {
 			return false
 		}
 	}
 	return true
 }
 
-// followWatchedClaims reads the saved profiles again for the connections a watched plugin lists itself now: one that
-// appears, or goes, changes who claims a former id. Where that changes what is laid over the plugin's list, it is applied
-// before anything of the new list is published or started, and the list is read again. The caller holds profilesMu, and
-// runs the release it is given after the publication. listed is answered as it is where nothing changes.
+// agrees says that no key which both the saved data and the listed data have differs. A plugin update that only adds to
+// what it says of a connection keeps agreeing with what was saved for it.
+func agrees(saved, listed map[string]any) bool {
+	for key, value := range listed {
+		if held, ok := saved[key]; ok && !sameValue(value, held) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameValue compares a listed value with a saved one by what each encodes to: a saved value was read from a file and
+// keeps its numbers as written.
+func sameValue(listed, saved any) bool {
+	a, errA := json.Marshal(listed)
+	b, errB := json.Marshal(saved)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+// laidSource is the source of a plugin's profiles that keeps the overlay last applied to it: what the plugin's list holds
+// now, whatever was read of the list since. The caller of an apply holds profilesMu.
+type laidSource struct {
+	connectionProfileSource
+	c        *controller
+	pluginID string
+}
+
+func (s laidSource) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+	// Taken first: a source may write into what it is given.
+	asked := resourcev2.ConnectionOverlay{Upserts: slices.Clone(overlay.Upserts), DisabledIDs: slices.Clone(overlay.DisabledIDs)}
+	err := s.connectionProfileSource.ApplyConnectionOverlay(ctx, overlay)
+	if err != nil {
+		// What the source holds now is not known.
+		delete(s.c.laidOverlays, s.pluginID)
+		return err
+	}
+	if s.c.laidOverlays == nil {
+		s.c.laidOverlays = make(map[string]resourcev2.ConnectionOverlay)
+	}
+	s.c.laidOverlays[s.pluginID] = asked
+	return nil
+}
+
+// maxJudgements is how often the saved profiles are laid over a list that changes while they are, before the list is
+// left for the next change.
+const maxJudgements = 4
+
+// judgedConnections is what a plugin lists once its saved profiles are laid over it: what it lists itself, by whose claims
+// they were read, the list with them on it, and what to let go once both are published.
+type judgedConnections struct {
+	native, listed []types.Connection
+	releases       []func()
+}
+
+func (j *judgedConnections) release() {
+	for _, one := range slices.Backward(j.releases) {
+		one()
+	}
+}
+
+// followWatchedClaims reads the saved profiles again for the connections a plugin lists itself now: one that appears, or
+// goes, changes who claims a former id. Where that is not what was last laid over the plugin's list, it is applied before
+// anything of the new list is published or started, and both lists are read again until the one that was judged is the
+// one the plugin lists. The caller holds profilesMu, and releases what it is given after the publication of the lists.
+// Where nothing changes they are answered as they are.
 func (c *controller) followWatchedClaims(
 	ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection,
-) ([]types.Connection, func(), error) {
+) (judgedConnections, error) {
+	judged := judgedConnections{native: native, listed: listed, releases: nil}
 	c.pluginsMu.RLock()
 	states, overlays := c.statesFormerIDsLocked(pluginID)
 	c.pluginsMu.RUnlock()
 	// A list of the plugin's own that could not be read says nothing about claims: what is in force stays.
 	if !states || !overlays || native == nil {
-		return listed, nil, nil
+		return judged, nil
 	}
 	root, err := c.pluginStoreFn(pluginID)
 	if err != nil {
-		return nil, nil, err
+		return judged, err
 	}
 	state, err := readDesiredConnections(root)
 	if err != nil {
-		return nil, nil, err
+		return judged, err
 	}
-	now := claimsOfFormerIDs(native, true).resolve(state).state
-	if reflect.DeepEqual(now.overlay(), claimsOfFormerIDs(c.profileNative[pluginID], true).resolve(state).state.overlay()) {
-		return listed, nil, nil
+	for range maxJudgements {
+		now := claimsOfFormerIDs(judged.native, true).resolve(state).state
+		if reflect.DeepEqual(now.overlay(), c.laidOverlays[pluginID]) {
+			return judged, nil
+		}
+		more, layErr := c.layOverList(ctx, pluginID, generation, &judged, now)
+		if layErr != nil {
+			judged.release()
+			return judgedConnections{native: nil, listed: nil, releases: nil}, layErr
+		}
+		if !more {
+			return judged, nil
+		}
 	}
+	judged.release()
+	return judgedConnections{native: nil, listed: nil, releases: nil},
+		resourcev2.NewError("RESET_REQUIRED", "The connections changed while their saved settings were applied.")
+}
+
+// layOverList applies the state now to the plugin's list and reads both lists again. It reports whether what the plugin
+// lists itself could be read, and so is to be judged once more.
+func (c *controller) layOverList(
+	ctx context.Context, pluginID string, generation *pluginState, judged *judgedConnections, now desiredConnectionState,
+) (bool, error) {
 	source, _, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {
-		return nil, nil, err
+		return false, err
 	}
-	routes, retire := profileConnectionChanges(listed, native, now)
+	routes, retire := profileConnectionChanges(judged.listed, judged.native, now)
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
-		return nil, nil, err
+		return false, err
 	}
-	applied := false
-	defer func() {
-		if !applied && release != nil {
-			release()
-		}
-	}()
+	if release != nil {
+		judged.releases = append(judged.releases, release)
+	}
 	if err = source.ApplyConnectionOverlay(ctx, now.overlay()); err != nil {
-		return nil, nil, err
+		return false, err
 	}
-	listed, err = source.ListConnections(ctx)
-	if err != nil {
-		return nil, nil, err
+	if judged.listed, err = source.ListConnections(ctx); err != nil {
+		return false, err
 	}
-	applied = true
-	return listed, release, nil
+	if again, readErr := source.NativeConnections(ctx); readErr == nil {
+		judged.native = again
+		return true, nil
+	}
+	return false, nil
 }
 
 // release is the stored state with nothing saved under a former id left to stand for the connection id, for a reset that
@@ -270,8 +350,10 @@ func (claims formerClaims) release(stored desiredConnectionState, id string) des
 	return released
 }
 
-// lift is the stored state without the removals the connection id inherits, for a change that lists it again. Each
-// removal is written for every other connection that claims the removed id, so that it stays theirs.
+// lift is the stored state without the removals the connection id inherits, for a change that lists it again, a reset or
+// a save that restores it. Each removal is written for every other connection that claims the removed id, so that it
+// stays theirs. The removed id itself keeps none: a connection that is only absent for now under that id is listed again
+// when it returns.
 func (claims formerClaims) lift(stored desiredConnectionState, id string) desiredConnectionState {
 	lifted := emptyDesiredConnections()
 	lifted.Profiles = append(lifted.Profiles, stored.Profiles...)

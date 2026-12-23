@@ -314,7 +314,7 @@ func (c *controller) connectionProfileSource(ctx context.Context, pluginID strin
 	if !ok {
 		return nil, false, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
 	}
-	return source, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
+	return laidSource{connectionProfileSource: source, c: c, pluginID: pluginID}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
 }
 
 // replayConnectionProfiles is called after native discovery and before host
@@ -385,10 +385,16 @@ func (c *controller) refreshProfileConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	if err = c.publishListedConnections(ctx, pluginID, generation, native, effective); err != nil {
+	// The overlay was judged on an earlier read of the list: what the plugin lists now is judged before it is published.
+	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, effective)
+	if err != nil {
 		return nil, err
 	}
-	return effective, nil
+	defer judged.release()
+	if err = c.publishListedConnections(ctx, pluginID, generation, judged.native, judged.listed); err != nil {
+		return nil, err
+	}
+	return judged.listed, nil
 }
 
 // legacyConnectionCandidates reads the existing mixed cache only for explicit
@@ -705,7 +711,16 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		if connection == nil {
 			return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "Connection configuration is required.")
 		}
-		profile, prepareErr := prepareProfileCredentials(root, resolved.state, origin, *connection, credentials)
+		// A removed connection is laid over nothing, and its own entry still holds its sign-in: that entry is looked at first.
+		priors := resolved.state
+		priors.Profiles = nil
+		for _, profile := range previous.Profiles {
+			if profile.Configuration.ID == id {
+				priors.Profiles = append(priors.Profiles, profile)
+			}
+		}
+		priors.Profiles = append(priors.Profiles, resolved.state.Profiles...)
+		profile, prepareErr := prepareProfileCredentials(root, priors, origin, *connection, credentials)
 		if prepareErr != nil {
 			return ConnectionProfileResult{}, prepareErr
 		}

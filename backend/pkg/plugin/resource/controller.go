@@ -244,9 +244,11 @@ type controller struct {
 	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
 	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
 	// Guarded by connsMu.
-	lostConnections      map[string]map[string][]types.Connection
-	profilesMu           sync.Mutex
-	profileNative        map[string][]types.Connection
+	lostConnections map[string]map[string][]types.Connection
+	profilesMu      sync.Mutex
+	profileNative   map[string][]types.Connection
+	// laidOverlays is, by plugin, the overlay last applied to its list (connection_former.go). Guarded by profilesMu.
+	laidOverlays         map[string]resource.ConnectionOverlay
 	connectionChangeHook func(pluginID, connectionID string) func()
 	// connectionRemovedHook is told of each connection that is removed (OnConnectionRemoved).
 	connectionRemovedHook func(pluginID, connectionID string) func() error

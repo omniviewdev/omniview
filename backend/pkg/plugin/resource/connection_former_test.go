@@ -518,6 +518,186 @@ func TestSeededDocumentsOfTheEarlierRelease(t *testing.T) {
 	}
 }
 
+// A claimer whose own data differs from what was saved is another target: nothing saved makes the app connect to it.
+func TestAutoConnectIsCarriedOnlyToTheSameTarget(t *testing.T) {
+	auto := &types.ConnectionAutoConnect{Enabled: true}
+	for name, c := range map[string]struct {
+		claimer types.Connection
+		want    *types.ConnectionAutoConnect
+	}{
+		"another endpoint": {native("alpha-1111111111", "other-file", "alpha"), nil},
+		"only a key added": {withData(native("alpha-1111111111", "a", "alpha"), "context", "prod"), auto},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := appstate.NewTestService(t)
+			ctrl := startFormer(t, svc, false, native("alpha", "a"))
+			saved := native("alpha", "a")
+			saved.Name = "Mine"
+			saved.Lifecycle.AutoConnect = auto
+			save(t, ctrl, saved, nil)
+
+			ctrl = startFormer(t, svc, true, c.claimer)
+
+			connection := listedConnections(t, ctrl)["alpha-1111111111"]
+			assert.Equal(t, "Mine", connection.Name)
+			assert.Equal(t, c.want, connection.Lifecycle.AutoConnect)
+		})
+	}
+}
+
+// A connection removed under an id it had before, with its own entry, keeps its token when a save restores it.
+func TestASaveThatRestoresARemovedConnectionKeepsItsToken(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	claimer := native("alpha-1111111111", "a", "alpha")
+	ctrl := startFormer(t, svc, true, claimer)
+	token := "fake-token"
+	save(t, ctrl, native("alpha-1111111111", "a"), &token)
+	ctrl = startFormer(t, svc, false, native("alpha", "a"))
+	require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), formerPlugin, "alpha"))
+	ctrl = startFormer(t, svc, true, claimer)
+	require.Empty(t, listedConnections(t, ctrl))
+
+	save(t, ctrl, native("alpha-1111111111", "a"), nil)
+
+	assert.Equal(t, "fake-token", tokenOf(listedConnections(t, ctrl)["alpha-1111111111"]))
+}
+
+// unreadable is a plugin that may not say what it lists itself.
+type unreadable struct {
+	*resourcev2.Controller[struct{}]
+	failing *bool
+}
+
+func (u unreadable) NativeConnections(ctx context.Context) ([]types.Connection, error) {
+	if *u.failing {
+		return nil, errors.New("not now")
+	}
+	return u.Controller.NativeConnections(ctx)
+}
+
+// One read of the plugin's own list that fails does not forget what the saved profiles were last laid for: a claimer that
+// is gone afterwards takes what was read for it along.
+func TestAFailedReadKeepsWhatWasLaidOverTheList(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("alpha-1111111111", "a", "alpha")}
+	ctrl, provider := startFormerSource(t, svc, true, &natives)
+	failing := false
+	ctrl.pluginsMu.Lock()
+	generation := ctrl.plugins[formerPlugin]
+	generation.provider = unreadable{provider, &failing}
+	ctrl.pluginsMu.Unlock()
+	refresh := func() {
+		t.Helper()
+		_, err := provider.LoadConnections(t.Context())
+		require.NoError(t, err)
+		_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+		require.NoError(t, err)
+	}
+	refresh()
+
+	failing = true
+	refresh()
+	failing = false
+	natives = []types.Connection{native("gamma", "g")}
+	refresh()
+
+	assert.NotContains(t, ids(listedConnections(t, ctrl)), "alpha-1111111111")
+}
+
+// changing is a plugin whose configuration changes while the host lays its overlay over the list.
+type changing struct {
+	*resourcev2.Controller[struct{}]
+	once *func()
+}
+
+func (c changing) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
+	err := c.Controller.ApplyConnectionOverlay(ctx, overlay)
+	if change := *c.once; change != nil {
+		*c.once = nil
+		change()
+	}
+	return err
+}
+
+// A change of the plugin's file beside a reload, or in a burst the host watches, adds a claimer of a removed connection
+// after the host judged the list: it does not stay, and is not published in between.
+func TestAChangeBesideTheOverlayBringsNoRemovedConnectionBack(t *testing.T) {
+	for name, act := range map[string]func(*testing.T, *controller, *resourcev2.Controller[struct{}], *pluginState){
+		"a reload, then the watch": func(t *testing.T, ctrl *controller, provider *resourcev2.Controller[struct{}], generation *pluginState) {
+			t.Helper()
+			_, err := ctrl.replayConnectionProfiles(testInvocationContext(), formerPlugin, nil)
+			require.NoError(t, err)
+			_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+			require.NoError(t, err)
+		},
+		"a burst the host watches": func(t *testing.T, ctrl *controller, provider *resourcev2.Controller[struct{}], generation *pluginState) {
+			t.Helper()
+			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+			require.NoError(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := appstate.NewTestService(t)
+			earlier(t, svc)
+			natives := []types.Connection{native("gamma", "g")}
+			ctrl, provider := startFormerSource(t, svc, true, &natives)
+			var once func()
+			ctrl.pluginsMu.Lock()
+			generation := ctrl.plugins[formerPlugin]
+			generation.provider = changing{provider, &once}
+			ctrl.pluginsMu.Unlock()
+			// The claimer of alpha changes what is laid over the list, and the claimer of the removed beta comes beside it.
+			natives = []types.Connection{native("alpha-1111111111", "a", "alpha")}
+			_, err := provider.LoadConnections(t.Context())
+			require.NoError(t, err)
+			once = func() {
+				natives = append(natives, native("beta-2222222222", "b", "beta"))
+				_, loadErr := provider.LoadConnections(t.Context())
+				require.NoError(t, loadErr)
+			}
+
+			act(t, ctrl, provider, generation)
+
+			assert.Equal(t, []string{"alpha-1111111111"}, ids(listedConnections(t, ctrl)))
+		})
+	}
+}
+
+// A claim of an id the plugin still lists is no claim: a reset of the claimer leaves that id's entry and token.
+func TestAResetLeavesTheEntryOfAListedID(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	ctrl := startFormer(t, svc, false, native("alpha", "a"))
+	token := "fake-token"
+	save(t, ctrl, native("alpha", "a"), &token)
+	ctrl = startFormer(t, svc, true, native("alpha", "a"), native("other-1111111111", "o", "alpha"))
+
+	_, err := ctrl.ResetConnectionProfile(testInvocationContext(), formerPlugin, "other-1111111111")
+
+	require.NoError(t, err)
+	assert.Equal(t, "fake-token", storedToken(t, ctrl, "alpha"))
+}
+
+// What a watched change held back while it was applied is let go: the connection is used afterwards.
+func TestAConnectionIsUsedAfterAWatchedChangeOfItsClaims(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	earlier(t, svc)
+	natives := []types.Connection{native("alpha-1111111111", "other", "gone")}
+	ctrl, provider := startFormerSource(t, svc, true, &natives)
+	ctrl.pluginsMu.RLock()
+	generation := ctrl.plugins[formerPlugin]
+	ctrl.pluginsMu.RUnlock()
+	natives = []types.Connection{native("alpha-1111111111", "a", "alpha")}
+	_, err := provider.LoadConnections(t.Context())
+	require.NoError(t, err)
+	_, err = ctrl.refreshWatchedConnections(testInvocationContext(), formerPlugin, watched{provider}, generation)
+	require.NoError(t, err)
+
+	_, err = ctrl.StartConnection(testInvocationContext(), formerPlugin, "alpha-1111111111")
+
+	require.NoError(t, err)
+}
+
 // requireEachClaimer holds what each claimer of a former id got against what was saved for that id.
 func requireEachClaimer(
 	t *testing.T, seed uint64, listed map[string]types.Connection, claims map[string][]types.Connection, saved, removed map[string]bool,
