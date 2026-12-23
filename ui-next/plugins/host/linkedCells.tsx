@@ -1,7 +1,7 @@
 import { MiddleEllipsis, MissingValue, type DataTableColumn } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { AccessRoute, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import type { AccessRoute, DataState, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createKindsPort } from '../../graph/kinds';
 import { LINKED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
@@ -28,16 +28,21 @@ const HELD = 2000;
 
 const ABSENT: Answer = { missing: 'Not in the history.' };
 
-function missingBy(phase: string): Answer | undefined {
+/** What a state of the view says of a row that it has no answer for, and whether that takes away a count that was read: nothing where the view is being read, or answered. */
+function missingBy({ phase, error }: DataState): { readonly missing: string; readonly final: boolean } | undefined {
   if (phase === 'loading' || phase === 'ready' || phase === 'idle') {
     return undefined;
   }
 
   if (phase === 'denied') {
-    return { missing: 'Not permitted.' };
+    return { missing: 'Not permitted.', final: true };
   }
 
-  return { missing: phase === 'unavailable' ? 'Not connected.' : 'The read failed.' };
+  if (error?.reason === 'not_connected' || error?.reason === 'not_recorded') {
+    return { missing: error.reason === 'not_connected' ? 'Not connected.' : 'Not recorded.', final: true };
+  }
+
+  return { missing: error?.message ?? 'The read failed.', final: false };
 }
 
 function countOf(answered: GraphLinked, index: number, type: string): Answer {
@@ -153,17 +158,17 @@ function linkedRows() {
       return batches;
     },
     /** What the view of a batch says now. */
-    hear(type: string, rows: readonly Shown[], data: GraphLinked | undefined, phase: string) {
-      const missing = missingBy(phase);
+    hear(type: string, rows: readonly Shown[], data: GraphLinked | undefined, state: DataState) {
+      const missing = missingBy(state);
       rows.forEach(({ key }, index) => {
         const id = `${type}\n${key}`;
         const before = answers.get(id);
         let next: Answer | undefined;
-        if (data !== undefined && phase === 'ready') {
+        if (data !== undefined && state.phase === 'ready') {
           next = countOf(data, index, type);
-        } else if (missing !== undefined && (phase === 'denied' || phase === 'unavailable' || before === undefined || 'missing' in before)) {
-          // Lost access and a lost connection take the count away; another failure says nothing of a count that was read.
-          next = missing;
+        } else if (missing !== undefined && (missing.final || before === undefined || 'missing' in before)) {
+          // Lost access, a connection that is gone and one that is not recorded take the count away; another failure says nothing of a count that was read.
+          next = { missing: missing.missing };
         }
 
         if (next !== undefined) {
@@ -201,8 +206,8 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
   }
 
   useEffect(() => {
-    rows.hear(batch.type, asked.rows, data, state.phase);
-  }, [rows, batch.type, asked, data, state.phase]);
+    rows.hear(batch.type, asked.rows, data, state);
+  }, [rows, batch.type, asked, data, state]);
   useEffect(() => refreshes.subscribe(() => {
     void refresh();
   }), [refreshes, refresh]);

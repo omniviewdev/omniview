@@ -34,6 +34,7 @@ func (s *ingestSource) poll() {
 			s.finish(s.ctx.Err())
 			return
 		}
+		s.listingEnded()
 		if !s.listEnded(err) {
 			return
 		}

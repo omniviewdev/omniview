@@ -513,6 +513,33 @@ func (a *GraphViewArm) detach(v *graphView, unsubscribe bool) {
 	}
 }
 
+// connectionReady reads once more every view that follows links: a connection that is ready, the first time or again, or whose catalog is another, may hold what a resource of another is linked to, and no watch names it until an answer
+// does. However many connections become ready while a view is being read, it is read once more.
+func (a *GraphViewArm) connectionReady() {
+	a.mu.Lock()
+	var following []*graphUpstream
+	for _, up := range a.upstreams {
+		if !up.fixed && crossesLinks(up.read) {
+			following = append(following, up)
+		}
+	}
+	a.mu.Unlock()
+	for _, up := range following {
+		up.wake()
+	}
+}
+
+// crossesLinks says that what a read answers can come from a connection that it does not name: the links of a resource, or of the resources of a list.
+func crossesLinks(read graphRead) bool {
+	switch r := read.(type) {
+	case linkedRead:
+		return followsLinks(r.request.Links)
+	case neighbourhoodRead:
+		return followsLinks(r.request.Links)
+	}
+	return false
+}
+
 // connectionRemoved ends every upstream that explicitly names the removed connection. A connection reached only through a link, or followed by a global info view, just changes the answer.
 // Unpublish all the readers together so that a later connection with this ID cannot join the old watch. Only the final delivery still needs the upstream's readers, for admission.
 func (a *GraphViewArm) connectionRemoved(plugin, connection string) {

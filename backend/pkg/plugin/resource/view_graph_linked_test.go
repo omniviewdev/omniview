@@ -186,11 +186,13 @@ func TestALinkedBindingIsNotReadAgainForATypeItDoesNotAsk(t *testing.T) {
 		rig.linkPods()
 		reader := rig.hostReader(host)
 		changes := func(revision string) {
-			var other graphhistory.Upsert
-			other.Name, other.Incarnation, other.Labels = "settings", "uid-settings", map[string]string{"revision": revision}
-			rig.history.Advance(time.Minute)
-			require.NoError(t, rig.history.Update(graphhistory.Population{Environment: rig.sink.named("busy"), Type: "configmaps", Scope: ""}, []graphhistory.Upsert{other}, nil))
-			require.True(t, rig.history.Drain(time.Minute))
+			for connection, environment := range map[string]graphhistory.Environment{"busy": rig.busy, "quiet": rig.quiet} {
+				var node graphhistory.Upsert
+				node.Name, node.Incarnation, node.Labels = "node-1", "uid-node-1-"+connection, map[string]string{"revision": revision}
+				rig.history.Advance(time.Minute)
+				require.NoError(t, rig.history.Update(graphhistory.Population{Environment: environment, Type: "nodes", Scope: ""}, []graphhistory.Upsert{node}, nil))
+				require.True(t, rig.history.Drain(time.Minute))
+			}
 		}
 		// The history holds the type before the view is opened, so that what follows is a change of its data alone.
 		changes("one")
@@ -236,5 +238,25 @@ func TestALinkedBindingTellsNoAnswerOfARootThatWasTakenBackBeforeHandOff(t *test
 			assert.Nil(t, event.Graph, event.Kind)
 		}
 		assert.Equal(t, viewdata.PhaseDenied, told[len(told)-1].State.Phase)
+	})
+}
+
+// Recording turned off for the connection that holds the far end takes the link with it: the view hears it, though it follows nothing of what the host says of the history.
+func TestALinkedBindingLosesTheLinkOfAConnectionThatIsNoLongerRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := newHostWindowRealm()
+		rig := newGraphArmRigOver(t, &host)
+		rig.certifies = true
+		rig.linkPods()
+		reader := rig.hostReader(host)
+		opened := rig.open(reader, rig.linkedBinding())
+		require.Contains(t, viewAnswerOf(t, firstTold(reader, opened)), "pod-quiet")
+
+		rig.settings.silence("p1", "quiet", true)
+		rig.ingest.SettingsChanged()
+		rig.settleState()
+		rig.settle()
+
+		require.NotContains(t, viewAnswerOf(t, lastTold(reader, opened)), "pod-quiet")
 	})
 }
