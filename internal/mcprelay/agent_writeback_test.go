@@ -29,7 +29,16 @@ func requireUnasked(t *testing.T, h *harness, done <-chan relayToolReply) (strin
 
 func wantHiddenRefusal(path string) string {
 	return "INVALID_REQUEST: " + path + ` holds "[REDACTED]", which stands for a value the host does not show. Nothing was sent. ` +
-		"If the operation changes only the fields you send, leave this field out. Otherwise ask the person for the value."
+		"An update replaces the whole object, so a field left out is removed. Ask the person for the value."
+}
+
+// serveResources makes the relay serve the resources of one connection from service.
+func serveResources(h *harness, service resource.Service, observer catalogObserver) {
+	h.relay.connections = &laneHTTPConnections{
+		fakeConnections: &fakeConnections{Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}}},
+		observer:        observer,
+	}
+	h.relay.resync()
 }
 
 // An agent reads an object with its credentials hidden. Sending that back would store the placeholder over the value.
@@ -59,17 +68,21 @@ func TestAResourceWriteThatHoldsThePlaceholderIsRefusedBeforeAnyoneIsAsked(t *te
 			name: "a key that cannot be shown", operation: "update", path: "a field",
 			input: mapOf(map[string]any{"a\u202eb": text("[REDACTED]")}),
 		},
+		{
+			name: "the base64 of it", operation: "update", path: "/arguments/input/data/dsn",
+			input: mapOf(map[string]any{"data": mapOf(map[string]any{"dsn": text("W1JFREFDVEVEXQ==")})}),
+		},
+		{
+			name: "what YAML makes of it unquoted", operation: "update", path: "/arguments/input/data/dsn",
+			input: mapOf(map[string]any{"data": mapOf(map[string]any{"dsn": tagged("list", []any{text("REDACTED")})})}),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			controller, source := generatedController(t)
 			source.writes = true
 			service := &mutationReplyService{laneService: newLaneService(t, controller), err: nil, requests: make(chan resourcev2.MutationRequest, 1)}
-			h.relay.connections = &laneHTTPConnections{
-				fakeConnections: &fakeConnections{Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}}},
-				observer:        service,
-			}
-			h.relay.resync()
+			serveResources(h, service, service)
 			const group = "fixture_resource_write"
 			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(true)}))
 			mutation := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
@@ -96,6 +109,8 @@ func TestAPluginActionThatHoldsThePlaceholderIsRefusedBeforeAnyoneIsAsked(t *tes
 		"a document of YAML":   "data:\n  dsn: [REDACTED]\n",
 		"a document in one":    `{"manifest":"{\"token\":\"\\u005bREDACTED]\"}"}`,
 		"an escape of the key": `{"\u005bREDACTED]":1}`,
+		"the base64 of it":     "W1JFREFDVEVEXQ==",
+		"YAML read as a list":  `{"dsn":["REDACTED"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			reply, failed := requireUnasked(t, h, asyncRelayTool(t.Context(), session, changeToolCall("prod", value)))
@@ -114,9 +129,16 @@ const (
 	hiddenNumber     = "4711"
 )
 
+const (
+	hiddenExtraValue = "extra-value-three"
+	identityArea     = "area-of-the-item"
+)
+
 const sensitiveObject = `{
 	"apiVersion": "v1", "kind": "Item", "type": "Opaque",
-	"metadata": {"name": "item", "labels": {"team": "` + hiddenLabelValue + `"},
+	"metadata": {"name": "item", "generateName": "item-", "uid": "uid-of-item", "resourceVersion": "812",
+		"creationTimestamp": "2026-12-01T00:00:00Z", "area": "` + identityArea + `", "selfLink": "` + hiddenExtraValue + `",
+		"labels": {"team": "` + hiddenLabelValue + `"},
 		"annotations": {"copy": "{\"data\":{\"tls.key\":\"` + hiddenKeyValue + `\"}}"}},
 	"data": {"tls.key": "` + hiddenKeyValue + `", "dsn": "` + hiddenDSNValue + `", "config.json": "e30="},
 	"stringData": {"plain": "` + hiddenPlainValue + `"},
@@ -127,11 +149,14 @@ const sensitiveObject = `{
 type recordingService struct {
 	*laneService
 	body resourcev2.Value
+	// sent, when set, receives the writes.
+	sent chan resourcev2.MutationRequest
 }
 
 func (s *recordingService) record() resourcev2.Record {
 	record := generatedRecord(resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Provider: "fixture-native", Authority: "a", Type: "opaque/items"}, "item")
 	record.Body = s.body
+	record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "area", Value: identityArea}}
 	return record
 }
 
@@ -151,7 +176,10 @@ func (s *recordingService) Enumerate(context.Context, string, resource.HostEnume
 	return page, nil
 }
 
-func (s *recordingService) Mutate(context.Context, string, resourcev2.MutationRequest) (resourcev2.Record, error) {
+func (s *recordingService) Mutate(_ context.Context, _ string, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	if s.sent != nil {
+		s.sent <- request
+	}
 	return s.record(), nil
 }
 
@@ -165,10 +193,16 @@ func requireSensitiveReply(t *testing.T, value any, sensitive bool, call string)
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
 	reply := string(encoded)
-	for _, name := range []string{"tls.key", "dsn", "config.json", "plain", "team", "copy", "Opaque", `"name":{"kind":"string","value":"item"}`} {
+	// An answer of an action is a value with no reference: of metadata it shows the fixed members only.
+	operation, answered := value.(ResourceOperationResult)
+	names := []string{"tls.key", "dsn", "config.json", "plain", "team", "copy", "Opaque", `"name":{"kind":"string","value":"item"}`, "uid-of-item", "812", "2026-12-01T00:00:00Z"}
+	if !answered || operation.Record != nil {
+		names = append(names, `"area":{"kind":"string","value":"`+identityArea+`"}`)
+	}
+	for _, name := range names {
 		require.Contains(t, reply, name, call)
 	}
-	for _, held := range []string{hiddenKeyValue, hiddenDSNValue, hiddenPlainValue, hiddenLabelValue, hiddenNumber} {
+	for _, held := range []string{hiddenKeyValue, hiddenDSNValue, hiddenPlainValue, hiddenLabelValue, hiddenNumber, hiddenExtraValue} {
 		if sensitive {
 			require.NotContains(t, reply, held, call)
 		} else {
@@ -188,7 +222,7 @@ func TestAnObjectOfASensitiveTypeLeavesForAnAgentWithoutItsValues(t *testing.T) 
 		if sensitive {
 			source.history = &resourcev2.HistoryPolicy{Sensitive: true}
 		}
-		service := &recordingService{laneService: newLaneService(t, controller), body: body}
+		service := &recordingService{laneService: newLaneService(t, controller), body: body, sent: nil}
 		tools := laneTools(t, service, ResourceReaders{})
 		for _, tc := range []struct {
 			operation string

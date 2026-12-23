@@ -750,6 +750,9 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	}
 	info.Title = agentout.Inline(binding.Descriptor.DisplayName, agentout.LabelBytes) + " " + agentout.Inline(titled, agentout.LabelBytes)
 	info.Description = "Values use canonical tagged resource Value encoding; source metadata is not host query membership."
+	if binding.Operation == opResourceMutate && binding.Verb == verbUpdate {
+		info.Description += " " + replacesWhole
+	}
 	info.ReadOnly, info.Destructive, info.Idempotent, info.OpenWorld = readOnly, !readOnly, readOnly, true
 	info.InputSchema = map[string]any{actions.SchemaKeyType: actions.SchemaTypeObject, actions.SchemaKeyProperties: properties, actions.SchemaKeyRequired: required, actions.SchemaKeyAdditionalProperties: false}
 	return info
@@ -1019,7 +1022,7 @@ func dispatchBoundResource(ctx context.Context, service resource.Service, tool T
 			// the relay's activity and audit classification.
 			return nil, err
 		}
-		if declared := binding.declared(args); resource.SensitiveType(&declared) {
+		if declared := binding.declared(args); withholdsValues(&declared) {
 			record = withheldRecord(record)
 		}
 		return ResourceOperationResult{Operation: binding.Verb, Route: binding.Route, Reference: args.Reference, Record: &record}, nil
@@ -1067,8 +1070,8 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 		return nil, err
 	}
 	// What an action of a sensitive type answers may be the object itself, or a part of it.
-	if declared := binding.declared(args); resource.SensitiveType(&declared) {
-		value = withheldBody(value)
+	if declared := binding.declared(args); withholdsValues(&declared) {
+		value = withheldBody(value, identityOf(args.Reference))
 	}
 	return ResourceOperationResult{
 		Operation: binding.Operation, Route: binding.Route, TypeTarget: request.TypeTarget,

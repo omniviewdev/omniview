@@ -1,0 +1,157 @@
+package mcprelay
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// referringObject is an object that names secrets in each of the ways a declaration of a workload, a route and a custom resource do.
+const referringObject = `{
+	"apiVersion": "v1", "kind": "Item",
+	"metadata": {"name": "item"},
+	"spec": {
+		"volumes": [
+			{"name": "certs", "secret": {"secretName": "web-certs", "defaultMode": 420, "optional": false,
+				"items": [{"key": "tls.crt", "path": "tls/tls.crt"}]}},
+			{"name": "shared", "projected": {"sources": [{"secret": {"name": "shared-ca", "items": [{"key": "ca.crt", "path": "ca.crt"}]}}]}}
+		],
+		"imagePullSecrets": [{"name": "registry-login"}],
+		"secrets": [{"name": "account-login"}],
+		"tls": [{"hosts": ["example.test"], "secretName": "web-cert"}],
+		"tokenSecretRef": {"name": "api-login", "key": "API_LOGIN"},
+		"containers": [{"name": "web", "image": "web:1",
+			"env": [{"name": "MODE", "value": "live"}, {"name": "DB_LOGIN", "valueFrom": {"secretKeyRef": {"name": "db-login", "key": "DB_LOGIN", "optional": true}}}],
+			"envFrom": [{"secretRef": {"name": "web-env"}}]}],
+		"automountServiceAccountToken": false
+	}
+}`
+
+// What an agent reads of the names it can send back: a get, one changed field and an update keep every reference.
+func TestAnAgentReadsTheNamesOfReferredSecretsAndSendsThemBack(t *testing.T) {
+	body, err := resourcev2.JSONToValue([]byte(referringObject))
+	require.NoError(t, err)
+	h := newHarness(t)
+	controller, source := generatedController(t)
+	source.gets, source.writes = true, true
+	service := &recordingService{laneService: newLaneService(t, controller), body: body, sent: make(chan resourcev2.MutationRequest, 1)}
+	serveResources(h, service, service)
+	for _, group := range []string{"fixture_resource_read", "fixture_resource_write"} {
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	}
+	get := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opGet)
+	session := h.connect(t, nil)
+	call := func(tool, operation string, arguments map[string]any) *mcp.CallToolResult {
+		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: map[string]any{
+			"connection_id": "route-a", "operation": operation, "resource_type": get.Resource.Type, "arguments": arguments,
+		}})
+		require.NoError(t, callErr)
+		return result
+	}
+
+	read := call("fixture_resource_read", "get", map[string]any{"reference": laneReference(get, get.Resource.Type)})
+	require.False(t, read.IsError, toolTextOf(t, read))
+	structured, err := json.Marshal(read.StructuredContent)
+	require.NoError(t, err)
+	var shown struct {
+		Record struct {
+			Body resourcev2.Value `json:"body"`
+		} `json:"record"`
+	}
+	require.NoError(t, json.Unmarshal(structured, &shown), "%s", structured)
+	require.NotContains(t, string(structured), "[REDACTED]")
+	require.Contains(t, toolTextOf(t, read), "db-login", "the text block shows what the structured content does")
+
+	shown.Record.Body.Map["spec"].Map["containers"].List[0].Map["image"] = resourcev2.Value{Kind: "string", String: "web:2"}
+	updated := call("fixture_resource_write", "update", map[string]any{"reference": laneReference(get, get.Resource.Type), "input": shown.Record.Body})
+	require.False(t, updated.IsError, toolTextOf(t, updated))
+	sent := receiveRelay(t, service.sent)
+	want, err := resourcev2.JSONToValue([]byte(strings.Replace(referringObject, "web:1", "web:2", 1)))
+	require.NoError(t, err)
+	require.Equal(t, want, sent.Input, "what is sent is what was stored, but for the change")
+}
+
+func toolTextOf(t *testing.T, result *mcp.CallToolResult) string {
+	t.Helper()
+	text, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	return text.Text
+}
+
+// Only a name that refers is shown: not a value beside it, not a text of another shape, nothing under metadata, and nothing
+// that looks like a credential whatever its member is called.
+func TestOnlyANameThatRefersIsShownUnderACredentialMember(t *testing.T) {
+	hidden := map[string]string{
+		"a value beside a name":           `{"secretKeyRef": {"name": "db-login", "key": "k", "value": "hidden-1"}}`,
+		"a key with no name":              `{"secret": {"key": "hidden-2"}}`,
+		"a text that is no name":          `{"secretName": "Hidden 3!"}`,
+		"a long key of a signature":       `{"accessKeyId": "hidden-4"}`,
+		"a password":                      `{"password": "hidden-5"}`,
+		"a list of values":                `{"secrets": ["hidden-6"]}`,
+		"a member of a list of passwords": `{"passwords": [{"name": "hidden-7"}]}`,
+		"a token that looks like one":     `{"secretName": "ghp_hidden8abcdefghijklmnopqrstuvwxyz0123"}`,
+		"a token as a key":                `{"secretKeyRef": {"name": "db-login", "key": "ghp_hidden9abcdefghijklmnopqrstuvwxyz0123"}}`,
+		"an annotation":                   `{"metadata": {"annotations": {"secretName": "hidden-10"}}}`,
+		"a document in a text":            `{"copy": "{\"secretName\":\"hidden-11\",\"token\":\"hidden-12\"}", "token": {"secretName": "Hidden-13"}}`,
+		"a name of no secret":             `{"credentials": {"name": "hidden-14"}}`,
+	}
+	for name, document := range hidden {
+		t.Run(name, func(t *testing.T) {
+			reply := recordReply(t, document, false)
+			require.NotContains(t, strings.ToLower(reply), "hidden-", reply)
+			require.NotContains(t, reply, "ghp_", reply)
+		})
+	}
+	t.Run("a type that is sensitive", func(t *testing.T) {
+		reply := recordReply(t, `{"spec": {"secretName": "hidden-15", "secretRef": {"name": "hidden-16"}}}`, true)
+		require.NotContains(t, reply, "hidden-", reply)
+	})
+}
+
+// recordReply is the reply that an agent gets for a record with the body document, of a type that is sensitive or not.
+func recordReply(t *testing.T, document string, sensitive bool) string {
+	t.Helper()
+	body, err := resourcev2.JSONToValue([]byte(document))
+	require.NoError(t, err)
+	record := (&recordingService{laneService: nil, body: body}).hosted()
+	var descriptor resourcev2.ResourceType
+	if sensitive {
+		descriptor.History = &resourcev2.HistoryPolicy{Sensitive: true}
+	}
+	result, err := resourceReply(sizedContext(64<<10), replyTool(opGet), describeRecords(nil, descriptor, []viewdata.HostRecord{record})[0])
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	encoded, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	return string(encoded) + toolTextOf(t, result)
+}
+
+func TestAnUpdateSaysThatItReplacesTheWholeObject(t *testing.T) {
+	const sentence = "An update replaces the whole object, so a field left out is removed."
+	controller, source := generatedController(t)
+	source.writes = true
+	for _, tool := range laneTools(t, newLaneService(t, controller), ResourceReaders{}) {
+		if tool.Resource.Operation != opResourceMutate {
+			continue
+		}
+		if tool.Resource.Verb == "update" {
+			require.Contains(t, tool.Description, sentence)
+		} else {
+			require.NotContains(t, tool.Description, sentence)
+		}
+	}
+	for _, group := range resourceGroupTools("fixture", "Fixture") {
+		if group.Group == "write" {
+			require.Contains(t, group.Description, sentence)
+		} else {
+			require.NotContains(t, group.Description, sentence)
+		}
+	}
+}
