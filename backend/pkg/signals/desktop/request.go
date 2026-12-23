@@ -430,7 +430,7 @@ func (s subjectRequest) valid() error {
 // query is the hub's request for the admitted subjects, the signal ids and the window.
 func (w windowRequest) query(subjects []signals.QuerySubject, ids []string) (hub.QueryRequest, error) {
 	window, err := w.sdk()
-	return hub.QueryRequest{Subjects: subjects, Signals: ids, Window: window, Current: nil}, err
+	return hub.QueryRequest{Subjects: subjects, Signals: ids, Window: window, Current: nil, Background: false}, err
 }
 
 func (w windowRequest) sdk() (signals.ReadWindow, error) {

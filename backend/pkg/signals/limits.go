@@ -40,7 +40,7 @@ const (
 	CacheBytes      = 8 << 20
 	cacheFrameBytes = 3 << 10
 
-	// All agent sessions and automation grants together may use at most half of either limit.
+	// All agent sessions, automation grants and background reads of the host together may use at most half of either limit.
 	backgroundCacheEntries = CacheEntries / 2
 	backgroundCacheBytes   = CacheBytes / 2
 

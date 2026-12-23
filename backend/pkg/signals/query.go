@@ -23,6 +23,11 @@ type QueryRequest struct {
 	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
 	// try again: it admits the subjects anew. It is a port, asked under no lock.
 	Current func() error
+	// Background says that no one waits for the answer: the host reads on a schedule of its own. No other caller may say so;
+	// the reads of agents and automations are background ones whatever they ask. What only such reads asked for is cached in
+	// the share of the cache that theirs is, at most half of it, and takes no ordinary entry for room in the pair cache. It
+	// changes nothing of when the read is made.
+	Background bool
 }
 
 // Answer holds only the requested pairs. Values and numeric row statuses identify their own subjects
@@ -56,7 +61,16 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 	if len(request.Subjects) == 0 || len(request.Signals) == 0 {
 		return nil, NewError(ClassInvalid)
 	}
-	return h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	if request.Background && caller.Kind() != invocation.KindHost {
+		return nil, NewError(ClassDenied)
+	}
+	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	if err != nil {
+		return nil, err
+	}
+	// No pair of the reader is asked for yet, so nothing else reads this.
+	r.background = request.Background
+	return r, nil
 }
 
 func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
@@ -383,7 +397,7 @@ func (h *Hub) enqueue(r *reader, plan *queryPlan) error {
 	}
 	r.pairs = plan.pairs
 	var hits cacheRead
-	hits.pairCache = &h.cache
+	hits.pairCache, hits.forBackground = &h.cache, r.cachesAsBackground()
 	defer hits.finish()
 	now := time.Now()
 	for i := range r.pairs {
@@ -504,7 +518,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 			continue
 		}
 		keep = true
-		background = background && r.share.key.background()
+		background = background && r.cachesAsBackground()
 		done, err := h.receiveLocked(r, index, p, result, failure)
 		if err != nil {
 			h.abortLocked(r, err)
