@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -109,6 +110,35 @@ func TestNativeActionRetryPersistsLineageAndTypeQuery(t *testing.T) {
 	require.True(t, got.RetryEligible)
 	require.Nil(t, got.Source.Resource)
 	require.Nil(t, got.Data)
+}
+
+// A run that a finding started is bound to what the person approved then. A retry would repeat it without that, so none is offered.
+func TestNativeActionRetryIsNotOfferedForARunWithAnOrigin(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	pin := nativeAttemptPin(sdkaction.ScopeConnection)
+	spec := nativeAttemptSpec()
+	origin := &access.Origin{Kind: "fix", CheckID: "check", CheckVersion: "1", FindingID: "finding", FixID: "repair", EvidenceHash: strings.Repeat("a", 64), OfRun: ""}
+	for _, outcome := range []string{stateFailed, stateDenied, stateCancelled} {
+		record, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", origin)
+		require.NoError(t, err)
+		finishNativeAttempt(t, s, record, outcome)
+
+		require.False(t, nativeActionView(t, s.Snapshot(), record.ID).RetryEligible, outcome)
+		before := s.Snapshot()
+		_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, record.ID, nil)
+		require.ErrorIs(t, err, ErrActionRetryUnavailable, outcome)
+		require.Equal(t, before, s.Snapshot(), outcome)
+		require.True(t, s.OwnedActionFromOrigin(nativeAttemptOwner, record.ID), outcome)
+		require.False(t, s.OwnedActionFromOrigin("native:beta", record.ID), "another owner's run")
+	}
+
+	plain, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, plain, stateFailed)
+	require.True(t, nativeActionView(t, s.Snapshot(), plain.ID).RetryEligible)
+	require.False(t, s.OwnedActionFromOrigin(nativeAttemptOwner, plain.ID))
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, plain.ID, nil)
+	require.NoError(t, err)
 }
 
 func TestNativeActionRetryFencesIdentityAndOutcome(t *testing.T) {

@@ -355,6 +355,47 @@ func TestRetryRejectsChangedIncarnationAndUnobservedOutcome(t *testing.T) {
 	require.EqualValues(t, 2, provider.dispatches.Load())
 }
 
+// acquireCountingHost counts the plugin sources a hub asks for.
+type acquireCountingHost struct {
+	Host
+	acquired *int
+}
+
+func (h acquireCountingHost) Acquire(ctx context.Context, plugin string, route resourcev2.AccessRoute) (Source, func(), error) {
+	*h.acquired++
+	return h.Host.Acquire(ctx, plugin, route)
+}
+
+func TestRetryRefusesARunThatAFindingStartedBeforeAnyPluginCall(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
+	service := usePipelineGuardRecorder(t, hub)
+	request := recorderInstanceRequest(fixture, "object", new("original"))
+	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
+	_, err := hub.Action(WithOrigin(ctx, fixtureOrigin()), pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
+	require.False(t, records[0].RetryEligible)
+
+	var acquired int
+	hub.host = acquireCountingHost{Host: hub.host, acquired: &acquired}
+	record, err := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: records[0].ID})
+
+	// As the window is told it.
+	shown := classifyRunError(err, false)
+	requirePipelineCode(t, shown, "CONFLICT")
+	require.ErrorContains(t, shown, "Run it again from the finding.")
+	require.Empty(t, record.ID)
+	require.Zero(t, acquired)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	require.Len(t, service.Snapshot().Records, 1)
+}
+
 func recorderTestPresentation(plugin string) sdkactivity.Presentation {
 	return sdkactivity.Presentation{
 		Title: "Work",

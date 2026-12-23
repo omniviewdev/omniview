@@ -29,11 +29,15 @@ func (h *Hub) RetryAction(ctx context.Context, pluginID string, input RetryReque
 	}
 	// A different recorder cannot enforce the durable retry fence, and an
 	// existing agent recording would bypass creation of a native attempt.
-	if _, ok := h.recorder.(*nativeRecorder); !ok {
+	native, ok := h.recorder.(*nativeRecorder)
+	if !ok {
 		return sdkactivity.Record{}, missingRecorder()
 	}
 	if agentRunFromContext(ctx) != nil {
 		return sdkactivity.Record{}, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
+	}
+	if native.service.OwnedActionFromOrigin(nativeActionOwnerPrefix+pluginID, input.RetryOf) {
+		return sdkactivity.Record{}, resourcev2.NewError("CONFLICT", "A finding started this run, so it is not retried. Run it again from the finding.")
 	}
 	ctx = context.WithValue(ctx, retryActionKey{}, input.RetryOf)
 	launch, err := h.startTrackedAction(ctx, pluginID, input.Request, nil, "", nil, false)
