@@ -31,7 +31,7 @@ A **point** is a place an owner publishes. An **outlet** places it in a live vie
 | Contributor's descriptor | `ui/src/extension.ts` | The points from the owner's package root, exact version; the `define*` offer builders. No owner page or backend import. |
 | Features | `ui/src/features.ts` | Types only from the SDK; `@omniviewdev/runtime/ui/v2` and nothing else of the runtime. |
 | Views | `ui/src/views.tsx` | React and `@omniviewdev/kit` (the host's instances); `@omniviewdev/runtime/ui/v2` for the contributor's own data. |
-| Build | `ui/vite.config.ts` | `omniviewExtensionsV1()` from `@omniviewdev/vite-plugin`. |
+| Build | `ui/vite.config.ts` | `omniviewBundleV1()` from `@omniviewdev/vite-plugin`. |
 
 `@omniviewdev/runtime/ui/extensions/v1` is a pure library subpath: bundle it, do not expect a shared singleton. The ordinary page contract (`contributionV1`, `assets/entry.js`) is described in [`n19-plugin-seam.md`](n19-plugin-seam.md) and is unchanged. A plugin with no page, only extension offers, is **route-less**: it needs no home, rail entry or `entry.js`.
 
@@ -138,7 +138,7 @@ export { Detail as detail };
 
 **6. What the person sees.** The Overview of a thing has a card `Used`. Its tab strip has `Edges` after the owner's tabs, mounted when selected. The ⋯ menu of a thing whose manager is `tools` has `Describe` after the owner's items and a separator; choosing it shows a notice from `fixture-y-peer`. A task's menu holds `Purge cache`: the host asks first in its own dialog (`From fixture-y-peer · <task name>`, the verb in the danger tone, focus on Cancel), runs the function once, and tells what it returned as a notice. `Show edges` on a row whose manager is `other` opens that row's page, selects `Edges` and, with Back, returns to the list.
 
-**7. Run it.** `OMNIVIEW_UI=next task dev SERVER=true` in the workspace's host checkout, with `omniviewExtensionsV1()` in the plugin's `vite.config.ts` ([Build, install and develop](#build-install-and-develop)). Open the Extensions page to see every state ([Debugging](#debugging)).
+**7. Run it.** `OMNIVIEW_UI=next task dev SERVER=true` in the workspace's host checkout, with `omniviewBundleV1()` in the plugin's `vite.config.ts` ([Build, install and develop](#build-install-and-develop)). Open the Extensions page to see every state ([Debugging](#debugging)).
 
 ## Kinds, facts and conditions
 
@@ -280,7 +280,7 @@ A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the
 
 ## Build, install and develop
 
-`omniviewExtensionsV1()` compiles `ui/src/extension.ts` and its roles; with no descriptor, a project builds as an ordinary page. List it last in `plugins`. The project's `tsconfig.json` must include `src/extension.ts` and set `strict`, `strictNullChecks`, `strictFunctionTypes`, `noImplicitAny`, `exactOptionalPropertyTypes` and a checked emit (`noEmit` or `noEmitOnError`); the build refuses otherwise, and says which file to write when a contract package is not pinned in `package.json`. It reads the descriptor and the emitted export names, **never executing** descriptors, owner packages, features or Bodies; owner contracts are read from the locked package's `exports` and types, as named root imports (private paths, deep imports, fabricated locators, non-literal declarations and version ranges are refused).
+`omniviewBundleV1()` compiles `ui/src/extension.ts` and its roles; with no descriptor, a project builds as an ordinary page. List it last in `plugins`. The project's `tsconfig.json` must include `src/extension.ts` and set `strict`, `strictNullChecks`, `strictFunctionTypes`, `noImplicitAny`, `exactOptionalPropertyTypes` and a checked emit (`noEmit` or `noEmitOnError`); the build refuses otherwise, and says which file to write when a contract package is not pinned in `package.json`. It reads the descriptor and the emitted export names, **never executing** descriptors, owner packages, features or Bodies; owner contracts are read from the locked package's `exports` and types, as named root imports (private paths, deep imports, fabricated locators, non-literal declarations and version ranges are refused).
 
 | Asset | When | Contract |
 |---|---|---|
@@ -297,7 +297,7 @@ No dynamic import, worker, CSS injection, external asset, second React or `react
 OMNIVIEW_UI=next task dev SERVER=true
 ```
 
-with `omniviewExtensionsV1()` in the plugin's `ui/vite.config.ts` (a version of `@omniviewdev/vite-plugin` that ships it). An edit mints a new generation and the page and contributions are swapped in place (about 0.2 to 0.8 s, no Fast Refresh); a mounted contributed view that an edit replaced says "View unavailable" until Retry or a new visit mounts the new generation, as an update of an installed plugin does. A failed build is shown in the window for a plugin with a page. The workspace section [A linked plugin in the new UI](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext) is the reference for the supervisor, the vendored tarball rules and what stops a start; the archive runtime (`--plugin-runtime archive`) installs what it builds and publishes it as any install does.
+with `omniviewBundleV1()` in the plugin's `ui/vite.config.ts` (a version of `@omniviewdev/vite-plugin` that ships it). An edit mints a new generation and the page and contributions are swapped in place (about 0.2 to 0.8 s, no Fast Refresh); a mounted contributed view that an edit replaced says "View unavailable" until Retry or a new visit mounts the new generation, as an update of an installed plugin does. A failed build is shown in the window for a plugin with a page. The workspace section [A linked plugin in the new UI](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext) is the reference for the supervisor, the vendored tarball rules and what stops a start; the archive runtime (`--plugin-runtime archive`) installs what it builds and publishes it as any install does.
 
 ## Debugging
 

@@ -1,247 +1,241 @@
 package checks
 
 import (
-	"encoding/json"
+	"context"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
-	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// integerParam is a parameter of type integer, at least one, that defaults to three.
-func integerParam() check.Param {
-	minimum := action.Number("1")
-	return check.Param{
-		Schema:  action.SchemaProperty{Type: action.SchemaInteger, Minimum: minimum},
-		Default: json.RawMessage("3"),
+// factsEnv declares the facts of widgets, each a text.
+func factsEnv(t *testing.T, names ...string) eval.Env {
+	t.Helper()
+	typ := resourcev2.ResourceType{Type: "widget"}
+	for _, name := range names {
+		typ.Facts = append(typ.Facts, resourcev2.FactField{Name: name, Kind: resourcev2.FactKindString})
 	}
+	declared, err := eval.NewFacts(typ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return eval.Env{Facts: declared, Body: nil}
 }
 
-func TestLoadRefusesEveryField(t *testing.T) {
-	tooMany := map[string]string{}
-	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} {
-		tooMany[name] = `"x"`
-	}
-	tests := []struct {
-		name   string
-		change func(*check.Check)
-		field  string
-		text   string
-	}{
-		{"id without an owner", func(c *check.Check) { c.ID = "widget" }, "id", "<owner>/<name>"},
-		{"id with an empty name", func(c *check.Check) { c.ID = "demo/" }, "id", "<owner>/<name>"},
-		{"id owned by another plugin", func(c *check.Check) { c.ID = "other/widget" }, "id", "the plugin that ships it, demo, or user"},
-		{"version", func(c *check.Check) { c.Version = "1" }, "version", "semantic version"},
-		{"severity trace", func(c *check.Check) { c.Severity = severity.Trace }, "severity", "a finding is not a log line"},
-		{"severity debug", func(c *check.Check) { c.Severity = severity.Debug }, "severity", "a finding is not a log line"},
-		{"severity unset", func(c *check.Check) { c.Severity = "" }, "severity", "info, warning, error or fatal"},
-		{"category", func(c *check.Check) { c.Category = "cost" }, "category", "the category of a check is one of"},
-		{"maturity", func(c *check.Check) { c.Maturity = "beta" }, "maturity", "the maturity of a check is one of"},
-		{"target without a provider", func(c *check.Check) { c.Target.Provider = "" }, "target", "a provider and a type"},
-		{"target with a glob in the middle", func(c *check.Check) { c.Target.Type = "a*b" }, "target", "a provider and a type"},
-		{"target glob without a prefix", func(c *check.Check) { c.Target.Type = "/*" }, "target", "a provider and a type"},
-		{"binding kind", func(c *check.Check) { c.Needs = []check.Need{"related"} }, "needs", "unsupported binding kind related"},
-		{"clock that is not a duration", func(c *check.Check) { c.Clock = "soon" }, "clock", "a clock is a duration"},
-		{"clock under a second", func(c *check.Check) { c.Clock = "999ms" }, "clock", "a clock is at least 1s"},
-		{"param name", func(c *check.Check) { c.Params = map[string]check.Param{"max-count": integerParam()} }, "params.max-count", "a plain name"},
-		{"param schema", func(c *check.Check) {
-			c.Params = map[string]check.Param{"limit": {Schema: action.SchemaProperty{Type: "tuple"}, Default: nil}}
-		}, "params.limit.schema", ""},
-		{"param default", func(c *check.Check) {
-			p := integerParam()
-			p.Default = json.RawMessage(`"three"`)
-			c.Params = map[string]check.Param{"limit": p}
-		}, "params.limit.default", "the value of limit"},
-		{"param default below its minimum", func(c *check.Check) {
-			p := integerParam()
-			p.Default = json.RawMessage("0")
-			c.Params = map[string]check.Param{"limit": p}
-		}, "params.limit.default", "the value of limit"},
-		{"each variable", func(c *check.Check) {
-			c.Each = &check.Each{In: "self.facts.items", As: "self", Key: "", Part: ""}
-		}, "each.as", "a plain name other than self"},
-		{"each part too long", func(c *check.Check) {
-			c.Each = &check.Each{In: "self.facts.items", As: "i", Key: "i", Part: strings.Repeat("p", 257)}
-		}, "each.part", "at most 256 bytes"},
-		{"each list is not a list", func(c *check.Check) {
-			c.Each = &check.Each{In: "1 + 1", As: "i", Key: "string(i)", Part: ""}
-			c.When = "i > 0"
-		}, "each.in", "must give a list, and gives int"},
-		{"each key is not text", func(c *check.Check) {
-			c.Each = &check.Each{In: "self.facts.items", As: "i", Key: "1", Part: ""}
-			c.When = `i == "x"`
-		}, "each.key", "must give text"},
-		{"too many evidence values", func(c *check.Check) { c.Evidence = tooMany }, "evidence", "at most 8 evidence values"},
-		{"evidence name", func(c *check.Check) { c.Evidence = map[string]string{"a-b": `"x"`} }, "evidence.a-b", "a plain name"},
-		{"evidence expression", func(c *check.Check) { c.Evidence = map[string]string{"a": "self.facts.status +"} }, "evidence.a", ""},
-		{"message names no evidence", func(c *check.Check) { c.Message = "{evidence.nope}" }, "message", `no evidence value named "nope"`},
-		{"message evidence path", func(c *check.Check) {
-			c.Evidence = map[string]string{"a": `"x"`}
-			c.Message = "{evidence.a.b}"
-		}, "message", "names one value"},
-		{"message root", func(c *check.Check) { c.Message = "{params.x}" }, "message", "reads evidence, self or the variable of each"},
-		{"message path", func(c *check.Check) { c.Message = "{self.facts[0]}" }, "message", "a path of names separated by dots"},
-		{"message not closed", func(c *check.Check) { c.Message = "a {evidence.a" }, "message", "not closed"},
-		{"message stray brace", func(c *check.Check) { c.Message = "a } b" }, "message", "has no { before it"},
-		{"message path that does not resolve", func(c *check.Check) { c.Message = "{self.name}" }, "message", "undefined field"},
-		{"empty predicate", func(c *check.Check) { c.When = "" }, "when", "the expression is empty"},
-		{"predicate syntax", func(c *check.Check) { c.When = "self.facts.status ==" }, "when", ""},
-		{"predicate that is not Boolean", func(c *check.Check) { c.When = "1 + 1" }, "when", "must give true or false, and gives int"},
-		{"predicate with an undeclared variable", func(c *check.Check) { c.When = "other == 1" }, "when", "undeclared reference"},
-		{"predicate that reads the clock without one", func(c *check.Check) { c.When = "now > timestamp(1)" }, "when", "undeclared reference to 'now'"},
-		{"predicate that reads an undeclared param", func(c *check.Check) { c.When = "params.limit > 1" }, "when", "undefined field 'limit'"},
-		{"computed fact name", func(c *check.Check) { c.When = `self.facts[self.facts.status] == "x"` }, "when", "not a literal"},
-		{"computed fact name in a presence test", func(c *check.Check) { c.When = `self.facts.status in self.facts` }, "when", "not a literal"},
-		{"every fact", func(c *check.Check) { c.When = `size(self.facts) > 0` }, "when", "may only be read by name"},
-		{"facts as a comprehension range", func(c *check.Check) { c.When = `self.facts.exists(k, k == "status")` }, "when", "may only be read by name"},
-		{"body without a need", func(c *check.Check) { c.When = `self.body.spec.replicas == 0` }, "when", `must list "body" in needs`},
-		{"macro variable that shadows self", func(c *check.Check) { c.When = `[1].exists(self, self == 1)` }, "when", "shadows a reserved name"},
-		{"regex that is not a literal", func(c *check.Check) { c.When = `self.facts.status.matches(self.facts.status)` }, "when", "literal regex pattern"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			data := widgetCheck()
-			test.change(&data)
-			errs := loadErrors(data)
-			found := errorOf(errs, test.field)
-			if found == nil {
-				t.Fatalf("errors = %v, want one for the field %q", errs, test.field)
-			}
-			if found.Check != data.ID {
-				t.Fatalf("the error names the check %q, want %q", found.Check, data.ID)
-			}
-			if !strings.Contains(found.Message, test.text) {
-				t.Fatalf("message = %q, want it to contain %q", found.Message, test.text)
-			}
-			if !strings.Contains(found.Error(), data.ID+": "+test.field+": ") {
-				t.Fatalf("Error() = %q does not name the check and the field", found.Error())
-			}
-		})
-	}
+func named(name string) check.Check {
+	c := widgetCheck()
+	c.ID = testPlugin + "/" + name
+	return c
 }
 
-// errorOf is the error of a field, or nil.
-func errorOf(errs []LoadError, field string) *LoadError {
-	for i := range errs {
-		if errs[i].Field == field {
-			return &errs[i]
-		}
-	}
-	return nil
+func packOf(list ...check.Check) check.Pack {
+	return check.Pack{Schema: check.PackSchema, Checks: list}
 }
 
-func TestLoadReportsEveryProblemOfACheck(t *testing.T) {
-	data := widgetCheck()
-	data.Severity = severity.Debug
-	data.Category = "cost"
-	data.Maturity = "beta"
-	errs := loadErrors(data)
-	fields := map[string]bool{}
-	for _, err := range errs {
-		fields[err.Field] = true
+func loadedIDs(lib *library) []string {
+	var ids []string
+	for _, c := range lib.checks() {
+		ids = append(ids, c.Data().ID)
 	}
-	if len(errs) != 3 || !fields["severity"] || !fields["category"] || !fields["maturity"] {
-		t.Fatalf("errors = %v, want one each for severity, category and maturity", errs)
-	}
+	return ids
 }
 
-func TestLoadKeepsTheGoodChecksOfAPack(t *testing.T) {
-	good, bad := widgetCheck(), widgetCheck()
-	bad.ID = "demo/widget.bad"
-	bad.When = "self.facts.status =="
-	other := widgetCheck()
-	other.ID = "demo/widget.other"
-
-	lib := newLibrary()
-	errs := lib.load(testPlugin, []check.Pack{
-		{Schema: check.PackSchema, Checks: []check.Check{good, bad}},
-		{Schema: "omniview.checks/v0", Checks: []check.Check{other}},
-	})
-	if len(errs) != 2 || errs[0].Check != "demo/widget.bad" || errs[0].Field != "when" ||
-		errs[1].Check != "" || errs[1].Field != "schema" || errs[1].Message != `the schema of a pack is "omniview.checks/v1"` {
-		t.Fatalf("errors = %v", errs)
-	}
-	loaded := lib.checks()
-	if len(loaded) != 1 || loaded[0].data.ID != good.ID {
-		t.Fatalf("loaded %d checks, want only %s", len(loaded), good.ID)
-	}
-}
-
-func TestLoadReplacesWhatThePluginHad(t *testing.T) {
-	first, second := widgetCheck(), widgetCheck()
-	second.ID = "demo/widget.second"
-	lib := newLibrary()
-	lib.load(testPlugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{first}}})
-	lib.load(testPlugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{second}}})
-	if loaded := lib.checks(); len(loaded) != 1 || loaded[0].data.ID != second.ID {
-		t.Fatalf("the second load must replace the first: %d checks", len(loaded))
-	}
-	if errs := lib.load(testPlugin, nil); len(errs) != 0 || len(lib.checks()) != 0 {
-		t.Fatalf("an empty load unloads the plugin: %v, %d checks", errs, len(lib.checks()))
-	}
+func bound(c check.Check) check.Check {
+	c.Bind = map[string]check.Binding{"near": {Events: &check.Events{Window: "15m"}}}
+	return c
 }
 
 func TestLoadRefusesAnIdThatIsTaken(t *testing.T) {
 	shared := widgetCheck()
 	shared.ID = "user/widget.shared"
-	pack := []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{shared, shared}}}
 
 	lib := newLibrary()
-	errs := lib.load("one", pack)
-	if len(errs) != 1 || errs[0].Field != "id" || errs[0].Message != "another check of the plugin has this id" {
-		t.Fatalf("the same id twice in one load: %v", errs)
+	issues := lib.load("one", []check.Pack{packOf(shared, shared)})
+	if len(issues) != 1 || issues[0].Check != shared.ID || issues[0].Field != "id" {
+		t.Fatalf("the same id twice in one load: %v", issues)
 	}
-	pack[0].Checks = pack[0].Checks[:1]
-	if errs = lib.load("two", pack); len(errs) != 1 || errs[0].Message != "the plugin one has loaded a check with this id" {
-		t.Fatalf("an id that another plugin holds: %v", errs)
+	issues = lib.load("two", []check.Pack{packOf(shared)})
+	if len(issues) != 1 || issues[0].Message != "the plugin one has loaded a check with this id" {
+		t.Fatalf("an id that another plugin holds: %v", issues)
 	}
 	if len(lib.checks()) != 1 {
 		t.Fatalf("the first plugin keeps its check: %d", len(lib.checks()))
 	}
 	// A plugin that reloads its own check is not refused by itself.
-	if errs = lib.load("one", pack); len(errs) != 0 {
-		t.Fatalf("reload: %v", errs)
+	if issues = lib.load("one", []check.Pack{packOf(shared)}); len(issues) != 0 {
+		t.Fatalf("reload: %v", issues)
 	}
 }
 
-func TestLoadDoesNotKeepWhatTheCallerOwns(t *testing.T) {
-	data := widgetCheck()
-	data.Evidence = map[string]string{"status": "self.facts.status"}
-	data.Needs = []check.Need{check.NeedBody}
-	c := load(t, data)
-	data.Evidence["status"] = "1 +"
-	data.Needs[0] = "related"
-	data.When = "false"
-	if c.data.Evidence["status"] != "self.facts.status" || c.data.Needs[0] != check.NeedBody || c.data.When == "false" {
-		t.Fatalf("a loaded check shares the caller's data: %+v", c.data)
+func TestACheckTheHostCannotComputeHoldsNoID(t *testing.T) {
+	lib := newLibrary()
+	issues := lib.load(testPlugin, []check.Pack{packOf(bound(named("a")), named("a"))})
+	if len(issues) != 1 || issues[0].Field != "bind" {
+		t.Fatalf("issues = %v, want the binding alone", issues)
+	}
+	if got := loadedIDs(lib); !slices.Equal(got, []string{"demo/a"}) {
+		t.Fatalf("loaded %v, want the check without the binding", got)
 	}
 }
 
-func TestTargetMatching(t *testing.T) {
-	tests := []struct {
-		target   check.Target
-		provider string
-		typ      string
-		want     bool
-	}{
-		{check.Target{Provider: "aws", Type: "ec2/instance"}, "aws", "ec2/instance", true},
-		{check.Target{Provider: "aws", Type: "ec2/instance"}, "aws", "ec2/volume", false},
-		{check.Target{Provider: "aws", Type: "ec2/instance"}, "gcp", "ec2/instance", false},
-		{check.Target{Provider: "aws", Type: "ec2/*"}, "aws", "ec2/volume", true},
-		{check.Target{Provider: "aws", Type: "ec2/*"}, "aws", "ec2", false},
-		{check.Target{Provider: "aws", Type: "ec2/*"}, "aws", "ec2x/volume", false},
-		{check.Target{Provider: "aws", Type: "ec2/*"}, "gcp", "ec2/volume", false},
-		{check.Target{Provider: "aws", Type: "*"}, "aws", "anything/at/all", true},
-		{check.Target{Provider: "aws", Type: "*"}, "gcp", "anything", false},
-	}
-	for _, test := range tests {
-		data := widgetCheck()
-		data.Target = test.target
-		c := load(t, data)
-		if got := c.matches(test.provider, test.typ); got != test.want {
-			t.Errorf("target %+v on %s %s = %v, want %v", test.target, test.provider, test.typ, got, test.want)
+// Nothing that the engine leaves out of a compile takes an id a real check has, or moves what an issue of another
+// check calls it.
+func TestWhatTheHostLeavesOutTakesNoIDAndMovesNoPosition(t *testing.T) {
+	for _, list := range [][]check.Check{
+		{bound(named("a")), named("zz-placeholder.0")},
+		{named("zz-placeholder.0"), bound(named("a"))},
+	} {
+		lib := newLibrary()
+		issues := lib.load(testPlugin, []check.Pack{packOf(list...)})
+		if len(issues) != 1 || issues[0].Field != "bind" {
+			t.Fatalf("issues = %v, want the binding alone", issues)
 		}
+		if got := loadedIDs(lib); !slices.Equal(got, []string{"demo/zz-placeholder.0"}) {
+			t.Fatalf("loaded %v", got)
+		}
+	}
+
+	broken := widgetCheck()
+	broken.ID, broken.When = "demo/Broken", "1 +"
+	issues := newLibrary().load(testPlugin, []check.Pack{
+		packOf(bound(named("a"))),
+		packOf(bound(named("b")), broken),
+	})
+	at := slices.IndexFunc(issues, func(i check.Issue) bool { return i.Field == "when" })
+	if at < 0 || issues[at].Check != "packs[1].checks[1]" {
+		t.Fatalf("issues = %v, want the predicate of packs[1].checks[1]", issues)
+	}
+	// A pack left with nothing to compile moves no later pack either.
+	issues = newLibrary().load(testPlugin, []check.Pack{packOf(bound(named("a"))), {Schema: "other", Checks: nil}})
+	if !slices.ContainsFunc(issues, func(i check.Issue) bool { return i.Field == "packs[1].schema" }) {
+		t.Fatalf("issues = %v, want the schema of packs[1]", issues)
+	}
+}
+
+func TestAnOverflowOfAdviceAloneIsNoRefusal(t *testing.T) {
+	list := make([]check.Check, 0, check.MaxIssues+1)
+	for i := range check.MaxIssues + 1 {
+		list = append(list, named("Upper"+strconv.Itoa(i)))
+	}
+	lib := newLibrary()
+	issues := lib.load(testPlugin, []check.Pack{packOf(list...)})
+	if len(lib.checks()) != len(list) || len(issues) != check.MaxIssues+1 {
+		t.Fatalf("%d loaded, %d issues", len(lib.checks()), len(issues))
+	}
+	for _, issue := range issues {
+		if !issue.AuthorOnly {
+			t.Fatalf("%+v is a refusal", issue)
+		}
+	}
+}
+
+func TestThePackBoundsHoldBeforeOwnersAreSplit(t *testing.T) {
+	theirs := widgetCheck()
+	theirs.ID = "user/widget.mine"
+
+	full := make([]check.Check, 0, check.MaxChecksPerPack+1)
+	for i := range check.MaxChecksPerPack {
+		full = append(full, named("c"+strconv.Itoa(i)))
+	}
+	lib := newLibrary()
+	issues := lib.load(testPlugin, []check.Pack{packOf(append(full, theirs)...)})
+	if len(issues) != 1 || issues[0].Field != "packs[0].checks" || len(lib.checks()) != check.MaxChecksPerPack {
+		t.Fatalf("a mixed pack of one too many: %v, %d loaded", issues, len(lib.checks()))
+	}
+
+	packs := make([]check.Pack, 0, config.MaxCheckPacks+1)
+	for i := range config.MaxCheckPacks {
+		packs = append(packs, packOf(named("p"+strconv.Itoa(i))))
+	}
+	lib = newLibrary()
+	issues = lib.load(testPlugin, append(packs, packOf(theirs)))
+	if len(issues) != 1 || issues[0].Field != "packs" || slices.Contains(loadedIDs(lib), theirs.ID) {
+		t.Fatalf("a pack past the bound: %v, loaded %v", issues, loadedIDs(lib))
+	}
+}
+
+func TestAPackOfOnePersonAloneIsNotRefused(t *testing.T) {
+	theirs := widgetCheck()
+	theirs.ID = "user/widget.mine"
+	lib := newLibrary()
+	if issues := lib.load(testPlugin, []check.Pack{packOf(theirs), packOf(named("a"))}); len(issues) != 0 {
+		t.Fatalf("issues = %v", issues)
+	}
+	if got := loadedIDs(lib); !slices.Equal(got, []string{"demo/a", theirs.ID}) {
+		t.Fatalf("loaded %v", got)
+	}
+}
+
+func TestTheIssuesOfTheHostAreValueFreeAndCapped(t *testing.T) {
+	hostile := bound(widgetCheck())
+	hostile.ID = "demo/\x1b[2Jsecret"
+	issues := newLibrary().load(testPlugin, []check.Pack{packOf(hostile)})
+	if len(issues) != 1 || issues[0].Check != "packs[0].checks[0]" || strings.Contains(issues[0].Error(), "secret") {
+		t.Fatalf("issues = %q", issues)
+	}
+
+	many := make([]check.Check, 0, 100)
+	for i := range 100 {
+		many = append(many, bound(named("c"+strconv.Itoa(i))))
+	}
+	issues = newLibrary().load(testPlugin, []check.Pack{packOf(many...)})
+	if len(issues) != check.MaxIssues+1 || issues[check.MaxIssues].Message != "and 36 more" {
+		t.Fatalf("%d issues, last %+v", len(issues), issues[len(issues)-1])
+	}
+}
+
+// typed is an Inputs that gives the schema a test sets, and nothing else.
+type typed struct {
+	Inputs
+	env eval.Env
+}
+
+func (s *typed) Schema(context.Context, Connection, string) (eval.Env, error) { return s.env, nil }
+
+// The programs compiled for the declarations of the facts of a type are forgotten once the type declares others.
+func TestTheProgramsOfOldFactsAreReleased(t *testing.T) {
+	inputs := &typed{Inputs: nil, env: factsEnv(t, "status")}
+	e := New(t.Context(), Ports{Inputs: inputs, Settings: nil, Clock: SystemClock(), Sink: nil, Redactor: passthrough{}}, Options{Workers: 1, Turn: 0})
+	t.Cleanup(func() { _ = e.Close() })
+	if issues := e.LoadPacks(testPlugin, []check.Pack{packOf(widgetCheck())}); len(issues) != 0 {
+		t.Fatal(issues)
+	}
+	loaded := e.lib.checks()[0]
+	old := inputs.env
+	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
+	ts := newTypeState("widget")
+	e.readSchema(t.Context(), c, ts)
+	first, _ := loaded.Program(old)
+	if first == nil {
+		t.Fatal("no program")
+	}
+	inputs.env = factsEnv(t, "status", "score")
+	e.readSchema(t.Context(), c, ts)
+	if again, _ := loaded.Program(old); again == first {
+		t.Fatal("the program of the facts the type no longer declares is still held")
+	}
+}
+
+// A check that was withdrawn while a pass held it says nothing of the type: the coverage does not get its row back.
+func TestARetiredRunGetsNoCoverageRowBack(t *testing.T) {
+	inputs := &typed{Inputs: nil, env: factsEnv(t, "other")}
+	e := New(t.Context(), Ports{Inputs: inputs, Settings: nil, Clock: SystemClock(), Sink: nil, Redactor: passthrough{}}, Options{Workers: 1, Turn: 0})
+	t.Cleanup(func() { _ = e.Close() })
+	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
+	run := newCheckRun(load(t, widgetCheck()), nil, eval.Params{}, FindingCheck{Plugin: testPlugin, ID: widgetCheck().ID})
+	run.retired.Store(true)
+	p := e.newPass(c, newTypeState("widget"), classBackground, modeScan)
+	p.scan = []*checkRun{run}
+	p.prepare(p.scan)
+	if err := p.run(t.Context(), []Subject{widget(facts{"other": resourcev2.StringFact("x")})}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := e.Coverage("conn").Rows; len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
 	}
 }

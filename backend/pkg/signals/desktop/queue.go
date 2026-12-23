@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -50,6 +51,20 @@ type QueueConfig struct {
 	Emit func(payload string)
 	// AfterFunc runs f in a goroutine of its own once d has passed, as [time.AfterFunc] does.
 	AfterFunc func(d time.Duration, f func()) Timer
+	// Fetch holds each payload of more than 8 KiB until it is acknowledged, for [Queue.Held], and emits in its place {"seq":n,"type":"fetch","bytes":k}. A held payload is
+	// bounded as one that was emitted is: by what is sent and not acknowledged.
+	Fetch bool
+}
+
+// fetchOver is the length past which a payload of a queue that holds them is not emitted.
+const fetchOver = 8 << 10
+
+// Held is the payload of the number, which the queue holds from when it emitted its notice until it is acknowledged or the queue is closed.
+func (q *Queue) Held(seq uint64) (string, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	payload, held := q.held[seq]
+	return payload, held
 }
 
 type queueLimits struct {
@@ -189,6 +204,8 @@ type Queue struct {
 	entries, kept        int
 	inflight             []sent
 	inflightBytes        int
+	// held are the payloads of inflight that were not emitted, by number.
+	held map[uint64]string
 	// writing is the payload that is being written, which takes a place but no number until it is: its seq is zero when there is none.
 	writing    sent
 	seq, acked uint64
@@ -218,7 +235,7 @@ func NewQueue(config QueueConfig) (*Queue, error) {
 			MergedBytes: maxMergedBytes,
 		},
 		senders: sync.WaitGroup{}, mu: sync.Mutex{}, batch: nil, flush: nil, flushGen: 0, items: nil, latest: nil, data: 0, dataBytes: 0, reports: 0, reportBytes: 0,
-		entries: 0, kept: 0, inflight: nil, inflightBytes: 0, writing: sent{seq: 0, bytes: 0, answer: false}, seq: 0, acked: 0, answering: false,
+		entries: 0, kept: 0, inflight: nil, inflightBytes: 0, held: nil, writing: sent{seq: 0, bytes: 0, answer: false}, seq: 0, acked: 0, answering: false,
 		sending: false, ended: false, closed: false, encoding: nil, encodingFrame: nil,
 	}, nil
 }
@@ -525,6 +542,7 @@ func (q *Queue) Ack(seq uint64) {
 	done := 0
 	for done < len(q.inflight) && q.inflight[done].seq <= seq {
 		q.inflightBytes -= q.inflight[done].bytes
+		delete(q.held, q.inflight[done].seq)
 		if q.inflight[done].answer {
 			q.answering = false
 		}
@@ -540,7 +558,7 @@ func (q *Queue) Close() {
 	defer q.mu.Unlock()
 	q.closed = true
 	q.dropLocked()
-	q.inflight, q.inflightBytes = nil, 0
+	q.inflight, q.inflightBytes, q.held = nil, 0, nil
 }
 
 // Wait returns when the goroutine that sends has ended, which it does as soon as Emit returns. Call it only after [Queue.Close]: until then any call may start the goroutine
@@ -734,24 +752,32 @@ func (q *Queue) next() (*item, uint64) {
 	return it, q.writing.seq
 }
 
-// commit gives the payload of the length that was written its number, which it keeps until the window acknowledges it, and says whether it is to be emitted. A broken one is
-// one that left out rows that could not be written, and counted them: the session ends as failed, after what was taken.
-func (q *Queue) commit(length int, broken bool) bool {
+// commit gives the payload that was written its number, which it keeps until the window acknowledges it, and returns what is to be emitted of it, if anything is. A broken one
+// is one that left out rows that could not be written, and counted them: the session ends as failed, after what was taken.
+func (q *Queue) commit(payload string, broken bool) (string, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	written := q.writing
 	q.writing = sent{seq: 0, bytes: 0, answer: false}
 	if q.closed {
-		return false
+		return "", false
 	}
+	length := len(payload)
 	written.bytes = length
+	if q.config.Fetch && length > fetchOver {
+		if q.held == nil {
+			q.held = make(map[uint64]string)
+		}
+		q.held[written.seq] = payload
+		payload = `{"seq":` + strconv.FormatUint(written.seq, decimal) + `,"type":"fetch","bytes":` + strconv.Itoa(length) + `}`
+	}
 	q.seq = written.seq
 	q.inflight = append(q.inflight, written)
 	q.inflightBytes += length
 	if broken {
 		q.endLocked(causeFailed)
 	}
-	return true
+	return payload, true
 }
 
 // send writes and emits payloads in order until there is none that may go.
@@ -766,8 +792,8 @@ func (q *Queue) send() {
 			q.encoding()
 		}
 		payload, broken := q.encodePayload(seq, it)
-		if q.commit(len(payload), broken) {
-			q.config.Emit(payload)
+		if event, send := q.commit(payload, broken); send {
+			q.config.Emit(event)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -65,7 +66,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 	in.Put(conn(), "t", withBody)
 	in.Remove(conn(), "t", "b")
 	in.Reset(conn(), "t")
-	in.SetSchema(conn(), "t", nil, nil)
+	in.SetSchema(conn(), "t", eval.Env{}, nil)
 	in.Put(conn(), "other", obj("z", "ok"))
 	stop()
 	in.Put(conn(), "t", obj("c", "ok"))

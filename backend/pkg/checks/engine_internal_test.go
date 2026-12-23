@@ -1,17 +1,14 @@
 package checks
 
 import (
-	"encoding/json"
 	"runtime"
 	"testing"
 	"time"
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
-	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
 // WaitForTimers joins the engine's timer goroutines, which Flush deliberately leaves running.
@@ -55,15 +52,15 @@ func TestSchemaRevisionRetiresWhenItsLastTypeLetsGo(t *testing.T) {
 		t.Fatal(errs)
 	}
 	loaded := e.lib.checks()[0]
-	env := &celtypes.Environment{Options: []cel.EnvOption{cel.Variable("resource", cel.DynType)}, ContentKey: "k1", Revision: "r1"}
-	if _, errs := loaded.programFor(env); len(errs) != 0 {
-		t.Fatal(errs)
+	body := &eval.Body{Options: []cel.EnvOption{cel.Variable("resource", cel.DynType)}, ContentKey: "k1"}
+	env := eval.Env{Facts: nil, Body: body}
+	first, issues := loaded.Program(env)
+	if len(issues) != 0 {
+		t.Fatal(issues)
 	}
 	held := func() bool {
-		loaded.mu.Lock()
-		defer loaded.mu.Unlock()
-		_, ok := loaded.programs["k1"]
-		return ok
+		again, _ := loaded.Program(env)
+		return again == first
 	}
 	e.useEnv("k1")
 	e.useEnv("k1")
@@ -85,7 +82,7 @@ func TestRetireStopsTheRunsBeforeItWaitsForTheTurnsUnderWay(t *testing.T) {
 	t.Cleanup(func() { _ = e.Close() })
 	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
 	data := widgetCheck()
-	run := newCheckRun(load(t, data), nil, nil, FindingCheck{Plugin: testPlugin, ID: data.ID})
+	run := newCheckRun(load(t, data), nil, eval.Params{}, FindingCheck{Plugin: testPlugin, ID: data.ID})
 
 	c.turns.RLock() // A turn that is under way.
 	retired := make(chan struct{})
@@ -128,9 +125,12 @@ func TestRetireOfNothingWaitsForNoTurn(t *testing.T) {
 }
 
 func TestNeedSaysWhichChecksJudgeAgain(t *testing.T) {
-	facts := newCheckRun(&compiled{reads: []factSpec{{name: "a", required: true}}}, nil, nil, FindingCheck{})
-	body := newCheckRun(&compiled{needsBody: true}, nil, nil, FindingCheck{})
-	neither := newCheckRun(&compiled{}, nil, nil, FindingCheck{})
+	bodyCheck, constantCheck := widgetCheck(), widgetCheck()
+	bodyCheck.Needs, bodyCheck.When = []check.Need{check.NeedBody}, `self.body.state == "bad"`
+	constantCheck.When = "true"
+	facts := newCheckRun(load(t, widgetCheck()), nil, eval.Params{}, FindingCheck{})
+	body := newCheckRun(load(t, bodyCheck), nil, eval.Params{}, FindingCheck{})
+	neither := newCheckRun(load(t, constantCheck), nil, eval.Params{}, FindingCheck{})
 	for _, row := range []struct {
 		n                   need
 		facts, body, either bool
@@ -177,81 +177,4 @@ func TestBreachesCountWithinTheWindowOnly(t *testing.T) {
 	if len(log[key]) != BreachLimit {
 		t.Fatalf("breaches kept = %d, want %d", len(log[key]), BreachLimit)
 	}
-}
-
-// The prefilter says what CEL would: for predicates with anchors and every combination of facts that a subject can have, an
-// evaluation that the anchors decide gives the result that the program gives, and it is counted.
-func TestPrefilterGivesTheResultOfTheProgram(t *testing.T) {
-	rows := []struct {
-		predicate string
-		anchored  bool
-	}{
-		{`self.facts.status == "failed"`, true},
-		{`"failed" == self.facts.status`, true},
-		{`self.facts.status in ["failed", "degraded"]`, true},
-		{`has(self.facts.score) && self.facts.score > 50`, true},
-		{`self.facts.status == "failed" && self.facts.score > 50`, true},
-		{`self.facts.score > 50 && self.facts.status in ["failed"]`, true},
-		{`self.facts["status"] == "failed" && has(self.facts.score)`, true},
-		{`self.facts.status == "failed" || self.facts.score > 50`, false},
-		{`self.facts.status != "failed"`, false},
-		{`self.facts.status == params.wanted`, false},
-		{`self.facts.status.startsWith("fail") && self.facts.score > 50`, false},
-	}
-	for _, row := range rows {
-		c := widgetCheck()
-		c.When = row.predicate
-		c.Params = map[string]check.Param{"wanted": {Schema: action.SchemaProperty{Type: action.SchemaString}, Default: json.RawMessage(`"failed"`)}}
-		loaded := load(t, c)
-		anchors := loaded.anchors
-		decided := 0
-		for _, f := range factCombinations() {
-			with, without := evaluateBoth(t, loaded, anchors, f)
-			if with.Outcome != without.Outcome || with.Reason != without.Reason || with.Detail != without.Detail {
-				t.Fatalf("%s on %v: the prefilter gives %s/%s, the program %s/%s", row.predicate, f,
-					with.Outcome, with.Reason, without.Outcome, without.Reason)
-			}
-			if with.Cost == 0 && without.Outcome == check.OutcomeClear {
-				decided++
-			}
-		}
-		if (len(anchors) > 0) != row.anchored {
-			t.Fatalf("%s has anchors %v, want anchored = %v", row.predicate, anchors, row.anchored)
-		}
-		if row.anchored != (decided > 0) {
-			t.Fatalf("%s: %d evaluations were decided without CEL, anchored = %v", row.predicate, decided, row.anchored)
-		}
-	}
-}
-
-// factCombinations is every combination of a status that is a text, another text, a number or absent with a score that is a
-// number, another number, a text or absent.
-func factCombinations() []facts {
-	statuses := []resourcev2.FactValue{resourcev2.StringFact("failed"), resourcev2.StringFact("ok"), resourcev2.NumberFact(3), {}}
-	scores := []resourcev2.FactValue{resourcev2.NumberFact(70), resourcev2.NumberFact(10), resourcev2.StringFact("high"), {}}
-	var all []facts
-	for _, status := range statuses {
-		for _, score := range scores {
-			f := facts{}
-			if status.String != nil || status.Number != nil {
-				f["status"] = status
-			}
-			if score.String != nil || score.Number != nil {
-				f["score"] = score
-			}
-			all = append(all, f)
-		}
-	}
-	return all
-}
-
-// evaluateBoth judges a subject with the anchors of a check, and again without them.
-func evaluateBoth(t *testing.T, loaded *compiled, anchors []anchor, f facts) (check.Result, check.Result) {
-	t.Helper()
-	req := request{params: loaded.params.defaults, now: epoch(), fired: nil}
-	loaded.anchors = anchors
-	with := evaluateWith(t, loaded, widget(f), req).results[0].Result
-	loaded.anchors = nil
-	without := evaluateWith(t, loaded, widget(f), req).results[0].Result
-	return with, without
 }

@@ -80,7 +80,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 		checkPass: sync.RWMutex{}, checked: atomic.Pointer[checks.Connection]{},
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, declared: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -404,7 +404,7 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	if c.ingest.checks != nil {
-		c.ingest.checks.observe(c, plan.types)
+		c.ingest.checks.observe(c, plan.types, plan.declared)
 	}
 	c.mu.Lock()
 	wasOutdated := c.outdated
@@ -548,7 +548,7 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	}
 	c.mu.Lock()
 	clear(c.sources)
-	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, nil
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, declared: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, nil
 	c.mu.Unlock()
 	c.ingest.stateChangedOf(c.key)
 	c.ingest.hostChangedFor(c.key.pluginID)

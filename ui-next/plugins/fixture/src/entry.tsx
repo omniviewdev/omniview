@@ -1,5 +1,5 @@
 import { Text, useTheme } from '@omniviewdev/kit';
-import { useConnections } from '@omniviewdev/runtime/ui/v2';
+import { detailStateOf, useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useState } from 'react';
 import type { ContributionV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { itemPage } from './detail';
@@ -8,7 +8,7 @@ import { streamsTool } from './panel';
 import { crashPage, itemsPage } from './pages';
 
 // A plugin's new-UI bundle, as small as one can be and still be the real thing: it exports `contributionV1` and nothing else is the host's business
-// (`imports` below is for the check that reads it, not part of the contract). Its only imports are React and the kit, which the host serves.
+// (what it puts on `window.__fixtureImports` below is for the check that reads it, not part of the contract). Its only imports are React and the kit, which the host serves.
 
 // The entry that will have a count declares the slot with `null` (Q2a): the slot is held at the width of a count from the first frame, so the count that arrives moves nothing. `Crash` has no count and no slot.
 // Both entries carry keywords (C1e): the other names their pages are known by, which the palette finds a page by (`stuff` and `inventory` are Items, `boom` and `bang` are Crash). Neither is a letter of its label, so
@@ -85,5 +85,8 @@ export const contributionV1 = {
   ),
 } satisfies ContributionV1;
 
-/** The shared modules as this bundle received them: the check compares them with the host's. */
-export const imports = { useState, Text, useTheme, useConnections };
+declare const FIXTURE_PLUGIN_ID: string;
+
+// The shared modules as this bundle received them, where the check reads them: each load has a module registry of its own, which nothing outside it can ask.
+const held = Reflect.get(window, '__fixtureImports') as Record<string, unknown> | undefined;
+Reflect.set(window, '__fixtureImports', { ...held, [FIXTURE_PLUGIN_ID]: { useState, Text, useTheme, useConnections, detailStateOf } });

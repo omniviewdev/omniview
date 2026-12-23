@@ -10,19 +10,19 @@ import (
 
 // Open starts a live session of one logs or events signal of a subject, and sends what it reads to the window on the topic of the session, which the window has subscribed
 // to before it calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
-func (s *Service) Open(ctx context.Context, request string) error {
+func (s *Service) Open(ctx context.Context, request string) (*SessionKey, error) {
 	scope, err := s.scope(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var in openRequest
 	if err = decode(request, &in); err != nil {
-		return err
+		return nil, err
 	}
 	if !sessionID(in.Session) {
-		return classError(hub.ClassInvalid)
+		return nil, classError(hub.ClassInvalid)
 	}
-	return s.start(ctx, scope, in.Session, func(opening context.Context, made *session) error { return s.open(opening, made, in) })
+	return s.start(ctx, scope, in.Session, in.Transport, func(opening context.Context, made *session) error { return s.open(opening, made, in) })
 }
 
 // open asks the hub for the live session of the reserved one.
@@ -48,7 +48,7 @@ func (s *Service) open(opening context.Context, made *session, in openRequest) e
 	if err != nil {
 		return err
 	}
-	queue, err := s.queueOf(made.id)
+	queue, err := s.queueOf(made)
 	if err != nil {
 		return err
 	}

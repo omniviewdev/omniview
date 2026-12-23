@@ -16,8 +16,8 @@ import { CatalogRead, SchemaState, useSchemaType } from './type';
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
 //
 // The columns that identify a row are the name, the dimensions that identify an object, the status where the type says how to read one, and the age where it says where its creation time is; the columns the type hints at follow. The view takes of a
-// body only what those columns draw, and of a record that its source read only partly the hinted columns draw nothing. A hint is a value the host may stop vouching for: the set is fixed when the visit begins, from a catalog that is not being read,
-// and a hint that is withdrawn takes its column away at once. None is added until the page is visited again, but for a visit that began before the host could say anything of the type: it takes the first it is told.
+// body only what those columns draw, and of a record that its source read only partly the hinted columns draw nothing. A hint is a value the host may stop vouching for, so the columns are those the catalog has of the type: a visit begins from a catalog that is not being read,
+// a hint that is withdrawn takes its column away at once, and one that arrives while the list is up adds its column to it.
 //
 // What a record holds is plugin data. A path is walked over own data members alone (no getter is run, no member of a prototype is found), a value that is no scalar of the kind the column draws is a dash, a long text is cut by the host's rules, and
 // every text is drawn as text.
@@ -109,14 +109,12 @@ function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: bool
 /** How a visit reads the status of a record. */
 type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField'>;
 
-/** The hints a visit of the page draws: fixed when it begins, and only ever fewer. */
+/** The hints the page draws: those the catalog has of the type now. */
 type Visit = {
   readonly hints: readonly ColumnHint[];
   readonly status: Status | undefined;
   readonly created: FieldPath | undefined;
   readonly wide: boolean;
-  /** Whether the host could say of the type what it may draw when the visit took its columns. */
-  readonly told: boolean;
 };
 
 const samePath = (a: FieldPath, b: FieldPath): boolean => a.length === b.length && a.every((name, at) => name === b[at]);
@@ -125,7 +123,7 @@ const statusOf = (presentation: TypePresentation | undefined): Status | undefine
   ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField }
   : undefined);
 
-function visitOf({ presentation, writeOnly }: ResourceType, wide: boolean): Visit {
+function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   const hints = presentation?.columns ?? [];
   const created = presentation?.createdField;
   // A hint that draws the creation time is the age, and one that draws the status field alone is the status: neither is drawn twice.
@@ -133,15 +131,7 @@ function visitOf({ presentation, writeOnly }: ResourceType, wide: boolean): Visi
   const status = statusOf(presentation);
   const field = status?.conditionsField === undefined ? status?.statusField : undefined;
   const drawn = field !== undefined && hints.some((hint) => hint.cell === 'status' && samePath(hint.path, field));
-  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide, told: writeOnly !== undefined };
-}
-
-/** The visit without the hints that the catalog no longer has; the same object when it has them all. */
-function stillHeld(visit: Visit, presentation: TypePresentation | undefined): Visit {
-  const hints = visit.hints.filter((hint) => presentation?.columns?.some((now) => now.id === hint.id && now.cell === hint.cell && samePath(now.path, hint.path)) === true);
-  const created = visit.created !== undefined && presentation?.createdField !== undefined && samePath(visit.created, presentation.createdField) ? visit.created : undefined;
-  const status = visit.status !== undefined && JSON.stringify(statusOf(presentation)) === JSON.stringify(visit.status) ? visit.status : undefined;
-  return hints.length === visit.hints.length && created === visit.created && status === visit.status ? visit : { ...visit, hints, status, created };
+  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide };
 }
 
 /** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
@@ -225,10 +215,12 @@ type SchemaListPageProps = {
 };
 
 function SchemaListPage({ plugin, contribution, connection, connectionName, type, target, children }: SchemaListPageProps) {
-  const [began, setVisit] = useState(() => visitOf(type, window.innerWidth >= WIDE_WINDOW));
-  const visit = !began.told && type.writeOnly !== undefined ? visitOf(type, began.wide) : stillHeld(began, type.presentation);
-  if (visit !== began) {
-    setVisit(visit);
+  // The width is the one the visit began in. The columns follow the catalog, and are made again only when what they draw is another.
+  const [wide] = useState(() => window.innerWidth >= WIDE_WINDOW);
+  const next = visitOf(type, wide);
+  const [visit, setVisit] = useState(next);
+  if (JSON.stringify(visit) !== JSON.stringify(next)) {
+    setVisit(next);
   }
 
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);

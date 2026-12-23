@@ -30,6 +30,8 @@ const (
 	memberInclude  = "include"
 	memberExclude  = "exclude"
 	memberStates   = "states"
+
+	memberTransport = "transport"
 )
 
 const (
@@ -55,6 +57,7 @@ type watchRequest struct {
 	Signals    []string         `json:"signals"`
 	Window     windowRequest    `json:"window"`
 	IntervalMs int64            `json:"intervalMs"`
+	Transport  string           `json:"transport"`
 }
 
 type openRequest struct {
@@ -67,6 +70,7 @@ type openRequest struct {
 	Tail      int64             `json:"tail"`
 	Follow    bool              `json:"follow"`
 	Previous  bool              `json:"previous"`
+	Transport string            `json:"transport"`
 }
 
 type selectionChange struct {
@@ -267,6 +271,8 @@ func textBound(holder, member string, subject bool) int {
 		return signals.MaxIDBytes
 	case memberSession:
 		return sessionIDBytes
+	case memberTransport:
+		return len(transportInline)
 	case "signal":
 		return signals.MaxNameBytes
 	case "text":
@@ -397,7 +403,7 @@ func isMember(name string) bool {
 		"address", "incarnation", "provider", "authority", "type", "scope", "id", "dimension", "value",
 		"current", "range", "rows", "at", "maxSampleAge", "from", "to", "step", "since", "until", "limit", "order",
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
-		memberInclude, memberExclude, memberStates,
+		memberInclude, memberExclude, memberStates, memberTransport,
 		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params":
 		return true
 	}

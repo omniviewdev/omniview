@@ -25,6 +25,21 @@ const route = (plugin: string, contribution: string, params: Route['params'] = {
 const from = (plugin: string, params: Route['params'] = {}) => ({ from: route(plugin, 'widgets', params), source: 'test' });
 const nowhere = { from: undefined, source: 'test' };
 
+describe('where a published frame says a part of its path leads', () => {
+  it('is read of a schema page of the host alone: a page of a plugin cannot turn its path into a link', () => {
+    const { contributions, frames } = world([ready()]);
+    const list = route('other', 'theirs', { connection: 'north' });
+    const own = route('acme', 'widgets', { connection: 'north' });
+    const schema = route('acme', 'omniview.schema-object', { connection: 'north', type: 'cogs', id: 'one' });
+    for (const at of [own, schema]) {
+      frames.publish(routeKey(at), { tab: { title: 'One', icon: 'box' }, path: ['Acme', 'Cogs', 'one'], list } as FrameV1);
+    }
+
+    expect(contributions.describe(own)?.path).toEqual(['Acme', 'Cogs', 'one']);
+    expect(contributions.describe(schema)?.path).toEqual(['Acme', { label: 'Cogs', route: list }, 'one']);
+  });
+});
+
 /** Fake entries the test changes with `set`, which tells whoever listens. */
 function world(initial: readonly PluginEntry[]) {
   let entries = initial;

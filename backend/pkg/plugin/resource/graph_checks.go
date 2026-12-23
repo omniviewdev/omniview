@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
 
 // graphChecks lends the checks engine only the live populations already held by
@@ -85,7 +86,7 @@ func (g *graphChecks) current(c *ingestConnection, provider string) (checks.Conn
 // All the types in one plan come from the same admitted route catalog. No
 // provider is inferred from a plugin or a connection name. With no streaming
 // type to lend, even a loaded pack cannot ask the ingest for an interest.
-func (g *graphChecks) observe(c *ingestConnection, types []ingestType) {
+func (g *graphChecks) observe(c *ingestConnection, types []ingestType, declared map[string]*eval.Facts) {
 	var provider string
 	for i := range types {
 		if types[i].checkable() {
@@ -100,6 +101,11 @@ func (g *graphChecks) observe(c *ingestConnection, types []ingestType) {
 	}
 	if old := g.owners[c.key]; old != nil {
 		if old == c && old.checkConnection().Provider == provider {
+			// A new catalog can declare other facts of a type the engine knows.
+			connection := old.checkConnection()
+			for _, typ := range g.feed.describe(connection, types, declared) {
+				g.feed.redescribed(connection, typ)
+			}
 			return
 		}
 		g.forgetLocked(old)
@@ -113,7 +119,9 @@ func (g *graphChecks) observe(c *ingestConnection, types []ingestType) {
 		g.policy.forget(connection)
 		return
 	}
+	g.feed.describe(connection, types, declared)
 	if err := g.engine.Observe(connection); err != nil {
+		g.feed.undescribe(connection)
 		g.policy.forget(connection)
 		g.ingest.log.Warnw(c.ctx, "graph checks could not observe a connection", "errorClass", telemetryutil.ErrorClass(err))
 		return
@@ -171,6 +179,7 @@ func (g *graphChecks) forgetLocked(c *ingestConnection) {
 	c.checkPass.Unlock()
 	delete(g.owners, c.key)
 	g.engine.Forget(connection.ID)
+	g.feed.undescribe(*connection)
 	g.policy.forget(*connection)
 }
 

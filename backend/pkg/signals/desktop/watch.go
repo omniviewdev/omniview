@@ -12,19 +12,19 @@ const topicPrefix = "signals/"
 
 // Watch starts a session that reads the signals at a cadence and sends each answer to the window on the topic of the session, which the window has subscribed to before it
 // calls. The session is the window's until the window closes it or is gone; one that has ended is listed until it is closed.
-func (s *Service) Watch(ctx context.Context, request string) error {
+func (s *Service) Watch(ctx context.Context, request string) (*SessionKey, error) {
 	scope, err := s.scope(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var in watchRequest
 	if err = decode(request, &in); err != nil {
-		return err
+		return nil, err
 	}
 	if !sessionID(in.Session) || in.IntervalMs < 0 || in.IntervalMs > maxIntervalMs {
-		return classError(hub.ClassInvalid)
+		return nil, classError(hub.ClassInvalid)
 	}
-	return s.start(ctx, scope, in.Session, func(opening context.Context, made *session) error { return s.watch(opening, made, in) })
+	return s.start(ctx, scope, in.Session, in.Transport, func(opening context.Context, made *session) error { return s.watch(opening, made, in) })
 }
 
 // watch asks the hub for the reserved session.
@@ -38,7 +38,7 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 		return err
 	}
 	query.Current = current
-	queue, err := s.queueOf(made.id)
+	queue, err := s.queueOf(made)
 	if err != nil {
 		return err
 	}

@@ -25,6 +25,7 @@ export {
     SaveAnswer,
     SelectionAnswer,
     Session,
+    SessionKey,
     SessionSource,
     Setting,
     SettingField,

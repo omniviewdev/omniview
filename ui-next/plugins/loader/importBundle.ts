@@ -209,7 +209,7 @@ async function devServerRefusal(response: Response): Promise<DevServerError> {
   }
 
   if (response.status === 404) {
-    return new DevServerError('The plugin\'s dev server does not serve its page: add omniviewExtensionsV1() to its vite.config.');
+    return new DevServerError('The plugin\'s dev server does not serve its page: add omniviewBundleV1() to its vite.config.');
   }
 
   if (response.status === 503) {
