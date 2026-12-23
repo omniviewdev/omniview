@@ -105,6 +105,7 @@ declare module "@wailsio/runtime" {
             "report/launch": window$0.ReportLaunch;
             "resource-visuals": derived$0.VisualsEvent;
             "resource/catalog/presentation": resource$0.CatalogPresentationChange;
+            "resource/catalog/revision": resource$0.CatalogRevisionChange;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/estate-inventory/changed": void;
             "resource/graph-watch/changed": graphquery$0.Nudge;

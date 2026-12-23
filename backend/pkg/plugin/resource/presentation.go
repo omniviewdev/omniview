@@ -98,6 +98,10 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 		c.holdCatalogLocked(ctx, record, answer.window)
 	}
 	catalog = record.currentAnswer(connection, admission.read, catalog)
+	first := answer != nil && record.served == ""
+	if first {
+		record.served = catalog.Revision
+	}
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		declared := descriptor.Presentation
@@ -131,6 +135,9 @@ func (c *controller) admitPresentations(ctx context.Context, pluginID string, ro
 		types[i].Presentation = admitted
 	}
 	c.presentationMu.Unlock()
+	if first {
+		c.payRecheck(at)
+	}
 	if types != nil {
 		catalog.Types = types
 	}

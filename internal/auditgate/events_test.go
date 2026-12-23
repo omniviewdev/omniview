@@ -30,6 +30,7 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"source/STATE",
 		"resource/connection/metadata",
 		"resource/catalog/presentation",
+		"resource/catalog/revision",
 		"resource/graph-watch/changed",
 		"resource/estate-inventory/changed",
 		"settings/changed",

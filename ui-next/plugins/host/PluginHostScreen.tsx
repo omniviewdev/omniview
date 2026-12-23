@@ -43,6 +43,7 @@ import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { devPlugins } from '../../shell/dev-plugins-page';
+import { ServesGate } from './ServesGate';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -336,6 +337,7 @@ export function PluginHostScreen() {
 
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
+      <ServesGate authority={authority} />
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>

@@ -717,6 +717,15 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       ? viewLeaf(authority, owner, route, mountNodes(route))?.binding : undefined;
   }, navigation.ask);
   known.current = connections;
+  // The menus of the page on screen take no newcomer once open: what they ask of its connection is read from when it is shown. A route may name none, where the plugin has one connection.
+  const showPage = () => {
+    const route = activePageIn(tabs)?.location.route;
+    authority?.showPage(route?.plugin, route && panelConnectionOf(route, choiceOf(connections, route.plugin)));
+  };
+
+  tabs.subscribe(showPage);
+  connections?.store.subscribe(showPage);
+  showPage();
   // What the page on screen is, worked out once for the window (`context.ts`), before the action host, which reads its facts: the record reads the action host's evidence through a getter, since the host is made after the facts it reads.
   // The per-tab store follows the tabs from the moment it is made, and for as long as the window lives, like the tab model it follows: a restored page writes in its first layout effect, which runs before any effect of this component, so a store that an
   // effect attached would lose that write. It listens to the tabs store of this window alone, so a host that is made and dropped (a replayed render) leaves nothing behind.

@@ -105,6 +105,41 @@ export class CatalogPresentationChange {
 }
 
 /**
+ * CatalogRevisionChange is the payload of EventCatalogRevision.
+ */
+export class CatalogRevisionChange {
+    /**
+     * Every member is empty in what a page of a browser is told: any catalog it holds may have changed.
+     */
+    "pluginId": string;
+    "connectionId": string;
+    "revision": string;
+
+    /** Creates a new CatalogRevisionChange instance. */
+    constructor($$source: Partial<CatalogRevisionChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CatalogRevisionChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CatalogRevisionChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CatalogRevisionChange($$parsedSource as Partial<CatalogRevisionChange>);
+    }
+}
+
+/**
  * ConnectionProfile separates source facts, explicit desired state, and passive
  * legacy review candidates. Active means effective source inventory membership,
  * not connected/readiness. Disabled native configurations never mutate source files.

@@ -1,4 +1,4 @@
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -265,6 +265,16 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
   }
 }
 
+/** The data of what placements and pages ask of catalogs, and the two calls that read a point and ask placements again. */
+export type Asking = readonly [
+  leases: ReadonlyMap<ExtensionPlacement, Lease>,
+  points: ReadonlyMap<string, Published>,
+  shown: ReadonlyArray<readonly [owner: string, connection: string]>,
+  served: Map<string, Connected>,
+  snapshot: (point: string) => PointSnapshot,
+  reanswer: (changed: (lease: Lease) => boolean) => void,
+];
+
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
 export class ExtensionAuthority {
   /** What this window's contributions did: the failures, the slow loads and renders, attributed to `<plugin>/<offer>`. The authority answers the names of a binding it still admits. */
@@ -286,6 +296,11 @@ export class ExtensionAuthority {
   readonly #runs = new Set<{ readonly offer: string; readonly controller: AbortController }>();
   /** The loads that were withdrawn since the last refresh: their signals end once every demand bound to them is fenced. */
   readonly #ending: AbortController[] = [];
+  /** By needed connection: what its catalog says, and the tests of it that were last answered yes. */
+  readonly #served = new Map<string, Connected>();
+  /** The page on screen: what the menus of its owner ask of the connection is needed before one opens. */
+  #page: readonly [owner: string, connection: string] | undefined;
+  #shells: ReadonlyArray<readonly [owner: string, connection: string]> = [];
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1129,10 +1144,40 @@ export class ExtensionAuthority {
     this.#slotWatchers.clear();
   }
 
-  #relinked(visit: Record<string, unknown>): void {
-    const notify = new Set<() => void>(this.#linkedListeners);
+  /** The page on screen, or none in a connection: a menu of its owner's points takes no newcomer once it is open, so what its offers ask of the page's connection is asked from now. */
+  showPage(owner: string | undefined, connection: string | undefined): void {
+    const page = owner === undefined || connection === undefined ? undefined : [owner, connection] as const;
+    if (String(page) !== String(this.#page)) {
+      this.#page = page;
+      this.#slotsChanged();
+    }
+  }
+
+  /** An offer in the window tests what its outlet is at. `servedNeeds.ts`, which is loaded then, says what that asks of which connection. */
+  asks(): boolean {
+    return [...this.#edges.values()].some(offers => [...offers.values()].some(offered => offered.edge.rules));
+  }
+
+  /** The plugins and connections of the live resource shells, whose menus ask as a page's do. */
+  showShells(shells: ReadonlyArray<readonly [owner: string, connection: string]>): void {
+    if (String(shells) !== String(this.#shells)) {
+      this.#shells = shells;
+      this.#slotsChanged();
+    }
+  }
+
+  /** What `servedNeeds.ts`, loaded only when an offer tests what its outlet is at, reads and says: the data stays here, what is made of it there. */
+  asking(): Asking {
+    return [this.#leases, this.#points, this.#page ? [this.#page, ...this.#shells] : this.#shells, this.#served, point => this.#snapshot(point), changed => {
+      this.#reanswer(changed);
+    }];
+  }
+
+  /** Asks the placements that an answer changed for, and tells their readers. */
+  #reanswer(changed: (lease: Lease) => boolean, more: Iterable<() => void> = []): void {
+    const notify = new Set<() => void>(more);
     for (const lease of [...this.#leases.values()]) {
-      if (lease.outlet.visit !== visit) {
+      if (!changed(lease)) {
         continue;
       }
 
@@ -1152,6 +1197,25 @@ export class ExtensionAuthority {
 
     tell(notify);
     this.#slotsChanged();
+  }
+
+  #snapshot(point: string): PointSnapshot {
+    const cached = this.#cache.get(point);
+    if (cached) {
+      return cached;
+    }
+
+    if (!this.#points.has(point) && !this.#listeners.has(point)) {
+      return EMPTY_POINT;
+    }
+
+    const snapshot = this.#resolve(point, EMPTY_POINT);
+    this.#cache.set(point, snapshot);
+    return snapshot;
+  }
+
+  #relinked(visit: Record<string, unknown>): void {
+    this.#reanswer(lease => lease.outlet.visit === visit, this.#linkedListeners);
   }
 
   /** An offer or a condition that names a type its contributor's plugin does not have is said to the person as any other fault of a contribution is. */
@@ -1179,19 +1243,21 @@ export class ExtensionAuthority {
     }
   }
 
-  /** What a binding's condition asks of its contributor's links, in one placement. */
-  #holds(lease: Lease, row: Row): ((kind: string) => boolean) | undefined {
-    if (!row.rule.when?.some(test => test.linked !== undefined)) {
+  /** What a binding's condition asks, past the fields of its outlet: of its contributor's links, of the resource the outlet is at, and of what its connection serves. */
+  #holds(lease: Lease, row: Row): Parameters<typeof matchesExtension>[3] {
+    if (!row.rule.when?.some(test => test.field === undefined)) {
       return undefined;
     }
 
-    // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
-    if (opensLinked(row.binding.declaration)) {
-      return () => true;
-    }
-
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
-    return kind => holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), kind, weak);
+    return (test) => {
+      if (test.linked !== undefined) {
+        // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
+        return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak);
+      }
+
+      return !!row.peer.edge.rules?.holds(test, lease.outlet, this.#served, lease);
+    };
   }
 
   #check(token: ExtensionDemand, published: boolean): boolean {
@@ -1309,21 +1375,6 @@ export class ExtensionAuthority {
     }
 
     source.prepared = undefined;
-  }
-
-  #snapshot(point: string): PointSnapshot {
-    const cached = this.#cache.get(point);
-    if (cached) {
-      return cached;
-    }
-
-    if (!this.#points.has(point) && !this.#listeners.has(point)) {
-      return EMPTY_POINT;
-    }
-
-    const snapshot = this.#resolve(point, EMPTY_POINT);
-    this.#cache.set(point, snapshot);
-    return snapshot;
   }
 
   #resolve(point: string, before: PointSnapshot): PointSnapshot {

@@ -344,23 +344,39 @@ func extensionCommandFact(kind string, value any) bool {
 	}
 }
 
-// commandConditions reports whether the facts meet every condition of a binding on a field. A condition's field is tested once. A condition on a link is the window's to hold: it decides what a menu
-// offers and grants nothing, and the host has no subject here to read links from.
+// commandConditions reports whether the facts meet every condition of a binding on a field. A condition's field is tested once. A condition on a link, on the resource's type or on what the connection
+// serves is the window's to hold: it decides what a menu offers and grants nothing. A `label` condition is refused: nothing answers it.
 func commandConditions(binding *extmanifest.Binding, facts map[string]any) bool {
 	if binding.When == nil {
 		return true
 	}
 	seen := make(map[string]bool, len(binding.When))
 	for _, condition := range binding.When {
-		if condition.Linked != nil && condition.Field == nil && condition.Equals == nil && condition.Includes == nil {
+		if windowCondition(condition) {
 			continue
 		}
-		if condition.Linked != nil || condition.Field == nil || seen[*condition.Field] || !commandCondition(condition, facts[*condition.Field]) {
+		if condition.Linked != nil || condition.Type != nil || condition.Serves != nil || condition.Label != nil ||
+			condition.Field == nil || seen[*condition.Field] || !commandCondition(condition, facts[*condition.Field]) {
 			return false
 		}
 		seen[*condition.Field] = true
 	}
 	return len(binding.When) != 0
+}
+
+// windowCondition reports whether a condition is one test that the window holds by itself: `linked`, `type` or `serves`
+// and nothing with it.
+func windowCondition(condition extmanifest.Comparison) bool {
+	if condition.Field != nil || condition.Equals != nil || condition.Includes != nil || condition.Label != nil {
+		return false
+	}
+	held := 0
+	for _, has := range []bool{condition.Linked != nil, condition.Type != nil, condition.Serves != nil} {
+		if has {
+			held++
+		}
+	}
+	return held == 1
 }
 
 func commandCondition(condition extmanifest.Comparison, fact any) bool {
