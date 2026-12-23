@@ -7,7 +7,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/links"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -94,46 +93,6 @@ func (j *joiner) endsOf(ctx context.Context, root Resource, of *linkedRootKeys, 
 	}
 	slices.SortFunc(ends, func(a, b linkedEnd) int { return compareListed(&a.node.Resource, &b.node.Resource) })
 	return linkedEnds{ends: ends, more: slices.Contains(j.causes, CauseNodes), cut: len(j.cuts) > 0, lower: false}, nil
-}
-
-// couldHaveLiveEnds says whether the root that was joined last could be linked to a resource of an asked type that is live only and that the join did not find: a rule that the read follows
-// takes a value of it, or what it holds is not known, and such a type is not listed whole. At another instant than now the index says nothing of what was, and any such type could.
-func (j *joiner) couldHaveLiveEnds(root *Resource, types []string, atNow bool) bool {
-	liveAsked, cold := j.liveTypes(types)
-	if !liveAsked || !atNow {
-		return liveAsked
-	}
-	connection := access.Key{Plugin: root.PluginID, Connection: root.Route.Connection}
-	typ := root.Reference.Address.Type
-	if slices.ContainsFunc(j.l.indexed[connection], func(state links.TypeState) bool { return state.Type == typ && !listedWhole(&state) }) || j.l.walk.Stalled(connection) {
-		return true
-	}
-	return cold && slices.ContainsFunc(j.keys, func(key links.Key) bool { return len(j.l.rules.byKind[key.Kind]) > 0 })
-}
-
-// liveTypes says whether a connection of the reach holds a type that was asked for and that lives only in the index, and whether one of them is not listed whole, in every scope that it is
-// listed by.
-func (j *joiner) liveTypes(types []string) (bool, bool) {
-	asked, cold := false, false
-	for _, connection := range j.c.reach.Connections() {
-		key := connection.Key
-		if connection.Reason == access.NotPermitted || !j.l.hasLive(key) {
-			continue
-		}
-		for _, state := range j.l.indexed[key] {
-			if _, live := j.l.live[key][state.Type]; !live || !slices.Contains(types, state.Type) {
-				continue
-			}
-			asked = true
-			cold = cold || !listedWhole(&state) || j.l.walk.Stalled(key)
-		}
-	}
-	return asked, cold
-}
-
-// listedWhole says whether the index knows every resource of a type that bears a key.
-func listedWhole(state *links.TypeState) bool {
-	return state.Phase == links.Indexed && state.Whole && state.Dropped == 0
 }
 
 // compareListed is the order in which the live ends of a root are listed: by plugin, type, scope key and name, and by connection when those are the same.
