@@ -238,11 +238,30 @@ func (a *GraphViewArm) arrive(owner, document string) bool {
 	}
 	held.current = document
 	a.documents[owner] = held
-	a.mu.Unlock()
-	for _, v := range a.viewsOf(owner) {
-		if v.up.document != document {
-			a.detach(v, false)
+	// What the documents before hold leaves the table in the same step, so that nothing of the new one joins it.
+	var ended []*graphUpstream
+	var views []*graphView
+	for key, up := range a.upstreams {
+		if key.owner != owner || up.document == document {
+			continue
 		}
+		delete(a.upstreams, key)
+		ended = append(ended, up)
+		up.mu.Lock()
+		for id, v := range up.views {
+			delete(a.views, id)
+			a.delivery.ReleaseView(owner)
+			views = append(views, v)
+		}
+		clear(up.views)
+		up.mu.Unlock()
+	}
+	a.mu.Unlock()
+	for _, v := range views {
+		v.close(false)
+	}
+	for _, up := range ended {
+		up.close()
 	}
 	return true
 }

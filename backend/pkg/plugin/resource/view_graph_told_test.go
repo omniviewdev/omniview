@@ -620,7 +620,7 @@ func TestWhatTheHubSaysInADeltaMovesTheStateOfAFeed(t *testing.T) {
 		delta.Coverage.Skipped = []graphquery.Skipped{{Plugin: "p1", Connection: "elsewhere", Reason: graphquery.SkipNeverRecorded}}
 		delta.Truncation = graphquery.Truncation{Truncated: true, Causes: []graphquery.Cause{graphquery.CauseScan}}
 		delta.Settled = "1700000000000042"
-		_, views := up.keep(delta, nil)
+		_, views := up.keep(up.token(), delta, nil)
 		for _, v := range views {
 			v.signal()
 		}
