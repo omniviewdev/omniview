@@ -81,7 +81,7 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
     },
     configResolved(config) {
       if (config.command === 'build' && skipped !== undefined && existsSync(path.join(config.root, 'src/extension.ts'))) {
-        config.logger.info(`[omniview] no extensions.v1.json: the descriptor declares plugin "${skipped}" and this build is for "${id}"`);
+        config.logger.info(`[omniview] no extensions.v2.json: the descriptor declares plugin "${skipped}" and this build is for "${id}"`);
       }
     },
   };

@@ -26,10 +26,10 @@ installed('@omniviewdev/runtime', {
   'index.js': '',
   'dist/api.js': 'export const PluginManager = 1;',
   'dist/bindings/service.js': 'export const bound = 2;',
-  'dist/ui/extensions/v1.js': "export { points } from '../../placements-abc.js';",
+  'dist/ui/extensions/v2.js': "export { points } from '../../placements-abc.js';",
   'dist/placements-abc.js': "export const points = ['a-point'];",
 });
-write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.0.0', type: 'module', exports: { '.': './index.js', './ui/extensions/v1': './dist/ui/extensions/v1.js', './*': './*' } }));
+write(path.join(base, 'node_modules/@omniviewdev/runtime/package.json'), JSON.stringify({ name: '@omniviewdev/runtime', version: '1.0.0', type: 'module', exports: { '.': './index.js', './ui/extensions/v2': './dist/ui/extensions/v2.js', './*': './*' } }));
 installed('react', { 'index.js': 'export const useState = 1;' });
 installed('@omniviewdev/kit', { 'index.js': 'export const Text = 1;' });
 /** A package that reaches its own files, or another package, by its `imports` field. */
@@ -133,12 +133,12 @@ for (const [name, use] of [
 }
 
 test('the extension contract is compiled in, with the runtime files it needs', async () => {
-  const assets = await bundle(project(`import { points } from '@omniviewdev/runtime/ui/extensions/v1';\n${page}export const used = points;`));
+  const assets = await bundle(project(`import { points } from '@omniviewdev/runtime/ui/extensions/v2';\n${page}export const used = points;`));
   assert.match(readFileSync(path.join(assets, 'entry.js'), 'utf8'), /a-point/);
 });
 
 test('a `#` name that lands on the extension contract compiles it in, as the name itself does', async () => {
-  const root = project(`import { points } from '#contract';\n${page}export const used = points;`, ownImports({ '#contract': '@omniviewdev/runtime/ui/extensions/v1' }));
+  const root = project(`import { points } from '#contract';\n${page}export const used = points;`, ownImports({ '#contract': '@omniviewdev/runtime/ui/extensions/v2' }));
   assert.match(readFileSync(path.join(await bundle(root), 'entry.js'), 'utf8'), /a-point/);
 });
 
@@ -185,15 +185,15 @@ for (const name of ['react', 'react-dom', 'react/jsx-runtime', '@omniviewdev/kit
   });
 }
 
-test('another plugin id builds the page and no extensions.v1.json, and says so once', async () => {
+test('another plugin id builds the page and no extensions.v2.json, and says so once', async () => {
   // A descriptor that does not compile: the build succeeds only when it is skipped.
   const files = { 'src/extension.ts': 'this is not a descriptor' };
   await assert.rejects(bundle(project(page, files), { pluginId: 'acme' }), 'the plugin\'s own id compiles the descriptor');
   const lines: string[] = [];
   const assets = await bundle(project(page, files), { pluginId: 'other' }, [], lines);
   assert.deepEqual(readdirSync(assets), ['entry.js']);
-  assert.equal(existsSync(path.join(assets, 'extensions.v1.json')), false);
-  assert.deepEqual(lines.filter((line) => line.includes('other')), ['[omniview] no extensions.v1.json: the descriptor declares plugin "acme" and this build is for "other"']);
+  assert.equal(existsSync(path.join(assets, 'extensions.v2.json')), false);
+  assert.deepEqual(lines.filter((line) => line.includes('other')), ['[omniview] no extensions.v2.json: the descriptor declares plugin "acme" and this build is for "other"']);
 });
 
 /** Runs `run` with the output directory that the host's managed build owns. */
