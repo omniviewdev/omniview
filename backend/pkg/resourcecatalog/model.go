@@ -166,6 +166,8 @@ type Document struct {
 	// scopeUnmodelled says that the document carries a keyword the scope does not model, so that no pointer's privacy is known (see
 	// PointerPrivacy and unmodelledScope in hint_gate.go).
 	scopeUnmodelled bool
+	// marksSensitive says that some part of the document marks values sensitive.
+	marksSensitive bool
 	// marksWriteOnly says that some part of the document says writeOnly, and refsElsewhere that some reference of it
 	// leaves the document (see Schema.WriteOnly).
 	marksWriteOnly, refsElsewhere bool

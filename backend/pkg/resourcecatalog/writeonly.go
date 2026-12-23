@@ -81,18 +81,27 @@ func (s WriteOnlyStep) takes(key string, item bool) bool {
 // be listed: a reference that leaves the document, a type that holds itself and a write-only value, a mark in a
 // document that uses a keyword the host does not model, and a listing past its bounds.
 func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
+	return s.places(ctx, s.Document.marksWriteOnly, func(node *Node) bool { return node.WriteOnly })
+}
+
+// places lists the places of a record at which schema has a node that marks. present says that some part of the document
+// carries such a mark, whether or not it is read as a schema. A node that marks is sensitive: see Node.sensitive.
+func (s *Schema) places(ctx context.Context, present bool, marks func(*Node) bool) WriteOnly {
 	everything := WriteOnly{Everything: true, Paths: nil}
 	// What a reference leads to outside the document was never read.
 	if s.Document.refsElsewhere {
 		return everything
 	}
-	if !s.Document.marksWriteOnly {
+	if !present {
 		return WriteOnly{Everything: false, Paths: nil}
 	}
 	if s.Document.scopeUnmodelled {
 		return everything
 	}
-	walk := writeOnlyWalk{ctx: ctx, doc: s.Document, above: map[NodeID]int{}, listed: map[string]bool{}, paths: nil, visits: 0, excepted: 0}
+	walk := writeOnlyWalk{
+		ctx: ctx, doc: s.Document, marks: marks, above: map[NodeID]int{}, listed: map[string]bool{},
+		paths: nil, visits: 0, excepted: 0,
+	}
 	if !walk.node(s.Root, nil) {
 		return everything
 	}
@@ -102,6 +111,8 @@ func (s *Schema) WriteOnly(ctx context.Context) WriteOnly {
 type writeOnlyWalk struct {
 	ctx context.Context
 	doc *Document
+	// marks says that a node marks the places it applies at.
+	marks func(*Node) bool
 	// above holds the nodes being walked, each with the number of steps it was reached by.
 	above  map[NodeID]int
 	listed map[string]bool
@@ -125,7 +136,7 @@ func (w *writeOnlyWalk) node(id NodeID, path []WriteOnlyStep) bool {
 		return false
 	}
 	node := &w.doc.Nodes[id]
-	if node.WriteOnly {
+	if w.marks(node) {
 		return w.list(path)
 	}
 	w.above[id] = len(path)
@@ -215,9 +226,9 @@ func (w *writeOnlyWalk) list(path []WriteOnlyStep) bool {
 	return len(w.paths) <= maxWriteOnlyPaths
 }
 
-// scanWriteOnly reads a whole decoded document for what its listing of write-only places turns on: whether some object
-// says writeOnly, wherever it stands (in a place the parser does not read as a schema, it is a mark the host cannot
-// place), and whether some reference leaves the document.
+// scanWriteOnly reads a whole decoded document for what its listings of marked places turn on: whether some object says
+// writeOnly, or marks its values sensitive, wherever it stands (in a place the parser does not read as a schema, it is a
+// mark the host cannot place), and whether some reference leaves the document.
 func (d *Document) scanWriteOnly(value any) {
 	switch v := value.(type) {
 	case []any:
@@ -225,7 +236,9 @@ func (d *Document) scanWriteOnly(value any) {
 			d.scanWriteOnly(item)
 		}
 	case map[string]any:
+		format, _ := v["format"].(string)
 		d.marksWriteOnly = d.marksWriteOnly || v["writeOnly"] == true
+		d.marksSensitive = d.marksSensitive || v["writeOnly"] == true || v["x-sensitive"] == true || sensitiveFormat(format)
 		for _, keyword := range []string{"$ref", "$dynamicRef", "$recursiveRef"} {
 			if ref, ok := v[keyword].(string); ok {
 				_, local := fragmentPointer(ref)
