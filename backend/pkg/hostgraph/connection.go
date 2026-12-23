@@ -83,7 +83,8 @@ type Connection struct {
 	// or a value that its kind does not accept.
 	Refused int
 	// Bindings are the credentials bound to the slots of the connection, and BindingsKnown says that the host knows them all: while
-	// it does not, what was recorded of them is left as it was. DamagedBinding says that the record of them cannot be read.
+	// it does not, what was recorded of them is left as it was. DamagedBinding says that the record of them cannot be read. The
+	// source gives the bindings in the order of the slots, so that a connection that did not change is not written again.
 	Bindings       []Binding
 	BindingsKnown  bool
 	DamagedBinding bool
@@ -344,13 +345,11 @@ func memberOf(plugin string, connection Connection) (graphhistory.Upsert, bool) 
 	return member, true
 }
 
-// bindingEdges are the edges of a connection to the credentials of its slots, in the order of the slots. They name their
-// targets in no environment: the host fills in its own.
+// bindingEdges are the edges of a connection to the credentials of its slots, in the order the source gives them. They name
+// their targets in no environment: the host fills in its own.
 func bindingEdges(bindings []Binding) []graphhistory.Edge {
-	sorted := slices.Clone(bindings)
-	slices.SortFunc(sorted, func(a, b Binding) int { return cmp.Compare(a.Slot, b.Slot) })
 	var edges []graphhistory.Edge
-	for _, binding := range sorted {
+	for _, binding := range bindings {
 		if binding.Slot == "" || binding.Credential == "" {
 			continue
 		}

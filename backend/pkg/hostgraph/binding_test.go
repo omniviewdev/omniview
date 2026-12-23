@@ -85,6 +85,35 @@ func TestAConnectionAuthenticatesWithTheCredentialOfEachBoundSlot(t *testing.T) 
 	assert.Empty(t, r.holders(t, "two"))
 }
 
+// The hub counts the dependents of a resource by this walk (graphquery/dependents.go). No caller can root a call of the hub at
+// a resource of the host, so it is asked of the history.
+func TestTheConnectionsOfACredentialAreItsDependents(t *testing.T) {
+	r := newBoundRig(t, boundTo(true, false, slot("admin", "one"), slot("reader", "one")))
+	environment := r.host.Environment()
+
+	result, err := r.sink.Tally(context.Background(), graphhistory.TallyQuery{
+		Root: graphhistory.Ref{Environment: environment, Type: hostgraph.CredentialType, Scope: hostgraph.CredentialScope(), Name: "one"},
+		At:   "", Up: 1, Down: 0, Relationships: []string{"uses", "runs_on", "backed_by", "authenticates_with", "manages"}, Kinds: nil, Attribute: "",
+		Allow: []graphhistory.Population{
+			{Environment: environment, Type: hostgraph.CredentialType, Scope: ""}, {Environment: environment, Type: hostgraph.ConnectionType, Scope: ""},
+		},
+	})
+
+	require.NoError(t, err)
+	counted := make(map[string]int)
+	for _, each := range result.ByRelationship {
+		counted[each.Relationship] += each.Count.N
+	}
+	assert.Equal(t, map[string]int{"authenticates_with": 1, "uses": 1}, counted, "the connection, and the credential made from this one")
+}
+
+func TestASlotOrACredentialWithNoNameIsNoEdge(t *testing.T) {
+	r := newBoundRig(t, boundTo(true, false, slot("", "one"), slot("admin", ""), slot("reader", "one")))
+
+	assert.Equal(t, []string{"acme/east reader"}, r.holders(t, "one"))
+	assert.Zero(t, r.host.Marks().Invalid, "and the connection is recorded")
+}
+
 func TestBindingsThatAreNotKnownLeaveTheEdgesThereWere(t *testing.T) {
 	r := newBoundRig(t, boundTo(true, false, slot("admin", "one")))
 

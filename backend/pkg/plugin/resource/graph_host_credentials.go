@@ -27,6 +27,8 @@ type hostCredentials struct {
 	changes uint64
 	read    *readFacts
 	readAt  uint64
+	// known is the last read that was answered, nil before the first.
+	known *readFacts
 	// wait is the last wait before a retry, and stop ends the one that is under way: nil when none is.
 	wait time.Duration
 	stop chan struct{}
@@ -93,8 +95,20 @@ func (g *GraphIngest) currentFacts(ctx context.Context) readFacts {
 	out := g.takeCredentials(ctx, source)
 	held.mu.Lock()
 	held.read, held.readAt = &out, changes
+	if out.facts.Known {
+		held.known = &out
+	}
 	held.mu.Unlock()
 	return out
+}
+
+// lastKnownFacts is the facts as they were last answered in this run, nil when they never were. It reads them first if they
+// may have changed, and is called from the one goroutine of the writers.
+func (g *GraphIngest) lastKnownFacts(ctx context.Context) *readFacts {
+	g.currentFacts(ctx)
+	g.hostCredentials.mu.Lock()
+	defer g.hostCredentials.mu.Unlock()
+	return g.hostCredentials.known
 }
 
 // takeCredentials reads the facts and puts them in the terms of the host graph.

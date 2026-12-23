@@ -274,11 +274,13 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 	return listed
 }
 
-// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots: nothing
-// while the facts are not known.
+// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots. While the
+// facts are not known a connection is listed as it last was, so that a store that cannot be read for a moment writes no
+// connection, and uses up none of the updates that the next binding needs. Nothing is put on them before the first read that
+// was answered.
 func (g *GraphIngest) bindConnections(pluginID string, connections []hostgraph.Connection) {
-	read := g.currentFacts(g.ctx)
-	if !read.facts.Known {
+	read := g.lastKnownFacts(g.ctx)
+	if read == nil {
 		return
 	}
 	for i := range connections {
