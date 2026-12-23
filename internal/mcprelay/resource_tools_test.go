@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,21 +38,23 @@ type generatedNativeSource struct {
 	integerInputs             bool
 	actions                   bool
 	writes                    bool
-	unmarked                  bool
-	history                   *resourcev2.HistoryPolicy
-	agentValues               resourcev2.AgentValues
-	actionDescriptors         []sdkaction.Descriptor
-	actionDiscoveryError      error
-	actionCalls               int
-	expectedAction            *sdkaction.Descriptor
-	validateAction            func(resourcev2.ActionRequest) error
-	gets                      bool
-	catalogCalls              int
-	typeCount                 int
-	displayName               string
-	onActions                 func()
-	onMutation                func()
-	mutationIncarnation       *string
+	// unprepared leaves prepared dispatch unstated, as a plugin that did not negotiate it.
+	unprepared           bool
+	unmarked             bool
+	history              *resourcev2.HistoryPolicy
+	agentValues          resourcev2.AgentValues
+	actionDescriptors    []sdkaction.Descriptor
+	actionDiscoveryError error
+	actionCalls          int
+	expectedAction       *sdkaction.Descriptor
+	validateAction       func(resourcev2.ActionRequest) error
+	gets                 bool
+	catalogCalls         int
+	typeCount            int
+	displayName          string
+	onActions            func()
+	onMutation           func()
+	mutationIncarnation  *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 	// body, when set, is the body of the record that Get answers.
