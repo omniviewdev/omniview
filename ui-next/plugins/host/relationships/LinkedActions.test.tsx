@@ -12,7 +12,7 @@ import { ActionDialogs } from '../actions/ActionDialogs';
 import { ActionHostContext } from '../actions/context';
 import type { ActionHost } from '../actions/host';
 import { createActionRunner, type ActionRunner } from '../actions/run';
-import type { ActionStore } from '../actions/store';
+import { createActionStore, type ActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
 import type { LinkedKind, RelationshipsPort } from './port';
 import { createRefreshes } from './refreshes';
@@ -126,9 +126,11 @@ type Options = {
   readonly runner?: (store: ActionStore) => ActionRunner;
   readonly kindOf?: RelationshipsPort['kindOf'];
   readonly hosted?: boolean;
+  /** The window's own action store, in place of the double. */
+  readonly store?: ActionStore;
 };
 
-function hostOf({ items = restart, catalog = 'ready', runner: makeRunner }: Options) {
+function hostOf({ items = restart, catalog = 'ready', runner: makeRunner, store: real }: Options) {
   const release = vi.fn();
   const stopAccess = vi.fn();
   const listeners = new Set<() => void>();
@@ -147,7 +149,7 @@ function hostOf({ items = restart, catalog = 'ready', runner: makeRunner }: Opti
   };
   const runAction = vi.fn(async (_item: ActionItemV1, _options?: Parameters<ActionRunner['runAction']>[1]) => undefined);
   const runner = makeRunner === undefined ? { runAction } : makeRunner(store as unknown as ActionStore);
-  const host = { store, runner, subscribe: () => () => undefined, snapshot: () => 0, active: () => [], current: () => true, evidence: () => undefined, applyRecord: () => undefined } as unknown as ActionHost;
+  const host = { store: real ?? store, runner, subscribe: () => () => undefined, snapshot: () => 0, active: () => [], current: () => true, evidence: () => undefined, applyRecord: () => undefined } as unknown as ActionHost;
   return { host, store, runner, runAction, release, stopAccess };
 }
 
@@ -382,7 +384,12 @@ describe('a menu that is opened', () => {
   });
 
   it('keeps the item that has the focus when the record is told again', async () => {
-    const { user, store, runAction } = await open(one, { items: (target) => [item(target, 'Restart'), item(target, 'Scale', { order: 1 })] });
+    // The window's own store: it forgets the actions of a kind that nothing retains, and reads them again.
+    const described = (id: string, order: number): ActionItemV1['descriptor'] => ({ id, label: id, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write', order });
+    const actions = createActionStore(async () => [described('Restart', 0), described('Scale', 1)]);
+    const retain = vi.spyOn(actions, 'retain');
+    const access = vi.spyOn(actions, 'requestAccess');
+    const { user, runAction } = await open(one, { store: actions });
     await press(user);
     // The test engine draws a popover as shut and focuses nothing in it, so the menu is told to it as a plain element; the focus is then the first Down's.
     menu().removeAttribute('popover');
@@ -395,8 +402,8 @@ describe('a menu that is opened', () => {
     await flush();
 
     expect(runAction.mock.calls.map(([ran]) => ran.ref.action)).toEqual(['Scale']);
-    expect(store.retain).toHaveBeenCalledTimes(1);
-    expect(store.requestAccess).toHaveBeenCalledTimes(1);
+    expect(retain).toHaveBeenCalledTimes(1);
+    expect(access).toHaveBeenCalledTimes(1);
   });
 
   it('says that the resource changed when the open menu\'s record becomes another one', async () => {
