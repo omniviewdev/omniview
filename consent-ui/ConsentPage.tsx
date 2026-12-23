@@ -15,7 +15,10 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes'] as const;
+// The host's bounds of a fix run's notes.
+const MAX_NOTES = 4;
+const MAX_NOTE_LENGTH = 256;
 const evidenceFields = ['label', 'value'] as const;
 const changeFields = ['path', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
@@ -68,6 +71,8 @@ export type RunContext = {
   readonly omittedServerChanges?: number;
   /** The host computed the changes itself, from the stored object and the edited copy: the server has not checked them. Only with a preview. */
   readonly unchecked?: true;
+  /** What else the person is told of the run, in the host's words or a check's. */
+  readonly notes?: readonly string[];
 };
 
 type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
@@ -187,6 +192,11 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
   return changes;
 }
 
+// A byte bound of the host holds in code units too: a note is never longer here than it was there.
+function isNotes(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length <= MAX_NOTES && value.every((note) => isText(note) && note.length <= MAX_NOTE_LENGTH);
+}
+
 function isOptionalCount(value: unknown): value is number | undefined {
   return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 }
@@ -196,7 +206,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
@@ -205,6 +215,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
     || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
     || (value.previewedAt !== undefined && previewedAt === undefined)
+    || (notes !== undefined && !isNotes(notes))
     // The host sends the mark only when it is true, and only with the time it computed the changes.
     || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
     // What the server would store is known only from its dry run.
@@ -218,7 +229,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

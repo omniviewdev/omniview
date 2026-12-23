@@ -65,6 +65,8 @@ type RunContext struct {
 	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
 	ServerChanges        []Change `json:"serverChanges,omitempty"`
 	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
+	// Notes is what else the person is told of a fix or a rollback, in the host's words or a check pack's cleaned text, shown as data.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // DependentsNotCounted is the reason of a count the graph did not give. It is the one reason, whatever kept the graph from answering: no history, an index that is not ready, a connection the

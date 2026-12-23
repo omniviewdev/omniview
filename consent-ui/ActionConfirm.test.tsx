@@ -1692,6 +1692,28 @@ describe('the next window for a fix that says why', () => {
   });
 });
 
+describe('the next window for a fix run’s notes', () => {
+  it('draws each note under why the run happens, escaped', async () => {
+    const notes = ['This fix has no rollback: a restart cannot be undone.', 'Second\u202E note'];
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, notes } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    const [first, second] = within(why.getByRole('list', { name: 'Notes' })).getAllByRole('listitem');
+    expect(first).toHaveTextContent('This fix has no rollback: a restart cannot be undone.');
+    expect(second).toHaveTextContent('Second⟦U+202E⟧ note');
+  });
+
+  it.each([
+    ['five notes', ['a', 'b', 'c', 'd', 'e']],
+    ['a note over the bound', ['n'.repeat(257)]],
+    ['a note that is not text', [1]],
+    ['notes that are not a list', 'note'],
+  ])('refuses a question with %s', async (_name, notes) => {
+    privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, notes } } }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  });
+});
+
 describe('the next window for text from a check, a plugin or a cluster', () => {
   // A string that holds what has to be escaped: a bidirectional override and a zero width character, the opening marker of the page's own escape, and markup. `drawn` is what it comes out as.
   // The long one is for the texts that scroll, and the short one for the ones that are cut where they are long.
