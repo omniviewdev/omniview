@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -74,7 +75,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 	h := hostHarness(t, family, nil)
 	family.boundary = invocation.NewBoundary(h.relay.authority)
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	rediscover(h.relay)
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
@@ -261,7 +262,7 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	require.NotContains(t, toolNames(t, session), find)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, find, ToolOverride{Enabled: new(true)}))
 	require.NotContains(t, toolNames(t, session), find, "a dormant override cannot bypass the switch")
-	for _, preset := range []string{PresetAll, PresetNone, PresetReadOnly} {
+	for _, preset := range []string{actions.PresetAll, actions.PresetNone, actions.PresetReadOnly} {
 		require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, preset))
 		require.False(t, h.service.GetConfig().GraphReads)

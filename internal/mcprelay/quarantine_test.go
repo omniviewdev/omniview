@@ -106,7 +106,7 @@ func TestAnApprovalAskedBeforeTheQuarantineCannotRestoreAQuarantinedGrant(t *tes
 	revision := configRevisionOf(h.relay)
 
 	result := make(chan error, 1)
-	go func() { result <- h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll) }()
+	go func() { result <- h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll) }()
 	<-person.asked
 	refusals.refuse("a_b")
 	h.relay.toolsChanged()
@@ -291,7 +291,7 @@ func TestQuarantineKeepsDenialsAndRequiredConfirmationsInForce(t *testing.T) {
 func TestAGrantAppliesOnlyToTheToolOfItsOwner(t *testing.T) {
 	tool := readTool("a", "b_list")
 	cfg := DefaultConfig("tok")
-	require.NoError(t, cfg.ApplyPreset(Scope{}, PresetNone))
+	require.NoError(t, cfg.ApplyPreset(Scope{}, actions.PresetNone))
 
 	cfg.Global.ToolOverrides[tool.MCPName] = ToolOverride{Enabled: new(true), Confirm: new(false), Owner: "a_b"}
 	require.False(t, cfg.GlobalEnabled(tool), "an allow recorded for another owner grants nothing by name")
@@ -303,7 +303,7 @@ func TestAGrantAppliesOnlyToTheToolOfItsOwner(t *testing.T) {
 	require.False(t, cfg.Confirm("a", "", risky))
 
 	cfg.Global.ToolOverrides[tool.MCPName] = ToolOverride{Enabled: new(false), Owner: "a_b"}
-	require.NoError(t, cfg.ApplyPreset(Scope{}, PresetAll))
+	require.NoError(t, cfg.ApplyPreset(Scope{}, actions.PresetAll))
 	cfg.Global.ToolOverrides[tool.MCPName] = ToolOverride{Enabled: new(false), Owner: "a_b"}
 	require.False(t, cfg.GlobalEnabled(tool), "a denial applies whoever owns the tool")
 

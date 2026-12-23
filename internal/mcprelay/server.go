@@ -1166,7 +1166,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		allowed = r.configuredConnections[tool.PluginID]
 	}
 	r.mu.Unlock()
-	id, _ := args[connectionIDArg].(string)
+	id, _ := args[actions.MCPConnectionID].(string)
 	if tool.Scope == ScopeConnection && tool.ConnectionOwner == "" && tool.Group == "" {
 		allowed = r.readyConnections(ctx, tool.PluginID)
 		if id != "" && !slices.Contains(allowed, id) {
@@ -1180,7 +1180,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		return "", nil, ""
 	}
 	if id == "" {
-		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
+		return "", nil, fmt.Sprintf("%s is required; call %s_%s", actions.MCPConnectionID, tool.PluginID, listConnectionsTool)
 	}
 	// A connection whose id cannot be shown as it is was never offered, and is not one to call.
 	if !agentout.ShownAsIs(id, agentout.IdentifierBytes) {
@@ -1205,7 +1205,7 @@ func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args ma
 		}
 		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
 	}
-	delete(args, connectionIDArg)
+	delete(args, actions.MCPConnectionID)
 	return id, &connection, ""
 }
 

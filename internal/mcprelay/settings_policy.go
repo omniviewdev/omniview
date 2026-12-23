@@ -42,7 +42,7 @@ func currentPreset(cfg *Config, scope Scope) string {
 }
 
 func accessLabel(access string) string {
-	if access == AccessInherit {
+	if access == actions.AccessInherit {
 		return "inherit default access"
 	}
 	return access
@@ -95,7 +95,7 @@ func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
 func presetWidens(before, after *Config, scope Scope) bool {
 	// Leaving "none" can open graph reach even when a resource-read exception
 	// already enabled the same tools in the old preset.
-	if after.GraphReads && before.effectivePreset(scope) == PresetNone && after.effectivePreset(scope) != PresetNone {
+	if after.GraphReads && before.effectivePreset(scope) == actions.PresetNone && after.effectivePreset(scope) != actions.PresetNone {
 		return true
 	}
 	old, next := toolPolicyForSettings(before, scope), toolPolicyForSettings(after, scope)
@@ -120,7 +120,7 @@ func inheritanceRemovesRestriction(before *Config, scope Scope, name string) boo
 		return false
 	}
 	old := before.scopedPolicy(scope)
-	if old.Preset != "" && old.Preset != PresetAll {
+	if old.Preset != "" && old.Preset != actions.PresetAll {
 		return true
 	}
 	for _, override := range old.ToolOverrides {

@@ -526,7 +526,7 @@ func TestABurstOfEveryKindOfSignalCostsOneMoreDiscovery(t *testing.T) {
 
 func TestAHiddenConnectionsChangeTellsNoSession(t *testing.T) {
 	f := newDiscoveryFixture(t)
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	rediscover(f.relay)
 	told := make(chan string, 16)
 	session := f.connect(t, &mcp.ClientOptions{ToolListChangedHandler: func(_ context.Context, req *mcp.ToolListChangedRequest) {
@@ -611,7 +611,7 @@ func TestAPluginThatReloadsWithTheSameToolsTellsNoSession(t *testing.T) {
 func TestAChangeOfWhatOnlyTheHostUsesTellsNoSessionAndTheNextCallUsesIt(t *testing.T) {
 	f := newDiscoveryFixture(t)
 	require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
-	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetAll))
+	require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetAll))
 	settle(f.relay)
 	session := f.connect(t, nil)
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
@@ -726,7 +726,7 @@ func TestDiscoveryRetainsOnlyStillConfiguredIDs(t *testing.T) {
 	})
 	t.Run("a deleted connection does not", func(t *testing.T) {
 		f := newDiscoveryFixture(t)
-		require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", AccessBlocked))
+		require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, "kubernetes", "", "test", actions.AccessBlocked))
 		rediscover(f.relay)
 		session := f.connect(t, nil)
 		require.Contains(t, toolNames(t, session), "kubernetes_list_namespaces", "prod alone keeps the tool listed")
@@ -756,7 +756,7 @@ func TestDiscoveryRechecksConnectionAfterConsent(t *testing.T) {
 	for _, change := range []string{"stopped", "removed"} {
 		t.Run(change, func(t *testing.T) {
 			f := newDiscoveryFixture(t)
-			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, PresetAll))
+			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetAll))
 			session := f.connect(t, nil)
 			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{
 				Name: "kubernetes_delete_resource", Arguments: map[string]any{"connection_id": "prod", "name": "cm"},

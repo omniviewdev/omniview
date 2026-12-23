@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
@@ -92,5 +93,5 @@ func (a *Authority) connectionReadableLocked(plugin, connection string) bool {
 	var read ToolInfo
 	read.PluginID, read.MCPName = plugin, ident.MCPName(plugin, "resource_"+resourceReadGroup)
 	read.Group, read.ReadOnly = resourceReadGroup, true
-	return preset != PresetNone && a.cfg.ConnectionEnabled(plugin, connection, read)
+	return preset != actions.PresetNone && a.cfg.ConnectionEnabled(plugin, connection, read)
 }
