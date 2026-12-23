@@ -1,6 +1,6 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
-import { PLACEMENTS, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { PLACEMENTS, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';

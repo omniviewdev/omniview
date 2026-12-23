@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { ScopedSettingsV1, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { ScopedSettingsV1, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { category, setting } from '../model/testing';

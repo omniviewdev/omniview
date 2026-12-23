@@ -1,6 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';

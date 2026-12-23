@@ -1,4 +1,4 @@
-import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, NO_CONTEXT, normaliseContext, type TabContext } from '../../../shell/core/tabs';
 import { chromeFacts, createChromeFacts, NO_FACTS } from './chromeFacts';

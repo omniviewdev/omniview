@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
@@ -83,9 +83,9 @@ describe('what a plugin declares and adds', () => {
 describe('why a plugin has nothing to say', () => {
   it('says that its manifest was refused, with the host’s sentence, and that it is installed and not running, and nothing for a plugin that has none or is not known', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([owner, { ...source('broken', [], [], [], { name: 'Broken' }), error: 'extensions.v1.json could not be read.' }]);
+    await a.replaceSources([owner, { ...source('broken', [], [], [], { name: 'Broken' }), error: 'extensions.v2.json could not be read.' }]);
     a.setNotRunning([{ id: 'sleepy', name: 'Sleepy', sentence: 'Not running, so nothing of its extensions is read.' }]);
-    expect(a.absence('broken')).toBe('Its extension manifest was refused: extensions.v1.json could not be read.');
+    expect(a.absence('broken')).toBe('Its extension manifest was refused: extensions.v2.json could not be read.');
     expect(a.absence('sleepy')).toBe('Not running, so nothing of its extensions is read.');
     expect(a.absence('owner')).toBeUndefined();
     expect(a.absence('nobody')).toBeUndefined();

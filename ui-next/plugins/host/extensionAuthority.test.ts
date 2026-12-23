@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { EXTENSION_INPUT_CHANGED, ExtensionAuthority, type ExtensionBinding, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
 const point = 'owner/tabs';

@@ -1,5 +1,5 @@
-import { PLACEMENTS, SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { SettingsEditorV2, SettingsPageV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { PLACEMENTS, SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { SettingsEditorV2, SettingsPageV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // What a plugin's bundle may export for the Settings window (placements `settings-editor` and `settings-page`): the host reads the bundle's `extensionRegistrations`, keeps the entries of the two settings points that are well formed and within the placement's
 // cap, and says what it left out. Nothing here runs a registered component: the host draws it only when a person opens the row or the page it is declared for.

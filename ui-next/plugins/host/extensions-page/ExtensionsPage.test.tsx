@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { proseOf } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -47,7 +47,7 @@ function source(id: string, points: readonly ExtensionPoint[], offers: readonly 
 const owner = source('owner', [tabs], [], [], 'Owner', { version: '2.0.0', dev: true });
 const peer = source('peer', [], [detail, quiet, gated], [{ offer: 'detail', target: point }, { offer: 'quiet', target: point }, { offer: 'gated', target: point, when: [{ field: 'kind', equals: 'Thing' }] }], 'Peer', { version: '0.4.0' });
 const older = source('older', [], [stale], [{ offer: 'stale', target: point }], 'Older');
-const refused = source('gone', [], [], [], 'Gone', { error: 'extensions.v1.json could not be read.' });
+const refused = source('gone', [], [], [], 'Gone', { error: 'extensions.v2.json could not be read.' });
 
 /** The window's switches as a store the test drives; a write answers what the test says. */
 function switches(answer: () => Promise<SwitchWrite>, live: ExtensionSwitches = { enabled: true, disabled: new Set() }) {
@@ -104,7 +104,7 @@ describe('what the page lists', () => {
     expect(within(table).getByText('It was built for a different definition of owner/item@1 than the owner declares.')).toBeInTheDocument();
     expect(within(table).getByText('Rebuild it against the owner\'s current contract.')).toBeInTheDocument();
     expect(within(table).getByText('Refused plugins')).toBeInTheDocument();
-    expect(within(table).getByText('extensions.v1.json could not be read.')).toBeInTheDocument();
+    expect(within(table).getByText('extensions.v2.json could not be read.')).toBeInTheDocument();
     expect(within(table).getByText(/^1400 ms load \(slow\) · 0 backend calls/)).toBeInTheDocument();
     authority.dispose();
   });

@@ -1,7 +1,7 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ActionDescriptor, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as WailsRuntime from '@wailsio/runtime';

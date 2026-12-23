@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from '../../plugins/host/extensionAuthority';
@@ -76,11 +76,11 @@ describe('the card', () => {
 
   it('says why in its place when the manifest was refused, with the host\u2019s sentence', async () => {
     const authority = new ExtensionAuthority();
-    await authority.replaceSources([source('broken', [], [], [], { name: 'Broken', error: 'extensions.v1.json could not be read.' })]);
+    await authority.replaceSources([source('broken', [], [], [], { name: 'Broken', error: 'extensions.v2.json could not be read.' })]);
     drawn(authority, 'broken');
     expand();
     const card = screen.getByRole('region', { name: 'Extensions' });
-    expect(within(card).getByText('Its extension manifest was refused: extensions.v1.json could not be read.')).toBeInTheDocument();
+    expect(within(card).getByText('Its extension manifest was refused: extensions.v2.json could not be read.')).toBeInTheDocument();
     authority.dispose();
   });
 

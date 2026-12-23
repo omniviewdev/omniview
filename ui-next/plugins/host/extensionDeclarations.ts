@@ -1,4 +1,5 @@
-import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionHostPoint, ExtensionOffer, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
 
@@ -14,7 +15,7 @@ export const pluginOf = (qualified: string): string => qualified.slice(0, qualif
 
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
 export const whenOf = (when: ExtensionEdge['when']): string =>
-  line((when ?? []).map((test) => ('includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
+  line((when ?? []).map((test) => (test.linked !== undefined ? `linked to ${test.linked}` : 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
 
 type ActionKind = NonNullable<Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']>['kind'];
 
@@ -67,8 +68,6 @@ export type DeclaredPoint = {
   readonly protocol: string;
   /** The facts the point publishes to what is added to it. */
   readonly fields: readonly string[];
-  /** The ID of the read the point declares, when it declares one. */
-  readonly read?: string;
 };
 
 /** One thing a plugin adds to another plugin's point (one binding of an offer). */
@@ -85,11 +84,14 @@ export type ContributedOffer = {
   readonly target: string;
   /** The facts it asks the point for. */
   readonly requests: readonly string[];
-  /** Whether it uses the read its point declares. */
-  readonly read: boolean;
+  /** The kinds of its own plugin that it reads through the links of the page's resource, when it reads any. */
+  readonly linked?: readonly string[];
   /** What decides whether it applies: empty when it applies wherever the point is placed. */
   readonly when: string;
 };
+
+/** What an offer reads through links: a view or a section offer may. */
+export const linkedOfferOf = (offer: ExtensionOffer): OfferLinkedV2 | undefined => (offer.kind === 'view' || offer.kind === 'section' ? offer.linked as OfferLinkedV2 | undefined : undefined);
 
 export function declaredPoints(prepared: PreparedSource): readonly DeclaredPoint[] {
   return prepared.points.map(({ info, protocol }) => ({
@@ -99,7 +101,6 @@ export function declaredPoints(prepared: PreparedSource): readonly DeclaredPoint
     kind: info.declaration.kind,
     protocol: info.declaration.protocol,
     fields: Object.keys(protocol.fields).sort(),
-    ...(info.read === undefined ? {} : { read: info.read }),
   }));
 }
 
@@ -114,7 +115,7 @@ export function contributedOffers(prepared: PreparedSource): readonly Contribute
       ...(action === undefined ? {} : { action }),
       target: edge.target,
       requests: [...offer.requests].sort(),
-      read: offer.kind === 'view' && offer.requestRead === true,
+      ...(linkedOfferOf(offer) ? { linked: [...linkedOfferOf(offer)!.kinds].sort().map(kind => line(kind, 256)) } : {}),
       when: whenOf(edge.when),
     };
   });

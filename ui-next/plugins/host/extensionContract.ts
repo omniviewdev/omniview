@@ -1,6 +1,6 @@
-import { decodeExtensionManifest, extensionOfferRole, offerExports, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 
-export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 /** One load of one installed plugin. Only the native inventory adapter constructs these rows; a generation string alone is not evidence of a load. */
@@ -25,8 +25,6 @@ export type DeclaredExtensionPoint = {
   /** A plugin's point, with the contract package it is exported from, or one the host declares, whose contract is the catalogue. */
   readonly declaration: ExtensionPoint | ExtensionHostPoint;
   readonly sourceGeneration: string;
-  /** The ID of the owner's declared read; not permission to read. */
-  readonly read?: string;
 };
 
 type Protocol = {
@@ -76,8 +74,7 @@ function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
 
   const optional = [...definition.optional ?? []].sort();
   const schema = definition.kind === 'section' ? pairs(definition.schema) : null;
-  const read = definition.kind === 'view' && definition.read ? [definition.read.id, pairs(definition.read.row)] : null;
-  return { key: JSON.stringify([definition.protocol, definition.kind, pairs(definition.fields), optional, schema, read]), fields: definition.fields, optional };
+  return { key: JSON.stringify([definition.protocol, definition.kind, pairs(definition.fields), optional, schema]), fields: definition.fields, optional };
 }
 
 /** What the `features` module exports: the code of sections, information menus, commands and items (an item's `watch`, and its command when it carries one). */
@@ -111,8 +108,7 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
     return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer) };
   });
   const points = manifest.points.map(declaration => {
-    const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation,
-      ...(declaration.kind === 'view' && declaration.read ? { read: declaration.read.id } : {}) });
+    const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });
     return { info, protocol: protocol(declaration) };
   });
   return { points, edges, features: Object.freeze(featureExports(manifest)), views: Object.freeze(viewExports(manifest)) };

@@ -8,7 +8,7 @@ vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: { ReadExtensionAsset
 /** Every name a role module could ask for: the shared ones, and near neighbours that no role may have. */
 const asked = [
   'react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2',
-  'react-dom', '@omniviewdev/runtime', '@omniviewdev/runtime/api', '@omniviewdev/runtime/ui/extensions/v1', 'toString', '__proto__',
+  'react-dom', '@omniviewdev/runtime', '@omniviewdev/runtime/api', '@omniviewdev/runtime/ui/extensions/v2', 'toString', '__proto__',
 ];
 
 const protocols = {

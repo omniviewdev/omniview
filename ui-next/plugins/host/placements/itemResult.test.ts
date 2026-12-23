@@ -1,4 +1,4 @@
-import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 import { sameFace } from './face';
 import { readItem, refusal, type BarFace, type ItemPlacement } from './itemResult';

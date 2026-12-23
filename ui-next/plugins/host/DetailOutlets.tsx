@@ -1,5 +1,4 @@
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -15,6 +14,8 @@ import { contributedMenu, menuScreen, sidebarActs, supersedeOthers, type Contrib
 import { ExtensionMenuNavigationContext, menuDestination } from './extensionMenuNavigation';
 import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
+import type { RelationshipsRequest } from './relationships/read';
+import { useLinkedContributions, type LinkedSource } from './useLinkedContributions';
 
 type Face = TabsItem & { readonly binding: ExtensionBinding };
 type Selection = { readonly placement: ExtensionPlacement; readonly offer: string; readonly generation: number; readonly focusPanel: boolean };
@@ -132,8 +133,9 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 }
 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
-export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string) {
+export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, linked?: { readonly subject: RelationshipsRequest; readonly source: LinkedSource }) {
   const owner = useOwnerScope(host);
+  useLinkedContributions(owner.scope?.authority, owner.scope?.visit, linked?.subject, linked?.source);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about);
   const { entry, route, tabs, tabId, source } = host;
   return {
@@ -219,8 +221,7 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
-        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
-          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
+        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding} />
           : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
       </TabPanel>
     </ViewFrame>

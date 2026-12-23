@@ -1,0 +1,127 @@
+import { parseAppError } from '@omniviewdev/runtime';
+import { useGraphBinding, type Cancellable } from '@omniviewdev/runtime/api';
+import type { GraphLinked, GraphLinkedRequest, GraphTarget } from '@omniviewdev/runtime/models';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { ExtensionAuthority } from './extensionAuthority';
+import { linkedAnswerOf, type LinkedAnswer, type LinkedWant } from './extensionLinked';
+import type { NeighbourhoodBinding, RelationshipsPort } from './relationships/port';
+import type { RelationshipsRequest } from './relationships/read';
+
+// Who reads what a page's subject is linked to, for the contributors to the page. It follows the subject as the Relationships section does, by the one watch of its neighbourhood that the host keeps for every reader, and asks the host once for each contributor
+// however many offers it has. It holds no timer and no follower of its own.
+
+export type LinkedSource = {
+  /** The port whose binding of the subject's neighbourhood is the Relationships section's. It comes with the section's code, which the entry of the window holds none of. */
+  readonly port: () => Promise<Pick<RelationshipsPort, 'binding'>>;
+  /** The person's choice of whether the probable links are listed too. */
+  readonly weakLinks: RelationshipsPort['weakLinks'];
+  /** The host's read for one contributor (`PluginGraphService.Linked` with the subject). */
+  readonly read: (contributor: string, subject: GraphTarget, request: Pick<GraphLinkedRequest, 'types' | 'relationships' | 'links'>) => Cancellable<GraphLinked>;
+  readonly labelOf: (plugin: string, connection: string) => string;
+};
+
+type Read = { readonly of: unknown; readonly ask: string; readonly call: Cancellable<GraphLinked> };
+
+const NONE = '[]';
+const idle = () => () => undefined;
+const off = () => false;
+const FAILED: LinkedAnswer = Object.freeze({ state: 'failed' });
+const UNAVAILABLE: LinkedAnswer = Object.freeze({ state: 'unavailable' });
+
+/** The host refuses the read to a window that follows no links, which is not an answer that there are none. */
+const answerOfFailure = (error: unknown): LinkedAnswer => (parseAppError(error).code === 'FORBIDDEN' ? UNAVAILABLE : FAILED);
+
+/** Reads, for each contributor to the placements of `visit`, what its subject is linked to, and tells the authority. Nothing is read, and nothing watched, for a page that no contributor reads links of. */
+export function useLinkedContributions(
+  authority: ExtensionAuthority | undefined, visit: Record<string, unknown> | undefined, subject: RelationshipsRequest | undefined, source: LinkedSource | undefined,
+): void {
+  const subscribe = useCallback((notify: () => void) => authority?.subscribeSlots(notify) ?? (() => undefined), [authority]);
+  // A string, so that a snapshot that says the same is the same one.
+  const wanted = useSyncExternalStore(subscribe, () => (authority && visit && subject && source ? JSON.stringify(authority.linkedWants(visit)) : NONE));
+  const weak = useSyncExternalStore(source?.weakLinks.subscribe ?? idle, source?.weakLinks.getSnapshot ?? off);
+  const subjectKey = subject && JSON.stringify(subject);
+  const held = useMemo(() => (subjectKey === undefined ? undefined : JSON.parse(subjectKey) as RelationshipsRequest), [subjectKey]);
+  const needed = wanted !== NONE;
+  const [made, setMade] = useState<{ readonly of: RelationshipsRequest; readonly binding: NeighbourhoodBinding }>();
+
+  const latest = useRef(source);
+  latest.current = source;
+
+  useEffect(() => {
+    if (!needed || !held || !authority || !visit) {
+      return;
+    }
+
+    let active = true;
+    let call: Cancellable<NeighbourhoodBinding> | undefined;
+    latest.current!.port().then((port) => {
+      if (!active) {
+        return undefined;
+      }
+
+      call = port.binding(held, weak);
+      return call;
+    }).then((binding) => {
+      if (active && binding) {
+        setMade({ of: held, binding });
+      }
+    }, () => {
+      if (active) {
+        for (const { contributor } of authority.linkedWants(visit)) {
+          authority.setLinked(visit, contributor, FAILED);
+        }
+      }
+    });
+    return () => {
+      active = false;
+      call?.cancel();
+    };
+  }, [authority, visit, held, weak, needed]);
+
+  const binding = made && made.of === held ? made.binding : undefined;
+  const { data, state } = useGraphBinding(binding);
+  // The first answer of the watch is what the reads are made after, so that a page that opens asks once. A watch that gives none does not keep the contributors waiting.
+  const answered = data !== undefined || (binding !== undefined && state.phase !== 'idle' && state.phase !== 'loading');
+  const reads = useRef(new Map<string, Read>());
+
+  useEffect(() => {
+    const kept = reads.current;
+    return () => {
+      for (const { call } of kept.values()) {
+        call.cancel();
+      }
+
+      kept.clear();
+    };
+  }, [authority, visit, held]);
+
+  useEffect(() => {
+    if (!authority || !visit || !binding || !answered) {
+      return;
+    }
+
+    for (const { contributor, kinds, relationships, includeWeak } of JSON.parse(wanted) as LinkedWant[]) {
+      const request = { types: kinds, ...(relationships ? { relationships } : {}), links: weak && includeWeak ? 'all' as const : 'strong' as const };
+      const ask = JSON.stringify(request);
+      const before = reads.current.get(contributor);
+      if (before && before.of === data && before.ask === ask) {
+        continue;
+      }
+
+      before?.call.cancel();
+      const { read, labelOf } = latest.current!;
+      const call = read(contributor, binding.request.target, request);
+      const current: Read = { of: data, ask, call };
+      reads.current.set(contributor, current);
+      Promise.resolve(call).then((result) => {
+        if (reads.current.get(contributor) === current) {
+          authority.setLinked(visit, contributor, linkedAnswerOf(result, labelOf));
+        }
+      }, (error: unknown) => {
+        if (reads.current.get(contributor) === current) {
+          authority.setLinked(visit, contributor, answerOfFailure(error));
+        }
+      });
+    }
+  }, [authority, visit, binding, answered, data, wanted, weak]);
+}

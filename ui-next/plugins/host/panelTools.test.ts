@@ -675,9 +675,9 @@ describe('Problems: the extensions of the window', () => {
   it('lists a plugin whose extensions the host refused, in a microtask after, and takes the row away when a later load reads', async () => {
     const authority = new ExtensionAuthority();
     const window = mount(plugins, [], undefined, authority);
-    await authority.replaceSources([owner, { id: 'peer', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    await authority.replaceSources([owner, { id: 'peer', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' }]);
     await Promise.resolve();
-    expect(window.rows()).toMatchObject([{ key: 'extension:source:peer', severity: 'error', title: 'Peer Tools\'s extensions were refused: extensions.v1.json could not be read.' }]);
+    expect(window.rows()).toMatchObject([{ key: 'extension:source:peer', severity: 'error', title: 'Peer Tools\'s extensions were refused: extensions.v2.json could not be read.' }]);
     await authority.replaceSources([owner, { ...peer, generation: 'two' }]);
     await Promise.resolve();
     expect(window.rows()).toEqual([]);
@@ -690,7 +690,7 @@ describe('Problems: the extensions of the window', () => {
     const authority = new ExtensionAuthority();
     const catalogue = vi.spyOn(authority, 'catalogue');
     const window = mount(plugins, [], undefined, authority);
-    await authority.replaceSources([owner, peer, { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' }]);
+    await authority.replaceSources([owner, peer, { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' }]);
     authority.diagnostics.failed(authority.point('owner/tabs')[0], 'render', new Error('boom'));
     await Promise.resolve();
     expect(window.rows().map((row) => row.key)).toEqual(['extension:failed:owner/tabs|peer/broken', 'extension:source:unreadable']);

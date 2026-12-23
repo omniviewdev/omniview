@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The generator is a plain script with no declarations: what it checks is called with what the test reads.
 import { readCatalogue } from '../../../scripts/gen-placements.mjs';
@@ -11,13 +11,13 @@ import { menuDestination } from './extensionMenuNavigation';
 import { loadExtensionBody } from './extensionRoleLoader';
 import { labelsOf, type SlotFacts } from './slotLabels';
 
-// The placement catalogue (`packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json`) is the one place that says which places the host draws what plugins offer, with what limits, which action kinds an offer there may carry, whether it may ask for
+// The placement catalogue (`packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json`) is the one place that says which places the host draws what plugins offer, with what limits, which action kinds an offer there may carry, whether it may ask for
 // its owner's read and whether an outlet there has a scope key. `scripts/gen-placements.mjs` writes the two tables that read it, `placements.ts` for the runtime, the packager and this host, and `placements_gen.go` for Go. A file the generator would write differently,
 // or a table that says other than the JSON, fails here and in `backend/pkg/plugin/extplace/placements_test.go`. The gates that read the table are tested for every entry of it, so that a placement added to the file is covered without a new test: the authority's and the
 // loader's here, the command's in `extensionCommand.test.ts`, the feature's in `extensionFeature.test.ts`, the decoder's in `wire.test.ts` of the runtime, and the builders' types in the author fixture of `v1.test.ts`.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json'), 'utf8')) as {
+const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json'), 'utf8')) as {
   readonly reservedOwners: readonly string[];
   readonly offerOrder: { readonly min: number; readonly max: number; readonly default: number };
   readonly placements: ReadonlyArray<{
@@ -264,7 +264,7 @@ describe('the Body loader', () => {
 describe('the generator', () => {
   type Catalogue = { readonly schemaVersion: number; readonly placements: ReadonlyArray<Record<string, unknown>> };
   const added = (change: Record<string, unknown>): Catalogue => {
-    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json'), 'utf8')) as Catalogue;
+    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json'), 'utf8')) as Catalogue;
     const sidebar = document.placements.find((entry) => entry.placement === 'sidebar')!;
     return { ...document, placements: [...document.placements, { ...sidebar, placement: 'added', ...change }] };
   };
@@ -275,7 +275,7 @@ describe('the generator', () => {
 
   // A host point is another entry of the same catalogue, with what an owner's placement has not: the protocol it publishes, its facts and its result, all of them or none.
   const hostAdded = (change: Record<string, unknown>): Catalogue => {
-    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json'), 'utf8')) as Catalogue;
+    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json'), 'utf8')) as Catalogue;
     const bar = document.placements.find((entry) => entry.placement === 'status-bar')!;
     const result = { name: 'AddedV1', members: { text: { type: 'text', max: 8 } } };
     return { ...document, placements: [...document.placements, { ...bar, placement: 'added', hostPoint: { id: 'added', protocol: 'host/added-item@1' }, result, ...change }] };
@@ -289,8 +289,8 @@ describe('the generator', () => {
     const index = catalogue.placements.length;
     const document = hostAdded({});
     const refused = Object.fromEntries(Object.entries(document.placements[index]).filter(([key]) => key !== member));
-    expect(() => readCatalogue({ ...document, placements: [...document.placements.slice(0, index), refused] })).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected this member`);
-    expect(() => readCatalogue(added({ [member]: document.placements[index][member] }))).toThrow(`placements.v1.json placements[${String(index)}]`);
+    expect(() => readCatalogue({ ...document, placements: [...document.placements.slice(0, index), refused] })).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected this member`);
+    expect(() => readCatalogue(added({ [member]: document.placements[index][member] }))).toThrow(`placements.v2.json placements[${String(index)}]`);
   });
 
   it.each([
@@ -310,23 +310,23 @@ describe('the generator', () => {
     ['an action of a kind with no action', { kind: 'cell', actions: ['info'] }, 'actions', 'an empty list: an offer of kind cell has no action'],
   ])('refuses a host point with %s', (_what, change, member, expected) => {
     const index = catalogue.placements.length;
-    expect(() => readCatalogue(hostAdded(change))).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected ${expected}`);
+    expect(() => readCatalogue(hostAdded(change))).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected ${expected}`);
   });
 
   it('refuses a catalogue whose reserved owners leave the host out, whose order range does not hold its default, or that has a member it does not know', () => {
     const document = hostAdded({}) as Catalogue & Record<string, unknown>;
-    expect(() => readCatalogue({ ...document, reservedOwners: ['visuals'] })).toThrow('placements.v1.json reservedOwners: expected a list that holds "host", the owner of every host point');
-    expect(() => readCatalogue({ ...document, reservedOwners: ['host', 'host'] })).toThrow('placements.v1.json reservedOwners: expected a list of distinct owner ids');
-    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100, default: 101 } })).toThrow('placements.v1.json offerOrder: expected whole numbers with min at most default at most max');
-    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100 } })).toThrow('placements.v1.json offerOrder.default: expected this member');
-    expect(() => readCatalogue({ ...document, extra: 1 })).toThrow('placements.v1.json the document.extra: expected no such member');
+    expect(() => readCatalogue({ ...document, reservedOwners: ['visuals'] })).toThrow('placements.v2.json reservedOwners: expected a list that holds "host", the owner of every host point');
+    expect(() => readCatalogue({ ...document, reservedOwners: ['host', 'host'] })).toThrow('placements.v2.json reservedOwners: expected a list of distinct owner ids');
+    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100, default: 101 } })).toThrow('placements.v2.json offerOrder: expected whole numbers with min at most default at most max');
+    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100 } })).toThrow('placements.v2.json offerOrder.default: expected this member');
+    expect(() => readCatalogue({ ...document, extra: 1 })).toThrow('placements.v2.json the document.extra: expected no such member');
   });
 
   it.each(['actions', 'read', 'scoped'])('refuses a placement that is added without its %s: a fact nobody wrote is not read as the one that holds', (member) => {
     const index = catalogue.placements.length;
     const document = added({});
     const refused = Object.fromEntries(Object.entries(document.placements[index]).filter(([key]) => key !== member));
-    expect(() => readCatalogue({ ...document, placements: [...document.placements.slice(0, index), refused] })).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected this member`);
+    expect(() => readCatalogue({ ...document, placements: [...document.placements.slice(0, index), refused] })).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected this member`);
   });
 
   it.each([
@@ -339,6 +339,6 @@ describe('the generator', () => {
     ['a read on an offer that is not a view', { kind: 'menu', read: true }, 'read', 'false: only a view offer asks for a read, and this one is of kind menu'],
   ])('refuses %s', (_what, change, member, expected) => {
     const index = catalogue.placements.length;
-    expect(() => readCatalogue(added(change))).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected ${expected}`);
+    expect(() => readCatalogue(added(change))).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected ${expected}`);
   });
 });

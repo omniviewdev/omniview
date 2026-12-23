@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
 
@@ -107,13 +107,13 @@ describe('the catalogue', () => {
     const a = new ExtensionAuthority();
     const rows: ExtensionSource[] = [
       { ...peer, id: 'undecodable', manifest: '{"schemaVersion":2}' },
-      { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' },
+      { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' },
       owner, peer,
     ];
     await a.replaceSources(rows);
     expect([...a.catalogue().refusedSources]).toEqual([
       ['undecodable', 'Extension manifest schemaVersion: expected 1'],
-      ['unreadable', 'extensions.v1.json could not be read.'],
+      ['unreadable', 'extensions.v2.json could not be read.'],
     ]);
     await a.replaceSources([owner, { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [] }) }]);
     expect([...a.catalogue().refusedSources]).toEqual([['peer', 'Its extension manifest changed without a reload.']]);
@@ -169,10 +169,10 @@ describe('the catalogue', () => {
   it('answers what is refused from the index alone, with the sentences of the catalogue, as the same object until something changes', async () => {
     const a = new ExtensionAuthority();
     const older = source('older', [], [{ ...offer, fields: { kind: 'string' }, optional: undefined, read: undefined, requestRead: undefined }], [edge], { name: 'Older' });
-    const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v1.json could not be read.' };
+    const unreadable: ExtensionSource = { id: 'unreadable', generation: 'one', manifest: '', ordinaryReady: false, error: 'extensions.v2.json could not be read.' };
     await a.replaceSources([owner, older, unreadable]);
     const first = a.refusals();
-    expect([...first.refusedSources]).toEqual([['unreadable', 'extensions.v1.json could not be read.']]);
+    expect([...first.refusedSources]).toEqual([['unreadable', 'extensions.v2.json could not be read.']]);
     expect(first.refusedOffers.map(e => [e.offer, e.state])).toEqual([['older/detail', 'refused']]);
     expect(first.refusedOffers).toEqual(entriesOf(a).filter(e => e.state === 'refused'));
     expect(a.refusals()).toBe(first);

@@ -1,4 +1,4 @@
-import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensionAuthority';
 

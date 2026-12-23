@@ -2,6 +2,7 @@ import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } fro
 import { useCallback, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
+import { linkedOfferOf } from './extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
 import styles from './DetailOutlets.module.css';
 
@@ -116,7 +117,10 @@ export function DetailFact({ scope, placement, binding, label }: {
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
   const observation = useMemo(() => observeFact(scope, placement, binding), [scope, placement, binding]);
-  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry]);
+  // A card that reads links is asked again when what the host read of them changes.
+  const { authority, visit } = scope;
+  const linked = useSyncExternalStore(authority.subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding.offer) : undefined));
+  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   return <SectionCard title={label} pad>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={label} onRetry={retry} />

@@ -1,4 +1,4 @@
-import { OFFER_ORDER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 
 // The order of what contributors offer at one place, and what a person did to it. The authority counts every cap in this order (`extensionAuthority.ts`: what a placement lists, what a demand may begin, what the catalogue says of a crowd), so that none of them can disagree about
 // which offer comes first.

@@ -1,5 +1,7 @@
-import { isPlacementOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
+import { linkedOfferOf } from './extensionDeclarations';
+import { linkedFor } from './extensionLinked';
 import { EXTENSION_DEADLINE_MS, EXTENSION_TIMEOUT, loadExtensionFeature } from './extensionRoleLoader';
 import { weigh } from './portSize';
 
@@ -189,7 +191,9 @@ export async function evaluateExtensionFeature(
     const began = performance.now();
     let judging = false;
     try {
-      const raw: unknown = call(demand.input, work.signal);
+      const linked = linkedOfferOf(declaration);
+      // A section that reads links is given its rows beside its facts.
+      const raw: unknown = call(demand.input, linked ? linkedFor(authority.linkedOf(demand), linked) : work.signal);
       // Do not let the Promise assimilation algorithm read a surplus `then` getter on a synchronous scalar record.
       // Real PromiseLike results settle first; an obsolete settlement is never inspected, even if it's a proxy.
       const primary = section ? 'label' : 'text';

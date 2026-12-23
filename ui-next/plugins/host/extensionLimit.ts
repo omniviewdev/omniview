@@ -1,6 +1,6 @@
 import type { ExtensionEdge } from './extensionContract';
 
-// What a contributor's limit at a point (the placement's `contributor` cap in `placements.v1.json`) can leave out, as far as the declarations alone can tell, with no page and no facts (the catalogue is not made for one place: it is made from what plugins declare). A placement shows the first offers of a
+// What a contributor's limit at a point (the placement's `contributor` cap in `placements.v2.json`) can leave out, as far as the declarations alone can tell, with no page and no facts (the catalogue is not made for one place: it is made from what plugins declare). A placement shows the first offers of a
 // contributor, in the host's order, whose conditions hold for its facts, up to the limit. So an offer is out of a place wherever as many offers of its contributor as the limit come before it and hold there, and whether that is every place or some depends on their
 // conditions and its own, which are tests of the facts: two `equals` tests of one scalar fact for different values are never both true, so such offers never crowd each other, where two `includes` tests of one list can both hold.
 
@@ -18,8 +18,12 @@ export type Offered = {
 /** Whether some facts can meet both conditions. Only two `equals` tests of one scalar fact for different values cannot: a list holds any number of members, so two `includes` tests of one list can both be true. */
 const compatible = (a: When, b: When): boolean => !a?.some(x => 'equals' in x && b?.some(y => 'equals' in y && y.field === x.field && y.equals !== x.equals));
 
+type Test = NonNullable<When>[number];
+const same = (x: Test, y: Test): boolean => (x.linked !== undefined ? y.linked === x.linked
+  : y.field === x.field && ('equals' in x ? 'equals' in y && y.equals === x.equals : 'includes' in y && y.includes === x.includes));
+
 /** Whether `other` holds wherever `row` does: every test of `other` is a test of `row`, and an offer with no condition holds wherever its point is placed. */
-const holdsWith = (other: When, row: When): boolean => other?.every(x => row?.some(y => y.field === x.field && ('equals' in x ? 'equals' in y && y.equals === x.equals : 'includes' in y && y.includes === x.includes))) !== false;
+const holdsWith = (other: When, row: When): boolean => other?.every(x => row?.some(y => same(x, y))) !== false;
 
 /**
  * What the limit can do to `row`, given the offers of its contributor that come before it at its point in the host's order (`before`). Nothing (`undefined`) while fewer than `limit` of them could hold where it does. Else it can be left out: `always`

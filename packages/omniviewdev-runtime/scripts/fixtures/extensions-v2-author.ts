@@ -4,7 +4,6 @@ import {
   menuOutlet, outlet, tabOutlet,
   type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type LinkedRowV2, type LinkedV2, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
 } from '../../src/ui/extensions/v2.js';
-import type { PLACEMENTS, PlacementOf } from '../../src/ui/extensions/placements.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
 const menu = definePoint('owner', 'actions', defineProtocol('owner/actions@1', { kind: 'menu', ...facts }), {

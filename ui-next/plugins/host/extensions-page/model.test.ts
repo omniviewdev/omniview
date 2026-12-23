@@ -1,4 +1,4 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
 import type { ExtensionRecord } from '../extensionDiagnostics';
@@ -45,7 +45,7 @@ const everyState: ExtensionCatalogue = catalogue({
     { ...others, entries: [entry('other/side', 'peer/tool')] },
   ],
   waiting: [entry('absent/panel', 'peer/away', 'waiting', 'Peer › Away is waiting for absent to declare panel.', 'Away', undefined, { problem: 'It is waiting for the owner to declare panel.' })],
-  refusedSources: new Map([['gone', 'extensions.v1.json could not be read.']]),
+  refusedSources: new Map([['gone', 'extensions.v2.json could not be read.']]),
 });
 
 const keys = (rows: readonly ExtensionsRow[]): string[] => rows.map(row => `${row.kind}:${row.key}`);
@@ -245,11 +245,11 @@ describe('what waits, what was refused and what is not running', () => {
     const view = buildExtensionsView(input({ catalogue: everyState, source: id => (id === 'gone' ? { name: 'Gone', version: '0.1.0', generation: 'zz', dev: false } : undefined) }), NO_FILTER);
     expect(view.rows.filter(row => row.kind === 'group')).toMatchObject([{ key: 'waiting', title: 'Waiting for an owner', count: 1 }, { key: 'refused', title: 'Refused plugins', count: 1 }]);
     expect(view.rows.find(row => row.key === 'waiting:absent/panel')).toMatchObject({ kind: 'point', label: 'panel', what: 'absent does not declare it', declared: false, summary: '1 waiting' });
-    expect(view.rows.find((row): row is PluginRow => row.kind === 'plugin')).toMatchObject({ id: 'gone', name: 'Gone', version: '0.1.0', state: 'refused', sentence: 'extensions.v1.json could not be read.' });
+    expect(view.rows.find((row): row is PluginRow => row.kind === 'plugin')).toMatchObject({ id: 'gone', name: 'Gone', version: '0.1.0', state: 'refused', sentence: 'extensions.v2.json could not be read.' });
   });
 
   it('counts a plugin that was refused: a window with only that plugin shows its row and says one refused of one', () => {
-    const only = catalogue({ refusedSources: new Map([['gone', 'extensions.v1.json could not be read.']]) });
+    const only = catalogue({ refusedSources: new Map([['gone', 'extensions.v2.json could not be read.']]) });
     const view = buildExtensionsView(input({ catalogue: only }), NO_FILTER);
     expect(keys(view.rows)).toEqual(['group:refused', 'plugin:refused:gone']);
     expect(view.counts).toEqual({ active: 0, waiting: 0, refused: 1, failed: 0, off: 0, over: 0 });

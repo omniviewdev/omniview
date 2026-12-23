@@ -1,4 +1,4 @@
-import { PLACEMENTS, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type Arrangement, type ExtensionOutlet, type ExtensionPlacement, type ExtensionSource } from './extensionAuthority';
 

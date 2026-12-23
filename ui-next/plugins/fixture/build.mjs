@@ -292,7 +292,7 @@ function tarGz(files) {
 /**
  * Builds the extension pair for the seam's phase `extensions`, with `scratch` for what it builds in and the connections fixture's `binary` for the owner's process (the owner places its points in a connected connection, so it needs one).
  *
- * THE OWNER, `fixture-x-owner`, is written into `<root>/fixture-x-owner/` as an installed plugin: its page (`src/entry-extension-owner.tsx`) built as every bundle here is, and `assets/extensions.v1.json` from the packager (the BUILT `@omniviewdev/vite-plugin`,
+ * THE OWNER, `fixture-x-owner`, is written into `<root>/fixture-x-owner/` as an installed plugin: its page (`src/entry-extension-owner.tsx`) built as every bundle here is, and `assets/extensions.v2.json` from the packager (the BUILT `@omniviewdev/vite-plugin`,
  * as an author's own build uses it) over its contract, `@fixture/owner-points` at 1.1.0, whose `legacy` point has one field more than the 1.0.0 that the contributor is built against.
  *
  * THE CONTRIBUTOR, `fixture-y-peer`, is route-less and is not installed: it is packed, as the file a person installs from, and the paths of the archives are answered. It has a backend of its own, `binary` installed as it (`bin/plugin`, capabilities `resource`, `settings` and `ui`), which serves the one connection of
@@ -313,7 +313,7 @@ export async function writeExtensionPair(root, binary, scratch) {
   };
 
   const owner = await install(root, OWNER, EXTENSION_OWNER, binary, ['resource']);
-  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v1.json'), path.join(owner.directory, 'assets/extensions.v1.json'));
+  await copyFile(path.join(await packaged(ownerProject(sides.next)), 'extensions.v2.json'), path.join(owner.directory, 'assets/extensions.v2.json'));
   const program = await readFile(binary);
   const archive = async (name, project, backend) => {
     const assets = await packaged(project);

@@ -127,7 +127,7 @@ import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette, type ReportCategory } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
-import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
+import { hostContribution, hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { watchRecordingNotice } from './recordingNotice';
@@ -1516,7 +1516,18 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     () => windowLayouts === undefined ? undefined : { store: windowLayouts.detailsOf(entry.id), scope: layoutScope(definition.tile.type, pageId) },
     [windowLayouts, entry.id, definition.tile.type, pageId],
   );
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params));
+  const relationshipsSource = graphs.window?.relationships;
+  // What the contributors to the page read of the object's links, over the one watch the Relationships section follows.
+  const linked = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined ? undefined : {
+    subject: { plugin: entry.id, connection: readIn, reference: resourceReference },
+    source: {
+      port: () => import('./relationships/port').then(({ relationshipsPortOf }) => relationshipsPortOf(relationshipsSource)),
+      weakLinks: relationshipsSource.weakLinks,
+      read: hostContribution,
+      labelOf: (plugin: string, key: string) => names.listed(plugin, key) ?? key,
+    },
+  };
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params), linked);
   const gone = requested && state.kind === 'not-found';
   const shown = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1526,7 +1537,6 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     await source.refresh();
   } };
   // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in.
-  const relationshipsSource = graphs.window?.relationships;
   const relationships = relationshipsSource === undefined || readIn === undefined || resourceReference === undefined
     ? undefined
     : <RelationshipsSlot source={relationshipsSource} request={{ plugin: entry.id, connection: readIn, reference: resourceReference }} refreshes={refreshes} show={state.kind === 'ready' && view !== undefined ? show : undefined} />;

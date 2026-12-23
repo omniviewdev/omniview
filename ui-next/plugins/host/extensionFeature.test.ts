@@ -1,4 +1,4 @@
-import { extensionOfferRole, PLACEMENTS, type ActionKind, type ExtensionOffer, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
+import { extensionOfferRole, PLACEMENTS, type ActionKind, type ExtensionOffer, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';

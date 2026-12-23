@@ -1,4 +1,4 @@
-import { HOST_GENERATION, HOST_OWNER, OFFER_ORDER, PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_GENERATION, HOST_OWNER, OFFER_ORDER, PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource, type ExtensionSwitches } from './extensionAuthority';
 
